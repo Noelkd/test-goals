@@ -11,6 +11,7 @@
 #include "game/lighting.h"
 #include "game/sprites.h"
 #include "raylib.h"
+#include "sim/crowd.h"
 #include "sim/sim.h"
 
 struct RenderTuning {
@@ -30,7 +31,7 @@ class WorldRenderer {
   void setWorld(const World& w);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
   void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
-  void drawWorld(const Camera3D& cam, const Sim& sim, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
+  void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
 
   static void skyColors(float dayFactor, float hour, Color* top, Color* horizon);
 
@@ -53,7 +54,7 @@ class WorldRenderer {
     bool seen = false;
     FigurePose pose;
   };
-  void animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt);
+  void animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking = false);
   void buildDetailTexture();
   bool buildTerrain();
   void buildMapTexture();

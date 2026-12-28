@@ -1241,7 +1241,7 @@ void WorldRenderer::rebuildBuildings() { buildBuildings(); }
 // ---------------------------------------------------------------- world draw
 
 // Turns what somebody does and how far they came since the last frame into a pose.
-void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt) {
+void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking) {
   if (p.lying) {
     a = {};
     p.pose = poseFor(m);
@@ -1251,9 +1251,9 @@ void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m
   const float dx = p.pos.x - a.x, dz = p.pos.z - a.z, step = std::sqrt(dx * dx + dz * dz);
   if (fresh) a.yaw = yaw;
   a.seen = true, a.x = p.pos.x, a.z = p.pos.z;
-  const bool jumped = fresh || step > 3.f;  // put somewhere else, not walked there
+  const bool jumped = fresh || step > (walking ? 20.f : 3.f);  // put somewhere else, not walked there (walkers go far in a frame at 32x)
   if (dt > 0.f) {
-    const float v = jumped ? 0.f : step / dt;
+    const float v = jumped ? 0.f : std::min(step / dt, 8.f);
     a.speed += (v - a.speed) * std::min(1.f, dt * 12.f);
   }
   if (a.speed > 0.25f) m.act = FigureAct::Walk;
@@ -1282,7 +1282,7 @@ void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m
   p.yaw = a.yaw;
 }
 
-void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
+void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   if (!ready_ || !world_) return;
   const World& w = *world_;
   spritesDrawn = chunksDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
@@ -1429,24 +1429,26 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
   figures_.begin(cam.position);
   if (motion_.size() > 4000) motion_.clear();
   {
-    for (auto& a : sim.agents) {
+    for (auto& body : crowd.bodies()) {
+      const Agent& a = sim.agents[(size_t)body.agent];
       if (!a.alive) continue;
-      float dx = a.x - camx, dz = a.y - camz;
+      const float px = body.pos.x, pz = body.pos.y;
+      float dx = px - camx, dz = pz - camz;
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
-      if (a.activity == ACT_sleep && !a.lying) continue;
-      const bool indoors = a.room >= 0 && a.locBuilding >= 0;
-      if (a.lying && !indoors) continue;
+      if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
+      const bool indoors = body.building >= 0;
+      if (body.lying && !indoors) continue;
       if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
       if ((int)a.occ >= figures_.lookCount()) continue;
-      const float ground = indoors ? w.buildings[(size_t)a.locBuilding].floorY : w.groundAt(a.x, a.y) - 0.02f;
+      const float ground = indoors ? w.buildings[(size_t)body.building].floorY : w.surfaceAt(px, pz) - 0.02f;
       const float hgt = 1.82f;
-      const bool chatting = a.chatUntil > sim.minute() && a.chatWith != 0;
+      const bool chatting = !body.walking && (body.chatWith >= 0 || (a.chatUntil > sim.minute() && a.chatWith == 0));  // with a neighbour or the player
 
       FigureRenderer::Person p;
       p.look = a.occ;
       p.seed = a.id;
-      p.pos = {a.x, ground, a.y};
+      p.pos = {px, ground, pz};
       p.distance = std::sqrt(d2);
       p.visible = d2 < 9.f || dx * fwd.x + dz * fwd.z > -2.f;
       if (!p.visible && d2 > 40.f * 40.f) continue;
@@ -1455,8 +1457,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       m.time = timeSec + (float)(a.id % 997) * 0.77f;
       m.carry = figures_.carry(a.occ);
       p.toolInHand = m.carry != 0;
-      switch (a.activity) {
-        case ACT_walk: case ACT_explore: m.act = a.moving ? FigureAct::Walk : FigureAct::Stand; break;
+      if (body.arrived) switch (a.activity) {  // animate() makes those on their way walk
         case ACT_eat: case ACT_drink: m.act = FigureAct::Eat, p.toolInHand = false; break;
         case ACT_pray: m.act = FigureAct::Pray, p.toolInHand = false; break;
         case ACT_social: m.act = FigureAct::Talk; break;
@@ -1468,42 +1469,42 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       }
       if (!p.toolInHand) m.carry = 0;
       if (chatting) m.act = FigureAct::Talk;
-      if (a.lying) {
+      if (body.lying) {
         // on the back under the covers, with the feet towards the middle of the room
-        const Building& b = w.buildings[(size_t)std::max(0, a.locBuilding)];
-        const Room& rm = b.rooms[(size_t)std::clamp((int)a.room, 0, (int)b.rooms.size() - 1)];
-        const bool back = b.toLocal(a.x, a.y).y < (rm.v0 + rm.v1) * 0.5f;
+        const Building& b = w.buildings[(size_t)body.building];
+        const Room& rm = b.rooms[(size_t)std::clamp(body.room, 0, (int)b.rooms.size() - 1)];
+        const bool back = b.toLocal(px, pz).y < (rm.v0 + rm.v1) * 0.5f;
         m.act = FigureAct::Lie, m.carry = 0;
         p.lying = true, p.toolInHand = false;
         p.pos.y = ground + 0.43f;
         p.yaw = b.rot + (back ? 0.f : PI);
       }
-      animate(motion_[a.id], p, m, chatting ? a.chatYaw : a.yaw, dt);
+      animate(motion_[a.id], p, m, body.yaw, dt, body.walking);
       figures_.add(p);
       ++npcsDrawn;
-      if (a.lying) continue;
+      if (body.lying) continue;
       // speech bubble while chatting; both speakers of a conversation share one colour
-      if (idxBubble_ >= 0 && chatting) {
+      if (idxBubble_ >= 0 && body.chatWith >= 0) {
         static const unsigned char kChatCol[12][3] = {{255, 122, 122}, {255, 176, 84}, {250, 226, 104}, {150, 226, 120}, {96, 214, 190}, {110, 180, 255},
                                                       {154, 148, 255}, {226, 134, 255}, {255, 140, 190}, {190, 210, 120}, {130, 200, 150}, {240, 160, 90}};
-        const uint32_t lo = std::min<uint32_t>(a.id, a.chatWith), hi = std::max<uint32_t>(a.id, a.chatWith);
+        const uint32_t lo = std::min<uint32_t>(a.id, (uint32_t)body.chatWith), hi = std::max<uint32_t>(a.id, (uint32_t)body.chatWith);
         const uint32_t pp = (lo * 2654435761u) ^ (hi * 40503u + 12345u);
         const unsigned char* cc = kChatCol[pp % 12u];
         const SpriteInfo& bs = atlas_->info(idxBubble_);
         const float bh = 0.40f, bw = bh * bs.aspect;
         const float by = ground + hgt + 0.12f;
-        lamp(by, bh, bw, idxBubble_, a.x, a.y, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
+        lamp(by, bh, bw, idxBubble_, px, pz, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
         if (idxBubbleDots_[0] >= 0) {
           // typing dots, placed in the bubble's pixel frame so they sit exactly on its face; nudged toward the camera
-          const float tx = cam.position.x - a.x, tz = cam.position.z - a.y;
+          const float tx = cam.position.x - px, tz = cam.position.z - pz;
           const float tl = std::sqrt(tx * tx + tz * tz) + 1e-3f;
           const int df = (int)(timeSec * 3.6f + a.id * 0.41f) % 3;
           const SpriteInfo& ds = atlas_->info(idxBubbleDots_[df]);
-          const float px = bh / std::max(1.f, bs.uv.height);
-          const float dh = ds.uv.height * px, dw = ds.uv.width * px;
-          const float dTopFromBubbleTop = (std::fmod(ds.uv.y, (float)atlas_->slotH) - std::fmod(bs.uv.y, (float)atlas_->slotH)) * px;   // dots row offset from the bubble top
+          const float unit = bh / std::max(1.f, bs.uv.height);
+          const float dh = ds.uv.height * unit, dw = ds.uv.width * unit;
+          const float dTopFromBubbleTop = (std::fmod(ds.uv.y, (float)atlas_->slotH) - std::fmod(bs.uv.y, (float)atlas_->slotH)) * unit;   // dots row offset from the bubble top
           const float dCenterY = (by + bh) - dTopFromBubbleTop - dh * 0.5f;
-          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], a.x + tx / tl * 0.09f, a.y + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
+          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], px + tx / tl * 0.09f, pz + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
         }
       }
     }
