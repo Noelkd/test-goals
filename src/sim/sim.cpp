@@ -1344,7 +1344,8 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       startTravel(a, dest);
     } break;
     case V_eat:
-      if (a.loc == LOC_home && !a.moving) doEat(a, td, m);
+      // at home, or at work with what they brought along: nobody walks home from a far field at noon
+      if (!a.moving && (a.loc == LOC_home || (a.loc == LOC_work && a.larder >= econ.mealFoodUnits))) doEat(a, td, m);
       break;
     case V_eat_out:  // a hot meal bought at the tavern; the tavern cooks from the town market
       if (a.loc == LOC_tavern && !a.moving && a.coin >= 2.f) {

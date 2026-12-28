@@ -1668,6 +1668,13 @@ TEST(farmers_work_their_fields) {
   CHECK(busy > all * 7 / 10);
   CHECK(out > all / 4);
   CHECK(onLand > out * 9 / 10);
+  // dinner is eaten in the field
+  for (auto& a : sim.agents)
+    if (a.occ == farmer && a.afield && a.loc == LOC_work) a.hunger = 80.f, a.larder = 4.f;
+  sim.advance(60);
+  int fed = 0;
+  for (auto& a : sim.agents) fed += a.occ == farmer && a.afield && a.loc == LOC_work && a.hunger < 40.f && a.larder < 4.f;
+  CHECK(fed > out * 9 / 10);
   // and they are still farmers, and still paid, a week later
   sim.advance(7 * 1440);
   int still = 0;

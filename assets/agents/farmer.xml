@@ -15,6 +15,8 @@
     <include file="../common/rules.xml"/>
   </rules>
   <program>
+    <!-- Dinner is eaten where the work is: the harvest lasts from dawn to dusk and the fields can be a long walk from home. -->
+    <line>if G(eat) and P(at(work)) and P(ge(larder, 1)) then a(eat)</line>
     <line>if G(socialize) and not G(work) and P(at(home)) and P(ge(hour, 19)) then a(visit(family))</line>
     <line>if G(socialize) and not G(work) and P(at(plaza)) then a(socialize)</line>
     <line>if G(socialize) and not G(work) and not P(at(plaza)) and P(lt(hour, 19)) then a(go(plaza))</line>

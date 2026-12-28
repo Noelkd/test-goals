@@ -6,6 +6,9 @@
   and then include this file.
 -->
 <program>
+  <!-- Nobody lies down starving next to a full larder -->
+  <line>if G(eat) and not G(work) and at_home and P(ge(hunger, 90)) and P(ge(larder, 1)) then a(eat)</line>
+
   <!-- Sleep / rest / warmth -->
   <line>if G(sleep) and at_home then a(sleep)</line>
   <line>if G(sleep) and not at_home then a(go(home))</line>
