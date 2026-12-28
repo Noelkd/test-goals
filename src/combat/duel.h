@@ -15,7 +15,9 @@ enum Dir : uint8_t { DIR_right = 0, DIR_left, DIR_over, DIR_thrust, DIR_COUNT };
 const char* dirName(uint8_t d);
 Dir blockFor(Dir attack);  // the block that stops this attack
 
-enum WeaponId : uint8_t { WP_fists = 0, WP_cudgel, WP_knife, WP_sword, WP_COUNT };
+enum WeaponId : uint8_t { WP_fists = 0, WP_cudgel, WP_knife, WP_sword,
+                          WP_fangs, WP_tusks, WP_claws,  // of wild animals (src/wild)
+                          WP_COUNT };
 struct Weapon {
   const char* name;
   float damage;    // health taken by a clean hit from a standing start

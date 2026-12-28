@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "game/beast.h"
+#include "game/bird.h"
 #include "game/figure.h"
 #include "game/foliage.h"
 #include "game/lamps.h"
@@ -57,6 +59,10 @@ class WorldRenderer {
   std::unordered_map<int, FightPose> fighting;
   struct Downed { int agent; Vec2 pos; float yaw; };
   std::vector<Downed> downed;  // lying on the ground, dead or knocked out
+
+  BeastRenderer beasts;  // wild animals; whoever owns them adds them before drawWorld
+  BirdRenderer birds;     // likewise
+  std::vector<wild::Perch> perches;  // tops of the trees and bushes around the camera, from the last drawWorld
 
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;
   RenderTuning tune;

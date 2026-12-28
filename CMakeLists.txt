@@ -28,6 +28,8 @@ add_library(goalsim STATIC
   src/sim/sim.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
+  src/wild/wildlife.cpp
+  src/wild/birds.cpp
   src/sim/crowd.cpp
   src/audio/sounds.cpp
   src/audio/mixer.cpp
@@ -81,6 +83,9 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/lighting.cpp
     src/game/figure.cpp
     src/game/foliage.cpp
+    src/game/beast.cpp
+    src/game/bird.cpp
+    src/game/wild_view.cpp
     src/game/lamps.cpp
     src/game/ui.cpp
   )

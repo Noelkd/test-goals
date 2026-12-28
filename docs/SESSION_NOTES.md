@@ -169,6 +169,28 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The tuning (reach, discount, rewards, days allowed) is a set of first guesses: constants in `dialogue.cpp`, `errandFrom`.
 * `src/game/talk.cpp`: panel, camera, mark over the villager, errand line and map mark. Demo shot `21_talk`.
 
+### 5c. Wild animals
+
+* `src/wild/wildlife.*` (headless, tested by the `wild_*` tests): the land is divided into dens of 160 m; the world seed
+  decides which family lives in each (`Wildlife::family`). Only dens within 300 m of the player are alive. A den makes up
+  its losses after three days. All tempers, speeds and spoils are in the `kKinds` table and are first guesses.
+* An animal has a `combat::Fighter`, so windup, reach, blocks and stagger are those of `combat/duel.*` with the weapons
+  `WP_fangs`, `WP_tusks` and `WP_claws`. `Skirmish` talks to it through the small interface `combat::Beasts`.
+* Hunters give up indoors, near towns, beyond 170 m from home, and when outrun. They only go for the player, not for
+  villagers; prey runs from both.
+* `src/game/beast.*` sculpts one mesh per species and sex and poses 17 bones; `src/game/wild_view.cpp` connects them to the
+  App. `test_goals --wild bear` starts near one.
+
+* Villagers are prey too (test `wild_hunters_go_for_villagers`). `Animal::prey` is the player or an agent; `Skirmish::engage`
+  draws the victim into the fight with a target of `kBeast - tag`. Townsfolk flee, the watch and outlaws fight. Boar knock
+  down, wolves and bears kill, and the den then leaves villagers alone for 5 minutes. Hardly anybody comes near a den, so
+  `Wildlife::raid` sends a family out (300 m at most, 150 s apart) after somebody in the open: about 2 to 5 attacks in ten
+  real minutes beside hunters, none elsewhere.
+* Birds (`src/wild/birds.*`, `src/game/bird.*`, test `wild_birds`) live in places of 80 m by the same idea: songbirds, crows,
+  gulls on the shore, owls awake at night, hens with a rooster at the farmhouses. They sit on the plants that were really
+  drawn: `drawWorld` lists the tops in `WorldRenderer::perches`. `Birds::takeCalls()` gives every call with its bird, kind
+  and position, at the moment the beak opens. Meshes of animals and birds share the tools in `src/game/sculpt.h`.
+
 ## 6. Renderer facts worth knowing
 
 * `lighting.*`: `SceneLight::forHour` gives sun or moon direction and colours; `LitShader` puts the shared GLSL (light, two shadow

@@ -15,6 +15,8 @@
 #include "raylib.h"
 #include "sim/crowd.h"
 #include "sim/sim.h"
+#include "wild/birds.h"
+#include "wild/wildlife.h"
 
 struct AppOptions {
   std::string assets;
@@ -24,6 +26,7 @@ struct AppOptions {
   bool hasSeed = false;
   bool autoGenerate = false;  // generate and play immediately
   bool fight = false;         // ... and start face to face with an outlaw
+  std::string wild;           // ... or near a wild animal of this kind
   int width = 1440, height = 860;
 };
 
@@ -131,6 +134,11 @@ class App {
   void drawCombat3D(bool playerVisible);
   void drawCombatHud(ScreenSize screen);
   void startAtOutlaw();
+  // wild animals (wild_view.cpp)
+  void drawWildlife();        // hands them to the renderer; before drawWorld
+  void startAtAnimal(const std::string& kind);
+  wild::Wildlife wild_;
+  wild::Birds birds_;
   combat::Skirmish combat_;
   combat::Dir fightDir_ = combat::DIR_right;
   Vector2 mousePush_{0, 0};
