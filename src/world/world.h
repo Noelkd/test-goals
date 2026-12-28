@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/xml.h"
+#include "world/caves.h"
 
 struct Vec2 {
   float x = 0, y = 0;
@@ -211,6 +212,9 @@ struct World {
   std::vector<Building> buildings;
   std::vector<RoadEdge> roads;
   int cityIndex = -1, portIndex = -1;
+  std::vector<Vec2> peaks;   // summits, the highest first
+  std::vector<Cave> caves;
+  std::vector<Vec2> gorges;  // places on the bed of a river that runs in a gorge
 
   // spatial index over buildings (buckets of bgBucket cells)
   int bgBucket = 8, bgW = 0;
@@ -233,6 +237,13 @@ struct World {
   // 0 on the ground floor and outdoors, 1 upstairs.
   float surfaceAt(float wx, float wy) const;
   float groundAt(float wx, float wy, int floor = 0) const;
+  // For somebody at height y, who may be in a cave under the hill: the ground they stand on, or would fall to.
+  // `cave` gets the cave when there is rock overhead, else -1.
+  float standingAt(float wx, float wy, float y, int floor = 0, int* cave = nullptr) const;
+  // Rock in the way of somebody at height y who wants to go there: the walls of a cave, or a hillside too steep to climb.
+  bool rockAt(float wx, float wy, float y, float radius) const;
+  int caveNear(float wx, float wy, float margin = 0.f) const;  // the cave under this place, or -1
+  bool atCaveMouth(float wx, float wy, float radius) const;    // where nothing may grow
   // The building whose rooms contain the point, or -1; the room is written to *room.
   int insideOf(float wx, float wy, int* room = nullptr, int floor = 0) const;
   // The floor of somebody who has moved here from close by, where they were on `floor`.

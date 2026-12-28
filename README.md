@@ -5,6 +5,7 @@ A fantasy island that lives without you.
 One city, five towns, forests, farms and rivers — about the size of Greater Manchester. Everyone in it is a GOAL agent whose goals come from Maslow's hierarchy of needs. People, trees and buildings are low-poly 3D in the spirit of Morrowind, all modelled and painted in code.
 
 - Procedural island generator with a live editor (seed, size, land, forests, farms, rivers, roads, populations)
+- Open plains, rolling hills, snowy mountains of about 800 m, rivers that cut gorges through them, and caves to explore, on every island whatever the seed. The mountains stand on the horizon, and steep rock cannot be climbed. Caves are marked on the map; you carry a torch in them
 - 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
@@ -33,6 +34,8 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 `WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` talk to the villager in front of you, or use a guild hall door / market stall · `F` always the hall or stall · `1`-`9` choose what to say · `B` jobs board (in a guild hall) · `R` eat a meal · `Q` draw / put away weapon · `X` change weapon · `M` map (`T` switches between island and town plan) · `H` help · `Esc` menu
 
 Fighting: push the mouse left, right, up (overhead) or down (thrust); hold the left button to draw back and release to strike; hold the right button to block that side. The arrow over an enemy's head shows the side to block. Everyone has a cudgel, which knocks people out; buy knives or weapons at the market for a blade, and armour to take less harm. `test_goals --fight` starts face to face with an outlaw, and `test_goals --wild wolf` near an animal (deer, hare, fox, boar, wolf or bear).
+
+To see the land: `test_goals --at hills` (or `plain`, `mountain`, `summit`, `gorge`, `cave`, `chamber`) starts there. `--hour 18` sets the time of day, and `--shot view.png` takes a picture and exits.
 
 ## Build
 

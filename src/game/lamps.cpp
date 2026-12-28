@@ -276,6 +276,19 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
   }
 }
 
+Lamps::Lamp Lamps::underground(const Vector3& at, const Vector3& col, float reach) const {
+  Lamp l;
+  l.pos = at, l.col = col, l.reach = reach;
+  l.room = {1.f, 0.f, 1000.f, 1000.f};  // no walls to keep it in
+  l.at = {at.x, at.z, at.y - 1000.f, at.y + 1000.f};
+  l.rank = Vector3Distance(at, cam_);
+  return l;
+}
+
+void Lamps::torch(const Vector3& at) { in_.push_back(underground(at, Vector3Scale(kLantern, 1.25f * flicker(3.f, 0.05f)), 19.f)); }
+
+void Lamps::glow(const Vector3& at, const Vector3& col, float reach) { in_.push_back(underground(at, col, reach)); }
+
 void Lamps::carry(const Vector3& flame) {
   const float seed = std::fmod(std::fabs(flame.x + flame.z) * 0.01f, 1.f);
   Lamp l;

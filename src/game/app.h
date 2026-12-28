@@ -28,6 +28,9 @@ struct AppOptions {
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
   bool manor = false;         // ... or before the manor of the town
+  std::string at;             // ... or at a sight of the island: see App::startAtPlace
+  int hour = -1;              // of the day to start at there
+  std::string shot;           // take a picture there, write it to this file and exit
   int width = 1440, height = 860;
 };
 
@@ -142,6 +145,7 @@ class App {
   void startAtOutlaw();
   // wild animals (wild_view.cpp)
   void drawWildlife();        // hands them to the renderer; before drawWorld
+  void startAtPlace(const std::string& what);  // places.cpp
   void startAtAnimal(const std::string& kind);
   wild::Wildlife wild_;
   wild::Birds birds_;
@@ -191,6 +195,7 @@ class App {
   // game state
   Camera3D camera_{};
   float playerY_ = 0;
+  int lastCave_ = -1, shotFrames_ = 0;
   int speed_ = 1;
   float simAccum_ = 0;
   Modal modal_ = Modal::None;

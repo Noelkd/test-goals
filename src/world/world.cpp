@@ -152,6 +152,42 @@ float World::groundAt(float wx, float wy, int floor) const {
   return floorLevel(b, b.twoFloors() ? floor : 0);
 }
 
+int World::caveNear(float wx, float wy, float margin) const {
+  for (size_t i = 0; i < caves.size(); ++i) {
+    const float dx = wx - caves[i].midX, dy = wy - caves[i].midY, r = caves[i].reach + margin;
+    if (dx * dx + dy * dy < r * r) return (int)i;
+  }
+  return -1;
+}
+
+bool World::atCaveMouth(float wx, float wy, float radius) const {
+  const int c = caveNear(wx, wy, radius);
+  if (c < 0) return false;
+  const Cave& k = caves[(size_t)c];
+  const float dx = wx - k.mouthX, dy = wy - k.mouthY, along = dx * k.dirX + dy * k.dirY, aside = std::fabs(dy * k.dirX - dx * k.dirY);
+  return along > -12.f - radius && along < 9.f + radius && aside < 3.2f + radius;
+}
+
+float World::standingAt(float wx, float wy, float y, int floor, int* cave) const {
+  if (cave) *cave = -1;
+  const float up = groundAt(wx, wy, floor);
+  const int c = caveNear(wx, wy);
+  if (c < 0) return up;
+  const Cave::Spot s = caves[(size_t)c].at(wx, wy);
+  // on the hill, unless the hillside is open here or they are below it
+  if (!s.in || up <= s.floor || (up >= s.roof && y > up - 0.9f)) return up;
+  if (cave && up > s.floor + 2.2f) *cave = c;
+  return s.floor;
+}
+
+bool World::rockAt(float wx, float wy, float y, float radius) const {
+  if (surfaceAt(wx, wy) < y + 0.5f) return false;  // out in the open
+  const int c = caveNear(wx, wy);
+  if (c < 0) return true;
+  const Cave::Spot s = caves[(size_t)c].at(wx, wy);
+  return s.gap < radius || s.floor > y + 0.7f;
+}
+
 bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture, int floor) {
   const float hu = b.w * 0.5f, hv = b.d * 0.5f, au = std::fabs(l.x), in = 0.2f + radius;  // the walls have some thickness
   if (au > hu - in || l.y < -hv + in) return true;
@@ -544,7 +580,7 @@ void paintMap(const World& w, std::vector<uint8_t>& rgb, bool ground) {
         case B_Rock: c = shade({132, 128, 122}, 0.88f + 0.22f * n1); break;
         case B_Mountain: {
           Col m1{150, 146, 140}, m2{206, 208, 212};
-          float t = std::clamp((h - 95.f) / 60.f, 0.f, 1.f);
+          float t = std::clamp((h - 430.f) / 90.f, 0.f, 1.f);
           c = mix(m1, m2, t);
           c = shade(c, 0.88f + 0.22f * n1);
         } break;
