@@ -29,6 +29,10 @@ add_library(goalsim STATIC
   src/combat/duel.cpp
   src/combat/skirmish.cpp
   src/sim/crowd.cpp
+  src/audio/sounds.cpp
+  src/audio/mixer.cpp
+  src/audio/soundscape.cpp
+  src/audio/recordings.cpp
 )
 target_include_directories(goalsim PUBLIC src)
 target_link_libraries(goalsim PUBLIC Threads::Threads)
@@ -71,6 +75,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/app.cpp
     src/game/combat_view.cpp
     src/game/talk.cpp
+    src/game/sound_view.cpp
     src/game/render.cpp
     src/game/sprites.cpp
     src/game/lighting.cpp

@@ -12,4 +12,5 @@ out/
 *.log
 *.ppm
 !assets/**
+assets/params/sound.xml
 CMakeUserPresets.json

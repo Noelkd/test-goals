@@ -15,11 +15,15 @@
 #include "sim/crowd.h"
 #include "sim/sim.h"
 
+// How far things are drawn, in metres.
 struct RenderTuning {
-  float treeRadius = 620.f;      // trees within this distance (metres)
-  float grassRadius = 36.f;
-  float buildingRadius = 1000.f;
-  float npcRadius = 190.f;
+  float treeRadius = 1500.f;     // the fog has swallowed nearly everything there
+  float grassRadius = 110.f;     // all of it up to 40 m, then thinning out
+  float buildingRadius = 1750.f;
+  float interiorRadius = 60.f;   // furnished rooms and the people in them; beyond, the door is shut
+  float doorRadius = 900.f;
+  float smokeRadius = 900.f;
+  float npcRadius = 320.f;
   float terrainFar = 1750.f;
   float fogNear = 260.f;
 };
@@ -107,9 +111,16 @@ class WorldRenderer {
   FoliageRenderer foliage_;
   Lamps lamps_;
   SceneLight light_;                // of the frame being drawn
-  struct Tuft { Plant kind; float x, y, z, height, tint; uint64_t key; };
-  std::vector<Tuft> tufts_;         // grass, corn and stones around tuftsAt_
-  Vector2 tuftsAt_{1e9f, 0};
+  struct Planted { Plant kind; float x, y, z, height, tint; uint64_t key; };
+  struct Patch {                    // the plants on a square of ground
+    std::vector<Planted> plants;
+    float low = 0, high = 0;        // from the lowest root to the highest top
+    void add(const Planted& t);
+  };
+  using PatchMap = std::unordered_map<int64_t, Patch>;
+  PatchMap trees_, tufts_;          // around the camera: trees, bushes and boulders; grass, corn and stones
+  void plantTrees(Patch& out, int px, int py) const;
+  void plantTufts(Patch& out, int px, int py) const;
   std::unordered_map<uint32_t, Motion> motion_;
   Motion playerMotion_;
   float lastTime_ = 0;
