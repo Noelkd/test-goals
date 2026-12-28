@@ -76,6 +76,17 @@ int numSlot(std::string_view n) {
 }
 const char* numName(int slot) { return (slot >= 0 && slot < N_Count) ? kNumNames[slot] : "?"; }
 
+static bool compare(uint8_t cmp, float a, float b) {
+  switch (cmp) {
+    case 0: return a < b;
+    case 1: return a <= b;
+    case 2: return a > b;
+    case 3: return a >= b;
+    case 4: return std::fabs(a - b) < 1e-4f;
+    default: return std::fabs(a - b) >= 1e-4f;
+  }
+}
+
 bool Cond::eval(const Bits& B, const Bits& G, const Bits& K, const Percept* P, bool useP) const {
   switch (op) {
     case Op::True: return true;
@@ -91,17 +102,56 @@ bool Cond::eval(const Bits& B, const Bits& G, const Bits& K, const Percept* P, b
       if (!useP || !P) return false;
       float a = lhsNum ? lhs : P->num[lhsSlot];
       float b = rhsNum ? rhs : P->num[rhsSlot];
-      switch (cmp) {
-        case 0: return a < b;
-        case 1: return a <= b;
-        case 2: return a > b;
-        case 3: return a >= b;
-        case 4: return std::fabs(a - b) < 1e-4f;
-        default: return std::fabs(a - b) >= 1e-4f;
-      }
+      return compare(cmp, a, b);
     }
   }
   return false;
+}
+
+void CondCode::compile(const Cond& c) {
+  steps_.clear();
+  start_ = emit(c, false, kTrue, kFalse);
+}
+
+uint16_t CondCode::emit(const Cond& c, bool useP, uint16_t onTrue, uint16_t onFalse) {
+  Step s;
+  switch (c.op) {
+    case Cond::Op::True: return onTrue;
+    case Cond::Op::False: return onFalse;
+    case Cond::Op::Percept: return emit(c.kids[0], true, onTrue, onFalse);
+    case Cond::Op::Not: return emit(c.kids[0], useP, onFalse, onTrue);
+    case Cond::Op::And: return emit(c.kids[0], useP, emit(c.kids[1], useP, onTrue, onFalse), onFalse);
+    case Cond::Op::Or: return emit(c.kids[0], useP, onTrue, emit(c.kids[1], useP, onTrue, onFalse));
+    case Cond::Op::Atom: s.test = useP ? T_percept : T_belief; break;
+    case Cond::Op::Goal: s.test = T_goal; break;
+    case Cond::Op::Know: s.test = T_know; break;
+    case Cond::Op::Cmp:
+      if (!useP) return onFalse;
+      s.test = T_cmp;
+      s.cmp = c.cmp;
+      s.lhsNum = c.lhsNum, s.rhsNum = c.rhsNum;
+      s.lhs = c.lhs, s.rhs = c.rhs;
+      s.lhsSlot = c.lhsSlot, s.rhsSlot = c.rhsSlot;
+      break;
+  }
+  if (s.test != T_cmp && c.atom >= MAX_ATOMS) return onFalse;  // as goal::holds
+  s.atom = c.atom;
+  s.onTrue = onTrue;
+  s.onFalse = onFalse;
+  steps_.push_back(s);
+  return (uint16_t)(steps_.size() - 1);
+}
+
+bool CondCode::eval(const Bits& B, const Bits& G, const Bits& K, const Percept& P) const {
+  const Bits* sets[4] = {&B, &G, &K, &P.bits};
+  uint16_t at = start_;
+  while (at < kTrue) {
+    const Step& s = steps_[at];
+    const bool yes = s.test == T_cmp ? compare(s.cmp, s.lhsNum ? s.lhs : P.num[s.lhsSlot], s.rhsNum ? s.rhs : P.num[s.rhsSlot])
+                                     : (*sets[s.test])[s.atom];
+    at = yes ? s.onTrue : s.onFalse;
+  }
+  return at == kTrue;
 }
 
 namespace {
@@ -509,6 +559,7 @@ bool parseRule(std::string_view text, Rule& out, bool allowElse, std::string& er
   }
   Rule r;
   if (!parseCondition(condText, r.cond, err)) return false;
+  r.code.compile(r.cond);
   if (!parseActionList(thenText, r.thenA, err)) return false;
   if (!elseText.empty()) {
     if (!parseActionList(elseText, r.elseA, err)) return false;

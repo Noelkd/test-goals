@@ -64,8 +64,37 @@ struct Cond {
   bool eval(const Bits& B, const Bits& G, const Bits& K, const Percept* P, bool useP = false) const;
 };
 
+// A condition flattened into tests and jumps: the same answer as Cond::eval, without walking a tree
+// for every rule of every villager every minute.
+class CondCode {
+ public:
+  void compile(const Cond& c);
+  bool empty() const { return steps_.empty(); }
+  bool eval(const Bits& B, const Bits& G, const Bits& K, const Percept& P) const;
+
+ private:
+  enum Test : uint8_t { T_belief, T_goal, T_know, T_percept, T_cmp };
+  static constexpr uint16_t kTrue = 0xFFFE, kFalse = 0xFFFF;  // jump targets that end the evaluation
+  struct Step {
+    uint8_t test = T_belief, cmp = 0;
+    bool lhsNum = false, rhsNum = false;
+    uint8_t lhsSlot = 0, rhsSlot = 0;
+    uint16_t atom = 0;
+    uint16_t onTrue = kTrue, onFalse = kFalse;
+    float lhs = 0, rhs = 0;
+  };
+  // Appends the steps of c and returns where to start; steps are laid out back to front.
+  uint16_t emit(const Cond& c, bool useP, uint16_t onTrue, uint16_t onFalse);
+  std::vector<Step> steps_;
+  uint16_t start_ = kFalse;
+};
+
 struct Rule {
   Cond cond;
+  CondCode code;  // cond, compiled by parseRule
+  bool holds(const Bits& B, const Bits& G, const Bits& K, const Percept& P) const {
+    return code.empty() ? cond.eval(B, G, K, &P) : code.eval(B, G, K, P);
+  }
   std::vector<Action> thenA, elseA;
 };
 
