@@ -7,8 +7,13 @@
 // simulation: villagers keep their hours however long the walk looks. When an agent has been to several places
 // in the meantime, the body finishes the walk it is on and then heads for wherever the agent is by then.
 //
+// People give each other room: walkers keep to the right, step round whoever is in the way and queue behind
+// slower ones; those standing about shuffle apart. In a crush (a doorway, a narrow lane) they need less and less
+// room until they are through, so nobody is ever stuck.
+//
 // Anything that happens face to face (drawing, talking, fighting) should use bodies, not Agent::x, y.
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "world/world.h"
@@ -30,6 +35,9 @@ struct Body {
   // the walk they are on
   std::vector<Vec2> route;
   int next = 0;
+  Vec2 place;                   // the end of their last walk; they may stand a little beside it if it is taken
+  float squeeze = 0;            // 0 at ease .. 1 pressing through a crush without minding others
+  int noWayRound = -1;          // the point of the route to which a house bars the way: they go straight there
   int outFrom = 0, outTo = 0;   // while next is after outFrom and before outTo they are out in the streets
   bool settingOff = false;      // about to leave: not everybody walks out on the same stroke of the clock
   double waitUntil = 0;         // they stay where they are for a moment after a walk
@@ -56,6 +64,11 @@ class Crowd {
   static constexpr int kAnywhere = -2;
   const Body* nearest(Vec2 p, float maxDist, float* distOut = nullptr, int building = kAnywhere) const;
 
+  static constexpr float kElbowRoom = 0.7f;     // distance walkers like to keep from others, centre to centre
+  static constexpr float kStandingRoom = 0.65f; // the same for people standing about
+  static constexpr float kPlayerRoom = 1.f;     // and for anybody near the player
+  static constexpr float kCareRadius = 110.f;   // further from the player than this nobody notices who overlaps
+  static constexpr float kBeside = 2.5f;        // how far from their place somebody may stand and still be there
   static constexpr float kLateLighter = 4.4f;  // a lamplighter who has fallen behind their round runs
   static float pace(uint32_t agentId);  // metres per sim minute, so per real second at normal speed
 
@@ -66,6 +79,25 @@ class Crowd {
   void walk(const Sim& sim, Body& b, float minutes);
   void chats(const Sim& sim);
   Vec2 standingSpot(const Sim& sim, const Agent& a) const;
+
+  // personal space
+  struct Around {        // what the people around somebody make them do
+    Vec2 push{0, 0};     // away from those who are too close
+    float side = 0;      // step to the right (+) or left (-) of the way they are going
+    float slow = 1;      // share of their pace that a slower one in front leaves them
+    bool any = false;
+  };
+  void buildGrid();
+  Around lookAround(const Body& b, float room, bool going, Vec2 dir) const;
+  bool canStand(const World& w, const Body& b, Vec2 p);
+  const Building* houseAt(const World& w, Vec2 p);  // the one whose walls somebody there would touch, or nullptr
+  void slideAlongHouse(const World& w, Body& b, Vec2 was, float metres, float minutes);
+  void shuffle(const World& w, Body& b, float metres);
+  bool stepAround(const World& w, Body& b, float metres, float minutes, bool exact);  // false: nobody in the way
+  std::vector<int> cellStart_, cellBody_, cellOf_;  // bodies_ on their feet by grid cell (hashed)
+  std::unordered_map<int64_t, std::vector<int>> houses_;  // solid buildings by 8 m square, filled in as needed
+  size_t housesFor_ = 0;                                  // how many buildings there were then
+  Body player_;                                     // where the player stands
 
   std::vector<Body> bodies_;
   std::vector<int> slot_;    // agent -> index into bodies_, or -1
