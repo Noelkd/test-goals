@@ -15,7 +15,7 @@ namespace combat {
 
 constexpr int kPlayer = -1, kNobody = -2;
 
-enum Side : uint8_t { SIDE_outlaw = 0, SIDE_law, SIDE_folk };
+enum Side : uint8_t { SIDE_outlaw = 0, SIDE_law, SIDE_folk, SIDE_beast };
 
 struct Combatant {
   Fighter f;
@@ -51,8 +51,24 @@ struct Event {
   std::string text;         // empty for Hurt, Hit and Blocked
 };
 
+// Does nothing solid stand between two places?
+bool clearLine(const World& w, const Vec2& a, const Vec2& b);
+
+// Creatures that are not villagers (src/wild). They share the player's fights: the blade that swings at people
+// can hit them, and they strike back at the same Fighter.
+class Beasts {
+ public:
+  virtual ~Beasts() = default;
+  virtual void step(Sim& sim, const Crowd& crowd, Fighter& player, float dt, std::vector<Event>& out) = 0;
+  // The player's swing between two moments: true when it struck a creature closer than `within`.
+  virtual bool struck(Sim& sim, Fighter& player, float t0, float t1, float within, std::vector<Event>& out) = 0;
+  virtual int threats() const = 0;  // how many are after the player
+  virtual void calm() = 0;          // the player is beaten: they lose interest
+};
+
 class Skirmish {
  public:
+  void setBeasts(Beasts* b) { beasts_ = b; }
   void reset(Sim& sim);
   void update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt);
   void endAll(Sim& sim, Crowd& crowd);    // everybody goes home (before time is skipped)
@@ -66,7 +82,7 @@ class Skirmish {
   const std::vector<Combatant>& fighters() const { return them_; }
   const std::vector<Fallen>& fallen() const { return fallen_; }
   const Combatant* find(int agent) const;
-  int threats() const;      // people fighting the player right now
+  int threats() const;      // people and animals fighting the player right now
   float playerSpeed() const;  // share of the walking speed left while fighting
   // Nearest outlaw lying in wait outside the towns, or -1.
   int lurkingOutlaw(const Sim& sim, const Crowd& crowd, float maxDist, Vec2* at = nullptr) const;
@@ -93,6 +109,7 @@ class Skirmish {
   bool lurking(const Sim& sim, const Agent& a, const Vec2& at, bool indoors) const;
   void say(Event::Kind k, const std::string& t = "") { events_.push_back({k, t}); }
 
+  Beasts* beasts_ = nullptr;
   Fighter me_;
   Vec2 lastPos_;
   bool hasLast_ = false;

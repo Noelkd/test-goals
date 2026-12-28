@@ -22,6 +22,15 @@ int goodsOf(const Sim& sim, const char* id) {
   return r >= 0 && r < (int)sim.player.goods.size() ? sim.player.goods[(size_t)r] : 0;
 }
 
+uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
+  const int tool = sim.jobs.occ(a.occ).tool;
+  const std::string id = tool >= 0 ? sim.econ.def(tool).id : std::string();
+  if (side == SIDE_law || id == "weapons") return WP_sword;
+  if (side == SIDE_outlaw) return id == "horses" ? WP_sword : (id == "bows" ? WP_knife : WP_cudgel);
+  return id == "knives" ? WP_knife : WP_fists;
+}
+}  // namespace
+
 bool clearLine(const World& w, const Vec2& a, const Vec2& b) {
   const float d = dist(a, b);
   const int n = (int)(d / 0.25f);
@@ -31,15 +40,6 @@ bool clearLine(const World& w, const Vec2& a, const Vec2& b) {
   }
   return true;
 }
-
-uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
-  const int tool = sim.jobs.occ(a.occ).tool;
-  const std::string id = tool >= 0 ? sim.econ.def(tool).id : std::string();
-  if (side == SIDE_law || id == "weapons") return WP_sword;
-  if (side == SIDE_outlaw) return id == "horses" ? WP_sword : (id == "bows" ? WP_knife : WP_cudgel);
-  return id == "knives" ? WP_knife : WP_fists;
-}
-}  // namespace
 
 // ============================================================ who is who
 
@@ -89,7 +89,7 @@ const Fighter* Skirmish::fighterOf(int who) const {
 Fighter* Skirmish::fighterOf(int who) { return const_cast<Fighter*>(static_cast<const Skirmish*>(this)->fighterOf(who)); }
 
 int Skirmish::threats() const {
-  int n = 0;
+  int n = beasts_ ? beasts_->threats() : 0;
   for (auto& c : them_)
     if (c.target == kPlayer && !c.fleeing && c.f.phase != PH_down) ++n;
   return n;
@@ -431,6 +431,7 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
     const Vec2 p = c ? c->f.pos : b.pos;
     if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p)) bd = dist(p, me_.pos), hit = b.agent;
   }
+  if (beasts_ && beasts_->struck(sim, me_, t0, t1, bd, events_)) return;
   if (hit == kNobody) return;
   const Combatant* before = find(hit);
   const bool wasEnemy = before && before->target == kPlayer && !before->fleeing;
@@ -468,6 +469,7 @@ void Skirmish::npcSwing(Sim& sim, Combatant& c, float t0, float t1) {
 void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
   Player& pl = sim.player;
   endAll(sim, crowd);
+  if (beasts_) beasts_->calm();
   const Settlement& s = sim.world.settlements[(size_t)pl.settlement];
   const Building* wake = nullptr;
   if (by == SIDE_law) {
@@ -477,6 +479,12 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
     sim.world.settlements[(size_t)pl.settlement].treasury += fine;
     wake = sim.world.findGuildHall(pl.settlement, sim.jobs.index("police"));
     say(Event::Bad, util::fmt("The watch overpowers you. You wake outside the watch house, %d coins poorer, your fine paid.", (int)fine));
+  } else if (by == SIDE_beast) {  // animals do not care for coins, but the healer does
+    const double fee = std::min(std::floor(pl.coin), 10.0);
+    pl.coin -= fee;
+    sim.world.settlements[(size_t)pl.settlement].treasury += fee;
+    wake = sim.world.findPublic(pl.settlement, "healer");
+    say(Event::Bad, util::fmt("You are mauled and left for dead. A woodcutter has carried you to the healer in %s, who asks %d coins.", s.name.c_str(), (int)fee));
   } else {
     const double lost = std::floor(pl.coin * 0.5);
     pl.coin -= lost;
@@ -514,6 +522,10 @@ void Skirmish::step(Sim& sim, Crowd& crowd, float dt) {
     advance(them_[i].f, dt);
     if (swinging && !them_[i].f.struck) npcSwing(sim, them_[i], t0, t0 + dt);
     if (me_.phase == PH_down) return;
+  }
+  if (beasts_) {
+    beasts_->step(sim, crowd, me_, dt, events_);
+    if (me_.phase == PH_down) downedBy_ = SIDE_beast;
   }
 }
 

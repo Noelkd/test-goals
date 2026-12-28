@@ -215,7 +215,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     if (err) *err = "shadow map setup failed";
     return false;
   }
-  if (!figures_.init(err) || !foliage_.init(err)) return false;
+  if (!figures_.init(err) || !foliage_.init(err) || !beasts.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -374,6 +374,7 @@ void WorldRenderer::unload() {
   shadows_.unload();
   figures_.unload();
   foliage_.unload();
+  beasts.unload();
   motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
@@ -1610,6 +1611,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       }
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
+      beasts.drawShadow(light, c);
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
@@ -1650,6 +1652,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   }
 
   figures_.draw(light, camInside);
+  beasts.draw(light);
   foliage_.draw(light);
 
   // ---- water, over the ground it covers

@@ -169,6 +169,18 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The tuning (reach, discount, rewards, days allowed) is a set of first guesses: constants in `dialogue.cpp`, `errandFrom`.
 * `src/game/talk.cpp`: panel, camera, mark over the villager, errand line and map mark. Demo shot `21_talk`.
 
+### 5c. Wild animals
+
+* `src/wild/wildlife.*` (headless, tested by the `wild_*` tests): the land is divided into dens of 160 m; the world seed
+  decides which family lives in each (`Wildlife::family`). Only dens within 300 m of the player are alive. A den makes up
+  its losses after three days. All tempers, speeds and spoils are in the `kKinds` table and are first guesses.
+* An animal has a `combat::Fighter`, so windup, reach, blocks and stagger are those of `combat/duel.*` with the weapons
+  `WP_fangs`, `WP_tusks` and `WP_claws`. `Skirmish` talks to it through the small interface `combat::Beasts`.
+* Hunters give up indoors, near towns, beyond 170 m from home, and when outrun. They only go for the player, not for
+  villagers; prey runs from both.
+* `src/game/beast.*` sculpts one mesh per species and sex and poses 17 bones; `src/game/wild_view.cpp` connects them to the
+  App. `test_goals --wild bear` starts near one.
+
 ## 6. Renderer facts worth knowing
 
 * `lighting.*`: `SceneLight::forHour` gives sun or moon direction and colours; `LitShader` puts the shared GLSL (light, two shadow
