@@ -61,20 +61,48 @@ const char* kSpriteFS =
 const char* kTerrainFS =
     "uniform sampler2D detail0;\n"  // r grass, g rock, b earth and pebbles, a leaf litter
     "uniform sampler2D splat0;\n"
+    "#ifdef MOUTHS\n"
+    "uniform int uMouths;\n"
+    "uniform vec4 uMouthAt[4], uMouthDir[4];\n"
+    "#endif\n"
     "void main(){\n"
     "  vec3 n = normalize(vNormal);\n"
     "  vec2 w = vRel.xz + mod(uCam.xz, 64.0);\n"
+    "#ifdef MOUTHS\n"
+    "  for (int i = 0; i < uMouths; ++i) {\n"  // the same vault as Cave::hollow
+    "    vec3 d = vRel - uMouthAt[i].xyz;\n"
+    "    vec4 m = uMouthDir[i];\n"
+    "    float along = dot(d.xz, m.xy), side = abs(d.z * m.x - d.x * m.y) / m.z, up = d.y / m.w;\n"
+    "    if (along > -5.0 && along < 14.0 && up > 0.0 && side * side * side + up * up * up < 1.0) discard;\n"
+    "  }\n"
+    "#endif\n"
     "  vec4 near = texture(detail0, w * 0.25), mid = texture(detail0, w.yx * 0.0625 + 0.37), wide = texture(detail0, w * 0.015625);\n"
     "  vec4 k = texture(splat0, vUv);\n"
+    "  float stone = smoothstep(0.25, 0.75, k.g), steep = smoothstep(0.86 + 0.10 * stone, 0.70 + 0.16 * stone, n.y), crag = 0.0;\n"
+    "  if (steep > 0.0) {\n"  // rock faces: the pattern runs down them instead of being stretched, with ledges and cracks
+    "    vec2 face = vec2(abs(n.x) > abs(n.z) ? w.y : w.x, vRel.y + mod(uCam.y, 64.0)), f1 = face * vec2(0.03125, 0.09375), f2 = face * vec2(0.015625, 0.046875), e = vec2(0.006, 0.0);\n"
+    "    vec4 rough = texture(detail0, f1), broad = texture(detail0, f2);\n"
+    "    vec2 bump = (vec2(texture(detail0, f1 + e).g, texture(detail0, f1 + e.yx).g) - rough.g) * smoothstep(500.0, 60.0, length(vRel));\n"
+    "    bump += vec2(texture(detail0, f2 + e).g, texture(detail0, f2 + e.yx).g) - broad.g;\n"
+    "    near = mix(near, texture(detail0, face * 0.25), steep), mid = mix(mid, rough, steep);\n"
+    "    vec3 side = normalize(vec3(-n.z, 0.0001, n.x));\n"
+    "    n = normalize(mix(n, faceNormal(), steep * 0.7) - (side * bump.x + vec3(0.0, bump.y, 0.0)) * steep * 1.9);\n"
+    "    crag = 0.70 + 0.65 * broad.g;\n"
+    "  }\n"
     "  float river = 1.0 - clamp(dot(k, vec4(1.0)) * 1.5, 0.0, 1.0);\n"
-    "  k.g += smoothstep(0.90, 0.72, n.y) * 1.5;\n"  // steep ground is bare rock
+    "  k.g += max(steep, smoothstep(0.90, 0.72, vNormal.y)) * 1.5;\n"  // steep ground is bare rock
     "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(2.0));\n"  // the rougher material shows through first
     "  k /= max(dot(k, vec4(1.0)), 0.0001);\n"
     "  float fine = mix(dot(k, near), 0.5, smoothstep(25.0, 140.0, length(vRel)));\n"
     "  float d = 0.16 + 0.98 * fine + 0.34 * dot(k, mid) + 0.32 * wide.r;\n"
     "  vec3 base = texture(texture0, vUv).rgb * vec3(0.98, 0.87, 0.80);\n"
     "  base = mix(base, base * vec3(1.16, 1.02, 0.74), k.r * smoothstep(0.42, 0.72, wide.g) * 0.8);\n"  // drier grass in patches
-    "  base = mix(base, vec3(0.47, 0.45, 0.42), k.g * 0.6);\n"
+    "  base = mix(base, vec3(0.45, 0.435, 0.42), k.g * (0.6 + 0.3 * stone));\n"
+    "  if (steep > 0.0) base = mix(base, vec3(0.40, 0.385, 0.37) * crag, steep * 0.8);\n"
+    "  float level = vRel.y + uCam.y + (wide.r + wide.g - 0.9) * 110.0;\n"  // snow lies high up, where it is not too steep
+    "  float snow = smoothstep(400.0, 440.0, level) * smoothstep(0.66, 0.78, normalize(vNormal).y);\n"
+    "  base = mix(base, vec3(0.70, 0.74, 0.82), snow);\n"
+    "  d = mix(d, 0.78 + 0.25 * wide.r + 0.12 * near.b, snow);\n"
     "  float depth = -(vRel.y + uCam.y);\n"  // the sea bed fades into the deep
     "  if (depth > 0.0) base = mix(vec3(0.52, 0.47, 0.36), vec3(0.10, 0.17, 0.18), clamp(depth * 0.22, 0.0, 1.0));\n"
     "  vec3 col = base * d * lightOn(n, vRel);\n"
@@ -215,14 +243,16 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
   buildDetailTexture();
   const std::string none;
   skyShader_ = LoadShaderFromMemory(kSkyVS, kSkyFS);
-  if (!terrainShader_.load(kStaticVS, kTerrainFS) || !waterShader_.load(kStaticVS, kWaterFS) || !wallShader_.load(kStaticVS, kWallFS) ||
+  if (!terrainShader_.load(kStaticVS, kTerrainFS) || !mouthShader_.load(kStaticVS, std::string("#define MOUTHS\n") + kTerrainFS) || !waterShader_.load(kStaticVS, kWaterFS) || !wallShader_.load(kStaticVS, kWallFS) ||
       !spriteShader_.load(kStaticVS, kSpriteFS) || !depthShader_.load(kStaticVS, none) || !skyShader_.id) {
     if (err) *err = "shader compilation failed";
     return false;
   }
   const int detailSlot = 13 + 1, splatSlot = 15;  // above the shadow maps
-  SetShaderValue(terrainShader_.sh, terrainShader_.loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
-  SetShaderValue(terrainShader_.sh, terrainShader_.loc("splat0"), &splatSlot, SHADER_UNIFORM_INT);
+  for (const LitShader* t : {&terrainShader_, &mouthShader_}) {
+    SetShaderValue(t->sh, t->loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
+    SetShaderValue(t->sh, t->loc("splat0"), &splatSlot, SHADER_UNIFORM_INT);
+  }
   SetShaderValue(waterShader_.sh, waterShader_.loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
   wTopSky_ = waterShader_.loc("uTopSky");
   if (!shadows_.init()) {
@@ -230,7 +260,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     return false;
   }
   SetShaderValue(wallShader_.sh, wallShader_.loc("uLit"), &kLitSlot, SHADER_UNIFORM_INT);
-  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err) || !beasts.init(err) || !birds.init(err)) return false;
+  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err) || !beasts.init(err) || !birds.init(err) || !caves_.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -276,7 +306,18 @@ void WorldRenderer::buildDetailTexture() {
       const size_t i = (size_t)y * N + x;
       const float big = tileNoise(x / 64.f, y / 64.f, 8, 11), mid = tileNoise(x / 16.f, y / 16.f, 32, 12), small = tileNoise(x / 4.f, y / 4.f, 128, 13);
       const float warp = 26.f * tileNoise(x / 64.f, y / 64.f, 8, 14);
-      const float layers = 0.5f + 0.5f * std::sin((y + warp * 2.f) * (2 * PI * 12 / N) + 2.f * mid), crack = std::fabs(tileNoise(x / 42.67f, y / 42.67f, 12, 15) - 0.5f) < 0.022f ? 0.3f : 0.f;
+      const float layers = 0.5f + 0.5f * std::sin((y + warp * 2.f) * (2 * PI * 12 / N) + 2.f * mid);
+      // cracks run between the blocks that the rock breaks into, and fade out here and there
+      const float cx = (float)x / 36.571f + 0.55f * (mid - 0.5f), cy = (float)y / 36.571f + 0.55f * (tileNoise(x / 16.f, y / 16.f, 32, 16) - 0.5f);
+      float d1 = 9, d2 = 9;
+      for (int gy = (int)std::floor(cy) - 1; gy <= (int)std::floor(cy) + 1; ++gy)
+        for (int gx = (int)std::floor(cx) - 1; gx <= (int)std::floor(cx) + 1; ++gx) {
+          const int hx = (gx + 14) % 14, hy = (gy + 14) % 14;
+          const float q = std::hypot((float)gx + hashFloat(hx, hy, 51) - cx, (float)gy + hashFloat(hx, hy, 52) - cy);
+          if (q < d1) d2 = d1, d1 = q;
+          else d2 = std::min(d2, q);
+        }
+      const float crack = 0.26f * clampf(1.f - (d2 - d1) / 0.07f, 0.f, 1.f) * clampf((big - 0.35f) * 4.f, 0.f, 1.f);
       auto b = [](float v) { return (unsigned char)(clampf(v, 0.f, 1.f) * 255.f); };
       px[i] = {b(grass[i] * 0.80f + 0.18f * big + 0.10f * small), b(0.22f + 0.22f * layers + 0.28f * mid + 0.22f * small + 0.10f * big - crack), b(earth[i] * 0.72f + 0.16f * mid + 0.18f * small), b(litter[i] * 0.78f + 0.20f * mid)};
     }
@@ -383,6 +424,8 @@ void WorldRenderer::unload() {
   if (splatTex_.id) UnloadTexture(splatTex_);
   splatTex_ = {};
   terrainShader_.unload();
+  mouthShader_.unload();
+  caves_.unload();
   waterShader_.unload();
   if (skyShader_.id) UnloadShader(skyShader_);
   skyShader_ = {};
@@ -436,6 +479,7 @@ void WorldRenderer::setWorld(const World& w) {
   world_ = &w;
   buildMapTexture();
   buildTerrain();
+  caves_.setWorld(w);
   spriteCapWarned_ = false;
   motion_.clear();
   idxSmoke_[0] = atlas_->find("smoke1");
@@ -528,7 +572,7 @@ bool WorldRenderer::buildTerrain() {
   const World& w = *world_;
   const int S = w.S;
   const float cell = w.cell;
-  const int cc = 136;
+  const int cc = 68;
   auto corner = [&](int gx, int gy) { return 0.25f * (w.hClamp(gx - 1, gy - 1) + w.hClamp(gx, gy - 1) + w.hClamp(gx - 1, gy) + w.hClamp(gx, gy)); };
   const int nSide = (S + cc - 1) / cc;
   for (int cy = 0; cy < nSide; ++cy)
@@ -574,6 +618,7 @@ bool WorldRenderer::buildTerrain() {
       UploadMesh(&m, false);
       Chunk ch;
       ch.mesh = m;
+      for (int k = 0; k < m.vertexCount; ++k) ch.top = std::max(ch.top, m.vertices[k * 3 + 1]);
       ch.cx = (x0 + x1) * 0.5f * cell;
       ch.cz = (y0 + y1) * 0.5f * cell;
       ch.radius = 0.5f * std::sqrt(std::pow((x1 - x0) * cell, 2.f) + std::pow((y1 - y0) * cell, 2.f));
@@ -1443,7 +1488,7 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
         float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
         float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
         float x = cc.x + jx, z = cc.y + jz;
-        if (w.biomeAt(x, z) != bio) continue;
+        if (w.biomeAt(x, z) != bio || w.atCaveMouth(x, z, 9.f)) continue;
         const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
         Plant kind = PL_oak;
         if (stony) {
@@ -1486,7 +1531,7 @@ void WorldRenderer::plantTufts(Patch& out, int px, int py) const {
         if (w.farmCrop[(size_t)cy * w.S + cx] == 0) t.kind = PL_corn, t.height = 0.95f + 0.25f * q, t.tint = 0.88f + 0.2f * patch;
         else if (r > 0.6f) continue;
       } else continue;
-      if (w.buildingAt(x, z, 0.6f) >= 0) continue;
+      if (w.buildingAt(x, z, 0.6f) >= 0 || w.atCaveMouth(x, z, 0.f)) continue;
       t.y = w.surfaceAt(x, z);
       if (t.y < 0.25f) continue;
       out.add(t);
@@ -1628,7 +1673,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
   const float aspect = (float)GetScreenWidth() / (float)std::max(1, GetScreenHeight());
   light.cam = cam.position;
-  light.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, 0.4f, 4000.f));  // raymath order: view, then projection
+  light.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, 0.4f, kNearSceneFar));  // raymath order: view, then projection
   light.fog = toVec(skyHor);
   light.fogNear = tune.fogNear, light.fogFar = tune.terrainFar;
   light.time = timeSec;
@@ -1636,6 +1681,10 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   const int camBuilding = w.insideOf(cam.position.x, cam.position.z);
   const bool camInside = camBuilding >= 0;
   const int camFloor = camInside && cam.position.y > floorLevel(w.buildings[(size_t)camBuilding], 1) ? 1 : 0;
+  int camCave = -1;
+  w.standingAt(cam.position.x, cam.position.z, cam.position.y, 0, &camCave);
+  inCave_ = camCave >= 0;
+  if (inCave_) light.inside = CaveRenderer::dark();
   shadows_.aim(light);
 
   // ---- billboards
@@ -1893,7 +1942,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     p.pos = {playerPos.x, sim.player.y, playerPos.y};
     p.distance = 1.f;
     p.visible = drawPlayer;
-    p.indoors = camInside;
+    p.indoors = camInside || sim.player.cave >= 0;
     FigureMotion m;
     m.time = timeSec;
     animate(playerMotion_, p, m, sim.player.yaw, dt);
@@ -1931,6 +1980,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
+  caves_.update(cam.position);
+  caves_.light(lamps_, cam.position);
+  if (sim.player.cave >= 0) {
+    const float cy = std::cos(sim.player.yaw), sy = std::sin(sim.player.yaw);
+    lamps_.torch({playerPos.x + cy * 0.5f + sy * 0.45f, sim.player.y + 1.35f, playerPos.y + sy * 0.5f - cy * 0.45f});
+  }
   lamps_.finish(light, fwd);
 
   rlDrawRenderBatchActive();
@@ -1970,6 +2025,57 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   rlActiveTextureSlot(0);
   rlEnableDepthMask();
 
+  // The air between the camera and something up to `top` high, as in the shaders: how much of the haze is in the way.
+  auto haze = [&](float top) {
+    const float lo = std::max(cam.position.y - 50.f, 0.f) * 0.01f, hi = std::max(top - 50.f, 0.f) * 0.01f, up = hi - lo;
+    return std::max(0.13f, std::fabs(up) < 0.01f ? std::exp(-lo) : (std::exp(-lo) - std::exp(-hi)) / up);
+  };
+  auto land = [&](const SceneLight& l, float from, float to) {
+    const LitShader* used = nullptr;
+    for (auto& ch : chunks_) {
+      const float dx = ch.cx - camx, dz = ch.cz - camz, d = std::sqrt(dx * dx + dz * dz), least = std::max(0.f, d - ch.radius);
+      if (least > to || d + ch.radius < from || least * haze(ch.top) > tune.terrainFar || dx * fwd.x + dz * fwd.z < -ch.radius * 1.2f) continue;
+      const LitShader* sh = from <= 0.f && caves_.mouthWithin(ch.cx, ch.cz, ch.radius) ? &mouthShader_ : &terrainShader_;
+      if (sh != used) {
+        sh->use(l);
+        if (sh == &mouthShader_) caves_.setMouths(*sh, cam.position);
+        used = sh;
+      }
+      terrainMat_.shader = sh->sh;
+      DrawMesh(ch.mesh, terrainMat_, MatrixIdentity());
+      ++chunksDrawn;
+    }
+  };
+  auto sea = [&](const SceneLight& l) {
+    waterShader_.use(l);
+    const Vector3 top = toVec(skyTop);
+    rlSetUniform(wTopSky_, &top, SHADER_UNIFORM_VEC3, 1);
+    DrawMesh(waterMesh_, waterMat_, MatrixIdentity());
+  };
+  terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
+  // houses on low ground can be seen from the mountains long after the haze has hidden them from below
+  const float houses = std::clamp(tune.terrainFar / haze(20.f), tune.buildingRadius, tune.landFar);
+
+  // ---- the far land first, then forget its depth
+  if (!camInside && !inCave_) {
+    SceneLight far = light;
+    far.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, kFarSceneNear * 0.5f, tune.landFar + 3000.f));
+    land(far, kFarSceneNear, tune.landFar);
+    if (houses > kFarSceneNear) {
+      wallShader_.use(far);
+      for (auto& z : zones_) {
+        const float dx = z.cx - camx, dz = z.cz - camz, d = std::sqrt(dx * dx + dz * dz);
+        if (d > houses || d + z.radius < kFarSceneNear || dx * fwd.x + dz * fwd.z < 0.f) continue;
+        if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
+        if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
+      }
+    }
+    sea(far);
+    rlColorMask(false, false, false, false);
+    rlClearScreenBuffers();
+    rlColorMask(true, true, true, true);
+  }
+
   // ---- what is near and tall goes first, so that the ground and the rooms behind it cost nothing
   auto rooms = [&] {
     wallShader_.use(light, -1, true);
@@ -1979,7 +2085,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   wallShader_.use(light);
   for (auto& m : shut_) DrawMesh(m, wallMat_, MatrixIdentity());
   for (auto& z : zones_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = std::min(houses, kNearSceneFar) + z.radius;
     if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -z.radius) continue;
     if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
     if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
@@ -1992,14 +2098,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
   }
 
-  terrainShader_.use(light);
-  terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
-  for (auto& ch : chunks_) {
-    const float dx = ch.cx - camx, dz = ch.cz - camz, lim = tune.terrainFar + ch.radius;
-    if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -ch.radius * 1.2f) continue;
-    DrawMesh(ch.mesh, terrainMat_, MatrixIdentity());
-    ++chunksDrawn;
-  }
+  caves_.draw(light, cam.position);
+  land(light, 0.f, kNearSceneFar);
 
   figures_.draw(light);
   beasts.draw(light);
@@ -2008,12 +2108,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   foliage_.drawFields(light, fields, tune.fieldRadius);
 
   // ---- water, over the ground it covers
-  {
-    waterShader_.use(light);
-    const Vector3 top = toVec(skyTop);
-    rlSetUniform(wTopSky_, &top, SHADER_UNIFORM_VEC3, 1);
-    DrawMesh(waterMesh_, waterMat_, MatrixIdentity());
-  }
+  sea(light);
 
   lamps_.draw(light, right, Vector3CrossProduct(right, fwd));
 
@@ -2054,7 +2149,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       UpdateMeshBuffer(spriteMesh_, 3, col.data(), (int)col.size(), 0);
       spriteMesh_.vertexCount = n * 4;
       spriteMesh_.triangleCount = n * 2;
-      spriteShader_.use(light, -1, camInside);
+      spriteShader_.use(light, -1, camInside || inCave_);
       DrawMesh(spriteMesh_, spriteMat_, MatrixIdentity());
       rlDisableShader();
     }

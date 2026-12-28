@@ -8,6 +8,7 @@
 
 #include "game/beast.h"
 #include "game/bird.h"
+#include "game/cave_view.h"
 #include "game/figure.h"
 #include "game/foliage.h"
 #include "game/lamps.h"
@@ -30,7 +31,10 @@ struct RenderTuning {
   float bubbleRadius = 320.f;    // speech bubbles
   float terrainFar = 1750.f;
   float fogNear = 260.f;
+  float landFar = 14000.f;       // bare ground, houses and sea seen over or through the thin air above the haze
 };
+// Things near and far are drawn one after the other, each with the whole depth buffer to themselves.
+constexpr float kNearSceneFar = 2600.f, kFarSceneNear = 2500.f;
 
 class WorldRenderer {
  public:
@@ -42,7 +46,7 @@ class WorldRenderer {
   void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
   void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
 
-  Vector3 lightAt(const Vector3& p) const { return lamps_.lightAt(light_, p, world_ && world_->insideOf(p.x, p.z) >= 0); }  // after drawWorld
+  Vector3 lightAt(const Vector3& p) const { return lamps_.lightAt(light_, p, inCave_ || (world_ && world_->insideOf(p.x, p.z) >= 0)); }  // after drawWorld
   static void skyColors(float dayFactor, float hour, Color* top, Color* horizon);
 
   Texture2D mapTex() const { return mapTex_; }
@@ -72,7 +76,7 @@ class WorldRenderer {
  private:
   struct Chunk {
     Mesh mesh{};
-    float cx = 0, cz = 0, radius = 0;
+    float cx = 0, cz = 0, radius = 0, top = 0;
   };
   // How somebody on screen has been moving, to carry their pose from frame to frame.
   struct Motion {
@@ -110,6 +114,9 @@ class WorldRenderer {
   int mapSize_ = 0;
   Texture2D mapTex_{}, groundTex_{}, splatTex_{}, detailTex_{};
   Mesh waterMesh_{};
+  LitShader mouthShader_;           // the terrain, with the mouths of caves cut out
+  CaveRenderer caves_;
+  bool inCave_ = false;
   LitShader terrainShader_, waterShader_, wallShader_, spriteShader_, depthShader_;
   Shader skyShader_{};
   Material terrainMat_{}, waterMat_{};
