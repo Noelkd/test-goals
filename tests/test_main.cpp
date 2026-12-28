@@ -1736,6 +1736,14 @@ TEST(battles_and_prisoners) {
   CHECK(!nob.seats[1].courtHeld);
   CHECK(f.prisoner(lord) == nullptr || sim.agents[(size_t)lord].settlement == 2);
 
+  // a prisoner among strangers does not keep other towns from changing trades
+  for (auto& o : sim.agents) o.tradeSince = -1000, o.coin = 1.f;
+  sim.advance(3 * 1440);
+  std::set<int> changing;
+  for (auto& o : sim.agents)
+    if (o.tradeSince > 0) changing.insert(o.settlement);
+  CHECK_EQ(changing.size(), sim.world.settlements.size());
+
   // the player may pay
   if (f.prisoner(lord)) {
     const double price = f.prisoner(lord)->ransom;

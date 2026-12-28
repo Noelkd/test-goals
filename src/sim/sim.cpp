@@ -2221,11 +2221,11 @@ void Sim::tradeBetweenTowns() {
 void Sim::changeTrades() {
   const int day = minute_ / kMinutesPerDay;
   const float granary = std::max(5.f, world.params.initialFoodDays);
-  size_t first = 0;
+  std::vector<std::vector<int>> residents(world.settlements.size());  // people may move: do not count on their order
+  for (const Agent& a : agents) residents[a.settlement].push_back((int)a.id);
   for (auto& s : world.settlements) {
-    size_t last = first;
-    while (last < agents.size() && agents[last].settlement == s.id) ++last;
-    const size_t n = last - first;
+    const std::vector<int>& people = residents[(size_t)s.id];
+    const size_t n = people.size();
     if (n == 0) continue;
     // how full the granary is, looking ahead: people go back to the land when the stores start to
     // shrink, not only once they are low, and leave it when they grow
@@ -2257,7 +2257,7 @@ void Sim::changeTrades() {
     std::unordered_map<int, int> joined;  // no stampedes: a trade takes on a few new hands a day
     const int tries = (int)n / 50 + 1;
     for (int t = 0; t < tries; ++t) {
-      Agent& a = agents[first + (size_t)(hash64((uint64_t)day * 7919u + (uint64_t)s.id * 131u + (uint64_t)t) % n)];
+      Agent& a = agents[(size_t)people[(size_t)(hash64((uint64_t)day * 7919u + (uint64_t)s.id * 131u + (uint64_t)t) % n)]];
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < 12) continue;
@@ -2281,7 +2281,6 @@ void Sim::changeTrades() {
       }
       if (best >= 0 && changeTrade(a, best)) ++joined[best];
     }
-    first = last;
   }
 }
 
