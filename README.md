@@ -23,7 +23,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, forests, corn fields and rivers
 - Talk to any villager who is awake: ask about their work, how they are, the town and the latest rumours, trade with them, and do small favours for coin. What they say depends on their trade, needs, town and how well they know you (`assets/dialogue/villagers.xml`)
 - Lamplighters who walk their rounds, lighting the street lanterns at dusk and putting them out at dawn; a night watch with lanterns; rooms lit by the candles, hearths and forges in them; windows that go dark as people go to bed
-- Ambient sound and the sounds of fighting, all computed in code: sea, rivers, wind and woods, a cricket on warm nights, the murmur of the square, smiths and carpenters at work, temple bells, hearths, and steel, wood and flesh when blows land. Sounds come from where they are made. The volume is in the `Esc` menu
+- Ambient sound and the sounds of fighting, all computed in code: sea, rivers, wind and woods, a cricket on warm nights, birds from where they sit or fly, the murmur of the square, smiths and carpenters at work, temple bells, hearths, and steel, wood and flesh when blows land. Sounds come from where they are made. The volume is in the `Esc` menu
 - WASD + mouse, first / third person toggle, day/night, map overlay
 - Multithreaded simulation and world generation
 

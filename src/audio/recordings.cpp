@@ -21,12 +21,15 @@ struct Stage {
   std::string dir;
   Crowd crowd;
   Skirmish fights;
+  wild::Birds birds;
   bool ok = true;
 
   // Plays `seconds` at normal speed from where the player stands; act(t, dt) moves them.
   template <class Act>
   void record(const char* name, float seconds, Act&& act) {
     crowd.reset(sim);
+    birds.reset(sim);
+    int calls = 0;
     Mixer mix;
     Soundscape scape;
     mix.setBank(bank);
@@ -39,19 +42,24 @@ struct Stage {
       if (t >= 0) act(t, dt);
       if ((clock += dt) >= 1.f) clock -= 1.f, sim.tick();
       crowd.update(sim, dt);
+      birds.update(sim, crowd, {}, dt);
       scape.update(mix, sim, crowd, fights, dt, 1);
+      const auto heard = birds.takeCalls();
+      calls += (int)heard.size();
+      scape.birds(mix, sim, heard);
       mix.render(frame.data(), (int)frame.size() / 2);
       if (t >= 0) out.insert(out.end(), frame.begin(), frame.end());
     }
     double e = 0;
     float peak = 0;
     for (float v : out) e += (double)v * v, peak = std::max(peak, std::fabs(v));
-    std::printf("  %-22s %4.0f s   level %5.1f dB   peak %.2f\n", name, seconds, 10.0 * std::log10(e / (double)out.size() + 1e-12), peak);
+    std::printf("  %-22s %4.0f s   level %5.1f dB   peak %.2f   %d birds, %d calls\n", name, seconds, 10.0 * std::log10(e / (double)out.size() + 1e-12), peak, (int)birds.birds().size(), calls);
     ok = writeWav(util::pathJoin(dir, std::string(name) + ".wav"), out, 2) && ok;
   }
 
   void stand(Vec2 at, Vec2 facing) {
     sim.player.pos = at;
+    sim.player.y = sim.world.groundAt(at.x, at.y);
     sim.player.yaw = std::atan2(facing.y - at.y, facing.x - at.x);
     sim.updatePlayerSettlement();
   }
@@ -67,7 +75,7 @@ bool writeRecordings(Sim& sim, const std::string& dir) {
   std::error_code ec;
   std::filesystem::create_directories(util::pathJoin(dir, "single"), ec);
   const double t0 = util::nowSeconds();
-  Stage s{sim, std::make_shared<const Bank>(makeBank()), dir, {}, {}, true};
+  Stage s{sim, std::make_shared<const Bank>(makeBank()), dir, {}, {}, {}, true};
   std::printf("Sounds made in %.2f s\n", util::nowSeconds() - t0);
   for (int id = 0; id < SND_COUNT; ++id)
     for (size_t k = 0; k < s.bank->clips[(size_t)id].size(); ++k)

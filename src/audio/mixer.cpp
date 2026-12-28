@@ -149,7 +149,7 @@ void Mixer::block(float* out, int frames) {
     }
     const Shot& s = v.shot;
     const Vec2 to = s.at - now_.ear;
-    const float d = std::sqrt(to.x * to.x + to.y * to.y);
+    const float d = std::sqrt(to.x * to.x + to.y * to.y + s.up * s.up);
     const float fade = std::max(0.f, 1.f - d / s.range);
     float gain = s.gain * s.near / std::max(s.near, d) * std::min(1.f, fade * 2.f) * (1.f - 0.55f * s.muffle), pan = 0, back = 0;
     if (d > 0.05f) {
