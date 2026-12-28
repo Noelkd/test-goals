@@ -113,7 +113,7 @@ void Sim::rebuildWatched(bool record) {
   std::vector<RuleFile> now;
   auto addFile = [&](const std::string& p) {
     int64_t t = util::fileMTime(p);
-    if (t >= 0) now.push_back({p, t});
+    if (t != util::kNoMTime) now.push_back({p, t});
   };
   addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
   addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));

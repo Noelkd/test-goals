@@ -18,7 +18,8 @@ std::string formatSi(double v);
 
 bool fileExists(const std::string& path);
 bool dirExists(const std::string& path);
-int64_t fileMTime(const std::string& path);  // -1 if missing
+constexpr int64_t kNoMTime = INT64_MIN;  // no such file. Real times can be negative: on Linux the epoch is in 2174
+int64_t fileMTime(const std::string& path);  // milliseconds, or kNoMTime
 bool readTextFile(const std::string& path, std::string& out);
 bool writeTextFile(const std::string& path, const std::string& data);
 std::vector<std::string> listDir(const std::string& dir, const std::string& ext);  // sorted names, optional extension filter
