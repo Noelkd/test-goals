@@ -245,10 +245,29 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   return true;
 }
 
+// A running world stores resource and job indices (agents, buildings, stalls, the player) and arrays
+// sized by them, so a reload may change values and rules but not which resources/jobs exist or their order.
+bool Sim::reloadFitsWorld(const RuleSet& rs, std::string& err) const {
+  if (world.settlements.empty()) return true;
+  bool same = rs.econ.count() == econ.count();
+  for (int i = 0; same && i < econ.count(); ++i) same = rs.econ.def(i).id == econ.def(i).id;
+  if (!same) {
+    err = "resources were added, removed, renamed or reordered in economy.xml - restart the game to apply this";
+    return false;
+  }
+  same = rs.jobs.count() == jobs.count();
+  for (int i = 0; same && i < jobs.count(); ++i) same = rs.jobs.at(i).id == jobs.at(i).id;
+  if (!same) {
+    err = "jobs were added, removed or renamed in assets/jobs - restart the game to apply this";
+    return false;
+  }
+  return true;
+}
+
 bool Sim::applyReload(std::string* err) {
   auto rs = std::make_unique<RuleSet>();
   std::string e;
-  if (!loadRuleSet(*rs, e, false)) {
+  if (!loadRuleSet(*rs, e, false) || !reloadFitsWorld(*rs, e)) {
     if (err) *err = e;
     return false;
   }
@@ -262,6 +281,8 @@ bool Sim::applyReload(std::string* err) {
     if (a.job < programs_.size() && programs_[a.job]) a.prog = programs_[a.job];
     if (a.job < jobs.count()) a.rank = std::min<uint8_t>(a.rank, (uint8_t)(jobs.at(a.job).guild.ranks.size() - 1));
   }
+  if (player.job >= 0 && player.job < jobs.count())
+    player.rank = std::min(player.rank, (int)jobs.at(player.job).guild.ranks.size() - 1);
   reloadCount_++;
   log.info(util::fmt("Hot-reloaded %d job programs, %d jobs, %d Maslow needs from %s", (int)programs_.size(), jobs.count(),
                      (int)maslow.flat.size(), assetsDir_.c_str()));
@@ -565,6 +586,10 @@ int Sim::nearestStreetNode(const Settlement& s, float x, float y) const {
     }
   }
   return best;
+}
+
+void Sim::updatePlayerSettlement() {
+  if (const Settlement* s = world.settlementNear(player.pos.x, player.pos.y, 0.f)) player.settlement = s->id;
 }
 
 int Sim::guildHallNearPlayer(float maxDist) const {
@@ -1527,6 +1552,7 @@ void Sim::streetChats(int32_t m) {
 void Sim::tick() {
   if (agents.empty() || world.settlements.empty()) return;
   if (reloadFlag_.load()) pollReload();
+  updatePlayerSettlement();
   double t0 = util::nowSeconds();
   const int32_t m = minute_;
   const int hour = (m / 60) % 24;
@@ -1738,6 +1764,7 @@ bool Sim::playerJoinGuild(int job, std::string* msg) {
   if (job < 0 || job >= jobs.count()) return say("No such guild"), false;
   if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
   if (player.joined[job]) return say("You are already a member"), false;
+  if (player.job >= 0) return say("Leave the " + jobs.at(player.job).guild.name + " at its hall first"), false;
   const JobDef& jd = jobs.at(job);
   if (player.coin + 1e-6 < jd.guild.joinFee) return say(util::fmt("The joining fee is %.0f coins", jd.guild.joinFee)), false;
   player.coin -= jd.guild.joinFee;
@@ -1748,6 +1775,24 @@ bool Sim::playerJoinGuild(int job, std::string* msg) {
   player.skill = std::max(player.skill, 8.f);
   logEvent(0, "You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name);
   return say("You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name), true;
+}
+
+bool Sim::playerLeaveGuild(int job, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No such guild"), false;
+  if (player.job != job) return say("You are not a member of this guild"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  player.joined[(size_t)job] = false;
+  player.job = -1;
+  player.rank = 0;
+  player.standing = 0;
+  player.activeJob = -1;  // postings are only given to members
+  player.activePosting.clear();
+  const std::string text = "You left the " + jobs.at(job).guild.name;
+  logEvent(0, text);
+  return say(text), true;
 }
 
 bool Sim::playerPromote(int job, std::string* msg) {

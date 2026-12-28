@@ -143,7 +143,8 @@ static bool pointInBuilding(const Building& b, float px, float py, float pad) {
   float dx = px - b.x, dy = py - b.y;
   float c = std::cos(-b.rot), s = std::sin(-b.rot);
   float lx = dx * c - dy * s, ly = dx * s + dy * c;
-  return std::fabs(lx) <= b.w * 0.5f + pad && std::fabs(ly) <= b.d * 0.5f + pad;
+  // local x runs along the facing direction (depth), local y along the frontage (width)
+  return std::fabs(lx) <= b.d * 0.5f + pad && std::fabs(ly) <= b.w * 0.5f + pad;
 }
 
 int World::buildingAt(float wx, float wy, float pad) const {
@@ -188,9 +189,16 @@ const Building* World::findGuildHall(int settlement, int job) const {
 }
 
 Settlement* World::settlementNear(float wx, float wy, float margin) const {
-  for (auto& s : settlements)
-    if (dist({wx, wy}, s.center) <= s.radius * 1.35f + margin) return const_cast<Settlement*>(&s);
-  return nullptr;
+  const Settlement* best = nullptr;
+  float bd = 1e30f;
+  for (auto& s : settlements) {
+    float d = dist({wx, wy}, s.center);
+    if (d <= s.radius * 1.35f + margin && d < bd) {
+      bd = d;
+      best = &s;
+    }
+  }
+  return const_cast<Settlement*>(best);
 }
 
 float World::distToSettlement(int s, float wx, float wy) const { return dist({wx, wy}, settlements[(size_t)s].center); }

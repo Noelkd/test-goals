@@ -190,7 +190,9 @@ class Sim {
   Player player;
   void startPlayer();
   int guildHallNearPlayer(float maxDist) const;  // job index of guild hall whose door is near the player, or -1
-  bool playerJoinGuild(int job, std::string* msg);
+  void updatePlayerSettlement();  // the town the player is in; open countryside keeps the last one
+  bool playerJoinGuild(int job, std::string* msg);   // one guild at a time
+  bool playerLeaveGuild(int job, std::string* msg);  // forfeits rank, standing and any open posting
   bool playerPromote(int job, std::string* msg);
   bool playerCommission(int job, const std::string& structureId, std::string* msg);
   bool playerWorkShift(int job, std::string* msg);
@@ -246,6 +248,7 @@ class Sim {
 
   bool loadRuleSet(RuleSet& rs, std::string& err, bool verbose);
   bool applyReload(std::string* err);
+  bool reloadFitsWorld(const RuleSet& rs, std::string& err) const;
   void buildVariantLookup();
   void spawnAgents();
   void resetDayAccumulators();

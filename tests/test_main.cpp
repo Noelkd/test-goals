@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -970,6 +971,225 @@ TEST(hot_reload) {
   CHECK(sim.pollReload());
   CHECK_EQ(sim.reloadCount(), 2);
   sim.advance(5);
+}
+
+// A reload that changes which resources or jobs exist must not touch a running world: agents,
+// buildings and stalls hold indices into both lists. Runs on a private copy of the assets.
+TEST(hot_reload_shape_change) {
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("test_goals_reload_" + std::to_string((long long)(util::nowSeconds() * 1e6)));
+  struct Cleanup {
+    fs::path dir;
+    ~Cleanup() {
+      std::error_code ec;
+      fs::remove_all(dir, ec);
+    }
+  } cleanup{dir};
+  fs::copy(gAssets, dir, fs::copy_options::recursive);
+  const std::string econPath = (dir / "economy/economy.xml").string();
+  const fs::path jobPath = dir / "jobs/11_adventurer.xml";
+
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(dir.string(), err));
+  sim.stopWatcher();  // reloads are requested by hand below
+  CHECK(sim.createWorld(testParams(99), &err));
+  sim.advance(30);
+  const int R = sim.econ.count(), J = sim.jobs.count();
+  auto rejected = [&](const char* why) {
+    sim.requestReload();
+    CHECK(!sim.pollReload());
+    CHECK_EQ(sim.econ.count(), R);
+    CHECK_EQ(sim.jobs.count(), J);
+    bool logged = false;
+    for (auto& e : sim.log.snapshot())
+      if (e.level == 2 && e.msg.find(why) != std::string::npos) logged = true;
+    CHECK(logged);
+  };
+
+  std::string orig;
+  CHECK(util::readTextFile(econPath, orig));
+  const size_t firstRes = orig.find("<resource id=\"grain\"");
+  const size_t secondRes = orig.find("<resource id=\"vegetables\"");
+  const size_t end = orig.find("</economy>");
+  CHECK(firstRes != std::string::npos && secondRes != std::string::npos && end != std::string::npos);
+  if (firstRes == std::string::npos || secondRes == std::string::npos || end == std::string::npos) return;
+
+  // added resource
+  std::string added = orig;
+  added.insert(end, "  <resource id=\"salt\" name=\"Salt\" category=\"goods\" price=\"3\" stock-per-capita=\"0.1\"/>\n");
+  CHECK(util::writeTextFile(econPath, added));
+  rejected("resources were added");
+  // same count, different order
+  const std::string grain = orig.substr(firstRes, secondRes - firstRes);
+  std::string reordered = orig;
+  reordered.erase(firstRes, grain.size());
+  reordered.insert(reordered.find("</economy>"), grain);
+  CHECK(util::writeTextFile(econPath, reordered));
+  rejected("resources were added");
+  CHECK_EQ(sim.econ.def(0).id, std::string("grain"));
+  CHECK(util::writeTextFile(econPath, orig));
+  // removed job
+  std::string job;
+  CHECK(util::readTextFile(jobPath.string(), job));
+  fs::remove(jobPath);
+  rejected("jobs were added");
+  CHECK(util::writeTextFile(jobPath.string(), job));
+  CHECK_EQ(sim.reloadCount(), 0);
+  sim.advance(30);  // the world still runs on the old rules
+
+  // plain value edits still reload
+  std::string priced = orig;
+  const std::string from = "price=\"2.0\"";
+  const size_t at = priced.find(from);
+  CHECK(at != std::string::npos);
+  if (at == std::string::npos) return;
+  priced.replace(at, from.size(), "price=\"2.5\"");
+  CHECK(util::writeTextFile(econPath, priced));
+  sim.requestReload();
+  CHECK(sim.pollReload());
+  CHECK_EQ(sim.reloadCount(), 1);
+  CHECK(std::fabs(sim.econ.def(0).price - 2.5f) < 1e-4f);
+  sim.advance(5);
+}
+
+// ------------------------------------------------------------------ collision
+TEST(building_footprint) {
+  // one free-standing 20 m wide, 6 m deep building, at several rotations
+  for (float rot : {0.f, 0.7f, 1.5707963f, 2.9f, -2.2f}) {
+    World w;
+    w.S = 32;
+    w.cell = 35.f;
+    Building b;
+    b.id = 0;
+    b.x = b.y = 560.f;
+    b.rot = rot;
+    b.w = 20.f;
+    b.d = 6.f;
+    b.solid = true;
+    w.buildings.push_back(b);
+    w.buildSpatialIndex();
+    const float fx = std::cos(rot), fy = std::sin(rot);  // out of the front door
+    auto at = [&](float front, float side) { return w.buildingAt(b.x + fx * front - fy * side, b.y + fy * front + fx * side); };
+    CHECK_EQ(at(0.f, 0.f), 0);
+    CHECK_EQ(at(2.5f, 0.f), 0);
+    CHECK_EQ(at(3.5f, 0.f), -1);   // in front of the door is free
+    CHECK_EQ(at(-3.5f, 0.f), -1);  // and so is the back
+    CHECK_EQ(at(0.f, 9.5f), 0);    // the ends of the frontage are solid
+    CHECK_EQ(at(0.f, -9.5f), 0);
+    CHECK_EQ(at(0.f, 10.5f), -1);
+  }
+  // in a generated world nobody's own building blocks its door
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  int blocked = 0, solid = 0;
+  for (auto& b : sim.world.buildings) {
+    if (!b.solid) continue;
+    ++solid;
+    if (sim.world.buildingAt(b.doorX, b.doorY) == b.id) ++blocked;
+  }
+  CHECK(solid > 0);
+  CHECK_EQ(blocked, 0);
+}
+
+// ------------------------------------------------------------------ other towns
+TEST(player_other_towns) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  std::string msg;
+  int towns = 0, stalls = 0;
+  for (auto& s : sim.world.settlements) {
+    if (s.id == sim.world.portIndex) continue;
+    // every guild hall is recognised at its door
+    for (size_t j = 0; j < s.guildHall.size(); ++j) {
+      if (s.guildHall[j] < 0) continue;
+      const Building& hall = sim.world.buildings[(size_t)s.guildHall[j]];
+      sim.player.pos = {hall.doorX, hall.doorY};
+      sim.updatePlayerSettlement();
+      CHECK_EQ(sim.player.settlement, s.id);
+      CHECK(sim.guildHallNearPlayer(14.f) >= 0);
+    }
+    // and its stalls sell
+    for (int bi : s.marketStalls) {
+      if (bi < 0) continue;
+      const Building& b = sim.world.buildings[(size_t)bi];
+      if (b.stallRes < 0 || s.marketStock[(size_t)b.stallRes] < 1.f) continue;
+      sim.player.pos = {b.doorX, b.doorY};
+      sim.player.coin = 100;
+      sim.tick();  // the tick follows the player as well
+      CHECK_EQ(sim.player.settlement, s.id);
+      CHECK(sim.playerBuy(bi, &msg));
+      ++stalls;
+      break;
+    }
+    ++towns;
+  }
+  CHECK(towns > 0);
+  CHECK_EQ(stalls, towns);
+  // open country keeps the last town
+  const int last = sim.player.settlement;
+  Vec2 wild;
+  bool found = false;
+  for (float x = 100.f; x < sim.world.worldSizeMeters() && !found; x += 200.f)
+    if (!sim.world.settlementNear(x, x, 0.f)) {
+      wild = {x, x};
+      found = true;
+    }
+  CHECK(found);
+  sim.player.pos = wild;
+  sim.updatePlayerSettlement();
+  CHECK_EQ(sim.player.settlement, last);
+}
+
+// ------------------------------------------------------------------ one guild at a time
+TEST(guild_switching) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int smith = sim.jobs.index("blacksmith"), farm = sim.jobs.index("farm");
+  CHECK(smith >= 0 && farm >= 0);
+  if (smith < 0 || farm < 0) return;
+  const Building* smithHall = sim.world.findGuildHall(sim.player.settlement, smith);
+  const Building* farmHall = sim.world.findGuildHall(sim.player.settlement, farm);
+  CHECK(smithHall && farmHall);
+  if (!smithHall || !farmHall) return;
+  auto goTo = [&](const Building* b) { sim.player.pos = {b->doorX, b->doorY}; };
+  std::string msg;
+  sim.player.coin = 1000;
+  goTo(smithHall);
+  CHECK(!sim.playerLeaveGuild(smith, &msg));  // not a member yet
+  CHECK(sim.playerJoinGuild(smith, &msg));
+  sim.player.rank = 1;
+  sim.player.standing = 40;
+  CHECK(sim.playerAcceptJob(smith, "iron_for_forge", &msg));
+
+  // a second guild refuses, costs nothing and leaves the first membership intact
+  goTo(farmHall);
+  const double coin0 = sim.player.coin;
+  CHECK(!sim.playerJoinGuild(farm, &msg));
+  CHECK(msg.find("Leave") != std::string::npos);
+  CHECK(std::fabs(sim.player.coin - coin0) < 1e-6);
+  CHECK_EQ(sim.player.job, smith);
+  CHECK_EQ(sim.player.rank, 1);
+  CHECK(std::fabs(sim.player.standing - 40.f) < 1e-4f);
+  CHECK(!sim.player.joined[(size_t)farm]);
+  CHECK(!sim.playerLeaveGuild(smith, &msg));  // only at the guild's own hall
+
+  // leaving forfeits rank, standing and the open posting, and allows joining elsewhere
+  goTo(smithHall);
+  CHECK(sim.playerLeaveGuild(smith, &msg));
+  CHECK_EQ(sim.player.job, -1);
+  CHECK_EQ(sim.player.rank, 0);
+  CHECK(sim.player.standing == 0.f);
+  CHECK(!sim.player.joined[(size_t)smith]);
+  CHECK(sim.player.activeJob == -1 && sim.player.activePosting.empty());
+  goTo(farmHall);
+  CHECK(sim.playerJoinGuild(farm, &msg));
+  CHECK_EQ(sim.player.job, farm);
+  goTo(farmHall);
+  CHECK(sim.playerLeaveGuild(farm, &msg));
+  goTo(smithHall);
+  CHECK(sim.playerJoinGuild(smith, &msg));  // and coming back works
+  CHECK_EQ(sim.player.rank, 0);
 }
 
 // ------------------------------------------------------------------ player guild progression

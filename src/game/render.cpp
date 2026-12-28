@@ -327,10 +327,11 @@ void WorldRenderer::unload() {
   spriteMesh_ = {};
   if (roofTex_.id) UnloadTexture(roofTex_);
   roofTex_ = {};
+  // Textures and shaders are unloaded above/below. UnloadMaterial would also free the shader's location
+  // table, which these materials share, so release only the maps they own.
   auto dropMat = [](Material& m) {
-    if (m.maps) for (int i = 0; i < 12; ++i) m.maps[i].texture.id = 0;
-    m.shader.id = 0;
-    UnloadMaterial(m);
+    MemFree(m.maps);
+    m = {};
   };
   if (spriteMat_.maps) dropMat(spriteMat_);
   if (wallMat_.maps) dropMat(wallMat_);

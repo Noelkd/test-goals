@@ -268,7 +268,7 @@ void App::pollGeneration() {
           0);
     bool play = gen_->playAfter.load();
     gen_.reset();
-    if (play) enterGame();
+    if (play && !demo_) enterGame();  // the demo photographs the preview first, then enters by itself
   } else {
     std::string e = gen_->err;
     gen_.reset();
@@ -577,12 +577,7 @@ void App::enterGame() {
   stats_ = sim_.worldStats;
   updateCamera();
   lastBuildingCount_ = sim_.world.buildings.size();
-  if (demo_ && demoStep_ == 0) { demoStep_ = 1; demoReal_ = 0; }
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
-  if (sim_.world.buildings.size() != lastBuildingCount_) {
-    lastBuildingCount_ = sim_.world.buildings.size();
-    renderer_.rebuildBuildings();
-  }
 }
 
 void App::openEditorFromGame() {
@@ -627,6 +622,7 @@ const Building* App::nearestGuildHall(float maxDist) const {
 
 void App::setModal(Modal m) {
   modal_ = m;
+  leaveArmed_ = false;
   if (m == Modal::None) return;
   // recentre the cursor so the user does not have to hunt for it
   SetMousePosition(GetScreenWidth() / 2, GetScreenHeight() / 2);
@@ -755,6 +751,7 @@ void App::updatePlayer(float dt) {
   }
   if (groundH < 0.0f && playerY_ < 0.0f) playerY_ = 0.0f;  // float at the shoreline
   pl.y = playerY_;
+  sim_.updatePlayerSettlement();  // also while the sim is paused
   updateCamera();
 }
 
@@ -763,6 +760,12 @@ void App::updateGame(float dt) {
   // hot reload (agents / jobs / maslow XML edited on disk)
   if (sim_.reloadPending()) {
     if (sim_.pollReload()) toast(util::fmt("Hot-reloaded agent rules from XML (reload #%d)", sim_.reloadCount()), 1);
+    else toast("Hot reload rejected, previous rules kept - see the log", 2);
+  }
+  // a commissioned building needs its mesh
+  if (sim_.world.buildings.size() != lastBuildingCount_) {
+    lastBuildingCount_ = sim_.world.buildings.size();
+    renderer_.rebuildBuildings();
   }
   if (showIntro_) {
     introT_ += dt;
@@ -985,9 +988,7 @@ void App::drawHud() {
       } else {
         ui::label("Highest rank in the guild", r.x + 14, r.y + 62, 16, ui::th.good);
       }
-      int joinedCount = 0;
-      for (bool j : pl.joined) joinedCount += j ? 1 : 0;
-      ui::labelf(r.x + 14, r.y + 104, 15, ui::th.dim, "guilds joined: %d", joinedCount);
+      ui::label("one guild at a time: leave at its hall to join another", r.x + 14, r.y + 104, 15, ui::th.dim);
     } else {
       ui::label("No guild yet", r.x + 14, r.y + 8, 20, ui::th.accent);
       ui::wrapText("Find a Guild Hall (a large hall with a banner around the plaza) and press [E] at its door to join. "
@@ -1084,10 +1085,14 @@ void App::drawGuildPanel(ScreenSize screen) {
   y += 10;
 
   if (!pl.joined[guildJob_]) {
-    ui::wrapText("Joining opens the guild's commissions, shifts and structures. Standing buys promotion; structures unlock the higher ranks.",
-                 {x, y, cw, 44}, 16, ui::th.dim, 1.2f);
+    const bool elsewhere = pl.job >= 0 && pl.job < sim_.jobs.count();
+    std::string intro = elsewhere ? "You belong to the " + sim_.jobs.at(pl.job).guildName +
+                                        ". You can only be in one guild at a time: leave it at its own hall before joining this one."
+                                  : std::string("Joining opens the guild's commissions, shifts and structures. Standing buys promotion; "
+                                                "structures unlock the higher ranks.");
+    ui::wrapText(intro.c_str(), {x, y, cw, 44}, 16, ui::th.dim, 1.2f);
     y += 44;
-    if (ui::button({x, y, 300, 40}, util::fmt("Join the guild  (◈ %.0f)", jd.guild.joinFee).c_str(), pl.coin + 1e-6 >= jd.guild.joinFee, true)) {
+    if (ui::button({x, y, 300, 40}, util::fmt("Join the guild  (◈ %.0f)", jd.guild.joinFee).c_str(), !elsewhere && pl.coin + 1e-6 >= jd.guild.joinFee, true)) {
       guildMsgLevel_ = sim_.playerJoinGuild(guildJob_, &guildMsg_) ? 0 : 1;
     }
     y += 50;
@@ -1143,6 +1148,16 @@ void App::drawGuildPanel(ScreenSize screen) {
     Rectangle mr{x, p.y + p.height - 84, cw, 34};
     DrawRectangleRounded(mr, 0.3f, 6, {18, 22, 32, 220});
     ui::labelIn(guildMsg_.c_str(), {mr.x + 10, mr.y, mr.width - 20, mr.height}, 16, levelColor(guildMsgLevel_), 0);
+  }
+  if (member && ui::button({x, p.y + p.height - 44, 170, 32}, leaveArmed_ ? "Confirm leaving" : "Leave guild")) {
+    if (leaveArmed_) {
+      guildMsgLevel_ = sim_.playerLeaveGuild(guildJob_, &guildMsg_) ? 0 : 1;
+      leaveArmed_ = false;
+    } else {
+      guildMsg_ = "Leaving forfeits your rank, standing and open posting. Click again to confirm.";
+      guildMsgLevel_ = 1;
+      leaveArmed_ = true;
+    }
   }
   if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [E]")) closeModal();
   if (modal_ == Modal::None) return;
@@ -1429,13 +1444,15 @@ void App::demoStep(float dt) {
   if (scene_ == Scene::Editor) {
     static int edLogged = 0;
     if (edLogged < 4 && (int)(demoReal_ * 2) >= edLogged) { TRACE("[trace] editor wait: generating=%d stats=%d preview=%d\n", (int)generating(), (int)haveStats_, (int)previewValid_); ++edLogged; }
-    if (!generating() && haveStats_ && previewValid_ && demoStep_ == 0) {
+    if (!generating() && haveStats_ && previewValid_ && demoStep_ == 0 && pendingShot_.empty()) {
       demoStep_ = 1;
       demoReal_ = 0;
       pendingShot_ = util::pathJoin(demoDir_, "02_editor_preview.png");
       pendingShotT_ = 0.3f;
+    } else if (demoStep_ == 1 && pendingShot_.empty()) {
+      enterGame();  // the preview has been written
     }
-    return;
+    if (demoStep_ != 11) return;  // the last step runs from the editor scene
   }
   // in game
   demoReal_ += dt;

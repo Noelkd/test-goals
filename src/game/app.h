@@ -137,6 +137,7 @@ class App {
   int guildJob_ = -1;
   std::string guildMsg_;
   int guildMsgLevel_ = 0;
+  bool leaveArmed_ = false;  // "Leave guild" was clicked once and waits for the confirming click
   int boardJob_ = -1;
   std::string boardMsg_;
   int boardMsgLevel_ = 0;
