@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!--
+  The noble houses: one in every town, the crown in the city. Nobody drifts in or out of them (appointed), and they
+  are counted per town (per-town / per-city), not as a share of the population. How they rule: assets/nobility/houses.xml.
+-->
+<job id="nobility" name="Noble" colour="#7d3048" share="0" wage="0" appointed="true" closed="true" agent="nobility"
+     description="Rules the town: holds court, keeps the peace, feeds the poor in hard times, and taxes everybody for it.">
+  <guild id="noble_house" name="Noble House" join-fee="0" hall-sprite="manor">
+    <ranks>
+      <rank name="Retainer" standing="0" fee="0" skill="0"/>
+      <rank name="Noble" standing="100000" fee="0" skill="0"/>
+      <rank name="Ruler" standing="100000" fee="0" skill="0"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="manor" name="Manor" sprite="manor" width="19" depth="14" height="12" capacity="10" guild-hall="true" min-rank="0"/>
+  </structures>
+  <occupations>
+    <occupation id="lord" name="Lord" at="hall" per-town="1" per-city="1"/>
+    <occupation id="noble" name="Noble" at="hall" per-town="3" per-city="5"/>
+    <occupation id="house_steward" name="House Steward" at="hall" per-town="1" per-city="1" tool="quills"/>
+    <occupation id="house_knight" name="Household Knight" at="hall" per-town="2" per-city="4" tool="weapons"/>
+  </occupations>
+</job>

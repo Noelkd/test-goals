@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- GOAL agent of the noble houses. Where a lord does the day's duties is set by src/sim/nobility.cpp; going there is work. -->
+<agent id="nobility" job="nobility" label="Noble">
+  <percept-rules>
+    <include file="../common/percept_rules.xml"/>
+  </percept-rules>
+  <rules>
+    <include file="../common/rules.xml"/>
+  </rules>
+  <program>
+    <line>if G(socialize) and not G(work) and P(at(plaza)) then a(socialize)</line>
+    <line>if G(socialize) and not G(work) and not P(at(plaza)) then a(go(plaza))</line>
+    <include file="../common/program.xml"/>
+  </program>
+</agent>

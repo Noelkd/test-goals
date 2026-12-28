@@ -51,7 +51,7 @@ void App::drawTalkPanel(ScreenSize screen) {
   for (const Conversation::Said& s : talk_.log) log.push_back({s.player, s.text});
   std::vector<TalkChoice> choices;
   for (const TalkOption& o : talk_.options) choices.push_back({o.text, o.enabled, o.act == TalkAct::Deliver || o.act == TalkAct::Accept});
-  const int chosen = talkPanel(screen, a.name, who, log, choices);
+  const int chosen = talkPanel(screen, sim_.nobility.styled(sim_, a), who, log, choices);
   if (chosen >= 0) sim_.talkChoose(talk_, (size_t)chosen);
   if (!talk_.open) leaveTalk();
 }

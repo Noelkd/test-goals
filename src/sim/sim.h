@@ -20,6 +20,7 @@
 #include "sim/goal.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
+#include "sim/nobility.h"
 #include "world/world.h"
 #include "world/worldgen.h"
 
@@ -237,6 +238,7 @@ class Sim {
   // ---- player
   Player player;
   void startPlayer();
+  const Building* hallNearPlayer(float maxDist) const;  // the hall whose door you stand at, or face
   int guildHallNearPlayer(float maxDist) const;  // job index of guild hall whose door is near the player, or -1
   void updatePlayerSettlement();  // the town the player is in; open countryside keeps the last one
   bool playerJoinGuild(int job, std::string* msg);   // one guild at a time
@@ -278,10 +280,12 @@ class Sim {
   Dialogue dialogue;
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
+  Nobility nobility;
   std::vector<Agent> agents;
   util::Log log;
 
  private:
+  friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in
     std::vector<float> stock;          // settlements * R (only sid0 .. sid0 + sidN are used)
