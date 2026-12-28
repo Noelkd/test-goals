@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<job id="farm" name="Farmer" colour="#8fbf5a" share="0.680" wage="6" civic="true"
+     description="Grows grain and vegetables, fishes the coast and rivers, and raises livestock in the farm belt.">
+  <guild id="growers_union" name="Growers' Union" join-fee="4" commission-item="grain" commission-qty="3" commission-standing="6"
+         hall-sprite="guild_hall">
+    <ranks>
+      <rank name="Farmhand" standing="0" fee="0" skill="0"/>
+      <rank name="Farmer" standing="25" fee="8" skill="20" requires-structure="mill"/>
+      <rank name="Master Farmer" standing="60" fee="20" skill="45" requires-structure="granary"/>
+      <rank name="Land Steward" standing="110" fee="40" skill="70" requires-structure="grange"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="farmhouse" name="Farmhouse" sprite="farmhouse" width="11" depth="8" height="7" capacity="4" cost-coin="35" cost-wood="10" min-rank="0"/>
+    <structure id="mill" name="Mill" sprite="windmill" width="9" depth="9" height="16" capacity="2" cost-coin="85" cost-wood="22" min-rank="0"/>
+    <structure id="granary" name="Granary" sprite="granary" width="13" depth="9" height="10" capacity="2" cost-coin="150" cost-wood="26" cost-planks="8" min-rank="1"/>
+    <structure id="grange" name="Grange Hall" sprite="granary" width="15" depth="10" height="12" capacity="2" cost-coin="230" cost-wood="30" cost-planks="12" min-rank="2"/>
+    <structure id="guild_hall" name="Growers' Hall" sprite="guild_hall" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="18" guild-hall="true" min-rank="3"/>
+  </structures>
+  <production>
+    <recipe id="grow_grain" name="Grow Grain" structure="farmhouse" verb="sows and reaps" inputs="" outputs="grain:2.1" per-day="1"/>
+    <recipe id="tend_veg" name="Tend Vegetables" structure="farmhouse" verb="tends the vegetable rows" inputs="" outputs="vegetables:2.0" per-day="1"/>
+    <recipe id="fish" name="Fish" structure="farmhouse" verb="hauls in nets" inputs="" outputs="fish:2.0" per-day="1"/>
+    <recipe id="raise_livestock" name="Raise Livestock" structure="farmhouse" verb="tends the livestock" inputs="" outputs="meat:1.5" per-day="1"/>
+  </production>
+</job>

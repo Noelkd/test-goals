@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!-- GOAL agent for the Explorer job. Loaded hot: edit and save to reload into the running world. -->
+<agent id="explorer" job="explorer" label="Explorer">
+  <knowledge>
+    <fact>craft(maps)</fact>
+    <fact>travels(true)</fact>
+    <fact>workplace(lodge)</fact>
+  </knowledge>
+  <percept-rules>
+    <include file="../common/percept_rules.xml"/>
+  </percept-rules>
+  <rules>
+    <include file="../common/rules.xml"/>
+  </rules>
+  <program>
+    <line>if G(socialize) and not G(work) and P(at(tavern)) then a(socialize)</line>
+    <line>if G(socialize) and not G(work) and not P(at(tavern)) then a(go(tavern))</line>
+    <include file="../common/program.xml"/>
+  </program>
+</agent>

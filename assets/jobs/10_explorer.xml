@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="explorer" name="Explorer" colour="#3f9a8f" share="0.013" wage="6.5" civic="true"
+     description="Charts the island's roads and wilds and sells maps to travellers.">
+  <guild id="wayfarers_league" name="Wayfarers' League" join-fee="6" commission-item="maps" commission-qty="1" commission-standing="8"
+         hall-sprite="lodge">
+    <ranks>
+      <rank name="Scout" standing="0" fee="0" skill="0"/>
+      <rank name="Pathfinder" standing="25" fee="10" skill="25" requires-structure="map_room"/>
+      <rank name="Ranger" standing="60" fee="25" skill="48" requires-structure="outpost"/>
+      <rank name="Cartographer Royal" standing="110" fee="45" skill="72" requires-structure="grand_lodge"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="lodge" name="Wayfarers' Lodge" sprite="lodge" width="13" depth="10" height="8" capacity="4" cost-coin="90" cost-wood="12" guild-hall="true" min-rank="0"/>
+    <structure id="map_room" name="Map Room" sprite="map_room" width="10" depth="8" height="8" capacity="2" cost-coin="80" cost-wood="8" cost-planks="8" min-rank="0"/>
+    <structure id="outpost" name="Outpost" sprite="watchtower" width="9" depth="9" height="14" capacity="2" cost-coin="130" cost-wood="14" cost-iron="3" min-rank="1"/>
+    <structure id="grand_lodge" name="Grand Lodge" sprite="lodge" width="16" depth="11" height="10" capacity="4" cost-coin="230" cost-wood="24" cost-planks="12" cost-maps="4" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="chart_survey" name="Chart the Land" structure="lodge" verb="charts the land" inputs="" outputs="maps:0.5" per-day="1"/>
+  </production>
+</job>

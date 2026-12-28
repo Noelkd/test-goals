@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!-- GOAL agent for the Watchman job. Loaded hot: edit and save to reload into the running world. -->
+<agent id="police" job="police" label="Watchman">
+  <knowledge>
+    <fact>office(city_watch)</fact>
+    <fact>service(watch)</fact>
+    <fact>workplace(watch_house)</fact>
+  </knowledge>
+  <percept-rules>
+    <include file="../common/percept_rules.xml"/>
+  </percept-rules>
+  <rules>
+    <include file="../common/rules.xml"/>
+  </rules>
+  <program>
+    <line>if G(socialize) and not G(work) and P(at(plaza)) then a(socialize)</line>
+    <line>if G(socialize) and not G(work) and not P(at(plaza)) then a(go(plaza))</line>
+    <line>if G(train) and not G(work) and P(at(work)) then a(train)</line>
+    <line>if G(advance_guild) and P(at(work)) then a(request_advance)</line>
+    <include file="../common/program.xml"/>
+  </program>
+</agent>

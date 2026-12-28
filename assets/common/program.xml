@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<!--
+  Shared GOAL program (action selection). All lines whose condition holds fire each cycle;
+  the engine executes the selected external actions (second line of each pair is guarded so
+  that mutually exclusive destinations cannot fight). Role files put their own lines first
+  and then include this file.
+-->
+<program>
+  <!-- Sleep / rest / warmth -->
+  <line>if G(sleep) and at_home then a(sleep)</line>
+  <line>if G(sleep) and not at_home then a(go(home))</line>
+  <line>if G(rest) and not G(work) and not G(sleep) and not at_home then a(go(home))</line>
+  <line>if G(rest) and not G(work) and not G(sleep) and at_home then a(rest)</line>
+  <line>if G(warm_up) and not G(work) and not at_home then a(go(home))</line>
+  <line>if G(warm_up) and not G(work) and at_home then a(warm_up)</line>
+
+  <!-- Thirst -->
+  <line>if G(drink) and at_home then a(drink)</line>
+  <line>if G(drink) and not at_home and not G(work) then a(go(home))</line>
+
+  <!-- Food: eat at home, buying first when the larder is bare -->
+  <line>if G(buy_food) and P(at(market)) then a(buy(food))</line>
+  <line>if G(buy_food) and not G(work) and not P(at(market)) then a(go(market))</line>
+  <line>if G(eat) and not G(work) and at_home then a(eat)</line>
+  <line>if G(eat) and not G(work) and not at_home then a(go(home))</line>
+
+  <!-- Health -->
+  <line>if G(heal) and P(at(healer)) then a(heal)</line>
+  <line>if G(heal) and not G(work) and not P(at(healer)) then a(go(healer))</line>
+
+  <!-- Job duty -->
+  <line>if G(work) and P(at(work)) then a(work)</line>
+  <line>if G(work) and not P(at(work)) then a(go(work))</line>
+
+  <!-- Overtime / earning -->
+  <line>if G(earn) and P(at(work)) then a(work)</line>
+  <line>if G(earn) and not G(work) and not P(at(work)) then a(go(work))</line>
+
+  <!-- Guild life: training, promotion, study -->
+  <line>if G(train) and not G(work) and P(at(guild)) then a(train)</line>
+  <line>if G(train) and not G(work) and not P(at(guild)) then a(go(guild))</line>
+  <line>if G(advance_guild) and P(at(guild)) then a(request_advance)</line>
+  <line>if G(advance_guild) and not G(work) and not P(at(guild)) then a(go(guild))</line>
+  <line>if G(study) and not G(work) and P(at(guild)) then a(study)</line>
+  <line>if G(study) and not G(work) and not P(at(guild)) then a(go(guild))</line>
+
+  <!-- Self-actualisation through travel -->
+  <line>if G(explore) and not G(work) then a(go(explore))</line>
+</program>

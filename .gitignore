@@ -1,0 +1,15 @@
+build/
+out/
+.vs/
+.vscode/
+.cache/
+*.exe
+*.obj
+*.o
+*.a
+*.pdb
+*.ilk
+*.log
+*.ppm
+!assets/**
+CMakeUserPresets.json

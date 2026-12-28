@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="wizard" name="Wizard" colour="#7a6bd6" share="0.016" wage="7.5" civic="true"
+     description="Brews potions and studies the arcane arts in the tower and library.">
+  <guild id="arcane_conclave" name="Arcane Conclave" join-fee="12" commission-item="potions" commission-qty="1" commission-standing="9"
+         hall-sprite="wizard_tower">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Adept" standing="25" fee="15" skill="28" requires-structure="library"/>
+      <rank name="Mage" standing="60" fee="35" skill="52" requires-structure="library"/>
+      <rank name="Archmage" standing="110" fee="60" skill="78" requires-structure="observatory"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="tower" name="Wizard's Tower" sprite="wizard_tower" width="9" depth="9" height="24" capacity="4" cost-coin="150" cost-wood="14" cost-planks="8" guild-hall="true" min-rank="0"/>
+    <structure id="library" name="Library" sprite="library" width="13" depth="10" height="10" capacity="3" cost-coin="120" cost-wood="12" cost-planks="14" min-rank="0"/>
+    <structure id="academy" name="Academy" sprite="academy" width="18" depth="12" height="12" capacity="4" cost-coin="220" cost-wood="18" cost-planks="20" cost-coin="0" min-rank="1"/>
+    <structure id="observatory" name="Observatory" sprite="wizard_tower" width="10" depth="10" height="28" capacity="3" cost-coin="320" cost-wood="16" cost-planks="18" cost-iron="8" cost-tools="4" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="brew_potion" name="Brew Potions" structure="tower" verb="brews potions" inputs="grain:0.9" outputs="potions:0.45" per-day="1"/>
+  </production>
+</job>

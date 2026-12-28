@@ -1,0 +1,303 @@
+#pragma once
+// The simulation: GOAL agents, Maslow goal derivation, job/economy tick, player guild actions.
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "core/rng.h"
+#include "core/thread_pool.h"
+#include "core/util.h"
+#include "sim/economy.h"
+#include "sim/goal.h"
+#include "sim/jobs.h"
+#include "sim/needs.h"
+#include "world/world.h"
+#include "world/worldgen.h"
+
+// Fixed engine order for the nine Maslow needs (maslow.xml maps these ids onto levels/goals).
+enum NeedId : uint8_t {
+  NEED_hunger, NEED_thirst, NEED_fatigue, NEED_warmth, NEED_health,
+  NEED_security, NEED_belonging, NEED_esteem, NEED_purpose, NEED_COUNT
+};
+inline const char* needIdName(uint8_t id) {
+  static const char* n[NEED_COUNT] = {"hunger", "thirst", "fatigue", "warmth", "health", "security", "belonging", "esteem", "purpose"};
+  return id < NEED_COUNT ? n[id] : "?";
+}
+int needIdFromName(const std::string& s);  // -1 unknown
+
+enum Loc : uint8_t {
+  LOC_none = 0, LOC_home, LOC_work, LOC_market, LOC_guild, LOC_plaza, LOC_tavern,
+  LOC_healer, LOC_temple, LOC_well, LOC_travel
+};
+const char* locName(uint8_t loc);
+
+enum Activity : uint8_t {
+  ACT_idle = 0, ACT_walk, ACT_eat, ACT_work, ACT_sleep, ACT_rest, ACT_social, ACT_study,
+  ACT_train, ACT_heal, ACT_pray, ACT_explore, ACT_drink, ACT_warm
+};
+const char* activityName(uint8_t a);
+
+enum ExecVerb : uint8_t {
+  V_unknown = 0, V_go_home, V_go_work, V_go_market, V_go_guild, V_go_plaza, V_go_tavern,
+  V_go_healer, V_go_temple, V_go_well, V_go_explore, V_eat, V_drink, V_buy_food, V_sleep,
+  V_rest, V_work, V_socialize, V_visit_family, V_pray, V_study, V_train, V_heal,
+  V_request_advance, V_warm_up, V_idle
+};
+
+struct Agent {
+  uint32_t id = 0;
+  std::string name;
+  uint8_t job = 0, rank = 0, settlement = 0, recipe = 0, spriteSet = 0;
+  int homeB = -1, workB = -1;
+  bool alive = true;
+
+  float x = 0, y = 0, yaw = 0;
+  uint8_t loc = LOC_home;
+  int locBuilding = -1;
+  // movement
+  std::vector<Vec2> path;
+  int pathIdx = 0;
+  bool moving = false;
+  uint8_t moveTo = LOC_none;
+  int moveBuilding = -1;
+  int8_t travelDest = -1;
+  uint8_t travelPhase = 0;
+  int32_t busyUntil = 0;
+  uint8_t activity = ACT_idle;
+  int32_t exploreCooldownUntil = 0;
+
+  // needs
+  float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
+  float belonging = 55, purpose = 15;
+  float coin = 8, larder = 3.0f;
+  float skill = 15, standing = 0;
+  int32_t mealsToday = 0;
+
+  // GOAL mental state
+  goal::Bits B, G;
+  std::shared_ptr<const goal::Program> prog;
+  std::vector<uint16_t> ext;
+  Rng rng;
+};
+
+struct DayStats {
+  int day = 0;
+  int population = 0, deaths = 0, destitute = 0, relief = 0;
+  float foodStock = 0, foodDays = 0, foodProduced = 0, foodConsumed = 0;
+  float avgHunger = 0, avgHealth = 0, avgSecurity = 0, avgBelonging = 0, avgEsteem = 0, avgPurpose = 0;
+  float avgCoin = 0, order = 0;
+  int promotions = 0;
+};
+
+struct SimEvent {
+  int32_t minute = 0;
+  int level = 0;
+  std::string text;
+};
+
+struct Player {
+  Vec2 pos;
+  float y = 0, yaw = 0, pitch = 0;
+  bool thirdPerson = true;
+  float velY = 0;
+  bool onGround = true;
+  int settlement = 0;
+  double coin = 30;
+  int job = -1;
+  int rank = 0;
+  float standing = 0, skill = 0;
+  int32_t lastShiftMinute = -100000;
+  bool joined[32] = {};
+};
+
+struct RuleSet;
+
+class Sim {
+ public:
+  explicit Sim(int threads = 0);
+  ~Sim();
+  Sim(const Sim&) = delete;
+  Sim& operator=(const Sim&) = delete;
+
+  // ---- configuration & hot reload
+  bool loadAssets(const std::string& assetsDir, std::string& err);
+  void requestReload();
+  bool reloadPending() const { return reloadFlag_.load(); }
+  int reloadCount() const { return reloadCount_; }
+  bool pollReload();  // applies a pending hot reload on the caller thread
+  void stopWatcher();
+
+  // ---- world
+  bool createWorld(const WorldParams& p, std::string* err = nullptr, std::atomic<int>* progress = nullptr, const WorldGenHooks* hooks = nullptr);
+  bool regenerateWorld(const WorldParams& p, std::string* err = nullptr, std::atomic<int>* progress = nullptr, const WorldGenHooks* hooks = nullptr);
+
+  // ---- time
+  void tick();  // advance one sim minute
+  void advance(int minutes) {
+    for (int i = 0; i < minutes; ++i) tick();
+  }
+  int32_t minute() const { return minute_; }
+  int hour() const { return (minute_ / 60) % 24; }
+  int day() const { return minute_ / 1440; }
+  int minuteOfHour() const { return minute_ % 60; }
+  int season() const { return (day() / 30) % 4; }  // 0 spring, 1 summer, 2 autumn, 3 winter
+  bool isNight() const { int h = hour(); return h >= 21 || h < 6; }
+  static constexpr int kMinutesPerDay = 1440;
+
+  // ---- queries
+  const std::vector<DayStats>& history() const { return history_; }
+  const DayStats& lastStats() const;
+  std::vector<SimEvent> events() const;
+  void logEvent(int level, const std::string& text);
+  int aliveCount() const { return aliveCount_; }
+  const Agent* nearestAgent(float x, float y, float maxDist, float* distOut = nullptr) const;
+  int workersOf(int settlement, int job) const;
+  int structuresIn(int settlement, const std::string& structureId) const;
+  float foodDays(int settlement) const;
+  int agentJobAt(int agentIdx) const { return agents[(size_t)agentIdx].job; }
+  double avgMsPerTick() const { return ticksRun_ ? simMsTotal_ / (double)ticksRun_ : 0.0; }
+  uint64_t ticksRun() const { return ticksRun_; }
+  int promotionsTotal() const { return promotionsTotal_; }
+  bool canAdvanceNPC(const Agent& a) const;
+  const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
+
+  // ---- player
+  Player player;
+  void startPlayer();
+  int guildHallNearPlayer(float maxDist) const;  // job index of guild hall whose door is near the player, or -1
+  bool playerJoinGuild(int job, std::string* msg);
+  bool playerPromote(int job, std::string* msg);
+  bool playerCommission(int job, const std::string& structureId, std::string* msg);
+  bool playerWorkShift(int job, std::string* msg);
+  bool playerDoCommission(int job, std::string* msg);
+  bool playerBuy(int res, float qty, std::string* msg);
+  std::string promotionBlocker(int job) const;  // empty if promotion is possible now
+  int playerStructureRank(int job, const std::string& structureId) const;
+
+  // ---- data
+  World world;
+  WorldStats worldStats;
+  ThreadPool pool;
+  Economy econ;
+  Jobs jobs;
+  Maslow maslow;
+  std::vector<Agent> agents;
+  util::Log log;
+
+ private:
+  struct ThreadDelta {
+    std::vector<float> stock;          // settlements * R
+    std::vector<double> marketCoin;    // per settlement
+    std::vector<double> treasury;      // per settlement
+    std::vector<double> foodProd;      // food units produced
+    std::vector<double> foodCons;      // food units consumed
+    std::vector<double> coinSpent;     // coin spent by consumers at markets
+    std::vector<int> relief;
+    std::vector<int> deaths;
+    std::vector<float> order;          // public safety contribution
+    int meals = 0, promotions = 0;
+  };
+
+  struct MbNeed {
+    int flatIdx = -1;
+    uint8_t needId = 0;
+    uint16_t goal = goal::kNoAtom, altGoal = goal::kNoAtom;
+    std::vector<std::pair<uint16_t, uint16_t>> jobGoals;  // (jobIndex, goalAtom)
+  };
+  struct MbLevelInfo {
+    std::vector<int> mbIdx;
+  };
+  struct RuleFile {
+    std::string path;
+    int64_t mtime = 0;
+  };
+
+  bool loadRuleSet(RuleSet& rs, std::string& err, bool verbose);
+  bool applyReload(std::string* err);
+  void buildVariantLookup();
+  void spawnAgents();
+  void resetDayAccumulators();
+  void finishDay();
+  void watcherLoop();
+  void rebuildWatched(bool record);
+
+  void agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
+  void fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight, bool isShift, int day) const;
+  void deriveNeedsGoals(Agent& a) const;
+  float needValue(const Agent& a, uint8_t needId) const;
+  void runGoalProgram(Agent& a, const goal::Percept& p) const;
+  bool inShift(const Agent& a, int hour) const;
+  void execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift);
+  void doEat(Agent& a, ThreadDelta& td, int32_t m);
+  void doBuyFood(Agent& a, ThreadDelta& td);
+  void doWork(Agent& a, ThreadDelta& td, int32_t m);
+  void die(Agent& a, ThreadDelta& td);
+  bool tryPromoteNPC(Agent& a, ThreadDelta& td);
+
+  // movement
+  bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
+  const Building* publicBuilding(int sid, const std::string& structureId) const;
+  Vec2 locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const;
+  bool startMove(Agent& a, uint8_t loc, int buildingIdx);
+  bool startTravel(Agent& a, int destSettlement);
+  void advanceMovement(Agent& a, int32_t m);
+  int nearestStreetNode(const Settlement& s, float x, float y) const;
+
+  enum PAtom : uint8_t {
+    PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,
+    PA_at_temple, PA_at_well, PA_is_night, PA_is_shift, PA_is_winter, PA_is_weekend, PA_has_work,
+    PA_travelling, PA_COUNT
+  };
+  uint16_t pa_[PA_COUNT] = {};
+  uint16_t gSleep_ = 0, gRest_ = 0, gEat_ = 0, gBuyFood_ = 0, gDrink_ = 0, gHeal_ = 0, gWarmUp_ = 0,
+             gWork_ = 0, gSocialize_ = 0, gStudy_ = 0, gTrain_ = 0, gAdvance_ = 0, gExplore_ = 0, gEarn_ = 0;
+  goal::Bits primedGoalMask_;
+
+  int32_t minute_ = 0;
+  std::vector<DayStats> history_;
+  DayStats emptyStats_;
+  mutable std::mutex logMu_;
+  std::vector<SimEvent> events_;
+  std::atomic<int> aliveCount_{0};
+  uint64_t ticksRun_ = 0;
+  double simMsTotal_ = 0;
+  int promotionsTotal_ = 0;
+
+  // rolled-over accumulators for the current day
+  int dayPromotions_ = 0, dayDeaths_ = 0, dayRelief_ = 0, dayMeals_ = 0;
+  double dayFoodProd_ = 0, dayFoodCons_ = 0;
+  bool dayStarted_ = false;
+
+  // hot reload
+  std::string assetsDir_;
+  std::unique_ptr<RuleSet> pending_;
+  std::mutex pendingMu_;
+  std::atomic<bool> reloadFlag_{false};
+  std::atomic<bool> stopWatcher_{false};
+  std::thread watcher_;
+  int reloadCount_ = 0;
+  std::vector<RuleFile> watched_;
+  bool scanFiles();
+
+  // snapshot of market stock at the start of a tick (read-only inside the parallel phase)
+  std::vector<float> snapshot_;
+  std::vector<ThreadDelta> chunkDeltas_;
+  int chunkSize_ = 48;
+
+  // GOAL plumbing
+  std::vector<std::shared_ptr<const goal::Program>> programs_;  // per job index
+  std::unordered_map<uint16_t, uint8_t> verbMap_;
+  goal::Bits primaryGoalAtoms_;
+  std::vector<MbNeed> mbNeeds_;  // in Maslow level order
+  std::vector<MbLevelInfo> mbLevels_;
+  std::vector<uint8_t> needToMb_;  // NeedId -> index into mbNeeds_ (or 0xFF)
+  uint16_t atomEarn_ = goal::kNoAtom, atomAdvance_ = goal::kNoAtom, atomTrain_ = goal::kNoAtom;
+
+  // name pools
+  std::vector<std::string> firstNames_, lastNames_;
+  int settlementNoiseCursor_ = 0;
+};

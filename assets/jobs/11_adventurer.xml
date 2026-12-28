@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="adventurer" name="Adventurer" colour="#d6a03a" share="0.018" wage="6.5" civic="true"
+     description="Takes contracts from the Free Company hall and returns with trinkets and tales.">
+  <guild id="free_company" name="Free Company" join-fee="6" commission-item="trinkets" commission-qty="1" commission-standing="8"
+         hall-sprite="adventurers_hall">
+    <ranks>
+      <rank name="Sellsword" standing="0" fee="0" skill="0"/>
+      <rank name="Adventurer" standing="25" fee="10" skill="22" requires-structure="training_yard"/>
+      <rank name="Veteran" standing="60" fee="25" skill="45" requires-structure="trophy_hall"/>
+      <rank name="Hero of the Realm" standing="110" fee="50" skill="72" requires-structure="hall_of_heroes"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="guild_hall" name="Adventurers' Hall" sprite="adventurers_hall" width="16" depth="11" height="10" capacity="6" cost-coin="100" cost-wood="16" guild-hall="true" min-rank="0"/>
+    <structure id="training_yard" name="Training Yard" sprite="training_yard" width="14" depth="12" height="4" capacity="3" cost-coin="60" cost-wood="10" cost-iron="4" min-rank="0"/>
+    <structure id="trophy_hall" name="Trophy Hall" sprite="trophy_hall" width="13" depth="10" height="9" capacity="2" cost-coin="150" cost-wood="14" cost-planks="10" cost-weapons="2" min-rank="1"/>
+    <structure id="hall_of_heroes" name="Hall of Heroes" sprite="adventurers_hall" width="16" depth="11" height="12" capacity="3" cost-coin="260" cost-wood="20" cost-planks="16" cost-trinkets="0" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="take_contract" name="Take a Contract" structure="guild_hall" verb="runs a contract" inputs="" outputs="trinkets:0.9" per-day="1"/>
+  </production>
+</job>

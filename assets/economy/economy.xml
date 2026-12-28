@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<!-- Resources, base prices and economy tuning. Prices are coins per item unit. -->
+<economy>
+  <!--
+    meal-food-units : food units eaten per meal (1 unit = one person-day of nutrition)
+    hunger-hours    : hours for hunger to rise from 0 to 100 while awake
+    buy-target      : how many food units an agent tries to keep in its larder
+  -->
+  <tuning meal-food-units="0.45" larder-cap="6" buy-target="3" hunger-per-meal="55"
+          hunger-hours="24" thirst-hours="12" fatigue-hours="18" sleep-hours="8" relief-reserve="0.5"/>
+
+  <resource id="grain"      name="Grain"        category="food"     price="2.0"  nutrition="1.0" initial-share="0.50"/>
+  <resource id="vegetables" name="Vegetables"   category="food"     price="2.4"  nutrition="1.0" initial-share="0.25"/>
+  <resource id="fish"       name="Fish"         category="food"     price="3.8"  nutrition="1.2" initial-share="0.15"/>
+  <resource id="meat"       name="Meat"         category="food"     price="5.0"  nutrition="1.5" initial-share="0.10"/>
+
+  <resource id="wood"       name="Timber"       category="material" price="3.0"  stock-per-capita="2.2"/>
+  <resource id="iron"       name="Iron"         category="material" price="4.0"  stock-per-capita="0.6"/>
+  <resource id="planks"     name="Planks"       category="goods"    price="6.0"  stock-per-capita="0.25"/>
+  <resource id="tools"      name="Tools"        category="goods"    price="10.0" stock-per-capita="0.08"/>
+  <resource id="weapons"    name="Weapons"      category="goods"    price="12.0" stock-per-capita="0.06"/>
+  <resource id="potions"    name="Potions"      category="goods"    price="14.0" stock-per-capita="0.03"/>
+  <resource id="elixirs"    name="Elixirs"      category="goods"    price="22.0" stock-per-capita="0.012"/>
+  <resource id="maps"       name="Charts"       category="goods"    price="8.0"  stock-per-capita="0.02"/>
+  <resource id="trinkets"   name="Trinkets"     category="goods"    price="9.0"  stock-per-capita="0.02"/>
+</economy>

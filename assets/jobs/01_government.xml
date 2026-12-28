@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="government" name="Government Clerk" colour="#c9b458" share="0.040" wage="6.5" civic="true"
+     description="Keeps the town's ledgers, collects taxes and administers justice from the town hall.">
+  <guild id="civic_office" name="Civic Office" join-fee="10" commission-item="planks" commission-qty="2" commission-standing="7"
+         hall-sprite="town_hall">
+    <ranks>
+      <rank name="Clerk" standing="0" fee="0" skill="0"/>
+      <rank name="Tax Collector" standing="25" fee="12" skill="22" requires-structure="courthouse"/>
+      <rank name="Magistrate" standing="60" fee="25" skill="48" requires-structure="chancery"/>
+      <rank name="Chancellor" standing="110" fee="50" skill="74" requires-structure="exchequer"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="town_hall" name="Town Hall" sprite="town_hall" width="20" depth="14" height="13" capacity="8" cost-coin="200" cost-wood="40" guild-hall="true" min-rank="0"/>
+    <structure id="courthouse" name="Courthouse" sprite="courthouse" width="16" depth="12" height="11" capacity="2" cost-coin="120" cost-wood="20" cost-planks="10" min-rank="0"/>
+    <structure id="chancery" name="Chancery" sprite="chancery" width="14" depth="11" height="11" capacity="2" cost-coin="180" cost-wood="25" cost-planks="14" min-rank="1"/>
+    <structure id="exchequer" name="Exchequer" sprite="chancery" width="14" depth="11" height="12" capacity="2" cost-coin="260" cost-wood="30" cost-planks="18" cost-iron="6" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="administer" name="Administer the Town" structure="town_hall" verb="keeps the ledgers" inputs="" outputs="" per-day="0"/>
+  </production>
+</job>

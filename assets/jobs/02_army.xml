@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="army" name="Soldier" colour="#a4534a" share="0.050" wage="6.5" civic="true"
+     description="Garrison troops who patrol the town, man the watchtowers and keep the peace.">
+  <guild id="garrison" name="Garrison" join-fee="5" commission-item="weapons" commission-qty="1" commission-standing="8"
+         hall-sprite="barracks">
+    <ranks>
+      <rank name="Recruit" standing="0" fee="0" skill="0"/>
+      <rank name="Soldier" standing="25" fee="8" skill="22" requires-structure="armory"/>
+      <rank name="Sergeant" standing="60" fee="20" skill="45" requires-structure="watchtower"/>
+      <rank name="Captain" standing="110" fee="40" skill="70" requires-structure="citadel"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="barracks" name="Barracks" sprite="barracks" width="18" depth="12" height="9" capacity="6" cost-coin="120" cost-wood="20" guild-hall="true" min-rank="0"/>
+    <structure id="armory" name="Armory" sprite="armory" width="12" depth="9" height="8" capacity="2" cost-coin="90" cost-wood="15" cost-iron="8" min-rank="0"/>
+    <structure id="watchtower" name="Watchtower" sprite="watchtower" width="8" depth="8" height="22" capacity="1" cost-coin="135" cost-wood="20" cost-iron="4" min-rank="1"/>
+    <structure id="citadel" name="Citadel" sprite="citadel" width="14" depth="12" height="18" capacity="3" cost-coin="300" cost-wood="30" cost-iron="12" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="patrol" name="Patrol the Streets" structure="barracks" verb="patrols the streets" inputs="" outputs="" per-day="0"/>
+  </production>
+</job>

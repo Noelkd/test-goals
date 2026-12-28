@@ -1,0 +1,179 @@
+#pragma once
+// World data model: terrain grids, settlements, buildings, roads, street graphs.
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "core/xml.h"
+
+struct Vec2 {
+  float x = 0, y = 0;
+  Vec2 operator+(const Vec2& o) const { return {x + o.x, y + o.y}; }
+  Vec2 operator-(const Vec2& o) const { return {x - o.x, y - o.y}; }
+  Vec2 operator*(float s) const { return {x * s, y * s}; }
+};
+inline float dist2(const Vec2& a, const Vec2& b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+inline float dist(const Vec2& a, const Vec2& b) { return std::sqrt(dist2(a, b)); }
+
+// All distances in the world model are metres; grid cells are `World::cell` metres.
+struct WorldParams {
+  uint32_t seed = 20260214;
+  int size = 1088;              // cells along each side
+  float cellMeters = 35.f;      // metres per cell (1088 * 35 m = 38.1 km per side ~ 1450 km2)
+  int cityCount = 1;
+  int townCount = 5;
+  float islandRadius = 0.93f;   // 0..1 of half-size; larger = bigger island
+  float coastRoughness = 0.55f;
+  float mountains = 0.6f;       // 0..1 mountain height / prevalence
+  float forestCoverage = 0.45f; // share of eligible countryside that is forest
+  float farmBelt = 0.6f;        // how strongly the land around settlements is farmed
+  int riverCount = 6;
+  float riverWidth = 2.2f;      // cells (channel half-width at the mouth)
+  float roadNetwork = 0.7f;     // extra town-town links (0..1)
+  int cityPopulation = 4200;
+  int townPopulationMin = 950;
+  int townPopulationMax = 1550;
+  float minTownSpacing = 0.13f; // fraction of world size
+  float initialFoodDays = 40.f;
+  float initialGoodsDays = 60.f;
+
+  std::string toXml() const;
+  static WorldParams fromXml(const xml::Node& n, WorldParams base);
+  bool save(const std::string& path) const;
+  bool load(const std::string& path);
+};
+
+enum Biome : uint8_t { B_Sea = 0, B_Beach, B_Grass, B_Forest, B_Farm, B_Road, B_River, B_Town, B_Rock, B_Mountain, B_COUNT };
+inline const char* biomeName(uint8_t b) {
+  static const char* names[B_COUNT] = {"Sea", "Beach", "Grass", "Forest", "Farm", "Road", "River", "Town", "Rock", "Mountain"};
+  return b < B_COUNT ? names[b] : "?";
+}
+
+struct RoadEdge {
+  int a = 0, b = 0;
+  std::vector<Vec2> pts;
+  float length = 0;
+  bool bridge = false;
+};
+
+enum BuildingKind : uint8_t { BK_home = 0, BK_workplace, BK_guildhall, BK_public, BK_farmhouse, BK_stall };
+
+struct Building {
+  int id = 0;
+  std::string spriteName;
+  std::string structureId, name;
+  float x = 0, y = 0;          // world metres (centre)
+  float rot = 0;               // radians; front door faces (cos rot, sin rot)
+  float w = 10, d = 8, h = 8;  // metres
+  int settlement = 0;
+  int job = -1;
+  int capacity = 0;
+  uint8_t kind = BK_home;
+  bool solid = true;
+  bool playerBuilt = false;
+  int doorNode = -1;           // settlement street-graph node
+  float doorX = 0, doorY = 0;
+};
+
+struct StreetNode {
+  Vec2 p;
+  std::vector<int> adj;
+};
+
+struct Settlement {
+  int id = 0;
+  std::string name;
+  bool isCity = false, isPort = false;
+  Vec2 center;
+  float radius = 150;        // built-up radius, metres
+  int population = 0;
+  float flattenHeight = 0;   // target terrain height at centre
+  std::vector<int> jobCounts;      // residents per job
+  std::vector<int> structureCount; // workplaces built per job
+  std::vector<int> guildHall;      // building index per job, or -1
+  std::vector<StreetNode> streets;
+  Vec2 plaza, port, dock, spawn;
+  std::vector<float> marketStock;  // per resource
+  double marketCoin = 0, treasury = 0, taxRevenue = 0, reliefPaid = 0;
+  double foodProducedToday = 0, foodConsumedToday = 0;
+  int reliefToday = 0, births = 0, deaths = 0;
+  float safety = 60;  // 0..100 public order (army/police/fire work)
+  Vec2 gateHint;
+};
+
+struct World {
+  WorldParams params;
+  int S = 0;           // cells per side
+  float cell = 32.f;   // metres per cell
+  std::vector<float> height;
+  std::vector<uint8_t> biome, owner, roadFlag, bridgeFlag, riverFlag, farmCrop;
+  std::vector<Settlement> settlements;
+  std::vector<Building> buildings;
+  std::vector<RoadEdge> roads;
+  int cityIndex = -1, portIndex = -1;
+
+  // spatial index over buildings (buckets of bgBucket cells)
+  int bgBucket = 8, bgW = 0;
+  std::vector<std::vector<int>> bgrid;
+
+  float worldSizeMeters() const { return S * cell; }
+  float hAt(int x, int y) const {
+    if (x < 0 || y < 0 || x >= S || y >= S) return -20.f;
+    return height[(size_t)y * S + x];
+  }
+  float hClamp(int x, int y) const {
+    x = x < 0 ? 0 : (x >= S ? S - 1 : x);
+    y = y < 0 ? 0 : (y >= S ? S - 1 : y);
+    return height[(size_t)y * S + x];
+  }
+  // Bilinear terrain height in metres at world position (metres).
+  float heightAt(float wx, float wy) const;
+  // Analytic-ish slope 0..1 at cell.
+  float slopeAt(int x, int y) const;
+  Vec2 cellCenter(int x, int y) const { return {(x + 0.5f) * cell, (y + 0.5f) * cell}; }
+  int toCell(float meters) const { return (int)std::floor(meters / cell); }
+  uint8_t biomeAtCell(int x, int y) const {
+    if (x < 0 || y < 0 || x >= S || y >= S) return B_Sea;
+    return biome[(size_t)y * S + x];
+  }
+  uint8_t biomeAt(float wx, float wy) const { return biomeAtCell(toCell(wx), toCell(wy)); }
+  bool isWaterCell(int x, int y) const {
+    if (x < 0 || y < 0 || x >= S || y >= S) return true;
+    size_t i = (size_t)y * S + x;
+    return biome[i] == B_Sea || biome[i] == B_River || biome[i] == B_Rock || biome[i] == B_Mountain;
+  }
+  bool isSeaCoord(int x, int y) const { return x < 0 || y < 0 || x >= S || y >= S || biome[(size_t)y * S + x] == B_Sea; }
+
+  void buildSpatialIndex();
+  void spatialAdd(int buildingIdx);
+  void buildingsNear(float wx, float wy, float radius, std::vector<int>& out) const;
+  // Nearest solid building whose footprint contains (wx,wy) expanded by pad; -1 if none.
+  int buildingAt(float wx, float wy, float pad = 0.0f) const;
+  int countStructures(int settlement, const std::string& structureId) const;
+  // Public buildings use structureId "temple", "tavern", "healer", "well", "market".
+  const Building* findPublic(int settlement, const std::string& structureId) const;
+  const Building* findGuildHall(int settlement, int job) const;
+  Settlement* settlementNear(float wx, float wy, float margin) const;
+  float distToSettlement(int s, float wx, float wy) const;
+  // Nearest point on any road polyline to p; returns squared distance and writes the point.
+  float nearestRoadPoint(const Vec2& p, Vec2* out, int* edgeIdx = nullptr) const;
+};
+
+struct WorldStats {
+  int population = 0, buildings = 0, towns = 0, cityPop = 0, portTown = -1;
+  double forestPct = 0, farmPct = 0, landKm2 = 0, roadKm = 0, riverCells = 0;
+  double initialFoodUnits = 0;
+  int foodDays = 0;
+  double genMs = 0;
+  double initialStock[16] = {};
+  std::string summary() const;
+};
+
+// Paints the S*S map (RGB, 3 bytes per cell) used for the terrain texture, minimap and previews.
+void paintMap(const World& w, std::vector<uint8_t>& rgb);
+// Nearest-neighbour downscale to outW x outH.
+void downscaleRgb(const std::vector<uint8_t>& src, int sw, int sh, std::vector<uint8_t>& dst, int dw, int dh);
+// Writes a binary PPM (P6).
+bool writePpm(const std::string& path, const std::vector<uint8_t>& rgb, int w, int h);

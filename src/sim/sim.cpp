@@ -1,0 +1,1620 @@
+#include "sim/sim.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <functional>
+
+#include "core/xml.h"
+
+// ============================================================ nested rule set
+
+struct RuleSet {
+  Economy econ;
+  Jobs jobs;
+  Maslow maslow;
+  std::vector<std::shared_ptr<const goal::Program>> progs;
+};
+
+// ============================================================ small helpers
+
+const char* locName(uint8_t loc) {
+  static const char* n[] = {"nowhere", "home", "work", "market", "guild hall", "plaza", "tavern", "healer", "temple", "well", "road"};
+  return loc < sizeof(n) / sizeof(n[0]) ? n[loc] : "?";
+}
+
+const char* activityName(uint8_t a) {
+  static const char* n[] = {"idle", "walking", "eating", "working", "sleeping", "resting", "visiting", "studying",
+                            "training", "healing", "praying", "exploring", "drinking", "warming up"};
+  return a < sizeof(n) / sizeof(n[0]) ? n[a] : "?";
+}
+
+int needIdFromName(const std::string& s) {
+  for (int i = 0; i < NEED_COUNT; ++i)
+    if (s == needIdName((uint8_t)i)) return i;
+  return -1;
+}
+
+namespace {
+
+bool loadExpandedXml(const std::string& path, xml::Node& out, std::string& err, int depth = 0) {
+  if (!xml::parseFile(path, out, err)) return false;
+  if (depth > 8) {
+    err = path + ": includes nested too deeply";
+    return false;
+  }
+  std::vector<xml::Node> outCh;
+  for (auto& c : out.children) {
+    if (c.tag == "include") {
+      std::string f = c.attr("file");
+      if (f.empty()) {
+        err = path + ": <include> without file";
+        return false;
+      }
+      std::string incPath = util::pathJoin(util::dirName(path), f);
+      xml::Node inc;
+      if (!loadExpandedXml(incPath, inc, err, depth + 1)) return false;
+      for (auto& cc : inc.children) outCh.push_back(cc);
+      if (inc.children.empty() && !inc.textTrim().empty()) outCh.push_back(inc);
+    } else {
+      xml::Node expanded;
+      // recursively expand inside this child
+      xml::Node tmp = c;
+      std::function<bool(xml::Node&)> rec = [&](xml::Node& node) -> bool {
+        std::vector<xml::Node> ch;
+        for (auto& k : node.children) {
+          if (k.tag == "include") {
+            std::string f = k.attr("file");
+            std::string incPath = util::pathJoin(util::dirName(path), f);
+            xml::Node inc;
+            if (!loadExpandedXml(incPath, inc, err, depth + 1)) return false;
+            for (auto& cc : inc.children) ch.push_back(cc);
+            if (inc.children.empty() && !inc.textTrim().empty()) ch.push_back(inc);
+          } else {
+            if (!rec(k)) return false;
+            ch.push_back(k);
+          }
+        }
+        node.children = std::move(ch);
+        return true;
+      };
+      if (!rec(tmp)) return false;
+      outCh.push_back(std::move(tmp));
+    }
+  }
+  out.children = std::move(outCh);
+  return true;
+}
+
+}  // namespace
+
+// ============================================================ lifecycle
+
+Sim::Sim(int threads) : pool(threads) {}
+
+Sim::~Sim() { stopWatcher(); }
+
+void Sim::stopWatcher() {
+  stopWatcher_ = true;
+  if (watcher_.joinable()) watcher_.join();
+}
+
+void Sim::rebuildWatched(bool record) {
+  std::vector<RuleFile> now;
+  auto addFile = [&](const std::string& p) {
+    int64_t t = util::fileMTime(p);
+    if (t >= 0) now.push_back({p, t});
+  };
+  addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
+  addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));
+  for (auto& f : util::listDir(util::pathJoin(assetsDir_, "jobs"), ".xml")) addFile(f);
+  for (auto& f : util::listDir(util::pathJoin(assetsDir_, "agents"), ".xml")) addFile(f);
+  for (auto& f : util::listDir(util::pathJoin(assetsDir_, "common"), ".xml")) addFile(f);
+  if (record) {
+    watched_ = now;
+    return;
+  }
+  // compare with watched_
+  bool changed = now.size() != watched_.size();
+  if (!changed) {
+    for (size_t i = 0; i < now.size(); ++i)
+      if (now[i].path != watched_[i].path || now[i].mtime != watched_[i].mtime) {
+        changed = true;
+        break;
+      }
+  }
+  watched_ = now;
+  if (changed) requestReload();
+}
+
+void Sim::watcherLoop() {
+  while (!stopWatcher_) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    if (stopWatcher_) break;
+    rebuildWatched(false);
+  }
+}
+
+void Sim::requestReload() { reloadFlag_.store(true); }
+
+bool Sim::pollReload() {
+  if (!reloadFlag_.exchange(false)) return false;
+  std::string err;
+  if (!applyReload(&err)) {
+    log.error("Hot reload failed (keeping previous rules): " + err);
+    return false;
+  }
+  return true;
+}
+
+bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
+  if (!rs.econ.load(assetsDir_, err)) return false;
+  if (!rs.jobs.load(assetsDir_, rs.econ, err)) return false;
+  if (!rs.maslow.load(assetsDir_, err)) return false;
+  int J = rs.jobs.count();
+  if (J > 48) {
+    err = "too many jobs (max 48)";
+    return false;
+  }
+  // agent programs
+  std::string adir = util::pathJoin(assetsDir_, "agents");
+  std::vector<std::string> files = util::listDir(adir, ".xml");
+  std::unordered_map<std::string, std::shared_ptr<const goal::Program>> byJob;
+  for (auto& f : files) {
+    std::string fname = f.substr(f.find_last_of("/\\") + 1);
+    if (fname == "common.xml") continue;
+    xml::Node root;
+    std::string e;
+    if (!loadExpandedXml(f, root, e)) {
+      err = e;
+      return false;
+    }
+    if (root.tag != "agent") continue;  // helper fragment
+    auto prog = std::make_shared<goal::Program>();
+    if (!goal::compileAgentXml(root, *prog, e)) {
+      err = fname + ": " + e;
+      return false;
+    }
+    prog->source = fname;
+    std::string jobId = root.attr("job", prog->id);
+    byJob[jobId] = prog;
+  }
+  rs.progs.assign((size_t)J, nullptr);
+  for (int j = 0; j < J; ++j) {
+    auto it = byJob.find(rs.jobs.at(j).id);
+    if (it == byJob.end()) {
+      err = "no agent program for job '" + rs.jobs.at(j).id + "' (need assets/agents/<name>.xml with job=\"" +
+            rs.jobs.at(j).id + "\")";
+      return false;
+    }
+    rs.progs[(size_t)j] = it->second;
+    if (verbose) {
+      const auto& p = *it->second;
+      log.info(util::fmt("  agent program %-14s rules=%d percept-rules=%d program=%d", rs.jobs.at(j).id.c_str(),
+                         (int)p.rules.size(), (int)p.perceptRules.size(), (int)p.program.size()));
+    }
+  }
+  // knowledge of unknown external actions
+  static const char* knownVerbs[] = {"go(home)", "go(work)", "go(market)", "go(guild)", "go(plaza)", "go(tavern)", "go(healer)",
+                                     "go(temple)", "go(well)", "go(explore)", "eat", "drink", "buy(food)", "sleep", "rest", "work",
+                                     "socialize", "visit(family)", "pray", "study", "train", "heal", "request_advance", "warm_up", "idle"};
+  auto known = [&](uint16_t atom) {
+    const std::string& n = goal::name(atom);
+    for (auto* k : knownVerbs)
+      if (n == k) return true;
+    return false;
+  };
+  for (int j = 0; j < J; ++j) {
+    const goal::Program& p = *rs.progs[(size_t)j];
+    auto checkRules = [&](const std::vector<goal::Rule>& rules) {
+      for (auto& r : rules) {
+        for (auto& a : r.thenA)
+          if (a.kind == goal::ActKind::External && !known(a.atom))
+            log.warn(util::fmt("%s: unknown external action '%s' (ignored at runtime)", rs.jobs.at(j).id.c_str(), goal::name(a.atom).c_str()));
+        for (auto& a : r.elseA)
+          if (a.kind == goal::ActKind::External && !known(a.atom))
+            log.warn(util::fmt("%s: unknown external action '%s' (ignored at runtime)", rs.jobs.at(j).id.c_str(), goal::name(a.atom).c_str()));
+      }
+    };
+    checkRules(p.rules);
+    checkRules(p.program);
+  }
+  return true;
+}
+
+bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
+  stopWatcher();
+  assetsDir_ = assetsDir;
+  auto rs = std::make_unique<RuleSet>();
+  if (!loadRuleSet(*rs, err, true)) return false;
+  econ = rs->econ;
+  jobs = rs->jobs;
+  maslow = rs->maslow;
+  programs_ = rs->progs;
+  buildVariantLookup();
+  rebuildWatched(true);
+  stopWatcher_ = false;
+  watcher_ = std::thread([this] { watcherLoop(); });
+  return true;
+}
+
+bool Sim::applyReload(std::string* err) {
+  auto rs = std::make_unique<RuleSet>();
+  std::string e;
+  if (!loadRuleSet(*rs, e, false)) {
+    if (err) *err = e;
+    return false;
+  }
+  econ = rs->econ;
+  jobs = rs->jobs;
+  maslow = rs->maslow;
+  programs_ = rs->progs;
+  buildVariantLookup();
+  for (auto& a : agents) {
+    if (a.job < programs_.size() && programs_[a.job]) a.prog = programs_[a.job];
+    if (a.job < jobs.count()) a.rank = std::min<uint8_t>(a.rank, (uint8_t)(jobs.at(a.job).guild.ranks.size() - 1));
+  }
+  reloadCount_++;
+  log.info(util::fmt("Hot-reloaded %d job programs, %d jobs, %d Maslow needs from %s", (int)programs_.size(), jobs.count(),
+                     (int)maslow.flat.size(), assetsDir_.c_str()));
+  return true;
+}
+
+// ============================================================ lookup tables
+
+void Sim::buildVariantLookup() {
+  // verbs
+  verbMap_.clear();
+  struct KV {
+    const char* name;
+    uint8_t verb;
+  };
+  static const KV kVerbs[] = {
+      {"go(home)", V_go_home}, {"go(work)", V_go_work}, {"go(market)", V_go_market}, {"go(guild)", V_go_guild},
+      {"go(plaza)", V_go_plaza}, {"go(tavern)", V_go_tavern}, {"go(healer)", V_go_healer}, {"go(temple)", V_go_temple},
+      {"go(well)", V_go_well}, {"go(explore)", V_go_explore}, {"eat", V_eat}, {"drink", V_drink}, {"buy(food)", V_buy_food},
+      {"sleep", V_sleep}, {"rest", V_rest}, {"work", V_work}, {"socialize", V_socialize}, {"visit(family)", V_visit_family},
+      {"pray", V_pray}, {"study", V_study}, {"train", V_train}, {"heal", V_heal}, {"request_advance", V_request_advance},
+      {"warm_up", V_warm_up}, {"idle", V_idle}};
+  for (auto& kv : kVerbs) {
+    uint16_t id = goal::find(kv.name);
+    if (id != goal::kNoAtom) verbMap_[id] = kv.verb;
+  }
+  // goal atoms
+  auto ga = [&](const char* n) { return goal::find(n); };
+  gSleep_ = goal::intern("sleep");
+  gRest_ = goal::intern("rest");
+  gEat_ = goal::intern("eat");
+  gBuyFood_ = goal::intern("buy_food");
+  gDrink_ = goal::intern("drink");
+  gHeal_ = goal::intern("heal");
+  gWarmUp_ = goal::intern("warm_up");
+  gWork_ = goal::intern("work");
+  gSocialize_ = goal::intern("socialize");
+  gStudy_ = goal::intern("study");
+  gTrain_ = goal::intern("train");
+  gAdvance_ = goal::intern("advance_guild");
+  gExplore_ = goal::intern("explore");
+  gEarn_ = goal::intern("earn");
+  atomEarn_ = gEarn_;
+  atomAdvance_ = gAdvance_;
+  atomTrain_ = gTrain_;
+  (void)ga;
+  // percepts
+  const char* pn[PA_COUNT] = {"at(home)", "at(work)", "at(market)", "at(guild)", "at(plaza)", "at(tavern)", "at(healer)",
+                              "at(temple)", "at(well)", "is_night", "is_shift", "is_winter", "is_weekend", "has_work",
+                              "travelling"};
+  for (int i = 0; i < PA_COUNT; ++i) pa_[i] = goal::intern(pn[i]);
+
+  // Maslow plan
+  primaryGoalAtoms_.reset();
+  primedGoalMask_.reset();
+  mbNeeds_.clear();
+  mbLevels_.clear();
+  needToMb_.assign(NEED_COUNT, 0xFF);
+  for (auto& lv : maslow.levels) {
+    MbLevelInfo li;
+    for (auto& nd : lv.needs) {
+      int nid = needIdFromName(nd.id);
+      if (nid < 0) {
+        log.warn("maslow.xml: unknown need id '" + nd.id + "' ignored");
+        continue;
+      }
+      MbNeed m;
+      m.needId = (uint8_t)nid;
+      for (size_t fi = 0; fi < maslow.flat.size(); ++fi)
+        if (maslow.flat[fi].id == nd.id) m.flatIdx = (int)fi;
+      if (!nd.goal.empty()) m.goal = goal::intern(nd.goal);
+      if (!nd.altGoal.empty()) m.altGoal = goal::intern(nd.altGoal);
+      for (auto& jg : nd.jobGoals) {
+        int ji = jobs.index(jg.first);
+        if (ji < 0) {
+          log.warn("maslow.xml: need " + nd.id + " references unknown job '" + jg.first + "'");
+          continue;
+        }
+        uint16_t a = goal::intern(jg.second);
+        m.jobGoals.emplace_back((uint16_t)ji, a);
+        primaryGoalAtoms_.set(a);
+      }
+      if (m.goal != goal::kNoAtom) primaryGoalAtoms_.set(m.goal);
+      if (m.altGoal != goal::kNoAtom) primaryGoalAtoms_.set(m.altGoal);
+      li.mbIdx.push_back((int)mbNeeds_.size());
+      needToMb_[(size_t)nid] = (uint8_t)mbNeeds_.size();
+      mbNeeds_.push_back(m);
+    }
+    if (!li.mbIdx.empty()) mbLevels_.push_back(li);
+  }
+  // goals derived only from the Maslow config are "primary"; instrument goals adopted by rules are not.
+}
+
+// ============================================================ world & agents
+
+bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* progress, const WorldGenHooks* hooks) {
+  if (jobs.count() == 0 || programs_.empty()) {
+    if (err) *err = "assets are not loaded";
+    return false;
+  }
+  World worldNew;
+  WorldStats st;
+  if (!generateWorld(p, worldNew, jobs, econ, pool, log, progress, &st, hooks)) {
+    if (err) *err = "world generation failed (no settlement sites?)";
+    return false;
+  }
+  world = std::move(worldNew);
+  worldStats = st;
+  minute_ = 0;
+  history_.clear();
+  events_.clear();
+  ticksRun_ = 0;
+  simMsTotal_ = 0;
+  promotionsTotal_ = 0;
+  resetDayAccumulators();
+  spawnAgents();
+  player = Player{};
+  startPlayer();
+  log.info(util::fmt("World ready: %d agents across %d settlements, food stock %.0f days", (int)agents.size(),
+                     (int)world.settlements.size(), (double)st.foodDays));
+  return true;
+}
+
+bool Sim::regenerateWorld(const WorldParams& p, std::string* err, std::atomic<int>* progress, const WorldGenHooks* hooks) {
+  return createWorld(p, err, progress, hooks);
+}
+
+void Sim::resetDayAccumulators() {
+  dayPromotions_ = dayDeaths_ = dayRelief_ = dayMeals_ = 0;
+  dayFoodProd_ = dayFoodCons_ = 0;
+  dayStarted_ = true;
+  for (auto& s : world.settlements) {
+    s.foodProducedToday = s.foodConsumedToday = 0;
+    s.reliefToday = 0;
+  }
+}
+
+void Sim::spawnAgents() {
+  agents.clear();
+  static const char* kFirst[] = {"Aldric", "Bryn", "Cedric", "Dagna", "Edric", "Fenna", "Gareth", "Hilda", "Ivo", "Jenna",
+                                 "Kael", "Liora", "Merek", "Nessa", "Orin", "Perrin", "Quin", "Rowan", "Sable", "Tomas",
+                                 "Ulric", "Vera", "Wren", "Yorick", "Zara", "Ansel", "Bettina", "Corwin", "Delia", "Ewan",
+                                 "Freya", "Gideon", "Halcyon", "Isolde", "Jorah", "Kestrel", "Lena", "Marlow", "Nadia", "Osric",
+                                 "Petra", "Rhys", "Selene", "Tobin", "Ursula", "Vance", "Willa", "Yara", "Zephyr", "Alba"};
+  static const char* kLast[] = {"Ashdown", "Brookwater", "Carrow", "Dunmore", "Eastwick", "Fairholm", "Greymoor", "Hawksley",
+                                "Ironvale", "Jarrow", "Kingsleigh", "Larkspur", "Millbrook", "Northgate", "Oakhurst", "Pendragon",
+                                "Quillfeather", "Redfern", "Stonebridge", "Thornwood", "Underhill", "Vale", "Whitlock", "Yarrow",
+                                "Blackbriar", "Coldwater", "Duskbane", "Emberly", "Frost", "Gallowglass", "Hollowell", "Ingram"};
+  firstNames_.assign(kFirst, kFirst + sizeof(kFirst) / sizeof(kFirst[0]));
+  lastNames_.assign(kLast, kLast + sizeof(kLast) / sizeof(kLast[0]));
+  Rng rng = Rng::fromSeed(world.params.seed, 9001);
+  int J = jobs.count();
+  for (auto& s : world.settlements) {
+    int sid = s.id;
+    std::vector<int> homes;
+    std::vector<std::vector<int>> work((size_t)J);
+    for (size_t bi = 0; bi < world.buildings.size(); ++bi) {
+      const Building& b = world.buildings[bi];
+      if (b.settlement != sid) continue;
+      if (b.kind == BK_home) homes.push_back((int)bi);
+      else if (b.job >= 0 && (b.kind == BK_workplace || b.kind == BK_farmhouse)) work[(size_t)b.job].push_back((int)bi);
+    }
+    if (homes.empty()) {
+      log.warn("Settlement " + s.name + " has no homes; skipping residents");
+      continue;
+    }
+    // candidate home slots (respecting capacity)
+    std::vector<int> homeSlots;
+    for (int h : homes)
+      for (int c = 0; c < std::max(1, world.buildings[(size_t)h].capacity); ++c) homeSlots.push_back(h);
+    size_t homeCursor = (size_t)(rng.next() % homeSlots.size());
+    std::vector<size_t> workCursor((size_t)J, 0);
+    for (int j = 0; j < J; ++j) {
+      const JobDef& job = jobs.at(j);
+      int workers = s.jobCounts[(size_t)j];
+      for (int k = 0; k < workers; ++k) {
+        Agent a;
+        a.id = (uint32_t)agents.size();
+        a.job = (uint8_t)j;
+        a.settlement = (uint8_t)sid;
+        const auto& fs = firstNames_;
+        const auto& ls = lastNames_;
+        a.name = fs[(size_t)(rng.next() % fs.size())] + " " + ls[(size_t)(rng.next() % ls.size())];
+        a.rng = Rng::fromSeed(world.params.seed * 31u + a.id * 131u + 7u);
+        a.recipe = (uint8_t)(a.rng.next() % std::max<size_t>(1, job.recipes.size()));
+        a.spriteSet = (uint8_t)(a.rng.next() % 6);
+        a.homeB = homeSlots[homeCursor++ % homeSlots.size()];
+        if (!work[(size_t)j].empty()) a.workB = work[(size_t)j][workCursor[(size_t)j]++ % work[(size_t)j].size()];
+        else if (s.guildHall[(size_t)j] >= 0) a.workB = s.guildHall[(size_t)j];
+        else a.workB = a.homeB;
+        // rank distribution: most are rank 0; higher ranks need skills, standing and the right structures
+        const auto& ranks = job.guild.ranks;
+        int rankMax = (int)ranks.size() - 1;
+        int rank = 0;
+        if (rankMax >= 1 && a.rng.chance(s.isCity ? 0.34f : 0.24f)) {
+          int want = a.rng.chance(s.isCity ? 0.38f : 0.25f) ? 2 : 1;
+          if (rankMax >= 3 && a.rng.chance(0.12f)) want = 3;
+          for (int r = 1; r <= std::min(want, rankMax); ++r) {
+            const RankDef& rd = ranks[(size_t)r];
+            if (!rd.requiresStructure.empty() && world.countStructures(sid, rd.requiresStructure) == 0) break;
+            rank = r;
+          }
+        }
+        a.rank = (uint8_t)rank;
+        a.skill = std::min(100.f, std::max(ranks[(size_t)rank].skill + 4.f, 12.f + a.rng.f() * 26.f));
+        a.standing = ranks[(size_t)rank].standing + std::max(0.f, a.rng.f() * 10.f - 6.f);
+        a.coin = 7.f + a.rng.f() * 10.f;
+        a.larder = 2.2f + a.rng.f() * 1.6f;
+        a.hunger = 10.f + a.rng.f() * 25.f;
+        a.fatigue = 10.f + a.rng.f() * 25.f;
+        a.belonging = 46.f + a.rng.f() * 20.f;
+        a.purpose = 8.f + a.rng.f() * 18.f;
+        a.health = 88.f + a.rng.f() * 12.f;
+        a.prog = programs_[(size_t)j];
+        a.B = a.prog->beliefs;
+        a.G = a.prog->goals;
+        const Building& hb = world.buildings[(size_t)a.homeB];
+        a.x = hb.doorX + a.rng.range(-3.f, 3.f);
+        a.y = hb.doorY + a.rng.range(-3.f, 3.f);
+        a.loc = LOC_home;
+        a.locBuilding = a.homeB;
+        a.yaw = a.rng.range(0.f, 6.283f);
+        agents.push_back(std::move(a));
+      }
+    }
+  }
+  aliveCount_ = (int)agents.size();
+  chunkDeltas_.clear();
+  size_t nChunks = (agents.size() + (size_t)chunkSize_ - 1) / (size_t)chunkSize_;
+  if (nChunks == 0) nChunks = 1;
+  chunkDeltas_.resize(nChunks);
+  int sidN = (int)world.settlements.size();
+  int R = econ.count();
+  for (auto& d : chunkDeltas_) {
+    d.stock.assign((size_t)sidN * (size_t)R, 0.f);
+    d.marketCoin.assign((size_t)sidN, 0.0);
+    d.treasury.assign((size_t)sidN, 0.0);
+    d.foodProd.assign((size_t)sidN, 0.0);
+    d.foodCons.assign((size_t)sidN, 0.0);
+    d.coinSpent.assign((size_t)sidN, 0.0);
+    d.relief.assign((size_t)sidN, 0);
+    d.deaths.assign((size_t)sidN, 0);
+    d.order.assign((size_t)sidN, 0.f);
+  }
+  log.info(util::fmt("Spawned %d agents in %d settlements", (int)agents.size(), sidN));
+}
+
+// ============================================================ player placement
+
+void Sim::startPlayer() {
+  int sid = world.portIndex >= 0 ? world.portIndex : 0;
+  if (world.settlements.empty()) return;
+  const Settlement& s = world.settlements[(size_t)sid];
+  player = Player{};
+  player.settlement = sid;
+  player.pos = s.isPort ? s.spawn : s.plaza;
+  if (world.heightAt(player.pos.x, player.pos.y) < 0.7f) player.pos = s.plaza;
+  player.y = world.heightAt(player.pos.x, player.pos.y);
+  player.yaw = std::atan2(s.center.y - player.pos.y, s.center.x - player.pos.x);
+  player.pitch = 0.f;
+  player.thirdPerson = true;
+  player.coin = 30;
+  player.job = -1;
+  log.info(util::fmt("Player starts in %s at the docks (%.0f, %.0f)", s.name.c_str(), player.pos.x, player.pos.y));
+}
+
+int Sim::nearestStreetNode(const Settlement& s, float x, float y) const {
+  int best = 0;
+  float bd = 1e30f;
+  for (size_t i = 0; i < s.streets.size(); ++i) {
+    float d = (s.streets[i].p.x - x) * (s.streets[i].p.x - x) + (s.streets[i].p.y - y) * (s.streets[i].p.y - y);
+    if (d < bd) {
+      bd = d;
+      best = (int)i;
+    }
+  }
+  return best;
+}
+
+int Sim::guildHallNearPlayer(float maxDist) const {
+  if (player.settlement < 0 || player.settlement >= (int)world.settlements.size()) return -1;
+  int best = -1;
+  float bd = maxDist;
+  for (auto& b : world.buildings) {
+    if (b.settlement != player.settlement || b.kind != BK_guildhall || b.job < 0) continue;
+    float d = dist(player.pos, {b.doorX, b.doorY});
+    if (d < bd) {
+      bd = d;
+      best = b.job;
+    }
+  }
+  return best;
+}
+
+// ============================================================ percepts & Maslow
+
+float Sim::needValue(const Agent& a, uint8_t needId) const {
+  auto clamp01 = [](float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); };
+  switch (needId) {
+    case NEED_hunger: return a.hunger;
+    case NEED_thirst: return a.thirst;
+    case NEED_fatigue: return a.fatigue;
+    case NEED_warmth: return a.warmth;
+    case NEED_health: return 100.f - a.health;
+    case NEED_security: {
+      const JobDef& job = jobs.at(a.job);
+      float rankMax = std::max(1.f, (float)(job.guild.ranks.size() - 1));
+      return 100.f * (0.45f * clamp01(a.larder / 3.0f) + 0.25f * clamp01(a.coin / 12.0f) + 0.20f * (a.workB >= 0 ? 1.f : 0.f) +
+                      0.10f * clamp01((float)a.rank / rankMax));
+    }
+    case NEED_belonging: return a.belonging;
+    case NEED_esteem: {
+      const JobDef& job = jobs.at(a.job);
+      float rankMax = std::max(1.f, (float)(job.guild.ranks.size() - 1));
+      return std::clamp(0.40f * std::min(100.f, a.standing * 2.0f) + 0.30f * a.skill + 0.30f * (100.f * (float)a.rank / rankMax), 0.f, 100.f);
+    }
+    case NEED_purpose: return a.purpose;
+    default: return 100.f;
+  }
+}
+
+bool Sim::canAdvanceNPC(const Agent& a) const {
+  if (a.job >= jobs.count()) return false;
+  const JobDef& job = jobs.at(a.job);
+  int nr = (int)a.rank + 1;
+  if (nr >= (int)job.guild.ranks.size()) return false;
+  const RankDef& rd = job.guild.ranks[(size_t)nr];
+  if (a.standing < rd.standing || a.skill < rd.skill) return false;
+  if (!rd.requiresStructure.empty() && world.countStructures(a.settlement, rd.requiresStructure) == 0) return false;
+  return true;
+}
+
+void Sim::deriveNeedsGoals(Agent& a) const {
+  const MbNeed* desired[8];
+  int nd = 0;
+  for (auto& li : mbLevels_) {
+    bool anyDeficit = false;
+    for (int mi : li.mbIdx) {
+      const MbNeed& m = mbNeeds_[(size_t)mi];
+      const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
+      float v = needValue(a, m.needId);
+      bool def = d.deficit ? (v >= d.threshold) : (v <= d.threshold);
+      if (def) {
+        anyDeficit = true;
+        break;
+      }
+    }
+    if (!anyDeficit) continue;
+    // The lowest level with a deficit drives behaviour (Maslow preemption).
+    for (int mi : li.mbIdx) {
+      const MbNeed& m = mbNeeds_[(size_t)mi];
+      const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
+      float v = needValue(a, m.needId);
+      bool def = d.deficit ? (v >= d.threshold) : (v <= d.threshold);
+      if (!def) continue;
+      uint16_t g = m.goal;
+      for (auto& jg : m.jobGoals) {
+        if (jg.first == a.job) {
+          g = jg.second;
+          break;
+        }
+      }
+      if (g != goal::kNoAtom && nd < 8) desired[nd++] = &m;
+    }
+    break;
+  }
+  for (auto& m : mbNeeds_) {
+    uint16_t atoms[4] = {m.goal, m.altGoal, goal::kNoAtom, goal::kNoAtom};
+    int na = 2;
+    for (auto& jg : m.jobGoals) atoms[na++] = jg.second;
+    for (int k = 0; k < na; ++k) {
+      uint16_t g = atoms[k];
+      if (g == goal::kNoAtom) continue;
+      bool want = false;
+      for (int i = 0; i < nd; ++i) {
+        const MbNeed* d = desired[i];
+        uint16_t dg = d->goal;
+        for (auto& jg : d->jobGoals)
+          if (jg.first == a.job) {
+            dg = jg.second;
+            break;
+          }
+        if (dg == g || (d->altGoal == g && canAdvanceNPC(a))) want = true;
+      }
+      if (want) a.G.set(g);
+      else a.G.reset(g);
+    }
+  }
+}
+
+void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight, bool isShift, int day) const {
+  p.bits.reset();
+  for (int i = 0; i < goal::N_Count; ++i) p.num[i] = 0;
+  p.num[goal::N_hunger] = a.hunger;
+  p.num[goal::N_thirst] = a.thirst;
+  p.num[goal::N_fatigue] = a.fatigue;
+  p.num[goal::N_health] = a.health;
+  p.num[goal::N_warmth] = a.warmth;
+  p.num[goal::N_coin] = a.coin;
+  p.num[goal::N_larder] = a.larder;
+  p.num[goal::N_skill] = a.skill;
+  p.num[goal::N_standing] = a.standing;
+  p.num[goal::N_rank] = (float)a.rank;
+  p.num[goal::N_maxrank] = (float)(jobs.at(a.job).guild.ranks.size() - 1);
+  p.num[goal::N_hour] = (float)hour + (float)(minute_ % 60) / 60.f;
+  p.num[goal::N_day] = (float)day;
+  p.num[goal::N_townfood] = foodDays(a.settlement);
+  p.num[goal::N_foodprice] = econ.def(econ.foods()[0]).price;
+  auto set = [&](PAtom pa, bool on) {
+    if (on) p.bits.set(pa_[pa]);
+  };
+  set(PA_at_home, a.loc == LOC_home);
+  set(PA_at_work, a.loc == LOC_work);
+  set(PA_at_market, a.loc == LOC_market);
+  set(PA_at_guild, a.loc == LOC_guild);
+  set(PA_at_plaza, a.loc == LOC_plaza);
+  set(PA_at_tavern, a.loc == LOC_tavern);
+  set(PA_at_healer, a.loc == LOC_healer);
+  set(PA_at_temple, a.loc == LOC_temple);
+  set(PA_at_well, a.loc == LOC_well);
+  set(PA_is_night, isNight);
+  set(PA_is_shift, isShift);
+  set(PA_is_winter, season() == 3);
+  set(PA_is_weekend, day % 7 >= 5);
+  set(PA_has_work, a.workB >= 0);
+  set(PA_travelling, a.travelPhase != 0);
+}
+
+bool Sim::inShift(const Agent& a, int hour) const {
+  const std::string& id = jobs.at(a.job).id;
+  if (id == "army" || id == "police" || id == "fire") {
+    static const int starts[3] = {6, 14, 22};
+    int g = (int)(hash64((uint64_t)a.id * 2654435761u + 7u) % 3);
+    return ((hour - starts[g] + 24) % 24) < 8;
+  }
+  if (id == "explorer" || id == "adventurer") return hour >= 9 && hour < 17;
+  return hour >= 8 && hour < 16;
+}
+
+void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
+  a.ext.clear();
+  const goal::Program& pr = *a.prog;
+  auto apply = [&](const std::vector<goal::Action>& acts) {
+    for (auto& ac : acts) {
+      switch (ac.kind) {
+        case goal::ActKind::Insert: a.B.set(ac.atom); break;
+        case goal::ActKind::Delete: a.B.reset(ac.atom); break;
+        case goal::ActKind::Adopt: a.G.set(ac.atom); break;
+        case goal::ActKind::Drop: a.G.reset(ac.atom); break;
+        case goal::ActKind::External: a.ext.push_back(ac.atom); break;
+      }
+    }
+  };
+  for (auto& r : pr.perceptRules)
+    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
+  for (auto& r : pr.rules) {
+    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
+    else if (!r.elseA.empty()) apply(r.elseA);
+  }
+  for (auto& r : pr.program) {
+    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
+    else if (!r.elseA.empty()) apply(r.elseA);
+  }
+}
+
+// ============================================================ per-agent tick
+
+void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
+  const float dm = 1.0f;
+  const JobDef& job = jobs.at(a.job);
+  const bool asleep = a.activity == ACT_sleep && a.loc == LOC_home;
+
+  // ---------- 1. needs (physiological state)
+  a.hunger += dm * (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
+  a.thirst += dm * (100.f / (econ.thirstHours * 60.f)) * (asleep ? 0.6f : 1.f);
+  if (asleep) a.fatigue -= dm * (100.f / (econ.sleepHours * 60.f)) * 1.3f;
+  else if (a.activity == ACT_rest && a.loc == LOC_home) a.fatigue -= dm * 0.5f;
+  else a.fatigue += dm * (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
+  bool indoors = a.loc == LOC_home || a.loc == LOC_tavern || (a.loc == LOC_work && a.activity == ACT_work);
+  bool cold = isNight || season() == 3;
+  if (indoors) a.warmth -= dm * 0.6f;
+  else if (cold) a.warmth += dm * 0.14f * (season() == 3 ? 1.5f : 1.f);
+  else a.warmth -= dm * 0.2f;
+  if (a.hunger >= 96.f) a.health -= dm * 0.03f;
+  if (a.warmth >= 92.f) a.health -= dm * 0.015f;
+  if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f) a.health += dm * 0.03f;
+  a.belonging -= dm * 0.016f;
+  a.belonging += dm * 0.004f;  // guild & family ties
+  a.purpose -= dm * 0.008f;
+  a.hunger = std::clamp(a.hunger, 0.f, 100.f);
+  a.thirst = std::clamp(a.thirst, 0.f, 100.f);
+  a.fatigue = std::clamp(a.fatigue, 0.f, 100.f);
+  a.warmth = std::clamp(a.warmth, 0.f, 100.f);
+  a.health = std::clamp(a.health, 0.f, 100.f);
+  a.belonging = std::clamp(a.belonging, 0.f, 100.f);
+  a.purpose = std::clamp(a.purpose, 0.f, 100.f);
+  if (a.health <= 0.f) {
+    die(a, td);
+    return;
+  }
+
+  // ---------- 2. percepts
+  goal::Percept pc;
+  fillPercepts(a, pc, hour, isNight, isShift, day);
+
+  // ---------- 3. goals derived from Maslow's hierarchy
+  deriveNeedsGoals(a);
+
+  // ---------- 4. GOAL interpreter: percept rules -> rules -> program
+  runGoalProgram(a, pc);
+
+  // ---------- 5. timed activity bookkeeping
+  if (a.activity == ACT_sleep && !a.G.test(gSleep_)) {  // goal dropped (woken): stop sleeping
+    a.activity = ACT_idle;
+    a.busyUntil = 0;
+  }
+  if (a.travelPhase == 1 && a.activity == ACT_explore && a.busyUntil <= m) {
+    // finished visiting the far town: head home
+    startTravel(a, a.settlement);
+  }
+  bool busy = a.busyUntil > m;
+  if (!busy) {
+    if (a.activity != ACT_idle && a.activity != ACT_walk) a.activity = ACT_idle;
+    if (a.travelPhase == 0) {
+      for (uint16_t act : a.ext) {
+        auto it = verbMap_.find(act);
+        if (it == verbMap_.end()) continue;
+        execVerb(a, it->second, td, m, isShift);
+      }
+    }
+  }
+  a.ext.clear();
+
+  // ---------- 6. movement
+  if (a.moving) advanceMovement(a, m);
+  (void)job;
+}
+
+void Sim::die(Agent& a, ThreadDelta& td) {
+  a.alive = false;
+  a.moving = false;
+  td.deaths[a.settlement]++;
+  aliveCount_.fetch_sub(1);
+  world.settlements[a.settlement].deaths++;
+}
+
+bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
+  if (!canAdvanceNPC(a)) return false;
+  a.rank++;
+  a.G.reset(gAdvance_);
+  td.promotions++;
+  return true;
+}
+
+// ============================================================ actions
+
+void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
+  const int sid = a.settlement;
+  const int R = econ.count();
+  const int base = sid * R;
+  if (a.larder >= econ.mealFoodUnits) {
+    a.larder -= econ.mealFoodUnits;
+    a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
+    a.mealsToday++;
+    a.busyUntil = m + 12;
+    a.activity = ACT_eat;
+    td.meals++;
+    td.foodCons[sid] += econ.mealFoodUnits;
+    return;
+  }
+  // Destitute: the town provides poor relief from the market if any food is left.
+  for (int f : econ.foods()) {
+    const ResourceDef& rd = econ.def(f);
+    float avail = snapshot_[(size_t)base + f] + td.stock[(size_t)base + f];
+    if (avail * rd.nutrition >= econ.mealFoodUnits) {
+      float qty = econ.mealFoodUnits / rd.nutrition;
+      td.stock[(size_t)base + f] -= qty;
+      td.treasury[sid] -= (double)qty * rd.price;
+      td.relief[sid] += 1;
+      a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal * 0.8f);
+      a.mealsToday++;
+      a.busyUntil = m + 12;
+      a.activity = ACT_eat;
+      td.meals++;
+      td.foodCons[sid] += qty * rd.nutrition;
+      break;
+    }
+  }
+}
+
+void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
+  if (a.larder >= econ.larderCap - 0.05f) return;
+  const int sid = a.settlement;
+  const int R = econ.count();
+  const int base = sid * R;
+  float need = std::min(econ.buyTarget, econ.larderCap - a.larder);
+  float coin = a.coin - econ.reliefReserve;
+  for (int f : econ.foods()) {
+    if (need <= 1e-3f || coin <= 1e-3f) break;
+    const ResourceDef& rd = econ.def(f);
+    float pricePerUnit = rd.price / rd.nutrition;  // coins per food unit
+    float avail = std::max(0.f, snapshot_[(size_t)base + f] + td.stock[(size_t)base + f]);
+    if (avail <= 1e-4f) continue;
+    float v = std::min(need, std::min(avail * rd.nutrition, coin / pricePerUnit));
+    if (v <= 1e-3f) continue;
+    float qty = v / rd.nutrition;
+    td.stock[(size_t)base + f] -= qty;
+    float cost = v * pricePerUnit;
+    td.marketCoin[sid] += cost;
+    td.coinSpent[sid] += cost;
+    a.coin -= cost;
+    coin = a.coin - econ.reliefReserve;
+    a.larder += v;
+    need -= v;
+  }
+}
+
+void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
+  if (a.loc != LOC_work || a.moving) return;
+  const JobDef& job = jobs.at(a.job);
+  const bool overtime = a.G.test(atomEarn_);
+  if (!inShift(a, (m / 60) % 24) && !overtime) return;
+  const int sid = a.settlement;
+  const int R = econ.count();
+  const int base = sid * R;
+  a.activity = ACT_work;
+  float eff = 0.72f + 0.28f * a.skill / 100.f;
+  if (!job.recipes.empty()) {
+    const Recipe& rc = job.recipes[a.recipe % job.recipes.size()];
+    float flow = rc.perDay / 480.f * eff;
+    bool ok = true;
+    for (auto& in : rc.inputs) {
+      float have = std::max(0.f, snapshot_[(size_t)base + in.res] + td.stock[(size_t)base + in.res]);
+      if (have < in.qty * flow) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) return;  // missing inputs: no work, no wage
+    for (auto& in : rc.inputs) td.stock[(size_t)base + in.res] -= in.qty * flow;
+    for (auto& out : rc.outputs) {
+      float q = out.qty * flow;
+      td.stock[(size_t)base + out.res] += q;
+      if (econ.def(out.res).food) td.foodProd[sid] += (double)q * econ.def(out.res).nutrition;
+    }
+  }
+  float wage = job.baseWage * (0.7f + 0.3f * a.skill / 100.f) * (1.f + 0.12f * (float)a.rank) / 60.f;
+  a.coin += wage;
+  if (job.civic) td.treasury[sid] -= wage;
+  if (a.skill < 85.f) a.skill = std::min(85.f, a.skill + 0.006f);
+  else a.skill = std::min(100.f, a.skill + 0.002f);
+  a.standing += 0.032f;
+  if (job.civic) td.order[sid] += 1.f;  // army / watch / fire / clerks keep order
+}
+
+void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift) {
+  switch (verb) {
+    case V_go_home: startMove(a, LOC_home, a.homeB); break;
+    case V_go_work: startMove(a, LOC_work, a.workB); break;
+    case V_go_market:
+    case V_go_plaza: startMove(a, LOC_plaza, -1); break;
+    case V_go_guild: startMove(a, LOC_guild, -1); break;
+    case V_go_tavern: startMove(a, LOC_tavern, -1); break;
+    case V_go_healer: startMove(a, LOC_healer, -1); break;
+    case V_go_temple: startMove(a, LOC_temple, -1); break;
+    case V_go_well: startMove(a, LOC_well, -1); break;
+    case V_go_explore: {
+      if (a.travelPhase != 0 || a.moving || m < a.exploreCooldownUntil) break;
+      int n = (int)world.settlements.size();
+      if (n < 2) break;
+      int dest = (int)(a.rng.next() % (uint64_t)(n - 1));
+      if (dest >= a.settlement) dest++;
+      startTravel(a, dest);
+    } break;
+    case V_eat:
+      if (a.loc == LOC_home && !a.moving) doEat(a, td, m);
+      break;
+    case V_drink:
+      if (a.loc == LOC_home || a.loc == LOC_well || a.loc == LOC_tavern) {
+        a.thirst = std::max(0.f, a.thirst - 90.f);
+        a.busyUntil = m + 4;
+        a.activity = ACT_drink;
+      }
+      break;
+    case V_buy_food:
+      if (a.loc == LOC_market && !a.moving) doBuyFood(a, td);
+      break;
+    case V_sleep:
+      if (a.loc == LOC_home && !a.moving) {
+        if (a.activity != ACT_sleep) {
+          a.activity = ACT_sleep;
+          a.busyUntil = m + (int)(econ.sleepHours * 60.f) + 1;
+        }
+      }
+      break;
+    case V_rest:
+      if (a.loc == LOC_home && !a.moving) {
+        a.activity = ACT_rest;
+        a.busyUntil = m + 40;
+      }
+      break;
+    case V_work: doWork(a, td, m); break;
+    case V_socialize:
+      if ((a.loc == LOC_plaza || a.loc == LOC_tavern) && !a.moving) {
+        a.belonging = std::min(100.f, a.belonging + (a.loc == LOC_tavern ? 1.0f : 0.8f));
+        a.purpose = std::min(100.f, a.purpose + 0.04f);
+        a.activity = ACT_social;
+        if (a.loc == LOC_tavern && a.coin > 0.2f) {
+          a.coin -= 0.02f;
+          td.marketCoin[a.settlement] += 0.02f;
+        }
+      }
+      break;
+    case V_visit_family:
+      if (a.loc == LOC_home) {
+        a.belonging = std::min(100.f, a.belonging + 0.7f);
+        a.activity = ACT_social;
+      }
+      break;
+    case V_pray:
+      if (a.loc == LOC_temple) {
+        a.purpose = std::min(100.f, a.purpose + 0.4f);
+        a.belonging = std::min(100.f, a.belonging + 0.08f);
+        a.activity = ACT_pray;
+      }
+      break;
+    case V_study:
+      if (a.loc == LOC_guild && !a.moving) {
+        a.skill = std::min(100.f, a.skill + 0.012f);
+        a.purpose = std::min(100.f, a.purpose + 0.24f);
+        a.standing += 0.015f;
+        a.activity = ACT_study;
+      }
+      break;
+    case V_train:
+      if (a.loc == LOC_guild && !a.moving) {
+        a.standing += 0.07f;
+        a.skill = std::min(100.f, a.skill + 0.008f);
+        a.activity = ACT_train;
+      }
+      break;
+    case V_heal:
+      if (a.loc == LOC_healer && !a.moving && a.coin >= 3.f && a.health < 88.f) {
+        a.coin -= 3.f;
+        td.treasury[a.settlement] += 3.0;
+        a.health = std::min(100.f, a.health + 32.f);
+        a.busyUntil = m + 60;
+        a.activity = ACT_heal;
+      }
+      break;
+    case V_warm_up:
+      if (a.loc == LOC_home && !a.moving) {
+        a.warmth = std::max(0.f, a.warmth - 2.5f);
+        a.activity = ACT_warm;
+      }
+      break;
+    case V_request_advance:
+      if (a.loc == LOC_guild && !a.moving) tryPromoteNPC(a, td);
+      break;
+    case V_idle:
+    default: break;
+  }
+}
+
+// ============================================================ movement
+
+bool Sim::streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const {
+  const Settlement& s = world.settlements[(size_t)sid];
+  int n = (int)s.streets.size();
+  if (n == 0) return false;
+  fromNode = std::clamp(fromNode, 0, n - 1);
+  toNode = std::clamp(toNode, 0, n - 1);
+  std::vector<float> d((size_t)n, 1e30f);
+  std::vector<int> prev((size_t)n, -1);
+  std::vector<uint8_t> done((size_t)n, 0);
+  d[(size_t)fromNode] = 0;
+  for (int it = 0; it < n; ++it) {
+    int u = -1;
+    float best = 1e30f;
+    for (int i = 0; i < n; ++i)
+      if (!done[(size_t)i] && d[(size_t)i] < best) {
+        best = d[(size_t)i];
+        u = i;
+      }
+    if (u < 0) break;
+    done[(size_t)u] = 1;
+    if (u == toNode) break;
+    for (int v : s.streets[(size_t)u].adj) {
+      float w = dist(s.streets[(size_t)u].p, s.streets[(size_t)v].p);
+      if (d[(size_t)u] + w < d[(size_t)v]) {
+        d[(size_t)v] = d[(size_t)u] + w;
+        prev[(size_t)v] = u;
+      }
+    }
+  }
+  nodes.clear();
+  if (d[(size_t)toNode] >= 1e29f) return false;
+  for (int c = toNode; c >= 0; c = prev[(size_t)c]) {
+    nodes.push_back(c);
+    if (c == fromNode) break;
+  }
+  std::reverse(nodes.begin(), nodes.end());
+  return true;
+}
+
+const Building* Sim::publicBuilding(int sid, const std::string& structureId) const { return world.findPublic(sid, structureId); }
+
+Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
+  *buildingIdx = -1;
+  const Settlement& s = world.settlements[(size_t)a.settlement];
+  const Building* b = nullptr;
+  switch (loc) {
+    case LOC_home:
+      if (a.homeB >= 0) *buildingIdx = a.homeB;
+      break;
+    case LOC_work:
+      if (a.workB >= 0) *buildingIdx = a.workB;
+      break;
+    case LOC_guild:
+      if (a.job < s.guildHall.size() && s.guildHall[(size_t)a.job] >= 0) *buildingIdx = s.guildHall[(size_t)a.job];
+      break;
+    case LOC_tavern: b = publicBuilding(a.settlement, "tavern"); break;
+    case LOC_healer: b = publicBuilding(a.settlement, "healer"); break;
+    case LOC_temple: b = publicBuilding(a.settlement, "temple"); break;
+    case LOC_well: b = publicBuilding(a.settlement, "well"); break;
+    default: break;
+  }
+  if (b) *buildingIdx = b->id;
+  if (*buildingIdx >= 0 && *buildingIdx < (int)world.buildings.size()) {
+    const Building& bb = world.buildings[(size_t)*buildingIdx];
+    return {bb.doorX, bb.doorY};
+  }
+  return s.plaza;
+}
+
+bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
+  if (a.loc == loc && !a.moving) return false;       // already there
+  if (a.moving && a.moveTo == loc) return false;     // already on the way
+  if (a.travelPhase != 0) return false;
+  const int sid = a.settlement;
+  const Settlement& s = world.settlements[(size_t)sid];
+  if ((int)s.streets.size() < 2) return false;
+  int destB = buildingIdx;
+  Vec2 dest = locPoint(a, loc, &destB);
+  int toNode = destB >= 0 ? world.buildings[(size_t)destB].doorNode : 0;
+  int fromNode = (a.locBuilding >= 0 && a.locBuilding < (int)world.buildings.size()) ? world.buildings[(size_t)a.locBuilding].doorNode : -1;
+  if (fromNode < 0) fromNode = nearestStreetNode(s, a.x, a.y);
+  std::vector<int> nodes;
+  streetPath(sid, fromNode, toNode, nodes);
+  a.path.clear();
+  a.path.push_back({a.x, a.y});
+  for (int nd : nodes) a.path.push_back(s.streets[(size_t)nd].p);
+  a.path.push_back(dest);
+  a.pathIdx = 0;
+  a.moving = true;
+  a.moveTo = loc;
+  a.moveBuilding = (loc == LOC_home || loc == LOC_work || loc == LOC_guild || loc == LOC_tavern || loc == LOC_healer || loc == LOC_temple || loc == LOC_well) ? destB : -1;
+  a.loc = LOC_none;
+  a.locBuilding = -1;
+  a.activity = ACT_walk;
+  return true;
+}
+
+bool Sim::startTravel(Agent& a, int destSettlement) {
+  const int n = (int)world.settlements.size();
+  const bool returning = destSettlement == (int)a.settlement && a.travelDest >= 0;
+  const int from = returning ? (int)a.travelDest : (int)a.settlement;
+  if (from < 0 || from >= n || destSettlement < 0 || destSettlement >= n || from == destSettlement) return false;
+  if (n < 2) return false;
+  // road-graph Dijkstra between settlements
+  std::vector<float> d((size_t)n, 1e30f);
+  std::vector<int> prev((size_t)n, -1), prevEdge((size_t)n, -1);
+  std::vector<uint8_t> done((size_t)n, 0);
+  d[(size_t)from] = 0;
+  for (int it = 0; it < n; ++it) {
+    int u = -1;
+    float best = 1e30f;
+    for (int i = 0; i < n; ++i)
+      if (!done[(size_t)i] && d[(size_t)i] < best) {
+        best = d[(size_t)i];
+        u = i;
+      }
+    if (u < 0) break;
+    done[(size_t)u] = 1;
+    for (size_t e = 0; e < world.roads.size(); ++e) {
+      const RoadEdge& re = world.roads[e];
+      int v = -1;
+      if (re.a == u) v = re.b;
+      else if (re.b == u) v = re.a;
+      if (v < 0) continue;
+      if (d[(size_t)u] + re.length < d[(size_t)v]) {
+        d[(size_t)v] = d[(size_t)u] + re.length;
+        prev[(size_t)v] = u;
+        prevEdge[(size_t)v] = (int)e;
+      }
+    }
+  }
+  if (d[(size_t)destSettlement] >= 1e29f) return false;
+  std::vector<int> pathEdges;
+  for (int c = destSettlement; c != from; c = prev[(size_t)c]) pathEdges.push_back(prevEdge[(size_t)c]);
+  std::reverse(pathEdges.begin(), pathEdges.end());
+  a.path.clear();
+  a.path.push_back({a.x, a.y});
+  for (int e : pathEdges) {
+    const RoadEdge& re = world.roads[(size_t)e];
+    // orient the polyline so it continues from where we are
+    Vec2 cur = a.path.back();
+    bool forward = dist2(cur, re.pts.front()) <= dist2(cur, re.pts.back());
+    if (forward) {
+      for (auto& p : re.pts) a.path.push_back(p);
+    } else {
+      for (auto it = re.pts.rbegin(); it != re.pts.rend(); ++it) a.path.push_back(*it);
+    }
+  }
+  a.path.push_back(world.settlements[(size_t)destSettlement].plaza);
+  a.pathIdx = 0;
+  a.moving = true;
+  a.moveTo = LOC_travel;
+  a.moveBuilding = -1;
+  a.travelDest = (int8_t)destSettlement;
+  a.travelPhase = returning ? 2 : 0;  // returning trips are phase 2
+  a.loc = LOC_none;
+  a.locBuilding = -1;
+  a.activity = ACT_walk;
+  return true;
+}
+
+void Sim::advanceMovement(Agent& a, int32_t m) {
+  float remaining = 1.45f * 60.f;  // 1.45 m/s -> metres per sim minute
+  while (remaining > 0.f && a.pathIdx < (int)a.path.size()) {
+    Vec2 target = a.path[(size_t)a.pathIdx];
+    float dx = target.x - a.x, dy = target.y - a.y;
+    float d = std::sqrt(dx * dx + dy * dy);
+    if (d <= remaining) {
+      a.x = target.x;
+      a.y = target.y;
+      remaining -= d;
+      a.pathIdx++;
+    } else {
+      a.x += dx / d * remaining;
+      a.y += dy / d * remaining;
+      a.yaw = std::atan2(dy, dx);
+      remaining = 0.f;
+    }
+  }
+  if (a.pathIdx < (int)a.path.size()) return;
+  // arrived
+  a.moving = false;
+  a.path.clear();
+  a.pathIdx = 0;
+  if (a.moveTo == LOC_travel) {
+    if (a.travelPhase == 0) {
+      // reached the far town: look around for a while
+      a.travelPhase = 1;
+      a.activity = ACT_explore;
+      a.busyUntil = m + 40;
+      a.loc = LOC_none;
+      a.locBuilding = -1;
+    } else {
+      // back home
+      a.travelPhase = 0;
+      a.travelDest = -1;
+      a.loc = LOC_plaza;
+      a.locBuilding = -1;
+      a.activity = ACT_idle;
+      a.exploreCooldownUntil = m + 1440;
+      a.standing += 3.5f;
+      a.skill = std::min(100.f, a.skill + 0.6f);
+      a.purpose = std::min(100.f, a.purpose + 8.f);
+      a.coin += 2.0f;
+    }
+    return;
+  }
+  a.loc = a.moveTo;
+  a.locBuilding = a.moveBuilding;
+  if (a.loc == LOC_home) a.locBuilding = a.homeB;
+  else if (a.loc == LOC_work) a.locBuilding = a.workB;
+  else if (a.loc == LOC_plaza || a.loc == LOC_market) a.locBuilding = -1;
+  a.activity = ACT_idle;
+}
+
+// ============================================================ tick
+
+const DayStats& Sim::lastStats() const { return history_.empty() ? emptyStats_ : history_.back(); }
+
+void Sim::logEvent(int level, const std::string& text) {
+  std::lock_guard<std::mutex> lk(logMu_);
+  events_.push_back({minute_, level, text});
+  if (events_.size() > 60) events_.erase(events_.begin(), events_.begin() + 20);
+  log.add(level, text);
+}
+
+std::vector<SimEvent> Sim::events() const {
+  std::lock_guard<std::mutex> lk(logMu_);
+  return events_;
+}
+
+int Sim::workersOf(int settlement, int job) const {
+  int n = 0;
+  for (auto& a : agents)
+    if (a.alive && a.settlement == settlement && a.job == job) ++n;
+  return n;
+}
+
+int Sim::structuresIn(int settlement, const std::string& structureId) const { return world.countStructures(settlement, structureId); }
+
+float Sim::foodDays(int settlement) const {
+  if (settlement < 0 || settlement >= (int)world.settlements.size()) return 0.f;
+  const Settlement& s = world.settlements[(size_t)settlement];
+  double fu = 0;
+  for (int f : econ.foods()) fu += (double)s.marketStock[(size_t)f] * econ.def(f).nutrition;
+  return (float)(fu / std::max(1.0, (double)s.population));
+}
+
+const Agent* Sim::nearestAgent(float x, float y, float maxDist, float* distOut) const {
+  const Agent* best = nullptr;
+  float bd = maxDist * maxDist;
+  for (auto& a : agents) {
+    if (!a.alive) continue;
+    float d = (a.x - x) * (a.x - x) + (a.y - y) * (a.y - y);
+    if (d < bd) {
+      bd = d;
+      best = &a;
+    }
+  }
+  if (best && distOut) *distOut = std::sqrt(bd);
+  return best;
+}
+
+void Sim::tick() {
+  if (agents.empty() || world.settlements.empty()) return;
+  if (reloadFlag_.load()) pollReload();
+  double t0 = util::nowSeconds();
+  const int32_t m = minute_;
+  const int hour = (m / 60) % 24;
+  const bool night = (hour >= 21 || hour < 6);
+  const int day = m / 1440;
+  const int sidN = (int)world.settlements.size();
+  const int R = econ.count();
+
+  snapshot_.assign((size_t)sidN * (size_t)R, 0.f);
+  for (int s = 0; s < sidN; ++s)
+    for (int r = 0; r < R; ++r) snapshot_[(size_t)s * R + r] = world.settlements[(size_t)s].marketStock[(size_t)r];
+
+  for (auto& td : chunkDeltas_) {
+    std::fill(td.stock.begin(), td.stock.end(), 0.f);
+    std::fill(td.marketCoin.begin(), td.marketCoin.end(), 0.0);
+    std::fill(td.treasury.begin(), td.treasury.end(), 0.0);
+    std::fill(td.foodProd.begin(), td.foodProd.end(), 0.0);
+    std::fill(td.foodCons.begin(), td.foodCons.end(), 0.0);
+    std::fill(td.coinSpent.begin(), td.coinSpent.end(), 0.0);
+    std::fill(td.relief.begin(), td.relief.end(), 0);
+    std::fill(td.deaths.begin(), td.deaths.end(), 0);
+    std::fill(td.order.begin(), td.order.end(), 0.f);
+    td.meals = 0;
+    td.promotions = 0;
+  }
+
+  const size_t nChunks = chunkDeltas_.size();
+  pool.parallelFor(nChunks, 1, [&](size_t c, int) {
+    ThreadDelta& td = chunkDeltas_[c];
+    size_t b = c * (size_t)chunkSize_;
+    size_t e = std::min(agents.size(), b + (size_t)chunkSize_);
+    for (size_t i = b; i < e; ++i) {
+      Agent& a = agents[i];
+      if (!a.alive) continue;
+      agentTick(a, td, m, hour, night, inShift(a, hour), day);
+    }
+  });
+
+  // deterministic aggregation (chunk order, then settlement order)
+  for (auto& td : chunkDeltas_) {
+    for (int s = 0; s < sidN; ++s) {
+      Settlement& S = world.settlements[(size_t)s];
+      for (int r = 0; r < R; ++r) {
+        float v = S.marketStock[(size_t)r] + td.stock[(size_t)s * R + r];
+        S.marketStock[(size_t)r] = v < 0.f ? 0.f : v;
+      }
+      S.marketCoin += td.marketCoin[(size_t)s];
+      S.treasury += td.treasury[(size_t)s];
+      S.foodProducedToday += td.foodProd[(size_t)s];
+      S.foodConsumedToday += td.foodCons[(size_t)s];
+      S.safety = std::clamp(S.safety + td.order[(size_t)s] * 0.00030f, 0.f, 100.f);
+      S.reliefToday += td.relief[(size_t)s];
+      dayRelief_ += td.relief[(size_t)s];
+      dayDeaths_ += td.deaths[(size_t)s];
+    }
+    dayMeals_ += td.meals;
+    dayPromotions_ += td.promotions;
+    for (int s = 0; s < sidN; ++s) {
+      dayFoodProd_ += td.foodProd[(size_t)s];
+      dayFoodCons_ += td.foodCons[(size_t)s];
+    }
+    promotionsTotal_ += td.promotions;
+  }
+
+  minute_++;
+  ticksRun_++;
+  simMsTotal_ += (util::nowSeconds() - t0) * 1000.0;
+  if (minute_ % kMinutesPerDay == 0) finishDay();
+}
+
+void Sim::finishDay() {
+  DayStats d;
+  d.day = minute_ / kMinutesPerDay;
+  d.promotions = dayPromotions_;
+  d.deaths = dayDeaths_;
+  d.relief = dayRelief_;
+  d.destitute = dayRelief_;
+  double sh = 0, shl = 0, ssec = 0, sbel = 0, sest = 0, spur = 0, scoin = 0;
+  int alive = 0;
+  int totalDeaths = 0;
+  std::vector<int> alivePer((size_t)world.settlements.size(), 0);
+  for (auto& a : agents) {
+    if (!a.alive) continue;
+    ++alive;
+    alivePer[a.settlement]++;
+    sh += a.hunger;
+    shl += a.health;
+    ssec += needValue(a, NEED_security);
+    sbel += a.belonging;
+    sest += needValue(a, NEED_esteem);
+    spur += a.purpose;
+    scoin += a.coin;
+    // daily poll tax and bookkeeping
+    if (a.coin > 0.6f) {
+      a.coin -= 0.5f;
+      world.settlements[a.settlement].treasury += 0.5;
+      world.settlements[a.settlement].taxRevenue += 0.5;
+    }
+    a.mealsToday = 0;
+  }
+  double avg = alive > 0 ? 1.0 / alive : 0.0;
+  d.population = alive;
+  d.avgHunger = (float)(sh * avg);
+  d.avgHealth = (float)(shl * avg);
+  d.avgSecurity = (float)(ssec * avg);
+  d.avgBelonging = (float)(sbel * avg);
+  d.avgEsteem = (float)(sest * avg);
+  d.avgPurpose = (float)(spur * avg);
+  d.avgCoin = (float)(scoin * avg);
+  d.foodProduced = (float)dayFoodProd_;
+  d.foodConsumed = (float)dayFoodCons_;
+  double food = 0, minDays = 1e9, order = 0;
+  for (auto& s : world.settlements) {
+    double fu = 0;
+    for (int f : econ.foods()) fu += (double)s.marketStock[(size_t)f] * econ.def(f).nutrition;
+    food += fu;
+    s.population = alivePer[(size_t)s.id];
+    minDays = std::min(minDays, fu / std::max(1.0, (double)s.population));
+    order += s.safety;
+    // 10% of market coin flows to the town treasury as market tax
+    double tax = s.marketCoin * 0.10;
+    s.marketCoin -= tax;
+    s.treasury += tax;
+    s.taxRevenue += tax;
+    s.safety = std::max(35.f, s.safety - 0.6f);
+    s.foodProducedToday = s.foodConsumedToday = 0;
+    s.reliefToday = 0;
+    totalDeaths += s.deaths;
+  }
+  d.foodStock = (float)food;
+  d.foodDays = (float)minDays;
+  d.order = (float)(order / std::max<size_t>(1, world.settlements.size()));
+  history_.push_back(d);
+  if (history_.size() > 2000) history_.erase(history_.begin(), history_.begin() + 500);
+  resetDayAccumulators();
+  (void)totalDeaths;
+}
+
+// ============================================================ player guilds
+
+std::string Sim::promotionBlocker(int job) const {
+  if (player.settlement < 0 || player.settlement >= (int)world.settlements.size()) return "You are lost";
+  const Settlement& s = world.settlements[(size_t)player.settlement];
+  if (job < 0 || job >= jobs.count()) return "No guild";
+  const JobDef& jd = jobs.at(job);
+  if (player.job != job) return "You are not a member of this guild";
+  int nr = player.rank + 1;
+  if (nr >= (int)jd.guild.ranks.size()) return "You already hold the highest rank";
+  const RankDef& rd = jd.guild.ranks[(size_t)nr];
+  if (player.standing + 1e-3f < rd.standing) return util::fmt("Need %.0f guild standing (you have %.0f)", rd.standing, player.standing);
+  if (player.skill + 1e-3f < rd.skill) return util::fmt("Need %.0f skill (you have %.0f)", rd.skill, player.skill);
+  if (player.coin + 1e-6 < rd.fee) return util::fmt("Need %.0f coins for the promotion fee", rd.fee);
+  if (!rd.requiresStructure.empty()) {
+    const StructureDef* sd = jd.structure(rd.requiresStructure);
+    if (s.id >= 0 && world.countStructures(player.settlement, rd.requiresStructure) == 0)
+      return util::fmt("The guild requires a %s in %s - commission it below", sd ? sd->name.c_str() : rd.requiresStructure.c_str(), s.name.c_str());
+  }
+  return {};
+}
+
+int Sim::playerStructureRank(int job, const std::string& structureId) const {
+  if (job < 0 || job >= jobs.count()) return 0;
+  const StructureDef* sd = jobs.at(job).structure(structureId);
+  return sd ? sd->minRank : 0;
+}
+
+bool Sim::playerJoinGuild(int job, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No such guild"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  if (player.joined[job]) return say("You are already a member"), false;
+  const JobDef& jd = jobs.at(job);
+  if (player.coin + 1e-6 < jd.guild.joinFee) return say(util::fmt("The joining fee is %.0f coins", jd.guild.joinFee)), false;
+  player.coin -= jd.guild.joinFee;
+  player.joined[job] = true;
+  player.job = job;
+  player.rank = 0;
+  player.standing = 0;
+  player.skill = std::max(player.skill, 8.f);
+  logEvent(0, "You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name);
+  return say("You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name), true;
+}
+
+bool Sim::playerPromote(int job, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  std::string blocker = promotionBlocker(job);
+  if (!blocker.empty()) return say(blocker), false;
+  const JobDef& jd = jobs.at(job);
+  const RankDef& rd = jd.guild.ranks[(size_t)(player.rank + 1)];
+  player.coin -= rd.fee;
+  player.rank++;
+  logEvent(0, util::fmt("You were promoted to %s in the %s", rd.name.c_str(), jd.guild.name.c_str()));
+  return say(util::fmt("Promoted! You are now %s of the %s.", rd.name.c_str(), jd.guild.name.c_str())), true;
+}
+
+bool Sim::playerWorkShift(int job, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No guild"), false;
+  if (player.job != job) return say("Join the guild first"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  if (minute_ - player.lastShiftMinute < 300) {
+    int wait = 300 - (minute_ - player.lastShiftMinute);
+    return say(util::fmt("The guild has no more work for you for another %d min", wait)), false;
+  }
+  const JobDef& jd = jobs.at(job);
+  advance(480);  // eight hours really pass in the world
+  double wage = 8.0 * jd.baseWage * (0.7 + 0.3 * player.skill / 100.0) * (1.0 + 0.12 * player.rank);
+  player.coin += wage;
+  player.skill = std::min(100.f, player.skill + 2.0f);
+  player.standing += 3.0f;
+  player.lastShiftMinute = minute_;
+  int32_t shiftStart = minute_;
+  int minutesPast = 0;
+  (void)shiftStart;
+  (void)minutesPast;
+  return say(util::fmt("You worked an 8-hour shift: +%.0f coins, +2 skill, +3 standing.", wage)), true;
+}
+
+bool Sim::playerDoCommission(int job, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No guild"), false;
+  if (player.job != job) return say("Join the guild first"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  const JobDef& jd = jobs.at(job);
+  int ri = econ.index(jd.commissionItem);
+  if (ri < 0) return say("This guild has no commission for you"), false;
+  float qty = jd.commissionQty;
+  Settlement& s = world.settlements[(size_t)player.settlement];
+  if (s.marketStock[(size_t)ri] + 1e-4f < qty) return say(util::fmt("The market has fewer than %.0f %s", qty, econ.def(ri).name.c_str())), false;
+  double cost = (double)econ.def(ri).price * qty;
+  if (player.coin + 1e-6 < cost) return say(util::fmt("You need %.0f coins to buy %.0f %s", cost, qty, econ.def(ri).name.c_str())), false;
+  player.coin -= cost;
+  s.marketStock[(size_t)ri] -= qty;
+  s.marketCoin += cost;
+  player.standing += jd.commissionStanding;
+  return say(util::fmt("Commission delivered: +%.0f guild standing.", jd.commissionStanding)), true;
+}
+
+bool Sim::playerCommission(int job, const std::string& structureId, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No guild"), false;
+  if (player.job != job) return say("Join the guild first"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  const JobDef& jd = jobs.at(job);
+  const StructureDef* sd = jd.structure(structureId);
+  if (!sd) return say("Unknown structure"), false;
+  Settlement& s = world.settlements[(size_t)player.settlement];
+  if (world.countStructures(player.settlement, structureId) > 0) return say("One already stands in " + s.name), false;
+  if (player.rank < sd->minRank) return say(util::fmt("Requires guild rank %d to commission", sd->minRank + 1)), false;
+  if (player.coin + 1e-6 < sd->costCoin) return say(util::fmt("You need %.0f coins", sd->costCoin)), false;
+  for (auto& c : sd->cost) {
+    if (s.marketStock[(size_t)c.res] + 1e-4f < c.qty)
+      return say(util::fmt("The market lacks %.0f %s", c.qty, econ.def(c.res).name.c_str())), false;
+  }
+  // find a free plot inside the town
+  float halfDiag = 0.5f * std::sqrt(sd->width * sd->width + sd->depth * sd->depth) + 1.0f;
+  bool found = false;
+  Vec2 plot;
+  for (int ring = 0; ring < 14 && !found; ++ring) {
+    float rr = s.radius * (0.30f + 0.05f * ring);
+    int n = 10 + ring * 4;
+    for (int k = 0; k < n && !found; ++k) {
+      float ang = (float)k * 6.2831853f / (float)n + ring * 0.37f;
+      Vec2 p{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+      if (world.biomeAt(p.x, p.y) != B_Town) continue;
+      if (world.heightAt(p.x, p.y) < 0.5f) continue;
+      if (world.buildingAt(p.x, p.y, halfDiag) >= 0) continue;
+      plot = p;
+      found = true;
+    }
+  }
+  if (!found) return say("No free plot in town - try again after a while"), false;
+  // pay
+  player.coin -= sd->costCoin;
+  for (auto& c : sd->cost) {
+    s.marketStock[(size_t)c.res] -= c.qty;
+    s.marketCoin += (double)c.qty * econ.def(c.res).price;
+  }
+  Building b;
+  b.id = (int)world.buildings.size();
+  b.structureId = sd->id;
+  b.spriteName = sd->sprite;
+  b.name = sd->name;
+  b.x = plot.x;
+  b.y = plot.y;
+  b.rot = std::atan2(s.center.y - plot.y, s.center.x - plot.x);
+  b.w = sd->width;
+  b.d = sd->depth;
+  b.h = sd->height;
+  b.settlement = player.settlement;
+  b.job = job;
+  b.capacity = std::max(1, sd->capacity);
+  b.kind = sd->guildHall ? BK_guildhall : BK_workplace;
+  b.solid = true;
+  b.playerBuilt = true;
+  b.doorX = b.x + std::cos(b.rot) * (b.d * 0.5f + 1.5f);
+  b.doorY = b.y + std::sin(b.rot) * (b.d * 0.5f + 1.5f);
+  b.doorNode = nearestStreetNode(s, b.doorX, b.doorY);
+  world.buildings.push_back(b);
+  world.spatialAdd(b.id);
+  if (sd->guildHall) s.guildHall[(size_t)job] = b.id;
+  s.structureCount[(size_t)job]++;
+  logEvent(0, util::fmt("The %s commissioned a new %s in %s", jd.guild.name.c_str(), sd->name.c_str(), s.name.c_str()));
+  return say(util::fmt("%s built in %s! The guild will now recognise higher ranks.", sd->name.c_str(), s.name.c_str())), true;
+}
+
+bool Sim::playerBuy(int res, float qty, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (res < 0 || res >= econ.count() || qty <= 0) return say("Nothing to buy"), false;
+  if (player.settlement < 0 || player.settlement >= (int)world.settlements.size()) return say("No market here"), false;
+  Settlement& s = world.settlements[(size_t)player.settlement];
+  if (s.marketStock[(size_t)res] + 1e-4f < qty) return say("The market does not have that many"), false;
+  double cost = (double)econ.def(res).price * qty;
+  if (player.coin + 1e-6 < cost) return say(util::fmt("You need %.0f coins", cost)), false;
+  player.coin -= cost;
+  s.marketStock[(size_t)res] -= qty;
+  s.marketCoin += cost;
+  return say(util::fmt("Bought %.0f %s for %.0f coins", qty, econ.def(res).name.c_str(), cost)), true;
+}

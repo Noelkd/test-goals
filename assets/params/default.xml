@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!--
+  Default world-generation parameters (edited live in the in-game generator screen).
+  The island is 1088 cells * 35 m = 38.1 km per side (~1450 km2); the land mass is roughly
+  the size of Greater Manchester.
+-->
+<world
+    seed="20260214"
+    size="1088"
+    cell-meters="35.00"
+    city-count="1"
+    town-count="5"
+    island-radius="0.930"
+    coast-roughness="0.550"
+    mountains="0.600"
+    forest-coverage="0.450"
+    farm-belt="0.600"
+    river-count="6"
+    river-width="2.20"
+    road-network="0.700"
+    city-population="4200"
+    town-population-min="950"
+    town-population-max="1550"
+    min-town-spacing="0.130"
+    initial-food-days="40.0"
+    initial-goods-days="60.0"
+/>

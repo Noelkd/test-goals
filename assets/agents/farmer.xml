@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- GOAL agent for the Farmer job. Loaded hot: edit and save to reload into the running world. -->
+<agent id="farmer" job="farm" label="Farmer">
+  <knowledge>
+    <fact>staple(grain)</fact>
+    <fact>staple(vegetables)</fact>
+    <fact>staple(fish)</fact>
+    <fact>staple(meat)</fact>
+    <fact>workplace(farmhouse)</fact>
+  </knowledge>
+  <percept-rules>
+    <include file="../common/percept_rules.xml"/>
+  </percept-rules>
+  <rules>
+    <include file="../common/rules.xml"/>
+  </rules>
+  <program>
+    <line>if G(socialize) and not G(work) and P(at(home)) and P(ge(hour, 19)) then a(visit(family))</line>
+    <line>if G(socialize) and not G(work) and P(at(plaza)) then a(socialize)</line>
+    <line>if G(socialize) and not G(work) and not P(at(plaza)) and P(lt(hour, 19)) then a(go(plaza))</line>
+    <line>if G(socialize) and not G(work) and not P(at(home)) and not P(at(plaza)) and P(ge(hour, 19)) then a(go(home))</line>
+    <include file="../common/program.xml"/>
+  </program>
+</agent>

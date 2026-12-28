@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="fire" name="Firefighter" colour="#d1603d" share="0.018" wage="6.5" civic="true"
+     description="The Ember Brigade fills the cisterns, drills with the pump and guards against fire.">
+  <guild id="ember_brigade" name="Ember Brigade" join-fee="4" commission-item="tools" commission-qty="1" commission-standing="7"
+         hall-sprite="fire_station">
+    <ranks>
+      <rank name="Firefighter" standing="0" fee="0" skill="0"/>
+      <rank name="Senior Firefighter" standing="25" fee="8" skill="22" requires-structure="cistern"/>
+      <rank name="Lieutenant" standing="55" fee="18" skill="42" requires-structure="engine_house"/>
+      <rank name="Fire Captain" standing="100" fee="35" skill="66" requires-structure="brigade_hall"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="fire_station" name="Fire Station" sprite="fire_station" width="15" depth="11" height="9" capacity="5" cost-coin="110" cost-wood="18" guild-hall="true" min-rank="0"/>
+    <structure id="cistern" name="Cistern" sprite="cistern" width="8" depth="8" height="5" capacity="1" cost-coin="60" cost-wood="6" cost-planks="6" min-rank="0"/>
+    <structure id="engine_house" name="Engine House" sprite="engine_house" width="13" depth="10" height="9" capacity="2" cost-coin="130" cost-wood="16" cost-iron="8" cost-planks="6" min-rank="1"/>
+    <structure id="brigade_hall" name="Brigade Hall" sprite="fire_station" width="14" depth="11" height="11" capacity="2" cost-coin="210" cost-wood="20" cost-iron="6" cost-planks="10" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="fire_watch" name="Stand Fire Watch" structure="fire_station" verb="stands fire watch" inputs="" outputs="" per-day="0"/>
+  </production>
+</job>

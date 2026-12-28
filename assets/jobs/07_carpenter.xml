@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<job id="carpenter" name="Carpenter" colour="#ad8b5a" share="0.065" wage="6.5" civic="true"
+     description="Fells timber at the edge of the forests and saws planks in the workshop.">
+  <guild id="timber_guild" name="Timber Guild" join-fee="6" commission-item="planks" commission-qty="2" commission-standing="7"
+         hall-sprite="guild_hall_timber">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Joiner" standing="25" fee="10" skill="25" requires-structure="workshop"/>
+      <rank name="Master Carpenter" standing="60" fee="25" skill="48" requires-structure="sawmill"/>
+      <rank name="Guildmaster" standing="108" fee="45" skill="72" requires-structure="timber_yard"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="workshop" name="Carpentry Workshop" sprite="workshop" width="12" depth="9" height="8" capacity="3" cost-coin="65" cost-wood="14" min-rank="0"/>
+    <structure id="sawmill" name="Sawmill" sprite="sawmill" width="14" depth="10" height="9" capacity="3" cost-coin="140" cost-wood="24" cost-iron="4" min-rank="1"/>
+    <structure id="timber_yard" name="Timber Yard" sprite="sawmill" width="15" depth="11" height="11" capacity="3" cost-coin="220" cost-wood="30" cost-iron="6" cost-tools="3" min-rank="2"/>
+    <structure id="guild_hall" name="Timber Guildhall" sprite="guild_hall_timber" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="22" guild-hall="true" min-rank="3"/>
+  </structures>
+  <production>
+    <recipe id="fell_timber" name="Fell Timber" structure="workshop" verb="fells timber" inputs="" outputs="wood:4.2" per-day="1"/>
+    <recipe id="saw_planks" name="Saw Planks" structure="workshop" verb="saws planks" inputs="wood:1.6" outputs="planks:1.2" per-day="1"/>
+  </production>
+</job>

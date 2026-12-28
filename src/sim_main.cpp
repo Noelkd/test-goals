@@ -1,0 +1,174 @@
+// Headless world generator + long-run simulation runner.
+// Usage: test_goals_sim [--seed N] [--size N] [--days N] [--out DIR] [--assets DIR] [--params FILE]
+//                       [--threads N] [--jobs] [--quiet] [--strict] [--params-out FILE]
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <filesystem>
+
+#include "core/util.h"
+#include "sim/sim.h"
+
+static void usage() {
+  std::printf(
+      "test_goals_sim - headless world generator and agent simulation\n"
+      "  --seed N         world seed\n"
+      "  --size N         cells per side (default 1088)\n"
+      "  --days N         sim days to run after generation (default 0)\n"
+      "  --out DIR        write map.ppm / params.xml there\n"
+      "  --assets DIR     assets directory (default: auto-detect)\n"
+      "  --params FILE    load WorldParams from xml\n"
+      "  --params-out F   write the effective WorldParams\n"
+      "  --threads N      worker threads (default: hardware concurrency)\n"
+      "  --jobs           print the loaded job/guild/structure table and exit\n"
+      "  --day-by-day     print one row per simulated day\n"
+      "  --strict         exit 2 unless the run is healthy (no deaths, food >= 5 days, food surplus)\n"
+      "  --quiet          only print the final summary\n");
+}
+
+int main(int argc, char** argv) {
+  uint32_t seed = 20260214;
+  bool seedSet = false;
+  int size = 0, days = 0, threads = 0;
+  std::string outDir, assets, paramsFile, paramsOut;
+  bool printJobs = false, strict = false, quiet = false, dayByDay = false;
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+    if (a == "--seed") { seed = (uint32_t)std::strtoul(next().c_str(), nullptr, 10); seedSet = true; }
+    else if (a == "--size") size = std::atoi(next().c_str());
+    else if (a == "--days") days = std::atoi(next().c_str());
+    else if (a == "--threads") threads = std::atoi(next().c_str());
+    else if (a == "--out") outDir = next();
+    else if (a == "--assets") assets = next();
+    else if (a == "--params") paramsFile = next();
+    else if (a == "--params-out") paramsOut = next();
+    else if (a == "--jobs") printJobs = true;
+    else if (a == "--strict") strict = true;
+    else if (a == "--quiet") quiet = true;
+    else if (a == "--day-by-day") dayByDay = true;
+    else if (a == "--help" || a == "-h") { usage(); return 0; }
+    else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); usage(); return 1; }
+  }
+  if (assets.empty()) assets = util::findAssetsDir();
+  if (assets.empty()) {
+    std::fprintf(stderr, "cannot find assets/ (use --assets DIR)\n");
+    return 1;
+  }
+  Sim sim(threads);
+  std::string err;
+  if (!sim.loadAssets(assets, err)) {
+    std::fprintf(stderr, "failed to load assets: %s\n", err.c_str());
+    return 1;
+  }
+  if (printJobs) {
+    std::printf("Economy: %d resources (%d foods)\nJobs: %d\n", sim.econ.count(), (int)sim.econ.foods().size(), sim.jobs.count());
+    for (int j = 0; j < sim.jobs.count(); ++j) {
+      const JobDef& jd = sim.jobs.at(j);
+      std::printf("\n[%d] %s (%s) share=%.1f%% wage=%.1f civic=%d guild=\"%s\" ranks=%d\n", j, jd.name.c_str(), jd.id.c_str(),
+                  jd.populationShare * 100.f, jd.baseWage, (int)jd.civic, jd.guildName.c_str(), (int)jd.guild.ranks.size());
+      for (auto& r : jd.structures)
+        std::printf("    structure %-14s cap=%d  %s%s\n", r.id.c_str(), r.capacity, r.guildHall ? "[guild hall]" : "", r.publicBuilding ? "[public]" : "");
+      for (size_t k = 0; k < jd.guild.ranks.size(); ++k) {
+        auto& rk = jd.guild.ranks[k];
+        std::printf("    rank %zu %-18s standing=%3.0f fee=%2.0f skill=%2.0f %s\n", k, rk.name.c_str(), rk.standing, rk.fee, rk.skill,
+                    rk.requiresStructure.empty() ? "" : ("needs " + rk.requiresStructure).c_str());
+      }
+    }
+    std::printf("\nMaslow:\n");
+    for (auto& lv : sim.maslow.levels) {
+      std::printf("  %s\n", lv.name.c_str());
+      for (auto& nd : lv.needs)
+        std::printf("    %-10s %-7s thr=%3.0f sat=%3.0f goal=%s%s%s\n", nd.id.c_str(), nd.deficit ? "deficit" : "growth", nd.threshold, nd.satisfied,
+                    nd.goal.c_str(), nd.altGoal.empty() ? "" : (" alt=" + nd.altGoal).c_str(), nd.jobGoals.empty() ? "" : " (+job goals)");
+    }
+    return 0;
+  }
+
+  WorldParams p;
+  if (!paramsFile.empty() && !p.load(paramsFile)) {
+    std::fprintf(stderr, "cannot load params from %s\n", paramsFile.c_str());
+    return 1;
+  }
+  if (seedSet) p.seed = seed;
+  if (size > 0) p.size = size;
+
+  std::atomic<int> progress{-1};
+  double t0 = util::nowSeconds();
+  WorldGenHooks hooks;
+  if (!quiet) {
+    hooks.status = [&](const std::string& msg) {
+      int pc = progress.load();
+      std::printf("  [%3d%%] %s\n", pc < 0 ? 0 : pc, msg.c_str());
+      std::fflush(stdout);
+    };
+  }
+  if (!sim.createWorld(p, &err, &progress, &hooks)) {
+    std::fprintf(stderr, "world generation failed: %s\n", err.c_str());
+    return 1;
+  }
+  double genSec = util::nowSeconds() - t0;
+  if (!quiet) {
+    for (auto& s : sim.world.settlements) {
+      std::printf("  %-22s %s%s pop=%d radius=%.0fm buildings=%d jobs:", s.name.c_str(), s.isCity ? "CITY " : "town ", s.isPort ? "(port) " : "",
+                  s.population, s.radius, 0);
+      for (int j = 0; j < sim.jobs.count(); ++j)
+        if (s.jobCounts[(size_t)j] > 0) std::printf(" %s=%d", sim.jobs.at(j).id.c_str(), s.jobCounts[(size_t)j]);
+      std::printf("\n");
+    }
+  }
+  if (!paramsOut.empty()) p.save(paramsOut);
+  if (!outDir.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(outDir, ec);
+    std::vector<uint8_t> rgb, small;
+    paintMap(sim.world, rgb);
+    writePpm(util::pathJoin(outDir, "map.ppm"), rgb, sim.world.S, sim.world.S);
+    downscaleRgb(rgb, sim.world.S, sim.world.S, small, 544, 544);
+    writePpm(util::pathJoin(outDir, "map_small.ppm"), small, 544, 544);
+    p.save(util::pathJoin(outDir, "params.xml"));
+    std::printf("Wrote %s/map.ppm (%dx%d)\n", outDir.c_str(), sim.world.S, sim.world.S);
+  }
+  int alive0 = sim.aliveCount();
+  std::printf("Generated world seed=%u size=%d in %.0f ms (%.2f s): %d agents, %d buildings, %d settlements, food stock %.0f days\n",
+              p.seed, sim.world.S, sim.worldStats.genMs, genSec, alive0, (int)sim.world.buildings.size(),
+              (int)sim.world.settlements.size(), (double)sim.worldStats.foodDays);
+  {
+    double fu = 0; long pop = 0;
+    for (auto& s : sim.world.settlements) {
+      pop += s.population;
+      for (int f : sim.econ.foods()) fu += (double)s.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
+    }
+    std::printf("Initial food: %.0f food-units for %ld people = %.1f days\n", fu, pop, pop ? fu / (double)pop : 0.0);
+  }
+
+  if (days > 0) {
+    double ts = util::nowSeconds();
+    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order\n");
+    for (int d = 0; d < days; ++d) {
+      sim.advance(1440);
+      const DayStats& s = sim.lastStats();
+      if (dayByDay || (d + 1) % 5 == 0 || d == days - 1)
+        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f\n", s.day, s.population, s.foodDays,
+                    s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order);
+    }
+    double simSec = util::nowSeconds() - ts;
+    const DayStats& s = sim.lastStats();
+    std::printf("\nSimulated %d days in %.2f s wall (%.3f ms/tick, %d threads, %.0f sim-days/minute)\n", days, simSec, sim.avgMsPerTick(), sim.pool.size(),
+                days / (simSec / 60.0));
+    std::printf("Final: population=%d (started %d), foodDays=%.1f, foodProd=%.0f/day, foodCons=%.0f/day, avgHunger=%.1f, destitute=%d, relief=%d, promotions=%d, avgCoin=%.1f\n",
+                s.population, alive0, s.foodDays, s.foodProduced, s.foodConsumed, s.avgHunger, s.destitute, s.relief, s.promotions, s.avgCoin);
+    for (auto& st : sim.world.settlements) {
+      double fu = 0;
+      for (int f : sim.econ.foods()) fu += (double)st.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
+      std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, st.safety);
+    }
+    bool healthy = s.population == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
+    std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");
+    if (strict && !healthy) return 2;
+  }
+  return 0;
+}

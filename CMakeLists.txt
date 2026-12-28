@@ -1,0 +1,76 @@
+cmake_minimum_required(VERSION 3.21)
+project(test_goals VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(TEST_GOALS_BUILD_GAME "Build the raylib game client" ON)
+option(TEST_GOALS_BUILD_TESTS "Build the test suite" ON)
+
+find_package(Threads REQUIRED)
+
+add_library(goalsim STATIC
+  src/core/xml.cpp
+  src/core/util.cpp
+  src/core/thread_pool.cpp
+  src/sim/goal.cpp
+  src/sim/jobs.cpp
+  src/sim/needs.cpp
+  src/sim/economy.cpp
+  src/world/world.cpp
+  src/world/worldgen.cpp
+  src/sim/sim.cpp
+)
+target_include_directories(goalsim PUBLIC src)
+target_link_libraries(goalsim PUBLIC Threads::Threads)
+if(WIN32)
+  target_compile_definitions(goalsim PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+endif()
+if(MSVC)
+  target_compile_options(goalsim PRIVATE /W3 /utf-8)
+  target_compile_definitions(goalsim PUBLIC _SILENCE_ALL_CXX20_DEPRECATION_WARNINGS)
+else()
+  target_compile_options(goalsim PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
+
+# Headless world generator + simulation runner
+add_executable(test_goals_sim src/sim_main.cpp)
+target_link_libraries(test_goals_sim PRIVATE goalsim)
+
+if(TEST_GOALS_BUILD_TESTS)
+  enable_testing()
+  add_executable(test_goals_tests tests/test_main.cpp)
+  target_link_libraries(test_goals_tests PRIVATE goalsim)
+  add_test(NAME test_goals_tests COMMAND test_goals_tests)
+endif()
+
+if(TEST_GOALS_BUILD_GAME)
+  include(FetchContent)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  set(SUPPORT_CUSTOM_FRAME_CONTROL OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(raylib
+    GIT_REPOSITORY https://github.com/raysan5/raylib.git
+    GIT_TAG 5.5
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(raylib)
+
+  add_executable(test_goals
+    src/game/main.cpp
+    src/game/app.cpp
+    src/game/render.cpp
+    src/game/sprites.cpp
+    src/game/ui.cpp
+  )
+  target_link_libraries(test_goals PRIVATE goalsim raylib)
+  target_include_directories(test_goals PRIVATE src/game)
+  if(NOT MSVC)
+    target_compile_options(test_goals PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  endif()
+endif()

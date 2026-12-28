@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="necromancer" name="Necromancer" colour="#6b7a5a" share="0.010" wage="7.5" civic="true"
+     description="Tends the crypts and distils elixirs of the Pale Order in the old quarter.">
+  <guild id="order_of_the_pale" name="Order of the Pale" join-fee="10" commission-item="elixirs" commission-qty="1" commission-standing="9"
+         hall-sprite="crypt">
+    <ranks>
+      <rank name="Acolyte" standing="0" fee="0" skill="0"/>
+      <rank name="Grave Warden" standing="25" fee="15" skill="28" requires-structure="ossuary"/>
+      <rank name="Bone Caller" standing="60" fee="35" skill="52" requires-structure="charnel_hall"/>
+      <rank name="Lichwright" standing="110" fee="60" skill="78" requires-structure="dark_spire"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="crypt" name="Crypt" sprite="crypt" width="10" depth="10" height="9" capacity="3" cost-coin="120" cost-wood="8" cost-iron="6" guild-hall="true" min-rank="0"/>
+    <structure id="ossuary" name="Ossuary" sprite="ossuary" width="11" depth="9" height="7" capacity="2" cost-coin="100" cost-wood="8" cost-iron="8" min-rank="0"/>
+    <structure id="charnel_hall" name="Charnel Hall" sprite="ossuary" width="13" depth="11" height="10" capacity="3" cost-coin="200" cost-wood="12" cost-iron="10" cost-planks="8" min-rank="1"/>
+    <structure id="dark_spire" name="Dark Spire" sprite="dark_spire" width="8" depth="8" height="28" capacity="2" cost-coin="330" cost-wood="14" cost-iron="14" cost-elixirs="2" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="distill_elixir" name="Distil Elixirs" structure="crypt" verb="distils elixirs" inputs="potions:0.5,grain:0.3" outputs="elixirs:0.3" per-day="1"/>
+  </production>
+</job>

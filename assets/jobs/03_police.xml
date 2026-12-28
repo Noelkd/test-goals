@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<job id="police" name="Watchman" colour="#4a6fa5" share="0.030" wage="6.5" civic="true"
+     description="The City Watch keeps order, guards the jail and walks the night beat.">
+  <guild id="city_watch" name="City Watch" join-fee="5" commission-item="tools" commission-qty="1" commission-standing="7"
+         hall-sprite="watch_house">
+    <ranks>
+      <rank name="Watchman" standing="0" fee="0" skill="0"/>
+      <rank name="Constable" standing="25" fee="8" skill="22" requires-structure="jail"/>
+      <rank name="Watch Sergeant" standing="55" fee="16" skill="42" requires-structure="guard_post"/>
+      <rank name="Chief of Watch" standing="100" fee="35" skill="66" requires-structure="watch_keep"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="watch_house" name="Watch House" sprite="watch_house" width="14" depth="10" height="9" capacity="5" cost-coin="110" cost-wood="18" guild-hall="true" min-rank="0"/>
+    <structure id="jail" name="Jail" sprite="jail" width="12" depth="12" height="10" capacity="2" cost-coin="90" cost-wood="14" cost-iron="6" min-rank="0"/>
+    <structure id="guard_post" name="Guard Post" sprite="watchtower" width="8" depth="8" height="20" capacity="1" cost-coin="125" cost-wood="18" cost-iron="4" min-rank="1"/>
+    <structure id="watch_keep" name="Watch Keep" sprite="watch_keep" width="12" depth="12" height="18" capacity="3" cost-coin="240" cost-wood="24" cost-iron="10" min-rank="2"/>
+  </structures>
+  <production>
+    <recipe id="keep_watch" name="Keep the Watch" structure="watch_house" verb="keeps the watch" inputs="" outputs="" per-day="0"/>
+  </production>
+</job>
