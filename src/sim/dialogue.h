@@ -73,6 +73,7 @@ struct Conversation {
   };
   bool open = false;
   uint32_t agent = 0;
+  bool indoors = false;
   Page page = Page::Topics;
   std::vector<Said> log;
   std::vector<TalkOption> options;

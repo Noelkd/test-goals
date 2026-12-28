@@ -995,6 +995,15 @@ static void standBefore(Sim& sim, const Agent& a) {
   sim.player.yaw = 3.14159265f;
   sim.player.settlement = a.settlement;
 }
+// The villager as seen standing exactly where the simulation has them.
+static Body bodyFor(const Agent& a) {
+  Body b;
+  b.agent = (int)a.id;
+  b.pos = {a.x, a.y};
+  b.building = a.room >= 0 ? a.locBuilding : -1;
+  b.lying = a.activity == ACT_sleep;
+  return b;
+}
 static bool plainLine(const std::string& s) { return !s.empty() && s.find('{') == std::string::npos && s.find("  ") == std::string::npos; }
 
 TEST(dialogue_rules) {
@@ -1053,7 +1062,7 @@ TEST(villager_conversation) {
     if (!a.alive || a.activity == ACT_sleep || !trades.insert(a.occ).second) continue;
     standBefore(sim, a);
     Conversation c;
-    CHECK(sim.startTalk(a.id, c));
+    CHECK(sim.startTalk(bodyFor(a), c));
     for (TalkAct act : {TalkAct::Work, TalkAct::Needs, TalkAct::Town, TalkAct::Rumour, TalkAct::Rumour, TalkAct::Rumour, TalkAct::Rumour}) CHECK(choose(sim, c, act));
     for (auto& s : c.log) {
       CHECK(plainLine(s.text));
@@ -1078,7 +1087,7 @@ TEST(villager_conversation) {
   standBefore(sim, *walker);
   const Vec2 at{walker->x, walker->y};
   Conversation c;
-  CHECK(sim.startTalk(walker->id, c));
+  CHECK(sim.startTalk(bodyFor(*walker), c));
   sim.tick();
   CHECK(dist(at, {walker->x, walker->y}) < 0.01f);
   CHECK(std::fabs(std::cos(walker->yaw) - 1.f) < 1e-3f);  // the player stands towards +x
@@ -1087,16 +1096,29 @@ TEST(villager_conversation) {
   CHECK(dist(at, {walker->x, walker->y}) > 1.f);
   // out of reach, or looking away
   sim.player.pos = {walker->x + 30.f, walker->y};
-  CHECK(!sim.startTalk(walker->id, c));
+  CHECK(!sim.startTalk(bodyFor(*walker), c));
   Agent& w = sim.agents[walker->id];
   w.x = sim.world.settlements[w.settlement].plaza.x, w.y = sim.world.settlements[w.settlement].plaza.y, w.room = -1;
   standBefore(sim, w);
-  CHECK(sim.villagerInFront() != nullptr);
+  Crowd crowd;
+  crowd.reset(sim);
+  const Body* seen = sim.villagerInFront(crowd);
+  CHECK(seen != nullptr);
+  if (seen) {  // whoever is seen there turns to the player while the game is paused
+    const int id = seen->agent;
+    CHECK(sim.startTalk(*seen, c));
+    crowd.update(sim, 0.f);
+    seen = crowd.bodyOf(id);
+    CHECK(seen != nullptr);
+    if (seen) CHECK(std::cos(seen->yaw - std::atan2(sim.player.pos.y - seen->pos.y, sim.player.pos.x - seen->pos.x)) > 0.99f);
+    sim.endTalk(c);
+  }
   sim.player.yaw = 0;
-  CHECK(sim.villagerInFront() != &w);
+  seen = sim.villagerInFront(crowd);
+  CHECK(!seen || seen->agent != (int)w.id);
   // nobody talks in their sleep
   w.activity = ACT_sleep;
-  CHECK(!sim.startTalk(w.id, c));
+  CHECK(!sim.startTalk(bodyFor(w), c));
 }
 
 TEST(villager_trade) {
@@ -1112,7 +1134,7 @@ TEST(villager_trade) {
   a->activity = ACT_idle;
   standBefore(sim, *a);
   Conversation c;
-  CHECK(sim.startTalk(a->id, c));
+  CHECK(sim.startTalk(bodyFor(*a), c));
   s.marketStock[(size_t)tools] = 5;
   sim.player.coin = 100;
   a->coin = 50;
@@ -1161,7 +1183,7 @@ TEST(villager_errands) {
     sim.endTalk(c);
     sim.agents[id].activity = ACT_idle;
     standBefore(sim, sim.agents[id]);
-    CHECK(sim.startTalk(id, c));
+    CHECK(sim.startTalk(bodyFor(sim.agents[id]), c));
   };
   // a worn-out tool: agree, change one's mind, get no second offer that day
   talk(a->id);

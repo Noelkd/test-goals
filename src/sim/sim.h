@@ -150,6 +150,8 @@ struct Player {
 };
 
 struct RuleSet;
+struct Body;
+class Crowd;
 
 class Sim {
  public:
@@ -236,8 +238,8 @@ class Sim {
   int playerStructureRank(int job, const std::string& structureId) const;
 
   // ---- talking to villagers (dialogue.cpp)
-  const Agent* villagerInFront() const;  // somebody awake within reach whom the player is facing, or nullptr
-  bool startTalk(uint32_t agent, Conversation& c);  // the villager stops and turns to the player
+  const Body* villagerInFront(const Crowd& crowd) const;  // somebody awake within reach whom the player is facing, or nullptr
+  bool startTalk(const Body& who, Conversation& c);  // the villager stops and turns to the player
   void talkChoose(Conversation& c, size_t option);
   void endTalk(Conversation& c);
   const Acquaintance& acquaintance(uint32_t agent) const;
@@ -320,7 +322,7 @@ class Sim {
   bool tryPromoteNPC(Agent& a, ThreadDelta& td);
 
   // conversation
-  TalkTags talkTags(const Agent& a) const;
+  TalkTags talkTags(const Agent& a, bool indoors) const;
   TalkVars talkVars(const Agent& a) const;
   std::string talkLine(Conversation& c, const std::string& section, const TalkVars& extra = {}, const TalkTags& also = {}) const;
   std::string rumour(Conversation& c) const;

@@ -6,16 +6,18 @@
 #include "game/ui.h"
 
 bool App::startTalk() {
-  const Agent* a = sim_.villagerInFront();
-  if (!a || !sim_.startTalk(a->id, talk_)) return false;
+  const Body* b = sim_.villagerInFront(crowd_);
+  if (!b || !sim_.startTalk(*b, talk_)) return false;
+  const Vec2 at = b->pos;
+  crowd_.update(sim_, 0.f);  // they turn to the player although the game is paused; b may be gone after this
   Player& pl = sim_.player;
-  pl.yaw = std::atan2(a->y - pl.pos.y, a->x - pl.pos.x);
+  pl.yaw = std::atan2(at.y - pl.pos.y, at.x - pl.pos.x);
   pl.pitch = 0;
   updateCamera();
   // through the player's own eyes, tilted down so that the villager shows above the panel
   cameraClose_ = true;
   camera_.position = {pl.pos.x, playerY_ + 1.62f, pl.pos.y};
-  camera_.target = {a->x, sim_.world.groundAt(a->x, a->y) + 0.8f, a->y};
+  camera_.target = {at.x, sim_.world.groundAt(at.x, at.y) + 0.8f, at.y};
   camera_.fovy = 60.f;
   setModal(Modal::Talk);
   return true;
@@ -79,10 +81,10 @@ void App::drawTalkPanel(ScreenSize screen) {
 
 // An arrow over the head of whoever E would talk to, or is being talked to: squares get crowded.
 void App::drawTalkMark() {
-  const Agent* a = modal_ == Modal::Talk ? (talk_.agent < sim_.agents.size() ? &sim_.agents[talk_.agent] : nullptr)
-                                         : (modal_ == Modal::None && !showIntro_ ? sim_.villagerInFront() : nullptr);
-  if (!a) return;
-  const Vector2 p = GetWorldToScreen({a->x, sim_.world.groundAt(a->x, a->y) + 2.05f, a->y}, camera_);
+  const Body* b = modal_ == Modal::Talk ? crowd_.bodyOf((int)talk_.agent)
+                                        : (modal_ == Modal::None && !showIntro_ ? sim_.villagerInFront(crowd_) : nullptr);
+  if (!b) return;
+  const Vector2 p = GetWorldToScreen({b->pos.x, sim_.world.groundAt(b->pos.x, b->pos.y) + 2.05f, b->pos.y}, camera_);
   const float y = std::max(p.y, 30.f);
   DrawTriangle({p.x - 13, y - 21}, {p.x, y + 4}, {p.x + 13, y - 21}, {18, 22, 32, 225});
   DrawTriangle({p.x - 9, y - 18}, {p.x, y}, {p.x + 9, y - 18}, ui::th.accent);
@@ -92,16 +94,18 @@ void App::drawErrandLine() {
   const Errand& e = sim_.player.errand;
   if (e.kind == Errand::None || e.target >= sim_.agents.size()) return;
   const Agent& to = sim_.agents[e.target];
-  const Vec2 d = Vec2{to.x, to.y} - sim_.player.pos;
+  const Body* seen = crowd_.bodyOf((int)e.target);  // nearby they are where one sees them
+  const Vec2 d = (seen ? seen->pos : Vec2{to.x, to.y}) - sim_.player.pos;
+  const int inside = seen ? seen->building : (to.room >= 0 ? to.locBuilding : -1);
   const float m = std::sqrt(d.x * d.x + d.y * d.y);
   static const char* kWay[] = {"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"};
   const int way = ((int)std::lround(std::atan2(d.y, d.x) / (PI / 4.f)) + 8) % 8;
   std::string where = m < 4.f ? std::string("right here") : util::fmt("%.0f m %s", m, kWay[way]);
-  if (to.room >= 0 && to.locBuilding >= 0) {
-    const Building& b = sim_.world.buildings[(size_t)to.locBuilding];
+  if (inside >= 0) {
+    const Building& b = sim_.world.buildings[(size_t)inside];
     where += b.kind == BK_home && b.structureId != "tenement" ? ", in the " + sim_.householdName(b.id) + " house" : ", inside: " + b.name;
   }
-  if (to.activity == ACT_sleep) where += ", asleep";
+  if (seen ? seen->lying : to.activity == ACT_sleep) where += ", asleep";
   const std::string what = sim_.errandText();
   const std::string how = util::fmt("%s  ·  %.0f coins  ·  %d h left", where.c_str(), e.reward, std::max(0, (e.due - sim_.minute()) / 60));
   DrawRectangleRounded({12, 111, std::max(ui::textW(what.c_str(), 17), ui::textW(how.c_str(), 15)) + 18, 45}, 0.2f, 6, {18, 22, 32, 205});
@@ -113,7 +117,9 @@ void App::drawErrandMark(Rectangle map, Vec2 origin, float scale) {
   const Errand& e = sim_.player.errand;
   if (e.kind == Errand::None || e.target >= sim_.agents.size()) return;
   const Agent& to = sim_.agents[e.target];
-  const Vector2 p{map.x + (to.x - origin.x) * scale, map.y + (to.y - origin.y) * scale};
+  const Body* seen = crowd_.bodyOf((int)e.target);
+  const Vec2 at = seen ? seen->pos : Vec2{to.x, to.y};
+  const Vector2 p{map.x + (at.x - origin.x) * scale, map.y + (at.y - origin.y) * scale};
   if (!CheckCollisionPointRec(p, map)) return;
   DrawCircleV(p, 6.f, ui::th.accent2);
   DrawCircleLinesV(p, 10.f, ui::th.accent2);
@@ -127,18 +133,20 @@ bool App::demoTalk() {
   Player& pl = sim_.player;
   sim_.setHour(12);
   for (int i = 0; i < 20; ++i) sim_.tick();
-  for (const Agent& a : sim_.agents) {
-    if (!a.alive || a.settlement != pl.settlement || a.room >= 0 || a.activity == ACT_sleep || a.travelPhase != 0) continue;
+  crowd_.reset(sim_);
+  for (const Body& b : crowd_.bodies()) {
+    const Agent& a = sim_.agents[(size_t)b.agent];
+    if (a.settlement != pl.settlement || b.building >= 0 || b.lying) continue;
     if (sim_.errandFrom(a).kind == Errand::None) continue;
     for (int k = 0; k < 8; ++k) {
       const float ang = (float)k * PI / 4.f;
-      const Vec2 p{a.x + std::cos(ang) * 2.2f, a.y + std::sin(ang) * 2.2f};
+      const Vec2 p{b.pos.x + std::cos(ang) * 2.2f, b.pos.y + std::sin(ang) * 2.2f};
       if (sim_.world.blocked(p.x, p.y, 0.6f) || sim_.world.insideOf(p.x, p.y) >= 0) continue;
       pl.pos = p;
       pl.yaw = ang + PI;
       pl.thirdPerson = true;
       playerY_ = pl.y = sim_.world.groundAt(p.x, p.y);
-      if (sim_.villagerInFront() != &a || !startTalk()) continue;
+      if (sim_.villagerInFront(crowd_) != &b || !startTalk()) continue;
       for (TalkAct act : {TalkAct::Work, TalkAct::Rumour, TalkAct::AskErrand, TalkAct::Accept})
         for (size_t i = 0; i < talk_.options.size(); ++i)
           if (talk_.options[i].act == act) {

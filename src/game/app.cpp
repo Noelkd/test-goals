@@ -1083,9 +1083,9 @@ void App::drawHud() {
   // interaction prompt at the bottom centre
   if (modal_ == Modal::None && !showIntro_) {
     const Building* hall = nearestGuildHall(12.f);
-    const Agent* who = sim_.villagerInFront();
+    const Body* who = sim_.villagerInFront(crowd_);
     std::string prompt;
-    if (who) prompt = "[E]  Talk to " + who->name;
+    if (who) prompt = "[E]  Talk to " + sim_.agents[(size_t)who->agent].name;
     if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if (who && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
     if (!prompt.empty()) {

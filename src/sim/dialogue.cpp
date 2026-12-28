@@ -8,6 +8,7 @@
 #include "core/rng.h"
 #include "core/util.h"
 #include "core/xml.h"
+#include "sim/crowd.h"
 #include "sim/sim.h"
 
 // ============================================================ the lines (assets/dialogue/*.xml)
@@ -218,21 +219,20 @@ std::string coins(float c) { return util::fmt("%.1f", c); }
 std::string placeOf(const JobDef& jd, const Occupation& oc) { return jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at); }
 }  // namespace
 
-const Agent* Sim::villagerInFront() const {
+const Body* Sim::villagerInFront(const Crowd& crowd) const {
   const Player& pl = player;
   const int in = world.insideOf(pl.pos.x, pl.pos.y);
   const float fx = std::cos(pl.yaw), fy = std::sin(pl.yaw);
-  const Agent* best = nullptr;
+  const Body* best = nullptr;
   float bs = 1e30f;
-  for (auto& a : agents) {
-    if (!a.alive || std::fabs(a.x - pl.pos.x) > kTalkReach || std::fabs(a.y - pl.pos.y) > kTalkReach) continue;
-    if (a.activity == ACT_sleep || in != (a.room >= 0 ? a.locBuilding : -1)) continue;
-    const float d = dist(pl.pos, {a.x, a.y});
+  for (auto& b : crowd.bodies()) {
+    if (b.lying || b.building != in || !agents[(size_t)b.agent].alive) continue;
+    const float d = dist(pl.pos, b.pos);
     if (d > kTalkReach) continue;
-    const float along = d > 0.01f ? ((a.x - pl.pos.x) * fx + (a.y - pl.pos.y) * fy) / d : 1.f;
+    const float along = d > 0.01f ? ((b.pos.x - pl.pos.x) * fx + (b.pos.y - pl.pos.y) * fy) / d : 1.f;
     if (along < 0.55f) continue;
     const float score = d + 3.f * (1.f - along);  // the one looked at rather than the one brushed past
-    if (score < bs) bs = score, best = &a;
+    if (score < bs) bs = score, best = &b;
   }
   return best;
 }
@@ -245,7 +245,7 @@ const Acquaintance& Sim::acquaintance(uint32_t agent) const {
 
 // ============================================================ what a villager knows
 
-TalkTags Sim::talkTags(const Agent& a) const {
+TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   TalkTags t;
   const JobDef& jd = jobs.at(a.job);
   const Occupation& oc = jobs.occ(a.occ);
@@ -254,7 +254,7 @@ TalkTags Sim::talkTags(const Agent& a) const {
   const int h = hour();
   t.insert(isNight() ? "night" : (h < 11 ? "morning" : (h < 17 ? "day" : "evening")));
   if (season() == 3) t.insert("winter");
-  t.insert(a.room >= 0 ? "indoors" : "outdoors");
+  t.insert(indoors ? "indoors" : "outdoors");
   const Acquaintance& ac = acquaintance(a.id);
   t.insert(ac.talks > 0 ? "known" : "stranger");
   if (ac.favours >= kFriendFavours) t.insert("friend");
@@ -305,7 +305,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
 
 std::string Sim::talkLine(Conversation& c, const std::string& section, const TalkVars& extra, const TalkTags& also) const {
   const Agent& a = agents[c.agent];
-  TalkTags tags = talkTags(a);
+  TalkTags tags = talkTags(a, c.indoors);
   tags.insert(also.begin(), also.end());
   TalkVars vars = talkVars(a);
   for (auto& [k, v] : extra) vars[k] = v;
@@ -440,18 +440,20 @@ bool Sim::errandLapsed(std::string* msg) {
 
 // ============================================================ the conversation
 
-bool Sim::startTalk(uint32_t agent, Conversation& c) {
+bool Sim::startTalk(const Body& who, Conversation& c) {
   c = Conversation{};
-  if (agent >= agents.size()) return false;
+  if (who.agent < 0 || (size_t)who.agent >= agents.size()) return false;
+  const uint32_t agent = (uint32_t)who.agent;
   Agent& a = agents[agent];
-  if (!a.alive || a.activity == ACT_sleep || dist(player.pos, {a.x, a.y}) > kTalkReach + 0.5f) return false;
+  if (!a.alive || who.lying || dist(player.pos, who.pos) > kTalkReach + 0.5f) return false;
   errandLapsed(nullptr);
   c.open = true;
   c.agent = agent;
-  // Stop and turn to the player; streetChats and agentTick already hold a walker still until chatUntil.
+  c.indoors = who.building >= 0;
+  // Stop and turn to the player: agentTick holds the agent until chatUntil, and Crowd its body.
   a.chatUntil = minute_ + 2;
   a.chatWith = 0;
-  a.chatYaw = a.yaw = std::atan2(player.pos.y - a.y, player.pos.x - a.x);
+  a.chatYaw = a.yaw = std::atan2(player.pos.y - who.pos.y, player.pos.x - who.pos.x);
   c.log.push_back({false, talkLine(c, "greeting")});
   Acquaintance& ac = player.known[agent];
   if (ac.lastTalkDay != day()) a.belonging = std::min(100.f, a.belonging + 3.5f);  // as a chat with a neighbour
