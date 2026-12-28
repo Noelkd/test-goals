@@ -414,8 +414,17 @@ struct Furnisher {
     const Room& r = b.rooms[(size_t)room];
     if (u - w * 0.5f < r.u0 + 0.02f || u + w * 0.5f > r.u1 - 0.02f || v - d * 0.5f < r.v0 + 0.02f || v + d * 0.5f > r.v1 - 0.02f) return false;
     auto hits = [&](float cu, float cv, float hu, float hv) { return std::fabs(u - cu) < w * 0.5f + hu && std::fabs(v - cv) < d * 0.5f + hv; };
-    if (hits(0.f, b.d * 0.5f, doorHalf(b) + 0.15f, 1.3f)) return false;
+    if (r.floor == 0 && hits(0.f, b.d * 0.5f, doorHalf(b) + 0.15f, 1.3f)) return false;
+    if (b.twoFloors() && (room == 0 || r.type == RM_landing)) {  // the flight, and the way to its foot and from its top
+      const Stairs& s = b.stairs;
+      const float edge = s.inner() - (float)s.side * 0.9f, lo = r.floor ? s.v0 - 0.9f : s.v0, hi = b.d * 0.5f;
+      const float s0 = std::min(edge, s.side > 0 ? s.u1 : s.u0), s1 = std::max(edge, s.side > 0 ? s.u1 : s.u0);
+      if (hits(s.mid(), (lo + hi) * 0.5f, (s.u1 - s.u0) * 0.5f + 0.08f, (hi - lo) * 0.5f)) return false;
+      const float a = r.floor ? s.v0 - 0.9f : s.v1 - 0.2f, z = r.floor ? s.v0 : hi;
+      if (hits((s0 + s1) * 0.5f, (a + z) * 0.5f, (s1 - s0) * 0.5f, (z - a) * 0.5f)) return false;
+    }
     for (auto& p : b.partitions) {
+      if (p.floor != r.floor) continue;
       if (p.gap1 <= p.gap0) continue;
       const float m = (p.gap0 + p.gap1) * 0.5f;
       const bool alongU = p.v0 == p.v1;
@@ -496,7 +505,7 @@ struct Furnisher {
         wall(i, FU_barrel, 0.6f, 0.6f);
         break;
       case RM_workroom:
-        if (b.spriteName == "forge" || b.spriteName == "grand_forge") wall(i, FU_hearth, 2.f, 0.8f);
+        if (r.floor == 0 && (b.spriteName == "forge" || b.spriteName == "grand_forge")) wall(i, FU_hearth, 2.f, 0.8f);
         wall(i, FU_workbench, 2.f, 0.75f);
         wall(i, FU_workbench, 1.6f, 0.75f);
         wall(i, FU_shelf, 1.4f, 0.4f);
@@ -526,30 +535,34 @@ struct Furnisher {
           for (int side = -1; side <= 1; side += 2) place(i, FU_bench, (float)side * (W * 0.25f + 0.3f), v, W * 0.36f, 0.42f);
         break;
       case RM_cell: wall(i, FU_bench, 1.5f, 0.55f); break;
+      case RM_landing:
+        wall(i, FU_chest, 0.8f, 0.4f);
+        break;
       default: break;
     }
   }
 };
 
-// Rooms somebody coming in at the front door can walk to between the furniture.
+// Rooms somebody coming in at the front door can walk to between the furniture, up the stairs as well.
 std::vector<char> reachableRooms(const Building& b) {
   const float st = 0.15f;
   const int hu = (int)(b.w * 0.5f / st), hv = (int)(b.d * 0.5f / st), W = 2 * hu + 1, H = 2 * hv + 1;
-  std::vector<char> seen((size_t)(W * H), 0), reached(b.rooms.size(), 0);
+  std::vector<char> seen((size_t)(2 * W * H), 0), reached(b.rooms.size(), 0);
   std::vector<int> todo{(H - 1) * W + hu};
   seen[(size_t)todo[0]] = 1;
   while (!todo.empty()) {
-    const int c = todo.back(), cu = c % W, cv = c / W;
+    const int c = todo.back(), was = c / (W * H), cu = c % W, cv = c % (W * H) / W;
     todo.pop_back();
     const Vec2 l{(float)(cu - hu) * st, (float)(cv - hv) * st};
-    if (blockedInside(b, l, 0.3f)) continue;
+    const int floor = floorAfter(b, l, was);
+    if (blockedInside(b, l, 0.3f, true, floor)) continue;
     for (size_t i = 0; i < b.rooms.size(); ++i)
-      if (l.x > b.rooms[i].u0 && l.x < b.rooms[i].u1 && l.y > b.rooms[i].v0 && l.y < b.rooms[i].v1) reached[i] = 1;
+      if (b.rooms[i].floor == floor && l.x > b.rooms[i].u0 && l.x < b.rooms[i].u1 && l.y > b.rooms[i].v0 && l.y < b.rooms[i].v1) reached[i] = 1;
     for (int k = 0; k < 4; ++k) {
-      const int nu = cu + (k == 0) - (k == 1), nv = cv + (k == 2) - (k == 3);
-      if (nu < 0 || nv < 0 || nu >= W || nv >= H || seen[(size_t)(nv * W + nu)]) continue;
-      seen[(size_t)(nv * W + nu)] = 1;
-      todo.push_back(nv * W + nu);
+      const int nu = cu + (k == 0) - (k == 1), nv = cv + (k == 2) - (k == 3), n = (floor * H + nv) * W + nu;
+      if (nu < 0 || nv < 0 || nu >= W || nv >= H || seen[(size_t)n]) continue;
+      seen[(size_t)n] = 1;
+      todo.push_back(n);
     }
   }
   return reached;
@@ -572,25 +585,30 @@ void clearTheWay(Building& b) {
   }
 }
 
-std::vector<uint8_t> wantedRooms(const Building& b) {
+struct Wanted {
+  std::vector<uint8_t> ground, upper;  // the most important first; ground[0] is behind the front door
+};
+
+Wanted wantedRooms(const Building& b) {
   const std::string& s = b.spriteName;
   if (b.kind == BK_home) {
-    if (b.structureId == "tenement") return {RM_hall, RM_kitchen, RM_chamber, RM_chamber, RM_chamber, RM_chamber, RM_chamber};
-    if (b.structureId == "house_large") return {RM_shop, RM_hall, RM_kitchen, RM_chamber, RM_chamber, RM_store};
-    if (b.structureId == "house_medium") return {RM_workroom, RM_kitchen, RM_chamber, RM_chamber};
-    return {RM_hall, RM_kitchen, RM_chamber};
+    if (b.structureId == "tenement") return {{RM_hall, RM_kitchen, RM_chamber, RM_chamber}, {RM_chamber, RM_chamber, RM_chamber, RM_chamber, RM_kitchen}};
+    if (b.structureId == "house_large") return {{RM_shop, RM_hall, RM_kitchen, RM_store}, {RM_chamber, RM_chamber, RM_chamber, RM_office}};
+    if (b.structureId == "house_medium") return {{RM_workroom, RM_hall, RM_kitchen}, {RM_chamber, RM_chamber, RM_store}};
+    return {{RM_hall, RM_kitchen}, {RM_chamber, RM_chamber}};
   }
-  if (b.kind == BK_farmhouse) return {RM_hall, RM_kitchen, RM_store, RM_chamber};
-  if (b.structureId == "temple" || s == "temple") return {RM_nave, RM_office};
-  if (s == "tavern") return {RM_taproom, RM_kitchen, RM_office, RM_chamber, RM_chamber, RM_chamber};
-  if (s == "healer") return {RM_shop, RM_ward, RM_store};
-  if (s == "town_hall" || s == "courthouse") return {RM_hall, RM_council, RM_office, RM_office};
-  if (s == "barracks" || s == "citadel" || s == "fire_station") return {RM_hall, RM_dormitory, RM_kitchen, RM_store};
-  if (s == "watch_house" || s == "jail") return {RM_office, RM_cell, RM_cell, RM_store};
-  if (s == "granary") return {RM_store, RM_store};
-  if (b.kind == BK_guildhall) return {RM_hall, RM_council, RM_office, RM_store};
+  if (b.kind == BK_farmhouse) return {{RM_hall, RM_kitchen, RM_store}, {RM_chamber, RM_chamber, RM_store}};
+  if (b.structureId == "temple" || s == "temple") return {{RM_nave, RM_office}, {RM_office, RM_council, RM_chamber}};
+  if (s == "tavern") return {{RM_taproom, RM_kitchen, RM_store}, {RM_chamber, RM_chamber, RM_office, RM_chamber, RM_chamber}};
+  if (s == "healer") return {{RM_shop, RM_ward, RM_store}, {RM_ward, RM_chamber, RM_office}};
+  if (s == "town_hall" || s == "courthouse") return {{RM_hall, RM_office, RM_office, RM_store}, {RM_council, RM_office, RM_office, RM_store}};
+  if (s == "barracks" || s == "citadel" || s == "fire_station") return {{RM_hall, RM_kitchen, RM_store}, {RM_dormitory, RM_dormitory, RM_office}};
+  if (s == "watch_house" || s == "jail") return {{RM_office, RM_cell, RM_cell, RM_store}, {RM_dormitory, RM_cell, RM_cell}};
+  if (s == "granary") return {{RM_store, RM_store}, {RM_store, RM_office}};
+  if (b.kind == BK_guildhall) return {{RM_hall, RM_office, RM_store}, {RM_council, RM_office, RM_chamber}};
   if (b.structureId == "lighthouse") return {};
-  return {RM_workroom, RM_store, RM_office};
+  if (s == "forge" || s == "grand_forge") return {{RM_workroom, RM_store}, {RM_office, RM_store, RM_chamber}};
+  return {{RM_workroom, RM_store}, {RM_workroom, RM_office, RM_store}};
 }
 
 bool enterable(const Building& b) {
@@ -601,9 +619,52 @@ bool enterable(const Building& b) {
   return true;
 }
 
+// How many rooms each of so many rows gets, for n in all.
+int inRow(int n, int rows, int row) { return n / rows + (row < n % rows ? 1 : 0); }
+
+// A flight of stairs along one side wall of the front room, as steep as the depth of the building asks for.
+void placeStairs(Building& b, float U, float V) {
+  constexpr float kWide = 1.05f, kFoot = 1.15f, kBehind = 2.4f;  // kFoot: to the front wall; kBehind: a row of rooms
+  const float rise = floorLevel(b, 1) - b.floorY;
+  Stairs& s = b.stairs;
+  s.side = hash64((uint64_t)b.id * 31u + 5u) & 1 ? 1 : -1;
+  s.u0 = s.side > 0 ? U - kWide : -U;
+  s.u1 = s.u0 + kWide;
+  s.v1 = V - kFoot;
+  s.v0 = s.v1 - std::min(rise * 1.2f, s.v1 + V - kBehind);
+}
+
+// Upstairs a landing runs along the stairs from the back wall to the front, and the rooms open off it.
+void layUpperFloor(Building& b, const std::vector<uint8_t>& want, float U, float V, Rng& rng) {
+  const Stairs& st = b.stairs;
+  const float side = (float)st.side, pass = b.w < 8.f ? 1.1f : 1.4f;
+  const float edge = st.inner() - side * pass;  // between the landing and the rooms
+  b.rooms.push_back({RM_landing, std::min(edge, side * U), -V, std::max(edge, side * U), V, 1});
+  const float wide = std::fabs(edge + side * U), deep = 2.f * V;
+  const int perRow = std::max(1, (int)((wide + 0.1f) / 2.6f)), most = std::max(1, (int)(deep / 2.4f));
+  const int count = std::min((int)want.size(), perRow * most);
+  // as many rooms as can be have a door of their own to the landing
+  const int rows = std::clamp((int)std::lround(deep / 3.3f), (count + perRow - 1) / perRow, std::min(count, most));
+  int next = 0;
+  for (int r = 0; r < rows; ++r) {
+    const float v0 = -V + deep * (float)r / (float)rows, v1 = -V + deep * (float)(r + 1) / (float)rows;
+    if (r > 0) b.partitions.push_back({std::min(edge, -side * U), v0, std::max(edge, -side * U), v0, 0.f, 0.f, 1});
+    const int n = inRow(count, rows, r);
+    float at = edge;
+    for (int k = 0; k < n; ++k) {
+      const float to = k == n - 1 ? -side * U : edge - side * wide * (float)(k + 1) / (float)n;
+      b.rooms.push_back({want[(size_t)next++], std::min(at, to), v0, std::max(at, to), v1, 1});
+      const float door = v0 + (v1 - v0) * (rng.chance(0.5f) ? 0.38f : 0.62f);
+      b.partitions.push_back({at, v0, at, v1, door - 0.5f, door + 0.5f, 1});
+      at = to;
+    }
+  }
+}
+
 }  // namespace
 
 void finishBuilding(const World& w, Building& b) {
+  b.stairs = {};
   b.rooms.clear(), b.partitions.clear(), b.furniture.clear();
   float lo = 1e30f, hi = -1e30f;
   const float fx = std::cos(b.rot), fy = std::sin(b.rot);
@@ -616,23 +677,26 @@ void finishBuilding(const World& w, Building& b) {
   b.baseY = lo - 0.35f;
   b.floorY = hi + 0.12f;
   if (!enterable(b)) return;
-  std::vector<uint8_t> want = wantedRooms(b);
+  const Wanted wanted = wantedRooms(b);
+  const std::vector<uint8_t>& want = wanted.ground;
   if (want.empty()) return;
   Rng rng = Rng::fromSeed(hash64((uint64_t)b.id * 7919u + 13u), 77);
   const float U = b.w * 0.5f - kWall, V = b.d * 0.5f - kWall;
-  // The front room takes the full width; the others lie behind it in rows, each entered from the row
+  placeStairs(b, U, V);
+  // The front room takes the full width, and the stairs; the others lie behind it in rows, each entered from the row
   // before. Houses of the period had no corridors: one walked through one room to reach the next.
   const int perRow = std::max(1, (int)((2.f * U + 0.1f) / 2.5f));
   const int behind = (int)want.size() - 1;
   const float total = 2.f * V;
   const bool grand = b.kind != BK_home && b.kind != BK_farmhouse;
   int rows = (behind + perRow - 1) / perRow;
-  const float minFront = want[0] == RM_nave ? total * 0.7f : (grand ? std::max(3.2f, total * 0.42f) : 3.f);
+  const float minFront = std::max(V - b.stairs.v0, want[0] == RM_nave ? total * 0.7f : (grand ? total * 0.42f : 3.f));
   rows = std::min(rows, (int)((total - minFront) / 2.35f));
   if (rows <= 0) {
     b.rooms.push_back({want[0], -U, -V, U, V});
   } else {
-    const float back = std::min(rows * (grand ? 3.6f : 3.1f), total - minFront);
+    float back = std::min(rows * (grand ? 3.6f : 3.1f), total - minFront);
+    if (b.stairs.v0 + V - back < 1.3f) back = b.stairs.v0 + V;  // no nook behind the stairs that nobody could use
     const float rowD = back / (float)rows;
     float v1 = V, v0 = -V + back;
     b.rooms.push_back({want[0], -U, v0, U, v1});
@@ -655,7 +719,11 @@ void finishBuilding(const World& w, Building& b) {
           const float ov = std::min(u1, b.rooms[(size_t)q].u1) - std::max(u, b.rooms[(size_t)q].u0);
           if (ov > best) best = ov, parent = q;
         }
-        const float a = std::max(u, b.rooms[(size_t)parent].u0) + 0.75f, z = std::min(u1, b.rooms[(size_t)parent].u1) - 0.75f;
+        float a = std::max(u, b.rooms[(size_t)parent].u0) + 0.75f, z = std::min(u1, b.rooms[(size_t)parent].u1) - 0.75f;
+        if (r == 0 && top > b.stairs.v0 - 1.2f) {  // the stairs stand against this wall
+          if (b.stairs.side > 0) z = std::min(z, b.stairs.u0 - 0.65f);
+          else a = std::max(a, b.stairs.u1 + 0.65f);
+        }
         const float m = z > a ? (rng.chance(0.5f) ? a + (z - a) * 0.15f : z - (z - a) * 0.15f) : (a + z) * 0.5f;
         b.partitions.push_back({u, top, u1, top, m - 0.5f, m + 0.5f});
         if (k < n - 1) b.partitions.push_back({u1, v0, u1, top, 0.f, 0.f});
@@ -664,6 +732,7 @@ void finishBuilding(const World& w, Building& b) {
       rowStart = start, rowCount = n;
     }
   }
+  layUpperFloor(b, wanted.upper, U, V, rng);
   Furnisher f{b, rng};
   for (int i = 0; i < (int)b.rooms.size(); ++i) f.furnish(i);
   clearTheWay(b);

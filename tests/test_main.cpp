@@ -679,31 +679,45 @@ TEST(street_chats) {
 TEST(indoor_routes_use_the_doors) {
   Sim sim(8);
   CHECK(makeTestWorld(sim));
-  int routes = 0, throughWall = 0;
+  int routes = 0, throughWall = 0, wrongFloor = 0, upstairs = 0;
   for (auto& b : sim.world.buildings) {
     if (b.rooms.empty()) continue;
     const Vec2 door{b.doorX, b.doorY};
     for (int r = 0; r < (int)b.rooms.size(); ++r) {
       std::vector<Vec2> way{door};
       const Vec2 spot = sim.world.roomSpot(b, r, 1);
-      sim.world.indoorRoute(b, door, spot, way);
-      sim.world.indoorRoute(b, spot, sim.world.roomSpot(b, 0, 2), way);
+      const int up = b.rooms[(size_t)r].floor;
+      sim.world.indoorRoute(b, door, spot, way, 0, up);
+      const size_t there = way.size() - 1;
+      sim.world.indoorRoute(b, spot, sim.world.roomSpot(b, 0, 2), way, up, 0);
       sim.world.indoorRoute(b, way.back(), door, way);
-      CHECK(dist(way.back(), door) < 1e-3f);
+      const size_t out = way.size() - 1;
+      // and from the room next to it in the list, on either floor
+      const int n = (r + 1) % (int)b.rooms.size(), other = b.rooms[(size_t)n].floor;
+      way.push_back(door);
+      sim.world.indoorRoute(b, door, sim.world.roomSpot(b, n, 7), way, 0, other);
+      sim.world.indoorRoute(b, way.back(), spot, way, other, up);
+      CHECK(dist(way[out], door) < 1e-3f);
       ++routes;
+      upstairs += up;
       bool hit = false;
+      int floor = 0;
       for (size_t i = 1; i < way.size(); ++i) {
         const int n = 1 + (int)(dist(way[i - 1], way[i]) / 0.05f);
         for (int k = 0; k <= n; ++k) {
           const float t = (float)k / (float)n;
           const Vec2 l = b.toLocal(way[i - 1].x + (way[i].x - way[i - 1].x) * t, way[i - 1].y + (way[i].y - way[i - 1].y) * t);
-          if (l.y <= b.d * 0.5f && blockedInside(b, l, 0.02f, false)) hit = true;
+          floor = floorAfter(b, l, floor);
+          if (l.y <= b.d * 0.5f && blockedInside(b, l, 0.02f, false, floor)) hit = true;
         }
+        if ((i == there || i + 1 == way.size()) && floor != up) ++wrongFloor;
       }
       if (hit && ++throughWall <= 8) std::printf("    [wall] %s %.1fx%.1f room %d %s\n", b.structureId.c_str(), b.w, b.d, r, roomName(b, r).c_str());
     }
   }
-  std::printf("    [routes] %d rooms, %d through a wall\n", routes, throughWall);
+  std::printf("    [routes] %d rooms, %d of them upstairs, %d through a wall\n", routes, upstairs, throughWall);
+  CHECK(upstairs * 3 > routes);
+  CHECK_EQ(wrongFloor, 0);
   CHECK(routes > 1000);
   CHECK_EQ(throughWall, 0);
 }
@@ -1927,23 +1941,25 @@ TEST(every_room_can_be_walked_into) {
     // walk in from the step with the player's own body, in 15 cm paces
     const float st = 0.15f;
     const int hu = (int)(b.w * 0.5f / st), hv = (int)(b.d * 0.5f / st) + 3, W = 2 * hu + 1, H = 2 * hv + 1;
-    std::vector<char> seen((size_t)(W * H), 0), reached(b.rooms.size(), 0);
+    std::vector<char> seen((size_t)(2 * W * H), 0), reached(b.rooms.size(), 0);
     std::vector<int> todo{(2 * hv) * W + hu};
     seen[(size_t)todo[0]] = 1;
     while (!todo.empty()) {
       const int c = todo.back();
       todo.pop_back();
-      const int cu = c % W, cv = c / W;
+      const int cu = c % W, cv = c % (W * H) / W;
       const float u = (float)(cu - hu) * st, v = (float)(cv - hv) * st;
       const Vec2 p = b.toWorld(u, v);
-      if (w.blocked(p.x, p.y, 0.28f)) continue;
+      const int floor = w.floorAt(p.x, p.y, c / (W * H));
+      if (w.blocked(p.x, p.y, 0.28f, true, floor)) continue;
       int room = -1;
-      if (w.insideOf(p.x, p.y, &room) == b.id && room >= 0) reached[(size_t)room] = 1;
+      if (w.insideOf(p.x, p.y, &room, floor) == b.id && room >= 0) reached[(size_t)room] = 1;
       for (int k = 0; k < 4; ++k) {
         const int nu = cu + (k == 0) - (k == 1), nv = cv + (k == 2) - (k == 3);
-        if (nu < 0 || nv < 0 || nu >= W || nv >= H || seen[(size_t)(nv * W + nu)]) continue;
-        seen[(size_t)(nv * W + nu)] = 1;
-        todo.push_back(nv * W + nu);
+        const int n = (floor * H + nv) * W + nu;
+        if (nu < 0 || nv < 0 || nu >= W || nv >= H || seen[(size_t)n]) continue;
+        seen[(size_t)n] = 1;
+        todo.push_back(n);
       }
     }
     for (size_t r = 0; r < reached.size(); ++r)
@@ -1955,6 +1971,145 @@ TEST(every_room_can_be_walked_into) {
   CHECK(checked > 100);
   CHECK_EQ(shut, 0);
   CHECK(single * 2 < homes);
+}
+
+TEST(buildings_have_two_floors) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  std::set<std::string> flat;  // what has no inside, and so no floors
+  int noStairs = 0, noRoom = 0, bedsDown = 0, bedsUp = 0, jump = 0, tooSteep = 0, open = 0;
+  for (auto& b : w.buildings) {
+    if (b.rooms.empty()) {
+      flat.insert(b.structureId);
+      continue;
+    }
+    ++open;
+    if (!b.twoFloors()) {
+      ++noStairs;
+      continue;
+    }
+    int up = 0;
+    for (auto& r : b.rooms) up += r.floor == 1 && r.type != RM_landing;
+    noRoom += up == 0;
+    if (b.kind == BK_home)
+      for (auto& f : b.furniture)
+        if (f.type == FU_bed) ++(b.rooms[f.room].floor ? bedsUp : bedsDown);
+    // up the stairs in small steps: the floor rises evenly from one level to the other
+    const Stairs& s = b.stairs;
+    int floor = 0;
+    float was = b.floorY;
+    for (float v = s.v1 + 0.3f; v > s.v0 - 0.3f; v -= 0.05f) {
+      const Vec2 p = b.toWorld(s.mid(), v);
+      floor = w.floorAt(p.x, p.y, floor);
+      const float y = w.groundAt(p.x, p.y, floor);
+      if (std::fabs(y - was) > 0.08f || w.blocked(p.x, p.y, 0.28f, true, floor)) ++jump;
+      was = y;
+    }
+    if (floor != 1 || std::fabs(was - floorLevel(b, 1)) > 1e-3f) ++jump;
+    if ((floorLevel(b, 1) - b.floorY) / (s.v1 - s.v0) > 1.1f) ++tooSteep;
+    // the same spot is a different place on each floor, and one cannot step off the side of the stairs
+    const Vec2 below = w.roomSpot(b, 0, 3);
+    if (combat::clearLine(w, below, below, 0, 1)) ++jump;
+    const Vec2 half = b.toWorld(s.inner(), (s.v0 + s.v1) * 0.5f);
+    if (!w.blocked(half.x, half.y, 0.05f, false, 0) || !w.blocked(half.x, half.y, 0.05f, false, 1)) ++jump;
+  }
+  std::string names;
+  for (auto& n : flat) names += (names.empty() ? "" : ", ") + n;
+  std::printf("    [floors] %d buildings with an inside; without: %s; beds in homes: %d down, %d up\n", open, names.c_str(), bedsDown, bedsUp);
+  CHECK(open > 500);
+  CHECK_EQ(noStairs, 0);
+  CHECK_EQ(noRoom, 0);
+  CHECK_EQ(jump, 0);
+  CHECK_EQ(tooSteep, 0);
+  CHECK(bedsUp > bedsDown * 5);
+}
+
+// Going to bed is a walk up the stairs, for everybody one can see.
+TEST(villagers_climb_the_stairs) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  while (sim.hour() != 19) sim.advance(10);
+  sim.player.pos = w.settlements[(size_t)w.cityIndex].plaza;
+  Crowd crowd;
+  crowd.reset(sim);
+  struct Was { int building = -1, floor = 0; float y = 0; bool stairs = false; };
+  std::vector<Was> was(sim.agents.size());
+  int up = 0, down = 0, leaps = 0, wrong = 0;
+  while (sim.hour() != 1) {
+    sim.tick();
+    for (int f = 0; f < 10; ++f) {
+      crowd.update(sim, 0.1f);
+      for (auto& b : crowd.bodies()) {
+        Was& o = was[(size_t)b.agent];
+        const bool stairs = b.building >= 0 && w.onStairs(b.pos.x, b.pos.y);
+        const float y = b.building >= 0 ? w.groundAt(b.pos.x, b.pos.y, b.floor) : 0.f;
+        if (b.building >= 0 && b.building == o.building) {
+          if (b.floor != o.floor) {
+            ++(b.floor ? up : down);
+            if (!stairs && !o.stairs) ++leaps;
+          }
+          if ((b.floor || o.floor) && std::fabs(y - o.y) > 0.5f) ++leaps;
+        }
+        if (b.building >= 0 && b.room >= 0 && !stairs && w.buildings[(size_t)b.building].rooms[(size_t)b.room].floor != b.floor) ++wrong;
+        o = {b.building, b.floor, y, stairs};
+      }
+    }
+  }
+  int abed = 0, abedUp = 0;
+  for (auto& b : crowd.bodies())
+    if (b.lying) ++abed, abedUp += b.floor == 1;
+  std::printf("    [stairs] %d went up, %d down; at 01:00 %d of %d in bed are upstairs\n", up, down, abedUp, abed);
+  CHECK(up > 200);
+  CHECK(down > 0);
+  CHECK_EQ(leaps, 0);
+  CHECK_EQ(wrong, 0);
+  CHECK(abed > 200);
+  CHECK(abedUp * 10 > abed * 7);
+}
+
+// A fight goes up the stairs too, and blows do not go through the ceiling.
+TEST(fights_follow_upstairs) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  Player& pl = sim.player;
+  const Building* home = nullptr;
+  for (auto& b : w.buildings)
+    if (b.structureId == "house_medium" && b.settlement == pl.settlement) home = &b;
+  CHECK(home != nullptr);
+  if (!home) return;
+  int foe = -1, room = -1;
+  for (size_t i = 0; i < sim.agents.size() && foe < 0; ++i)
+    if (sim.agents[i].alive && sim.jobs.at(sim.agents[i].job).id == "police" && sim.agents[i].settlement == home->settlement) foe = (int)i;
+  for (size_t r = 0; r < home->rooms.size(); ++r)
+    if (home->rooms[r].type == RM_chamber && home->rooms[r].floor == 1) room = (int)r;
+  CHECK(foe >= 0 && room >= 0);
+  if (foe < 0 || room < 0) return;
+  pl.pos = w.roomSpot(*home, room, 5);
+  pl.floor = 1;
+  pl.bounty = 50;
+  Agent& a = sim.agents[(size_t)foe];
+  a.x = home->doorX, a.y = home->doorY;
+  a.moving = false, a.room = -1, a.locBuilding = -1, a.loc = LOC_none, a.lying = false;
+  Crowd crowd;
+  crowd.reset(sim);
+  combat::Skirmish sk;
+  sk.reset(sim);
+  CHECK(sk.engage(sim, crowd, foe, combat::kPlayer) != nullptr);
+  float reached = -1, hurtFrom = 1;
+  for (int f = 0; f < 60 * 40 && reached < 0; ++f) {
+    const float before = pl.health;
+    sk.update(sim, crowd, {}, 1.f / 60.f);
+    const Body* b = crowd.bodyOf(foe);
+    if (!b) break;
+    if (pl.health < before && b->floor != pl.floor) hurtFrom = 0;
+    if (b->floor == 1 && !w.onStairs(b->pos.x, b->pos.y) && dist(b->pos, pl.pos) < 2.5f) reached = (float)f / 60.f;
+  }
+  std::printf("    [chase] from the street to the bedchamber in %.1f s\n", reached);
+  CHECK(reached > 0);
+  CHECK_EQ(hurtFrom, 1.f);
 }
 
 TEST(villagers_use_their_rooms) {

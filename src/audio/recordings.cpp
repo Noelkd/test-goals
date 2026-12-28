@@ -59,6 +59,7 @@ struct Stage {
 
   void stand(Vec2 at, Vec2 facing) {
     sim.player.pos = at;
+    sim.player.floor = 0;
     sim.player.y = sim.world.groundAt(at.x, at.y);
     sim.player.yaw = std::atan2(facing.y - at.y, facing.x - at.x);
     sim.updatePlayerSettlement();

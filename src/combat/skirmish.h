@@ -39,6 +39,7 @@ struct Fallen {               // somebody who was killed, left lying for a while
   Vec2 pos;
   float yaw = 0, age = 0;
   int agent = kNobody;
+  int floor = 0;
 };
 
 struct PlayerInput {
@@ -52,8 +53,8 @@ struct Event {
   std::string text;         // empty for Hurt, Hit and Blocked
 };
 
-// Does nothing solid stand between two places?
-bool clearLine(const World& w, const Vec2& a, const Vec2& b);
+// Does nothing solid stand between two places, each on its floor? The stairs lead from one to the other.
+bool clearLine(const World& w, const Vec2& a, const Vec2& b, int floorA = 0, int floorB = 0);
 
 class Skirmish;
 

@@ -13,11 +13,11 @@ const Body* Crowd::bodyOf(int agent) const {
   return &bodies_[(size_t)slot_[(size_t)agent]];
 }
 
-const Body* Crowd::nearest(Vec2 p, float maxDist, float* distOut, int building) const {
+const Body* Crowd::nearest(Vec2 p, float maxDist, float* distOut, int building, int floor) const {
   const Body* best = nullptr;
   float bd = maxDist * maxDist;
   for (auto& b : bodies_) {
-    if (building > kAnywhere && building != b.building) continue;
+    if ((building > kAnywhere && building != b.building) || (floor >= 0 && floor != b.floor)) continue;
     const float d = dist2(b.pos, p);
     if (d < bd) bd = d, best = &b;
   }
@@ -29,7 +29,8 @@ void Crowd::reset(const Sim& sim) {
   bodies_.clear();
   slot_.assign(sim.agents.size(), -1);
   last_.resize(sim.agents.size());
-  for (size_t i = 0; i < sim.agents.size(); ++i) last_[i] = {sim.agents[i].x, sim.agents[i].y};
+  lastFloor_.resize(sim.agents.size());
+  for (size_t i = 0; i < sim.agents.size(); ++i) last_[i] = {sim.agents[i].x, sim.agents[i].y}, lastFloor_[i] = (uint8_t)sim.floorOf(sim.agents[i]);
   clock_ = 0;
   sync(sim);
 }
@@ -41,10 +42,10 @@ void Crowd::update(const Sim& sim, float minutes) {
   for (auto& b : bodies_) walk(sim, b, minutes);
 }
 
-void Crowd::hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking) {
+void Crowd::hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking, int floor) {
   if (slot_.size() != sim.agents.size()) reset(sim);
   if (agent < 0 || agent >= (int)slot_.size()) return;
-  if (slot_[(size_t)agent] < 0) enter(sim, agent, pos);
+  if (slot_[(size_t)agent] < 0) enter(sim, agent, pos, floor);
   Body& b = bodies_[(size_t)slot_[(size_t)agent]];
   b.held = true;
   b.pos = pos;
@@ -55,7 +56,8 @@ void Crowd::hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking) {
   b.next = b.outFrom = b.outTo = 0;
   b.chatWith = -1;
   b.chatUntil = clock_;
-  b.building = sim.world.insideOf(pos.x, pos.y, &b.room);
+  b.floor = floor;
+  b.building = sim.world.insideOf(pos.x, pos.y, &b.room, floor);
   if (b.building < 0) b.room = -1;
 }
 
@@ -86,13 +88,14 @@ static Vec2 besideNode(const World& w, Vec2 p, int agent) {
   return w.blocked(q.x, q.y, 0.3f) ? p : q;
 }
 
-void Crowd::enter(const Sim& sim, int agent, Vec2 at) {
+void Crowd::enter(const Sim& sim, int agent, Vec2 at, int floor) {
   const Agent& a = sim.agents[(size_t)agent];
   Body b;
   b.agent = agent;
   b.pos = at;
   b.yaw = a.yaw;
-  b.building = sim.world.insideOf(at.x, at.y, &b.room);
+  b.floor = floor;
+  b.building = sim.world.insideOf(at.x, at.y, &b.room, floor);
   // not everybody meets somebody the moment they appear
   b.chatAgainAt = clock_ + 20.f * hashFloat(agent, sim.minute(), 4411);
   if (!a.moving && dist2(at, {a.x, a.y}) < 0.01f) {
@@ -128,8 +131,9 @@ void Crowd::sync(const Sim& sim) {
   for (size_t i = 0; i < sim.agents.size(); ++i) {
     const Agent& a = sim.agents[i];
     const Vec2 now{a.x, a.y};
-    if (a.alive && slot_[i] < 0 && dist2(now, pl) <= r2) enter(sim, (int)i, last_[i]);
+    if (a.alive && slot_[i] < 0 && dist2(now, pl) <= r2) enter(sim, (int)i, last_[i], lastFloor_[i]);
     last_[i] = now;
+    lastFloor_[i] = (uint8_t)sim.floorOf(a);
   }
   for (auto& b : bodies_) plan(sim, b);
   chats(sim);
@@ -143,14 +147,16 @@ void Crowd::plan(const Sim& sim, Body& b) {
   const bool there = !a.moving || a.path.empty();
   int destB = there ? (a.room >= 0 ? a.locBuilding : -1) : a.moveBuilding;
   Vec2 dest = there ? standingSpot(sim, a) : a.path.back();
+  const int destFloor = there ? sim.floorOf(a) : 0;
   if (!there && destB >= 0) {
     const Building& d = w.buildings[(size_t)destB];
     if (!d.rooms.empty()) dest = w.roomSpot(d, 0, a.id);
     else destB = -1;
   }
-  b.arrived = there && dist2(b.pos, dest) < 0.01f;
+  const bool upOrDown = destB >= 0 && destB == b.building && destFloor != b.floor;  // the place is right above or below them
+  b.arrived = there && !upOrDown && dist2(b.pos, dest) < 0.01f;
   b.lying = b.arrived && a.lying;
-  if (b.arrived || dist2(b.pos, dest) < 0.01f) {
+  if (b.arrived || (!upOrDown && dist2(b.pos, dest) < 0.01f)) {
     b.settingOff = false;
     return;
   }
@@ -158,7 +164,7 @@ void Crowd::plan(const Sim& sim, Body& b) {
 
   b.next = b.outFrom = b.outTo = 0;
   if (destB >= 0 && destB == b.building) {  // to another room
-    w.indoorRoute(w.buildings[(size_t)destB], b.pos, dest, b.route);
+    w.indoorRoute(w.buildings[(size_t)destB], b.pos, dest, b.route, b.floor, destFloor);
     return;
   }
   if (b.building < 0 && destB < 0 && dist2(b.pos, dest) < 8.f * 8.f) {
@@ -177,7 +183,7 @@ void Crowd::plan(const Sim& sim, Body& b) {
   int from = -1;
   if (b.building >= 0) {
     const Building& h = w.buildings[(size_t)b.building];
-    w.indoorRoute(h, b.pos, {h.doorX, h.doorY}, b.route);
+    w.indoorRoute(h, b.pos, {h.doorX, h.doorY}, b.route, b.floor);
     if (h.settlement == sid) from = h.doorNode;
   }
   b.outFrom = (int)b.route.size();
@@ -214,7 +220,7 @@ void Crowd::plan(const Sim& sim, Body& b) {
   if (destB >= 0) {
     const Building& d = w.buildings[(size_t)destB];
     b.route.push_back({d.doorX, d.doorY});
-    w.indoorRoute(d, b.route.back(), dest, b.route);
+    w.indoorRoute(d, b.route.back(), dest, b.route, 0, destFloor);
   } else {
     b.route.push_back(dest);
     if (a.lampAt >= 0) {  // lamplighters take the shortest way, or they fall behind the dusk
@@ -222,8 +228,8 @@ void Crowd::plan(const Sim& sim, Body& b) {
       if (!inside) b.route.insert(b.route.begin(), b.pos);
       w.straighten(b.route, inside ? (size_t)b.outFrom - 1 : 0);
       if (!inside) b.route.erase(b.route.begin());
-      b.outTo = (int)b.route.size();
     }
+    b.outTo = (int)b.route.size() + 1;  // out of doors to the very end
   }
 }
 
@@ -256,9 +262,10 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
       b.pos = {b.pos.x + dx / d * metres, b.pos.y + dy / d * metres};
       metres = 0.f;
     }
+    if (b.next <= b.outFrom || b.next >= b.outTo) b.floor = sim.world.floorAt(b.pos.x, b.pos.y, b.floor);
   }
-  b.building = b.next > b.outFrom && b.next < b.outTo ? -1 : sim.world.insideOf(b.pos.x, b.pos.y, &b.room);
-  if (b.building < 0) b.room = -1;
+  b.building = b.next > b.outFrom && b.next < b.outTo ? -1 : sim.world.insideOf(b.pos.x, b.pos.y, &b.room, b.floor);
+  if (b.building < 0) b.room = -1, b.floor = 0;
   if (b.next < (int)b.route.size()) return;
   b.route.clear();
   if (a.lampAt < 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
@@ -285,7 +292,7 @@ void Crowd::chats(const Sim& sim) {
         if (it == grid.end()) continue;
         for (int j : it->second) {
           const Body& o = bodies_[(size_t)j];
-          if (o.chatWith >= 0 || o.building != b.building || dist2(o.pos, b.pos) > kNear * kNear) continue;
+          if (o.chatWith >= 0 || o.building != b.building || o.floor != b.floor || dist2(o.pos, b.pos) > kNear * kNear) continue;
           if (sim.acquainted(a, sim.agents[(size_t)o.agent])) { with = j; break; }
         }
       }
