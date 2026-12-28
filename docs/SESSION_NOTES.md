@@ -181,6 +181,11 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `src/game/beast.*` sculpts one mesh per species and sex and poses 17 bones; `src/game/wild_view.cpp` connects them to the
   App. `test_goals --wild bear` starts near one.
 
+* Birds (`src/wild/birds.*`, `src/game/bird.*`, test `wild_birds`) live in places of 80 m by the same idea: songbirds, crows,
+  gulls on the shore, owls awake at night, hens with a rooster at the farmhouses. They sit on the plants that were really
+  drawn: `drawWorld` lists the tops in `WorldRenderer::perches`. `Birds::takeCalls()` gives every call with its bird, kind
+  and position, at the moment the beak opens. Meshes of animals and birds share the tools in `src/game/sculpt.h`.
+
 ## 6. Renderer facts worth knowing
 
 * `lighting.*`: `SceneLight::forHour` gives sun or moon direction and colours; `LitShader` puts the shared GLSL (light, two shadow

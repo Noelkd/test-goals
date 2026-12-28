@@ -18,6 +18,7 @@
 #include "sim/crowd.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
+#include "wild/birds.h"
 #include "wild/wildlife.h"
 #include "world/town.h"
 
@@ -2647,6 +2648,93 @@ TEST(wild_hunters_let_go) {
     s.sk.update(s.sim, s.crowd, idle, dt);
   }
   CHECK_EQ(s.sk.threats(), 0);
+}
+
+TEST(wild_birds) {
+  using namespace wild;
+  WildScene s;
+  CHECK(s.start(SP_deer, 7, 40.f));
+  const World& w = s.sim.world;
+  Player& pl = s.sim.player;
+  Birds birds;
+  // every kind has a home somewhere
+  Vec2 where[BI_COUNT] = {};
+  int flocks[BI_COUNT] = {};
+  const int n = (int)(w.worldSizeMeters() / Birds::kPlace);
+  birds.reset(s.sim);
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      Birds::Flock f;
+      if (!birds.flock(w, x, y, &f)) continue;
+      CHECK(f.kind == BI_gull || w.heightAt(f.home.x, f.home.y) > -0.5f);
+      if (flocks[f.kind]++ == 0) where[f.kind] = f.home;
+    }
+  for (int k : {BI_songbird, BI_crow, BI_gull, BI_owl, BI_hen}) CHECK(flocks[k] > 0);
+
+  const float dt = 1.f / 30.f;
+  for (int k : {BI_songbird, BI_crow, BI_gull, BI_owl, BI_hen}) {
+    for (int hour : {7, 23}) {
+      s.sim.setHour(hour);
+      birds.reset(s.sim);
+      pl.pos = where[k] + Vec2{60.f, 0};  // out of their way
+      pl.y = w.groundAt(pl.pos.x, pl.pos.y);
+      s.crowd.reset(s.sim);
+      std::vector<Perch> trees;
+      for (int i = 0; i < 12; ++i) {
+        const Vec2 at = where[k] + Vec2{std::cos((float)i) * (8.f + 2.f * (float)i), std::sin((float)i) * (8.f + 2.f * (float)i)};
+        trees.push_back({at, std::max(0.f, w.surfaceAt(at.x, at.y)) + 9.f, false});
+      }
+      int calls[BI_COUNT] = {};
+      bool flew = false, sat = false, slept = false;
+      float longest = 0, deepest = 0;
+      for (int i = 0; i < 30 * 60; ++i) {
+        const auto was = birds.birds();
+        birds.update(s.sim, s.crowd, trees, dt);
+        for (size_t b = 0; b < birds.birds().size(); ++b) {
+          const Bird& now = birds.birds()[b];
+          if (b < was.size() && was[b].id == now.id) longest = std::max(longest, std::hypot(dist(was[b].pos, now.pos), now.y - was[b].y));
+          deepest = std::max(deepest, std::max(0.f, w.surfaceAt(now.pos.x, now.pos.y)) - now.y);
+          CHECK(std::isfinite(now.pos.x) && std::isfinite(now.y) && std::isfinite(now.yaw));
+          if (now.kind != k && !(k == BI_hen && now.kind == BI_rooster)) continue;
+          flew = flew || now.state == BS_fly || now.state == BS_soar;
+          sat = sat || now.state == BS_perch;
+          slept = slept || now.state == BS_sleep;
+        }
+        for (const BirdCall& c : birds.takeCalls()) {
+          ++calls[c.kind];
+          bool found = false;  // from the very bird
+          for (const Bird& b : birds.birds()) found = found || (b.id == c.bird && dist(b.pos, c.pos) < 1.f);
+          CHECK(found);
+        }
+      }
+      CHECK(longest < 1.6f);
+      CHECK(deepest < 0.35f);
+      if (hour == 23) {
+        CHECK_EQ(slept, k != BI_owl);
+        CHECK_EQ(calls[BI_songbird] + calls[BI_crow] + calls[BI_gull] + calls[BI_hen] + calls[BI_rooster], 0);
+        if (k == BI_owl) CHECK(calls[BI_owl] > 0 && sat);
+      } else {
+        CHECK_EQ(calls[BI_owl], 0);
+        CHECK_EQ(slept, k == BI_owl);
+        if (k != BI_owl) CHECK(calls[k] > 0);
+        CHECK_EQ(flew && k == BI_hen, false);
+        if (k == BI_songbird) CHECK(flew && sat);
+      }
+    }
+  }
+
+  // walk up to songbirds on the ground: up they go, and away
+  s.sim.setHour(10);
+  birds.reset(s.sim);
+  pl.pos = where[BI_songbird] + Vec2{60.f, 0};
+  birds.update(s.sim, s.crowd, {}, dt);
+  uint32_t id = 0;
+  for (const Bird& b : birds.birds())
+    if (b.kind == BI_songbird && b.state == BS_ground && dist(b.home, where[BI_songbird]) < 1.f) id = b.id, pl.pos = b.pos + Vec2{3.f, 0}, pl.y = b.y;
+  CHECK(id != 0);
+  for (int i = 0; i < 30 * 3; ++i) birds.update(s.sim, s.crowd, {}, dt);
+  for (const Bird& b : birds.birds())
+    if (b.id == id) CHECK(dist(b.pos, pl.pos) > 8.f);
 }
 
 int main(int argc, char** argv) {

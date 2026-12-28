@@ -215,7 +215,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     if (err) *err = "shadow map setup failed";
     return false;
   }
-  if (!figures_.init(err) || !foliage_.init(err) || !beasts.init(err)) return false;
+  if (!figures_.init(err) || !foliage_.init(err) || !beasts.init(err) || !birds.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -375,6 +375,7 @@ void WorldRenderer::unload() {
   figures_.unload();
   foliage_.unload();
   beasts.unload();
+  birds.unload();
   motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
@@ -1338,8 +1339,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
   // trees and bushes: iterate the cells inside the tree radius
   foliage_.begin(cam.position);
+  perches.clear();
   auto plant = [&](Plant kind, float x, float ground, float z, float height, float tint, uint64_t key, float reach) {
     const float dx = x - camx, dz = z - camz, d = std::sqrt(dx * dx + dz * dz);
+    // where a bird can sit on each plant, as a share of its height
+    const float seat = kind == PL_oak ? 0.93f : (kind == PL_birch ? 0.95f : (kind == PL_pine ? 0.985f : (kind == PL_bush ? 0.80f : 0.f)));
+    if (seat > 0.f && d < wild::Birds::kForget) perches.push_back({{x, z}, ground + height * seat, kind == PL_bush});
     if (d > reach || (d > ShadowMaps::radius(1) && dx * fwd.x + dz * fwd.z < 0.f)) return false;
     const float grow = clampf((reach - d) / (reach * 0.12f), 0.f, 1.f);  // rises at the edge of sight instead of popping up
     foliage_.add(kind, {x, ground, z}, height * grow, (float)(key % 6283) * 0.001f, tint, (uint32_t)(key >> 16));
@@ -1612,6 +1617,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
       beasts.drawShadow(light, c);
+      birds.drawShadow(light, c);
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
@@ -1653,6 +1659,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
   figures_.draw(light, camInside);
   beasts.draw(light);
+  birds.draw(light);
   foliage_.draw(light);
 
   // ---- water, over the ground it covers

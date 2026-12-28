@@ -576,6 +576,8 @@ void App::enterGame() {
   renderer_.setWorld(sim_.world);
   combat_.reset(sim_);
   wild_.reset(sim_);
+  birds_.reset(sim_);
+  renderer_.perches.clear();
   combat_.setBeasts(&wild_);
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
@@ -898,6 +900,7 @@ void App::updateGame(float dt) {
     }
     if (simAccum_ > 8.f) simAccum_ = 0;
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
+    if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
   }
 }
 

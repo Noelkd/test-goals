@@ -13,6 +13,7 @@
 #include "raylib.h"
 #include "sim/crowd.h"
 #include "sim/sim.h"
+#include "wild/birds.h"
 #include "wild/wildlife.h"
 
 struct AppOptions {
@@ -135,6 +136,7 @@ class App {
   void drawWildlife();        // hands them to the renderer; before drawWorld
   void startAtAnimal(const std::string& kind);
   wild::Wildlife wild_;
+  wild::Birds birds_;
   combat::Skirmish combat_;
   combat::Dir fightDir_ = combat::DIR_right;
   Vector2 mousePush_{0, 0};
