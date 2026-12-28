@@ -3474,7 +3474,7 @@ TEST(myth_folks_at_war_fight) {
     if (who < 0) return;
     const Agent& a = s.sim.agents[(size_t)who];
     bool hunted = false, fled = false, blood = false;
-    for (int i = 0; i < 60 * 30 && !blood; ++i) {
+    for (int i = 0; i < 60 * 30 && !(hunted && blood); ++i) {  // some may still be sore from the round before
       s.run(1.f / 30.f);
       const combat::Combatant* c = s.sk.find(who);
       fled = fled || (c && c->fleeing);
