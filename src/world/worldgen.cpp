@@ -1257,6 +1257,7 @@ struct Gen {
     // global spatial index
     w.buildings.shrink_to_fit();
     w.buildSpatialIndex();
+    for (auto& s : w.settlements) town::placeLanterns(w, s);
     log.info(util::fmt("Buildings: %d", (int)w.buildings.size()));
   }
 
@@ -1314,6 +1315,15 @@ void allocatePopulation(World& w, const Jobs& jobs, const Economy& econ, Rng& rn
       if (c.occCounts[(size_t)donor] < 2) break;
       c.occCounts[(size_t)donor]--;
       c.occCounts[(size_t)o]++;
+    }
+  }
+  // and no town goes without somebody to light its streets
+  for (int o = 0; o < O; ++o) {
+    if (jobs.occ(o).shift != SHIFT_lamps) continue;
+    for (auto& s : w.settlements) {
+      if (s.occCounts[(size_t)o] > 0 || s.occCounts[(size_t)staple] < 2) continue;
+      s.occCounts[(size_t)staple]--;
+      s.occCounts[(size_t)o]++;
     }
   }
   for (auto& s : w.settlements)

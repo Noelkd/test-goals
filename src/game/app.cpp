@@ -776,8 +776,14 @@ void App::updatePlayer(float dt) {
     if (nh > -1.0f) {  // cannot walk into deep water
       const float kBody = 0.28f;
       // someone already caught in a wall or a chair may always walk out of it
-      const bool stuck = w.blocked(pl.pos.x, pl.pos.y, kBody);
-      auto free = [&](float x, float z) { return stuck || !w.blocked(x, z, kBody); };
+      auto blocked = [&](float x, float z) {
+        if (w.blocked(x, z, kBody)) return true;
+        if (pl.settlement < 0) return false;
+        const std::vector<StreetLantern>& posts = w.settlements[(size_t)pl.settlement].lanterns;
+        return std::any_of(posts.begin(), posts.end(), [&](const StreetLantern& l) { return dist2(l.pos, {x, z}) < 0.4f * 0.4f; });
+      };
+      const bool stuck = blocked(pl.pos.x, pl.pos.y);
+      auto free = [&](float x, float z) { return stuck || !blocked(x, z); };
       if (free(nx, nz)) {
         pl.pos.x = nx;
         pl.pos.y = nz;

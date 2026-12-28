@@ -56,6 +56,7 @@ class Crowd {
   static constexpr int kAnywhere = -2;
   const Body* nearest(Vec2 p, float maxDist, float* distOut = nullptr, int building = kAnywhere) const;
 
+  static constexpr float kLateLighter = 4.4f;  // a lamplighter who has fallen behind their round runs
   static float pace(uint32_t agentId);  // metres per sim minute, so per real second at normal speed
 
  private:

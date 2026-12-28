@@ -217,6 +217,13 @@ void Crowd::plan(const Sim& sim, Body& b) {
     w.indoorRoute(d, b.route.back(), dest, b.route);
   } else {
     b.route.push_back(dest);
+    if (a.lampAt >= 0) {  // lamplighters take the shortest way, or they fall behind the dusk
+      const bool inside = b.outFrom > 0;
+      if (!inside) b.route.insert(b.route.begin(), b.pos);
+      w.straighten(b.route, inside ? (size_t)b.outFrom - 1 : 0);
+      if (!inside) b.route.erase(b.route.begin());
+      b.outTo = (int)b.route.size();
+    }
   }
 }
 
@@ -235,7 +242,8 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   if (b.route.empty()) return;
   b.arrived = b.lying = false;
   b.walking = true;
-  float metres = pace((uint32_t)b.agent) * minutes;
+  const bool late = a.lampAt >= 0 && dist2(b.pos, {a.x, a.y}) > 12.f * 12.f;
+  float metres = (late ? kLateLighter : pace((uint32_t)b.agent)) * minutes;
   while (metres > 0.f && b.next < (int)b.route.size()) {
     const Vec2 t = b.route[(size_t)b.next];
     const float dx = t.x - b.pos.x, dy = t.y - b.pos.y, d = std::sqrt(dx * dx + dy * dy);
@@ -253,7 +261,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   if (b.building < 0) b.room = -1;
   if (b.next < (int)b.route.size()) return;
   b.route.clear();
-  b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
+  if (a.lampAt < 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
 }
 
 // People who know each other and meet in the street, on the square or in a tavern stop for a talk.
@@ -265,7 +273,7 @@ void Crowd::chats(const Sim& sim) {
   for (size_t i = 0; i < bodies_.size(); ++i) {
     Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (b.held || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
+    if (b.held || a.lampAt >= 0 || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
     const bool sociable = b.arrived ? (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep
                                     : !b.route.empty() && b.building < 0;
     if (!sociable) continue;

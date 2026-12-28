@@ -15,7 +15,9 @@ namespace {
 
 // Everything that stands still: buildings, streets, billboards.
 const char* kStaticVS =
+    "flat out int vTag;\n"
     "void main(){\n"
+    "  vTag = int(vertexTexCoord2.x + 0.5);\n"
     "  vRel = vertexPosition - uCam;\n"
     "  vUv = vertexTexCoord;\n"
     "  vNormal = vertexNormal;\n"
@@ -23,9 +25,16 @@ const char* kStaticVS =
     "  gl_Position = uVP * vec4(vRel, 1.0);\n"
     "}\n";
 
+// The alpha of a wall vertex says what it is made of; 255 is anything ordinary.
+constexpr unsigned char kEmber = 254, kPane = 253, kLampGlass = 252;
+
 const char* kWallFS =
+    "flat in int vTag;\n"         // of what it belongs to, see Lamps::buildingTag
+    "uniform sampler2D uLit;\n"   // by tag: how brightly the lamps there burn
     "void main(){\n"
     "  vec4 t = texture(texture0, vUv);\n"
+    "  int kind = int(vColor.a * 255.0 + 0.5);\n"
+    "  float on = texelFetch(uLit, ivec2(vTag & 63, vTag >> 6), 0).r;\n"
     "  vec3 n = faceNormal();\n"
     "  vec3 col = t.rgb * vColor.rgb * lightOn(n, vRel);\n"
     "  float glass = clamp((1.0 - t.a) * 2.5, 0.0, 1.0);\n"  // window panes are painted with a lower alpha
@@ -33,8 +42,11 @@ const char* kWallFS =
     "    vec3 v = normalize(vRel);\n"
     "    float shine = pow(1.0 - abs(dot(v, n)), 3.0);\n"
     "    vec3 pane = mix(t.rgb * vec3(0.24, 0.28, 0.34), uFog, 0.12 + 0.5 * shine) * (uSky + uSun * 0.25);\n"
-    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight)), glass);\n"
+    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * on), glass);\n"
     "  }\n"
+    "  if (kind == 254) col = t.rgb * vColor.rgb * (0.40 + 0.9 * on);\n"
+    "  if (kind == 253) col = t.rgb * vColor.rgb * (uSky * 1.25 + uSun * 0.35);\n"
+    "  if (kind == 252) col = mix(col, t.rgb * vColor.rgb * 1.35, on);\n"
     "  finalColor = vec4(finish(col, vRel), 1.0);\n"
     "}\n";
 
@@ -42,7 +54,7 @@ const char* kSpriteFS =
     "void main(){\n"
     "  vec4 t = texture(texture0, vUv);\n"
     "  if (t.a < 0.45) discard;\n"
-    "  vec3 l = max(uSky + uSun * 0.45, uInside);\n"
+    "  vec3 l = uInside.x > 0.0 ? max(uInside, vec3(0.62)) : uSky + uSun * 0.45 + lampsOn(vec3(0.0, 1.0, 0.0), vRel, 1.0) * 0.5;\n"
     "  finalColor = vec4(finish(t.rgb * vColor.rgb * l, vRel), 1.0);\n"
     "}\n";
 
@@ -112,7 +124,7 @@ const char* kSkyFS =
     "#version 330\n"
     "uniform vec2 uSize;\n"
     "uniform vec3 uFwd, uRight, uUp;\n"  // right and up are scaled to the edges of the view
-    "uniform vec3 uTop, uHorizon, uSunDir, uSun;\n"
+    "uniform vec3 uTop, uHorizon, uSunDir, uSun, uDusk;\n"
     "uniform float uNight, uTime;\n"
     "out vec4 finalColor;\n"
     "float hash(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\n"
@@ -131,14 +143,16 @@ const char* kSkyFS =
     "    vec2 o = fract(g) - 0.5 - 0.6 * (vec2(hash(c + 7.0), hash(c + 13.0)) - 0.5);\n"
     "    col += vec3(0.9, 0.92, 1.0) * step(0.975, h) * smoothstep(0.16, 0.0, length(o)) * (uNight - 0.3) * smoothstep(0.0, 0.25, d.y) * (0.4 + 0.6 * hash(c + 3.0));\n"
     "  }\n"
-    "  col += uSun * (pow(s, 6.0) * 0.16 + pow(s, 60.0) * 0.25) * day;\n"
+    "  float side = dot(normalize(d.xz + 0.0001), normalize(uSunDir.xz)) * 0.5 + 0.5;\n"  // as airTowards() in lighting.cpp
+    "  vec3 dusk = uDusk * side * side * side;\n"
+    "  col += dusk * pow(1.0 - e, 3.5) + uSun * (pow(s, 6.0) * 0.16 + pow(s, 60.0) * 0.25) * day;\n"
     "  float disc = day > 0.5 ? smoothstep(0.99935, 0.99965, s) : smoothstep(0.99970, 0.99982, s);\n"
     "  col = mix(col, day > 0.5 ? vec3(1.0, 0.95, 0.82) : vec3(0.86, 0.88, 0.92), disc * step(0.0, d.y));\n"
     "  if (d.y > 0.005) {\n"
     "    vec2 p = d.xz / (d.y + 0.10) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015);\n"
     "    float c = fbm(p + 0.6 * fbm(p * 0.7)), thick = smoothstep(0.46, 0.78, c);\n"
     "    float edge = fbm(p + uSunDir.xz * 0.16);\n"
-    "    vec3 lit = uHorizon * 0.55 + (uSun * 0.62 + 0.10 * day) * (1.0 - 0.55 * smoothstep(0.45, 0.85, edge)) + uTop * 0.16;\n"
+    "    vec3 lit = uHorizon * 0.55 + (uSun * 0.62 + 0.10 * day) * (1.0 - 0.55 * smoothstep(0.45, 0.85, edge)) + uTop * 0.16 + dusk * 0.9;\n"
     "    col = mix(col, lit, thick * 0.80 * smoothstep(0.0, 0.16, d.y));\n"
     "  }\n"
     "  finalColor = vec4(col, 1.0);\n"
@@ -182,10 +196,10 @@ void WorldRenderer::skyColors(float dayFactor, float hour, Color* top, Color* ho
   Color tp = mixc(topNight, topDay, dayFactor), ho = mixc(horNight, horDay, dayFactor);
   float dusk = 0.f;
   if (hour > 4.5f && hour < 7.5f) dusk = 1.f - std::fabs(hour - 6.f) / 1.6f;
-  if (hour > 17.5f && hour < 20.5f) dusk = 1.f - std::fabs(hour - 19.f) / 1.6f;
+  if (hour > 18.4f && hour < 21.6f) dusk = 1.f - std::fabs(hour - 20.f) / 1.6f;
   dusk = clampf(dusk, 0.f, 1.f);
-  ho = mixc(ho, Color{236, 150, 92, 255}, dusk * 0.6f);
-  tp = mixc(tp, Color{92, 96, 148, 255}, dusk * 0.4f);
+  ho = mixc(ho, Color{170, 128, 128, 255}, dusk * 0.55f);
+  tp = mixc(tp, Color{74, 82, 140, 255}, dusk * 0.5f);
   *top = tp;
   *horizon = ho;
 }
@@ -215,7 +229,8 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     if (err) *err = "shadow map setup failed";
     return false;
   }
-  if (!figures_.init(err) || !foliage_.init(err)) return false;
+  SetShaderValue(wallShader_.sh, wallShader_.loc("uLit"), &kLitSlot, SHADER_UNIFORM_INT);
+  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -374,6 +389,7 @@ void WorldRenderer::unload() {
   shadows_.unload();
   figures_.unload();
   foliage_.unload();
+  lamps_.unload();
   motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
@@ -386,6 +402,9 @@ void WorldRenderer::unload() {
   for (auto& m : near_)
     if (m.vboId) UnloadMesh(m);
   near_.clear();
+  for (auto& m : shut_)
+    if (m.vboId) UnloadMesh(m);
+  shut_.clear();
   if (paveTex_.id) UnloadTexture(paveTex_);
   paveTex_ = {};
   if (spriteMesh_.vboId) UnloadMesh(spriteMesh_);
@@ -591,6 +610,7 @@ void WorldRenderer::drawSky(const Camera3D& cam, float timeSec, float dayFactor,
   set("uHorizon", &h3, SHADER_UNIFORM_VEC3);
   set("uSunDir", &s.sunDir, SHADER_UNIFORM_VEC3);
   set("uSun", &s.sun, SHADER_UNIFORM_VEC3);
+  set("uDusk", &s.dusk, SHADER_UNIFORM_VEC3);
   set("uNight", &s.night, SHADER_UNIFORM_FLOAT);
   set("uTime", &timeSec, SHADER_UNIFORM_FLOAT);
   BeginShaderMode(skyShader_);
@@ -604,14 +624,16 @@ namespace {
 
 struct MB {
   const SpriteAtlas* atlas = nullptr;
-  std::vector<float> v, uv;
+  std::vector<float> v, uv, tags;
+  int tag = 0;  // Lamps' number of what is being built
   std::vector<unsigned char> col;
   std::vector<unsigned short> idx;
 
   int vert(float x, float y, float z, float u, float w, Color c) {
     v.push_back(x); v.push_back(y); v.push_back(z);
     uv.push_back(u); uv.push_back(w);
-    col.push_back(c.r); col.push_back(c.g); col.push_back(c.b); col.push_back(255);
+    col.push_back(c.r); col.push_back(c.g); col.push_back(c.b); col.push_back(c.a);
+    tags.push_back((float)tag); tags.push_back(0);
     return (int)(v.size() / 3) - 1;
   }
   bool full() const { return v.size() / 3 > 58000; }  // the indices are 16 bit
@@ -640,7 +662,9 @@ struct MB {
     m.triangleCount = (int)(idx.size() / 3);
     m.vertices = (float*)MemAlloc(v.size() * sizeof(float));
     m.texcoords = (float*)MemAlloc(uv.size() * sizeof(float));
+    m.texcoords2 = (float*)MemAlloc(tags.size() * sizeof(float));
     m.colors = (unsigned char*)MemAlloc(col.size());
+    std::memcpy(m.texcoords2, tags.data(), tags.size() * sizeof(float));
     m.indices = (unsigned short*)MemAlloc(idx.size() * sizeof(unsigned short));
     std::memcpy(m.vertices, v.data(), v.size() * sizeof(float));
     std::memcpy(m.texcoords, uv.data(), uv.size() * sizeof(float));
@@ -940,6 +964,27 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   }
 }
 
+// A street lantern on its post.
+void addLantern(MB& m, Vec2 at, float ground) {
+  const Rectangle tFlat = m.atlas->tileUv("flat"), tWood = m.atlas->tileUv("wood_plain"), tStone = m.atlas->tileUv("stone_plain");
+  const Color iron{54, 52, 56, 255}, oak{128, 104, 82, 255};
+  auto box = [&](float r0, float r1, float ya, float yb, Rectangle t, Color c, float dx = 0.f, float dz = 0.f) {  // half widths at the foot and the top
+    const float x = at.x + dx, z = at.y + dz;
+    const Vector3 a[4] = {{x - r0, ya, z - r0}, {x + r0, ya, z - r0}, {x + r0, ya, z + r0}, {x - r0, ya, z + r0}};
+    const Vector3 b[4] = {{x - r1, yb, z - r1}, {x + r1, yb, z - r1}, {x + r1, yb, z + r1}, {x - r1, yb, z + r1}};
+    for (int i = 0; i < 4; ++i) m.quad(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], t, c);
+    m.quad(b[0], b[1], b[2], b[3], t, c);
+  };
+  const float y = ground + Lamps::kLanternHeight;
+  box(0.15f, 0.12f, ground - 0.3f, ground + 0.22f, tStone, {170, 164, 156, 255});
+  box(0.065f, 0.05f, ground + 0.2f, y - 0.24f, tWood, oak);
+  box(0.07f, 0.14f, y - 0.24f, y - 0.17f, tFlat, iron);
+  box(0.095f, 0.115f, y - 0.17f, y + 0.16f, tFlat, {255, 190, 98, kLampGlass});
+  for (int i = 0; i < 4; ++i) box(0.014f, 0.014f, y - 0.18f, y + 0.17f, tFlat, iron, i & 1 ? 0.118f : -0.118f, i & 2 ? 0.118f : -0.118f);
+  box(0.17f, 0.04f, y + 0.16f, y + 0.31f, tFlat, iron);
+  box(0.02f, 0.02f, y + 0.31f, y + 0.38f, tFlat, iron);
+}
+
 }  // namespace
 
 bool WorldRenderer::buildBuildings() {
@@ -950,6 +995,7 @@ bool WorldRenderer::buildBuildings() {
   zones_.clear();
   if (!world_ || !atlas_) return false;
   const World& w = *world_;
+  lamps_.setWorld(w);
   const int nS = (int)w.settlements.size();
   std::vector<std::vector<const Building*>> byTown((size_t)nS);
   for (const Building& b : w.buildings)
@@ -972,9 +1018,16 @@ bool WorldRenderer::buildBuildings() {
     };
     wall.atlas = roof.atlas = atlas_;
     for (const Building* b : byTown[(size_t)s]) {
+      wall.tag = roof.tag = Lamps::buildingTag(b->id);
       addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f);
       ++count;
       if (wall.full() || roof.full()) flush();
+    }
+    for (size_t i = 0; i < st.lanterns.size(); ++i) {
+      wall.tag = lamps_.lanternTag(s, (int)i);
+      addLantern(wall, st.lanterns[i].pos, w.surfaceAt(st.lanterns[i].pos.x, st.lanterns[i].pos.y));
+      ++count;
+      if (wall.full()) flush();
     }
     if (count) flush();
   }
@@ -1057,7 +1110,7 @@ void addInterior(MB& m, const Building& b) {
     const Vec2 q = b.toWorld(u, v);
     return Vector3{q.x, y, q.y};
   };
-  auto shade = [](Color c, float f) { return Color{(unsigned char)std::min(255.f, c.r * f), (unsigned char)std::min(255.f, c.g * f), (unsigned char)std::min(255.f, c.b * f), 255}; };
+  auto shade = [](Color c, float f) { return Color{(unsigned char)std::min(255.f, c.r * f), (unsigned char)std::min(255.f, c.g * f), (unsigned char)std::min(255.f, c.b * f), c.a}; };
   auto box = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c, bool top = true) {
     m.quad(P(u0, ya, v1), P(u1, ya, v1), P(u1, yb, v1), P(u0, yb, v1), t, c);
     m.quad(P(u1, ya, v0), P(u0, ya, v0), P(u0, yb, v0), P(u1, yb, v0), t, c);
@@ -1090,7 +1143,7 @@ void addInterior(MB& m, const Building& b) {
     wallV(hd, hd + 0.2f, side * dw, y0, y0 + 2.15f, beam);
     const float wu = side * (dw + hw) * 0.5f, ww = std::min(0.45f, (hw - dw) * 0.3f);  // window by the door
     wallU(wu - ww - 0.08f, wu + ww + 0.08f, hd - 0.015f, y0 + 0.97f, y0 + 1.93f, beam);
-    wallU(wu - ww, wu + ww, hd - 0.03f, y0 + 1.05f, y0 + 1.85f, Color{236, 232, 206, 255});
+    wallU(wu - ww, wu + ww, hd - 0.03f, y0 + 1.05f, y0 + 1.85f, Color{236, 232, 206, kPane});
     wallU(wu - 0.03f, wu + 0.03f, hd - 0.04f, y0 + 1.05f, y0 + 1.85f, beam);
   }
   box(-dw - 0.05f, -dw + 0.01f, hd - 2.f * dw, hd, y0 + 0.02f, y0 + 2.1f, tWood, Color{190, 150, 112, 255});  // the door, standing open
@@ -1154,8 +1207,9 @@ void addInterior(MB& m, const Building& b) {
       case FU_hearth: {
         box(u0, u1, v0, v1, y0, y0 + 0.3f, tStone, Color{170, 160, 150, 255});
         const float iu = f.w > f.d ? 0.3f : 0.12f, iv = f.w > f.d ? 0.12f : 0.3f;
-        box(u0 + iu, u1 - iu, v0 + iv, v1 - iv, y0 + 0.3f, y0 + 0.5f, tFlat, Color{255, 140, 50, 255});
-        box(u0 + iu * 1.7f, u1 - iu * 1.7f, v0 + iv * 1.4f, v1 - iv * 1.4f, y0 + 0.5f, y0 + 0.68f, tFlat, Color{255, 214, 110, 255});
+        box(u0 + iu, u1 - iu, v0 + iv, v1 - iv, y0 + 0.3f, y0 + 0.5f, tFlat, Color{214, 74, 22, kEmber});
+        for (int q = -1; q <= 1; ++q)  // logs across the embers
+          box(f.u + (float)q * 0.24f - 0.05f, f.u + (float)q * 0.24f + 0.05f, v0 + iv * 0.8f, v1 - iv * 0.8f, y0 + 0.47f, y0 + 0.57f, tWood, Color{70, 52, 42, 255});
         box(u0, u1, v0, v1, y0 + 1.5f, y1, tStone, Color{150, 142, 134, 255}, false);  // hood
       } break;
       case FU_barrel:
@@ -1195,9 +1249,19 @@ void addInterior(MB& m, const Building& b) {
       case FU_altar:
         box(u0, u1, v0, v1, y0, y0 + 1.f, tStone, Color{255, 255, 255, 255});
         box(u0 - 0.03f, u1 + 0.03f, v0 - 0.03f, v1 + 0.03f, y0 + 1.f, y0 + 1.04f, tFlat, Color{236, 230, 216, 255});
-        for (int side = -1; side <= 1; side += 2) box(f.u + side * 0.7f - 0.04f, f.u + side * 0.7f + 0.04f, f.v - 0.04f, f.v + 0.04f, y0 + 1.04f, y0 + 1.4f, tFlat, Color{250, 226, 150, 255});
         break;
       default: break;
+    }
+  }
+  for (const RoomLamp& r : lampsInside(b)) {
+    const float y = y0 + r.y, u = r.u, v = r.v;
+    if (r.kind == LampKind::Candle) {
+      box(u - 0.05f, u + 0.05f, v - 0.05f, v + 0.05f, y - 0.20f, y - 0.18f, tFlat, Color{120, 96, 60, 255});
+      box(u - 0.018f, u + 0.018f, v - 0.018f, v + 0.018f, y - 0.18f, y - 0.05f, tFlat, Color{236, 222, 188, 255});
+    } else if (r.kind == LampKind::Hanging) {  // a dish on a chain
+      box(u - 0.008f, u + 0.008f, v - 0.008f, v + 0.008f, y - 0.06f, y1, tFlat, Color{58, 54, 56, 255}, false);
+      box(u - 0.13f, u + 0.13f, v - 0.13f, v + 0.13f, y - 0.10f, y - 0.07f, tFlat, Color{70, 62, 56, 255});
+      box(u - 0.025f, u + 0.025f, v - 0.025f, v + 0.025f, y - 0.07f, y - 0.05f, tFlat, Color{236, 222, 188, 255});
     }
   }
 }
@@ -1211,21 +1275,25 @@ void WorldRenderer::buildNear(const Vector3& cam) {
   for (auto& m : near_)
     if (m.vboId) UnloadMesh(m);
   near_.clear();
+  for (auto& m : shut_)
+    if (m.vboId) UnloadMesh(m);
+  shut_.clear();
   std::vector<int> ids;
   world_->buildingsNear(cam.x, cam.z, tune.doorRadius, ids);
-  MB m;
-  m.atlas = atlas_;
+  MB m, doors;
+  m.atlas = doors.atlas = atlas_;
   const Rectangle tWood = atlas_->tileUv("wood_plain");
   for (int bi : ids) {
     const Building& b = world_->buildings[(size_t)bi];
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
     if (d < tune.interiorRadius) {
+      m.tag = Lamps::buildingTag(bi);
       addInterior(m, b);
-    } else {  // too far to see in: the door is shut
+    } else if (!doors.full()) {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
       const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
-      m.quad({p.x, y, p.y}, {q.x, y, q.y}, {q.x, y + 2.16f, q.y}, {p.x, y + 2.16f, p.y}, tWood, Color{190, 150, 112, 255});
+      doors.quad({p.x, y, p.y}, {q.x, y, q.y}, {q.x, y + 2.16f, q.y}, {p.x, y + 2.16f, p.y}, tWood, Color{190, 150, 112, 255});
     }
     if (m.full()) {
       near_.push_back(m.toMesh());
@@ -1234,6 +1302,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     }
   }
   if (!m.idx.empty()) near_.push_back(m.toMesh());
+  if (!doors.idx.empty()) shut_.push_back(doors.toMesh());
 }
 
 void WorldRenderer::rebuildBuildings() { buildBuildings(); }
@@ -1380,7 +1449,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   spritesDrawn = chunksDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
 
   const float hour = sim.hour() + sim.minuteOfHour() / 60.f;
-  SceneLight light = SceneLight::forHour(hour, dayFactor);
+  SceneLight& light = light_;
+  light = SceneLight::forHour(hour, dayFactor);
   Color skyTop, skyHor;
   skyColors(dayFactor, hour, &skyTop, &skyHor);
   const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
@@ -1391,9 +1461,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   light.fog = toVec(skyHor);
   light.fogNear = tune.fogNear, light.fogFar = tune.terrainFar;
   light.time = timeSec;
-  // indoors, fire and candles keep the dark away
-  const bool camInside = w.insideOf(cam.position.x, cam.position.z) >= 0;
-  light.inside = {0.80f, 0.66f, 0.49f};
+  light.mist.y = std::max(0.f, w.heightAt(cam.position.x, cam.position.z));
+  const int camBuilding = w.insideOf(cam.position.x, cam.position.z);
+  const bool camInside = camBuilding >= 0;
   shadows_.aim(light);
 
   // ---- billboards
@@ -1493,6 +1563,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   // villagers
   const float dt = clampf(timeSec - lastTime_, 0.f, 0.1f);
   lastTime_ = timeSec;
+  lamps_.update(sim, crowd, cam.position, camBuilding, light, dt);
   figures_.begin(cam.position);
   if (motion_.size() > 12000) motion_.clear();
   {
@@ -1535,6 +1606,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
           break;
         default: break;
       }
+      const bool lighter = sim.jobs.occ(a.occ).shift == SHIFT_lamps, onDuty = !indoors && a.patrolDuty && sim.onShift(a);
+      if (lighter) {
+        p.toolInHand = onDuty;
+        // the pole goes up while the wick takes, and comes down before the walk to the next lantern
+        if (onDuty && a.lampAt >= 0 && !body.walking && body.arrived) m.act = FigureAct::Reach;
+      } else if (onDuty && light.night > 0.4f) {
+        p.lantern = p.toolInHand = true, m.carry = 0;  // the night watch
+      }
       if (!p.toolInHand) m.carry = 0;
       if (chatting) m.act = FigureAct::Talk;
       if (body.lying) {
@@ -1548,9 +1627,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         p.yaw = b.rot + (back ? 0.f : PI);
       }
       animate(motion_[a.id], p, m, body.yaw, dt, body.walking);
+      if (p.lantern) p.pose.j[FB_armR] = {0.04f, 0.22f, 0.f}, p.pose.j[FB_foreR] = {};  // held still while the rest walks
       auto fight = fighting.find(body.agent);
       if (fight != fighting.end()) addFighter(p, fight->second, motion_[a.id]);
-      else figures_.add(p);
+      else {
+        const Vector3 grip = figures_.add(p);
+        if (p.lantern) lamps_.carry({grip.x, grip.y - 0.22f, grip.z});
+      }
       ++npcsDrawn;
       if (body.lying) continue;
       // speech bubble while chatting; both speakers of a conversation share one colour
@@ -1648,6 +1731,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
+  lamps_.finish(light, fwd);
+
   rlDrawRenderBatchActive();
   rlDisableBackfaceCulling();
   rlEnableDepthTest();
@@ -1668,12 +1753,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         if (z.roof.vboId) DrawMesh(z.roof, mat, MatrixIdentity());
       }
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
+      for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
   }
   shadows_.bindTextures();
+  lamps_.bindTextures();
   rlActiveTextureSlot(14);
   rlEnableTexture(detailTex_.id);
   rlActiveTextureSlot(15);
@@ -1681,7 +1768,28 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   rlActiveTextureSlot(0);
   rlEnableDepthMask();
 
-  // ---- terrain
+  // ---- what is near and tall goes first, so that the ground and the rooms behind it cost nothing
+  auto rooms = [&] {
+    wallShader_.use(light, -1, true);
+    for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
+  };
+  if (camInside) rooms();
+  wallShader_.use(light);
+  for (auto& m : shut_) DrawMesh(m, wallMat_, MatrixIdentity());
+  for (auto& z : zones_) {
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
+    if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -z.radius) continue;
+    if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
+    if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
+    buildingsDrawn += z.count;
+  }
+  if (!camInside) rooms();
+  wallShader_.use(light);
+  for (auto& z : streets_) {
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius * 0.7f + z.radius;
+    if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
+  }
+
   terrainShader_.use(light);
   terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
   for (auto& ch : chunks_) {
@@ -1691,24 +1799,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     ++chunksDrawn;
   }
 
-  // ---- streets, insides and buildings
-  wallShader_.use(light);
-  for (auto& z : streets_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius * 0.7f + z.radius;
-    if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
-  }
-  wallShader_.use(light, -1, camInside);
-  for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
-  wallShader_.use(light);
-  for (auto& z : zones_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
-    if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -z.radius) continue;
-    if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
-    if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
-    buildingsDrawn += z.count;
-  }
-
-  figures_.draw(light, camInside);
+  figures_.draw(light);
   foliage_.draw(light);
 
   // ---- water, over the ground it covers
@@ -1718,6 +1809,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     rlSetUniform(wTopSky_, &top, SHADER_UNIFORM_VEC3, 1);
     DrawMesh(waterMesh_, waterMat_, MatrixIdentity());
   }
+
+  lamps_.draw(light, right, Vector3CrossProduct(right, fwd));
 
   // ---- sprites (smoke, speech bubbles): one dynamic mesh
   {
