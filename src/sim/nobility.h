@@ -9,6 +9,7 @@
 #include <vector>
 
 struct Agent;
+struct Person;
 class Sim;
 
 struct HouseDef {
@@ -83,7 +84,6 @@ class Nobility {
   std::string styled(const Sim& sim, const Agent& a) const; // title and name
   std::string manorName(int seat) const;
   Character character(const Sim& sim, uint32_t agent) const;
-  static bool woman(uint32_t agent);               // as they are drawn (FigureRenderer::dress)
   const char* mood(int seat) const;                // the townspeople's, in a word or two
   static std::string perHundred(float tax);        // "1 coin", "2.5 coins": what is taken of every 100
   static Duty dutyAt(int hour);
@@ -92,6 +92,7 @@ class Nobility {
   // Rising into the nobility. A town has a fixed number of posts (per-town / per-city in 36_nobility.xml).
   int freePosts(const Sim& sim, int seat, int occ) const;
   int nobleOccupation() const { return noble_; }
+  bool mayFollow(const Sim& sim, const Person& p, int occ) const;  // may a grown child step into this post unasked?
   int worthiest(const Sim& sim, int seat, bool soldier) const;  // the commoner most fit to rise, or -1
   void ennoble(Sim& sim, int agent, int occ);      // they move into the manor of their town
   void foundHouse(Sim& sim, int seat, int agent);  // a commoner takes a free seat and gives it their name

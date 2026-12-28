@@ -146,14 +146,16 @@ void App::drawHouses(float x, float& y, float cw) {
     y += 22;
   }
   for (const Feuds::Prisoner& p : feuds.prisoners) {
-    const std::string who = nob.styled(sim_, sim_.agents[(size_t)p.agent]);
+    const int agent = sim_.families.person(p.person).agent;
+    if (agent < 0) continue;
+    const std::string who = nob.styled(sim_, sim_.agents[(size_t)agent]);
     if (p.home == courtSeat_) {
       ui::labelf(x + 4, y, 16, ui::th.warn, "%s is a prisoner in %s", who.c_str(), townName(p.captor).c_str());
       y += 22;
     } else if (p.captor == courtSeat_) {
       ui::labelf(x + 4, y + 3, 16, ui::th.warn, "Prisoner: %s of %s", who.c_str(), townName(p.home).c_str());
       if (ui::button({x + cw - 220, y, 220, 26}, util::fmt("Pay the ransom (%.0f)", p.ransom).c_str(), sim_.player.coin >= p.ransom)) {
-        feuds.playerPaysRansom(sim_, p.agent);
+        feuds.playerPaysRansom(sim_, agent);
         break;  // the list has changed
       }
       y += 30;

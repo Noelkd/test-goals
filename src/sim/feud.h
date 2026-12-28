@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/rng.h"
+#include "sim/family.h"
 
 struct Agent;
 class Sim;
@@ -27,13 +28,14 @@ class Feuds {
     float score = 0;             // -100..100, above 0 the attacker is winning
   };
   struct Prisoner {
-    int agent = 0, home = 0, captor = 0;  // seats
+    PersonId person = kNoPerson;
+    int home = 0, captor = 0;    // seats
     int since = 0;               // day
     double ransom = 0;
   };
   struct Plot {
     int by = 0, against = 0;     // seats
-    int killer = 0;              // agent
+    PersonId killer = kNoPerson;
     int due = 0;                 // day
   };
 
@@ -48,7 +50,7 @@ class Feuds {
 
   const War* warOf(int seat) const;                // the war this seat is in, or null
   static int enemyOf(const War& w, int seat) { return w.attacker == seat ? w.defender : w.attacker; }
-  const Prisoner* prisoner(int agent) const;
+  const Prisoner* prisoner(const Agent& a) const;
   float grudge(int seat, int other) const;         // 0..100
   void offend(int seat, int other, float much);    // seat thinks worse of other
   int landHeld(int seat) const;
@@ -59,7 +61,7 @@ class Feuds {
   bool declare(Sim& sim, int attacker, int defender, Aim aim);
   void battle(Sim& sim, War& w);
   void capture(Sim& sim, int agent, int captor);
-  void release(Sim& sim, int agent);               // they go home; no coin changes hands
+  void release(Sim& sim, int agent);               // they go home, or their place does if they are dead
   bool playerPaysRansom(Sim& sim, int agent);
   void murder(Sim& sim, const Plot& p);            // carries a plot out, for better or worse
 

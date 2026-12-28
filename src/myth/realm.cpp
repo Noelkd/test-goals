@@ -14,7 +14,6 @@ constexpr float kPace = 70.f;            // metres a minute on a journey
 constexpr float kPi = 3.14159265f;
 constexpr float kQuarrelWay = 5000.f;    // camps nearer than this get in each other's way
 constexpr int32_t kMourning = 12 * kDay; // until a band has replaced somebody it lost
-constexpr int32_t kNewcomer = 6 * kDay;  // until a dead villager's house and trade are taken over
 constexpr float kGrove = 100.f;          // no felling this near a grove
 constexpr float kFoodSafe = 18.f;        // days of food below which a town sells none to other folks
 constexpr float kFoodKeep = 8.f;         // days of food a band likes to have in store
@@ -222,6 +221,7 @@ void Realm::chooseCursed(Sim& sim, Race r, Being& b) {
     if (tries < 200 && std::any_of(beings_.begin(), beings_.end(), [&](const Being& o) { return o.race == r && o.agent >= 0 && o.alive() && sim.agents[(size_t)o.agent].settlement == a.settlement; })) continue;
     const Building& h = sim.world.buildings[(size_t)a.homeB];
     b.agent = i;
+    b.person = a.person;
     b.name = a.name;
     b.seed = a.id;
     b.present = false;
@@ -235,13 +235,13 @@ void Realm::chooseCursed(Sim& sim, Race r, Being& b) {
   }
   b.deed = DD_dead;
   b.agent = -1;
+  b.person = kNoPerson;
   b.died = minuteNow_;
 }
 
 void Realm::reset(Sim& sim) {
   beings_.clear();
   bands_.clear();
-  graves_.clear();
   news_.clear();
   tally_ = {};
   lastFoe_ = -1;
@@ -288,8 +288,7 @@ void Realm::fell(Being& b, int32_t m) {
   ++tally_.fallen;
 }
 
-void Realm::slain(Sim& sim, int agent) {
-  graves_.push_back({agent, sim.minute() + kNewcomer});
+void Realm::slain() {
   ++tally_.villagersKilled;
 }
 
@@ -303,7 +302,7 @@ bool Realm::hurtSomebody(Sim& sim, int settlement, Vec2 at, float reach, float d
     *who = a.name;
     if (rng_.chance(deadly)) {
       sim.killAgent(a);
-      slain(sim, (int)(&a - sim.agents.data()));
+      slain();
       return true;
     }
     a.health = std::max(12.f, a.health - (race == RC_vampire ? 35.f : 45.f));
@@ -618,18 +617,27 @@ void Realm::campLife(Sim& sim, Being& b, int32_t m, int hour) {
 
 // Werewolves and vampires. `present` says that they are out in their true shape; the villager is then nowhere to be seen.
 void Realm::nightLife(Sim& sim, Being& b, int32_t m, int hour) {
+  const Person& who = sim.families.person(b.person);
+  if (who.alive() && who.agent != b.agent) {  // married into another town: the curse goes along, not to whoever has their old place
+    b.present = b.near = false;
+    b.target = kNobody;
+    if (who.agent < 0) return;
+    b.agent = who.agent;
+  }
   Agent& a = sim.agents[(size_t)b.agent];
-  const Settlement& s = sim.world.settlements[a.settlement];
+  const Settlement& s = sim.world.settlements[(size_t)who.town];
   const bool wolf = b.race == RC_werewolf;
-  if (!a.alive) {  // killed in their sleep, or by chance: now everybody sees what they were
-    const bool byPlayer = sim.player.bounty >= 80.f && dist({a.x, a.y}, sim.player.pos) < 30.f;
+  if (!who.alive() || !a.alive) {  // killed in their sleep, or dead of old age: now everybody sees what they were
+    const bool here = a.person == b.person, killed = who.alive() || who.cause == DC_violence;
+    const bool byPlayer = here && killed && sim.player.bounty >= 80.f && dist({a.x, a.y}, sim.player.pos) < 30.f;
     const std::string text = util::fmt("%s of %s was a %s all along!", b.name.c_str(), s.name.c_str(), breed(b.race).name);
     if (byPlayer) sim.player.bounty = std::max(0.f, sim.player.bounty - 90.f);
     news(sim, byPlayer ? text + " The watch lets the matter rest." : text, byPlayer);
-    a.spell = Agent::Free;
-    slain(sim, b.agent);
+    if (here) a.spell = Agent::Free;
+    if (killed) slain();
     return fell(b, m);
   }
+  b.name = a.name;  // a wedding may change it
   const bool dark = hour >= 21 || hour < 5;
   const bool out = dark && (!wolf || fullMoon((m - 6 * 60) / kDay));
   if (out && !b.present) {
@@ -672,12 +680,12 @@ void Realm::nightLife(Sim& sim, Being& b, int32_t m, int hour) {
     if (!dry(sim.world, b.goal)) b.goal = b.f.pos;
   }
   if (b.near || !rng_.chance(wolf ? 0.0016f : 0.0020f)) return;
-  std::string who;
-  const bool dead = hurtSomebody(sim, a.settlement, b.f.pos, s.radius * 1.2f, wolf ? 0.35f : 0.06f, b.race, &who);
-  if (who.empty()) return;
-  if (wolf) news(sim, util::fmt("%s was %s by some beast at %s, under the full moon.", who.c_str(), dead ? "torn to pieces" : "mauled", s.name.c_str()));
-  else news(sim, dead ? util::fmt("They found %s in %s without a drop of blood.", who.c_str(), s.name.c_str())
-                      : util::fmt("%s of %s woke pale as wax, with two little wounds on the neck.", who.c_str(), s.name.c_str()));
+  std::string victim;
+  const bool dead = hurtSomebody(sim, a.settlement, b.f.pos, s.radius * 1.2f, wolf ? 0.35f : 0.06f, b.race, &victim);
+  if (victim.empty()) return;
+  if (wolf) news(sim, util::fmt("%s was %s by some beast at %s, under the full moon.", victim.c_str(), dead ? "torn to pieces" : "mauled", s.name.c_str()));
+  else news(sim, dead ? util::fmt("They found %s in %s without a drop of blood.", victim.c_str(), s.name.c_str())
+                      : util::fmt("%s of %s woke pale as wax, with two little wounds on the neck.", victim.c_str(), s.name.c_str()));
 }
 
 // Neighbours in the hills who never liked each other find something to quarrel about. Enough of it brings war.
@@ -695,12 +703,6 @@ void Realm::borderQuarrels(Sim& sim, int32_t m) {
 
 void Realm::daily(Sim& sim, int32_t m) {
   for (Tiding& t : sim.diplomacy.takeTidings()) news(sim, t.text, t.text.find("humans") != std::string::npos);
-  for (size_t i = 0; i < graves_.size();) {
-    if (m < graves_[i].second) { ++i; continue; }
-    Agent& a = sim.agents[(size_t)graves_[i].first];
-    if (!a.alive) sim.newcomer(a), ++tally_.newcomers;
-    graves_.erase(graves_.begin() + (std::ptrdiff_t)i);
-  }
   borderQuarrels(sim, m);
   for (Band& b : bands_) {
     const Breed& k = breed(b.race);

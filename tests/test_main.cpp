@@ -1450,7 +1450,7 @@ TEST(economy_sustainability) {
     for (int f : sim.econ.foods()) foodEnd += (double)s.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
   printf("    [sim] %d days in %.2f s (%.3f ms/tick, %d threads); mid-morning: %d/%d agents at work (of %d)\n", days, sec, sim.avgMsPerTick(),
          sim.pool.size(), midWork, midWorkGoals, alive0);
-  CHECK_EQ(last.population, alive0);                 // nobody starved or froze
+  CHECK(last.population > alive0 * 97 / 100 && last.population <= alive0);  // the dead are replaced
   CHECK(last.foodDays >= 10.0f);                     // food stock still healthy
   CHECK(foodEnd >= food0 * 0.80);                    // stock did not collapse
   // The economy is judged on the stock trend and a multi-day average, not on one noisy day:
@@ -1485,6 +1485,135 @@ TEST(economy_sustainability) {
   CHECK(sim.promotionsTotal() > 10);                 // guild ladders are climbing
   // the first day should show a working commute (agents move away from home)
   CHECK(last.day == days + 1);  // the day-3 mid-morning sample adds one extra day of clock
+}
+
+// ------------------------------------------------------------------ families
+TEST(family_model) {
+  FamilyRules rules;
+  std::string err;
+  CHECK(rules.load(gAssets, err));
+  Families f, g;
+  f.rules = g.rules = rules;
+  const std::vector<int> towns = {1200, 400, 300};
+  f.found(5, towns), g.found(5, towns);
+  int births = 0, deaths = 0, weddings = 0;
+  for (int day = 1; day <= 1200; ++day) {  // 300 years
+    f.newDay(day), f.pass(0.25f, day);
+    if (day <= 40) g.newDay(day), g.pass(0.25f, day);
+    if (day == 40) CHECK(f.count() == g.count() && f.living(0) == g.living(0));  // the same seed, the same history
+    for (auto& n : f.news()) births += n.kind == FamilyNews::Birth, deaths += n.kind == FamilyNews::Death, weddings += n.kind == FamilyNews::Wedding;
+    if (day % 300) continue;
+    for (size_t t = 0; t < towns.size(); ++t) {
+      int grown = 0;
+      for (PersonId id : f.living((int)t)) grown += f.grown(id);
+      std::printf("    day %4d town %zu: %d grown, %d wanted, %zu souls\n", day, t, grown, towns[t], f.living((int)t).size());
+      CHECK(grown > towns[t] * 85 / 100 && grown < towns[t] * 115 / 100);
+    }
+  }
+  CHECK(births > 5000 && deaths > 5000 && weddings > 2000);
+  for (auto& p : f.all()) {
+    if (p.id == kNoPerson) continue;
+    if (p.mother) {
+      const Person &m = f.person(p.mother), &d = f.person(p.father);
+      CHECK(m.woman && !d.woman && p.born - m.born >= rules.marryWomen - 1.f && p.born - m.born <= rules.fertile + 1.f);
+      CHECK(std::count(m.children.begin(), m.children.end(), p.id) == 1 && std::count(d.children.begin(), d.children.end(), p.id) == 1);
+      CHECK(p.maiden == d.surname && p.skin >= std::min(m.skin, d.skin) - 0.21f && p.skin <= std::max(m.skin, d.skin) + 0.21f);
+    }
+    if (const PersonId s = f.spouseOf(p.id); s && p.alive()) CHECK(f.person(s).spouse == p.id && !f.related(p.id, s) && f.person(s).surname == p.surname);
+    if (const PersonId h = f.heirOf(p.id)) CHECK(h != p.id && f.person(h).alive());
+    if (const auto kids = f.childrenOf(p.id); !kids.empty() && f.person(p.children[0]).alive()) CHECK_EQ(f.heirOf(p.id), kids[0]);
+  }
+}
+
+// Every villager is somebody, and everybody of age is a villager or waiting to be one.
+static void checkFamilies(const Sim& sim) {
+  int wrong = 0, noHome = 0, orphansAlone = 0;
+  std::vector<int> byOcc(sim.world.settlements.size() * (size_t)sim.jobs.occCount(), 0);
+  for (auto& a : sim.agents) {
+    ++byOcc[(size_t)a.settlement * (size_t)sim.jobs.occCount() + a.occ];
+    if (!a.alive) continue;
+    const Person& p = sim.families.person(a.person);
+    const Feuds::Prisoner* held = sim.feuds.prisoner(a);
+    if (held ? p.town != held->home || a.settlement != held->captor : p.town != a.settlement || p.home != a.homeB) ++wrong;
+    if (!p.alive() || p.agent != (int)a.id || p.name() != a.name || p.trade != a.occ || !sim.families.grown(p.id)) ++wrong;
+    if (sim.jobs.occ(a.occ).sex >= 0 && (sim.jobs.occ(a.occ).sex == 1) != p.woman) ++wrong;
+  }
+  CHECK_EQ(wrong, 0);
+  for (auto& s : sim.world.settlements) {
+    for (int o = 0; o < sim.jobs.occCount(); ++o) CHECK_EQ(byOcc[(size_t)s.id * (size_t)sim.jobs.occCount() + (size_t)o], s.occCounts[(size_t)o]);
+    for (PersonId id : sim.families.living(s.id)) {
+      const Person& p = sim.families.person(id);
+      if (p.home < 0 || sim.world.buildings[(size_t)p.home].settlement != s.id) ++noHome;
+      if (p.agent >= 0 || sim.families.grown(id)) continue;
+      const auto& in = sim.families.atHome(p.home);
+      if (std::none_of(in.begin(), in.end(), [&](PersonId o) { return sim.families.grown(o); })) ++orphansAlone;
+    }
+  }
+  CHECK_EQ(noHome, 0);
+  CHECK(orphansAlone <= 3);
+}
+
+TEST(families_and_villagers) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p = testParams(21);
+  p.cityPopulation = 700, p.townPopulationMin = 250, p.townPopulationMax = 300, p.townCount = 2;
+  CHECK(sim.createWorld(p, &err));
+  checkFamilies(sim);
+  const size_t slots = sim.agents.size();
+  // couples live together, and share a bed
+  int couples = 0, apart = 0;
+  for (auto& a : sim.agents) {
+    const PersonId s = sim.families.spouseOf(a.person);
+    if (!s) continue;
+    ++couples;
+    apart += sim.families.person(s).home != a.homeB;
+  }
+  CHECK(couples > (int)slots / 2);
+  CHECK_EQ(apart, 0);
+  // a rich man dies: his widow has a third, his children share the rest
+  Agent* rich = nullptr;
+  for (auto& a : sim.agents)
+    if (!rich && sim.families.spouseOf(a.person) && sim.families.childrenOf(a.person).size() == 2) rich = &a;
+  CHECK(rich != nullptr);
+  if (!rich) return;
+  const PersonId dead = rich->person, widow = sim.families.spouseOf(dead);
+  const int widowSlot = sim.families.person(widow).agent, deadSlot = (int)rich->id;
+  CHECK(widowSlot >= 0);
+  sim.advance(1440 - sim.minute() % 1440 - 1);
+  if (rich->alive && widowSlot >= 0 && sim.agents[(size_t)widowSlot].alive) {
+    rich->coin = 3000;
+    const float had = sim.agents[(size_t)widowSlot].coin;
+    sim.killAgent(*rich);
+    sim.advance(1);
+    CHECK(!sim.families.person(dead).alive() && sim.families.person(dead).cause == DC_violence);
+    if (sim.agents[(size_t)widowSlot].alive) CHECK(sim.agents[(size_t)widowSlot].coin > (had + 980.f) * (1.f - sim.nobility.rules.taxMax));  // the lord taxes savings the same night
+  }
+  // somebody marries into another town and gets a place there
+  PersonId groom = kNoPerson, bride = kNoPerson;
+  for (auto& a : sim.agents) {
+    if (!a.alive || sim.families.spouseOf(a.person)) continue;
+    if (a.settlement == 0 && !groom && sim.families.age(a.person) < 30.f && !sim.families.person(a.person).woman && !sim.families.person(a.person).celibate) groom = a.person;
+    if (a.settlement == 1 && !bride && groom && sim.families.age(a.person) < 30.f && sim.families.canWed(groom, a.person)) bride = a.person;
+  }
+  CHECK(sim.wed(groom, bride));
+  CHECK(!sim.wed(groom, bride));
+  CHECK_EQ(sim.families.person(bride).town, 0);
+  sim.families.rules.daysPerYear = 0.5f;  // fast, so that a week sees many come and go
+  for (int d = 0; d < 7; ++d) {
+    sim.advance(1440);
+    checkFamilies(sim);
+  }
+  CHECK(sim.families.person(bride).agent >= 0 || !sim.families.person(bride).alive());
+  CHECK(sim.agents[(size_t)deadSlot].alive || sim.agents[(size_t)deadSlot].person != dead);
+  CHECK_EQ(sim.agents.size(), slots);
+  int born = 0, died = 0, replaced = 0;
+  for (auto& d : sim.history()) born += d.births, died += d.deaths;
+  for (auto& a : sim.agents) replaced += a.alive && sim.families.age(a.person) < 14.f + 14.f;
+  std::printf("    %d born, %d died in 14 years; %d of %zu alive\n", born, died, sim.aliveCount(), slots);
+  CHECK(born > 100 && died > 100 && replaced > 100);
+  CHECK(sim.aliveCount() > (int)slots * 92 / 100);
 }
 
 // ------------------------------------------------------------------ the noble houses
@@ -1663,10 +1792,10 @@ TEST(asking_a_lord) {
 }
 
 // ------------------------------------------------------------------ feuds between the houses
-static int headcount(const Sim& sim, int seat) {
-  int living = 0;
-  for (auto& a : sim.agents) living += a.alive && a.settlement == seat;
-  return living;
+static int headcount(const Sim& sim, int seat) {  // the places of a town; somebody will take those of the dead
+  int places = 0;
+  for (auto& a : sim.agents) places += a.settlement == seat;
+  return places;
 }
 
 TEST(houses_go_to_war) {
@@ -1713,15 +1842,15 @@ TEST(battles_and_prisoners) {
   CHECK_EQ(sim.aliveCount() + f.slain, alive0);
   CHECK(f.slain <= 8);
   f.wars.clear();
-  while (!f.prisoners.empty()) f.release(sim, f.prisoners[0].agent);
+  while (!f.prisoners.empty()) f.release(sim, sim.families.person(f.prisoners[0].person).agent);
 
   // a captured lord lives in the other manor and governs nothing
   const int lord = nob.rulerOf(1), house = nob.houseOf(sim, sim.agents[(size_t)lord]);
   const std::string title = nob.styled(sim, sim.agents[(size_t)lord]);
   const int at1 = headcount(sim, 1), at2 = headcount(sim, 2);
   f.capture(sim, lord, 2);
-  CHECK(f.prisoner(lord) != nullptr);
-  if (!f.prisoner(lord)) return;
+  CHECK(f.prisoner(sim.agents[(size_t)lord]) != nullptr);
+  if (!f.prisoner(sim.agents[(size_t)lord])) return;
   sim.tick();
   const Agent& a = sim.agents[(size_t)lord];
   CHECK_EQ((int)a.settlement, 2);
@@ -1735,7 +1864,7 @@ TEST(battles_and_prisoners) {
   CHECK_EQ(headcount(sim, 2), at2 + 1);
   sim.advance(1440);
   CHECK(!nob.seats[1].courtHeld);
-  CHECK(f.prisoner(lord) == nullptr || sim.agents[(size_t)lord].settlement == 2);
+  CHECK(f.prisoner(sim.agents[(size_t)lord]) == nullptr || sim.agents[(size_t)lord].settlement == 2);
 
   // a prisoner among strangers does not keep other towns from changing trades
   for (auto& o : sim.agents) o.tradeSince = -1000, o.coin = 1.f;
@@ -1746,8 +1875,8 @@ TEST(battles_and_prisoners) {
   CHECK_EQ(changing.size(), sim.world.settlements.size());
 
   // the player may pay
-  if (f.prisoner(lord)) {
-    const double price = f.prisoner(lord)->ransom;
+  if (f.prisoner(sim.agents[(size_t)lord])) {
+    const double price = f.prisoner(sim.agents[(size_t)lord])->ransom;
     sim.player.coin = 0;
     CHECK(!f.playerPaysRansom(sim, lord));
     sim.player.coin = (float)price + 5.f;
@@ -1762,15 +1891,32 @@ TEST(battles_and_prisoners) {
   // their own house pays when it can, and a lord who dies abroad is followed at home
   f.capture(sim, lord, 2);
   nob.seats[1].coffer = 1e6;
-  for (int d = 0; d < 40 && f.prisoner(lord); ++d) sim.advance(1440);
-  CHECK(f.prisoner(lord) == nullptr);
+  for (int d = 0; d < 40 && f.prisoner(sim.agents[(size_t)lord]); ++d) sim.advance(1440);
+  CHECK(f.prisoner(sim.agents[(size_t)lord]) == nullptr);
   CHECK(sim.agents[(size_t)lord].alive);
+  f.capture(sim, lord, 2);
+  // their family may move while they are away: they come home to the new house
+  const PersonId who = sim.agents[(size_t)lord].person;
+  int cottage = -1;
+  for (auto& b : sim.world.buildings)
+    if (b.kind == BK_home && b.settlement == 1) cottage = b.id;
+  sim.setHome(who, cottage);
+  CHECK_EQ(sim.agents[(size_t)lord].homeB, nob.houses[2].manor);
+  checkFamilies(sim);
+  f.release(sim, lord);
+  CHECK_EQ(sim.agents[(size_t)lord].homeB, cottage);
+  checkFamilies(sim);
   f.capture(sim, lord, 2);
   sim.killAgent(sim.agents[(size_t)lord]);
   sim.advance(1440);
+  CHECK_EQ((int)sim.agents[(size_t)lord].settlement, 1);  // their place is taken by somebody of their own town
+  checkFamilies(sim);
+  sim.advance(2 * 1440);
+  CHECK(sim.agents[(size_t)lord].person != who);
+  checkFamilies(sim);
   CHECK(nob.rulerOf(1) != lord);
   CHECK(nob.governs(1));
-  CHECK(f.prisoner(lord) == nullptr);
+  CHECK(f.prisoner(sim.agents[(size_t)lord]) == nullptr);
   for (size_t i = 0; i < sim.world.settlements.size(); ++i)
     for (int n : sim.world.settlements[i].occCounts) CHECK(n >= 0);
 }
@@ -1780,7 +1926,7 @@ TEST(commoners_rise_to_free_seats) {
   CHECK(makeTestWorld(sim));
   Nobility& nob = sim.nobility;
   sim.nobility.rules.wars = false;
-  const int noble = nob.nobleOccupation(), alive0 = sim.aliveCount();
+  const int noble = nob.nobleOccupation();
   CHECK_EQ(nob.freePosts(sim, 1, noble), 0);
   // a free noble post is filled in time
   int dead = 0;
@@ -1792,7 +1938,7 @@ TEST(commoners_rise_to_free_seats) {
   // when a house dies out somebody from the town takes the seat, and the house gets their name
   const std::string old = nob.houses[1].name;
   for (auto& a : sim.agents)
-    if (a.settlement == 1 && nob.isNoble(a)) sim.killAgent(a), ++dead;
+    if (a.settlement == 1 && nob.isNoble(a)) sim.killAgent(a);
   sim.tick();
   CHECK_EQ(nob.rulerOf(1), -1);
   sim.advance(13 * Sim::kMinutesPerDay);
@@ -1805,7 +1951,21 @@ TEST(commoners_rise_to_free_seats) {
   CHECK_EQ(a.homeB, nob.houses[1].manor);
   CHECK(nob.houses[1].name != old);
   CHECK(a.name.find(nob.houses[1].name) != std::string::npos);
-  CHECK_EQ(sim.aliveCount(), alive0 - dead);
+  checkFamilies(sim);
+  // a child of the house who has grown up takes an empty seat before any stranger does
+  for (auto& o : sim.agents)
+    if (o.settlement == 3 && nob.isNoble(o)) sim.killAgent(o);
+  sim.tick();
+  CHECK_EQ(nob.rulerOf(3), -1);
+  const std::string house = nob.houses[3].name;
+  for (auto& o : sim.agents)
+    if (o.alive && o.settlement == 3 && !sim.families.person(o.person).celibate) {
+      nob.ennoble(sim, (int)o.id, noble);
+      break;
+    }
+  nob.night(sim);
+  CHECK(nob.governs(3));
+  CHECK_EQ(nob.houses[3].name, house);
   for (auto& s : sim.world.settlements) {
     int counted = 0;
     for (int n : s.occCounts) counted += n;
@@ -1903,7 +2063,7 @@ TEST(murder_among_nobles) {
   for (int target = 1; target < (int)nob.seats.size(); ++target) {
     const int lord = nob.rulerOf(target);
     sim.world.settlements[(size_t)target].safety = 0;
-    sim.feuds.murder(sim, {0, target, killer, 0});
+    sim.feuds.murder(sim, {0, target, sim.agents[(size_t)killer].person, 0});
     if (sim.agents[(size_t)lord].alive) {
       ++foiled;
       continue;
@@ -3967,6 +4127,36 @@ TEST(myth_the_moon_and_the_dark) {
   CHECK_EQ(s.sim.agents.size(), total);
 }
 
+// The curse belongs to a person, not to their place in the town.
+TEST(myth_the_curse_and_the_family) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  s.until(12);
+  const Families& f = s.sim.families;
+  int wolf = -1, mate = -1;
+  for (size_t i = 0; i < s.realm.beings().size() && mate < 0; ++i) {
+    const Being& b = s.realm.beings()[i];
+    if (b.agent < 0 || !b.alive()) continue;
+    CHECK_EQ(b.person, s.sim.agents[(size_t)b.agent].person);
+    for (auto& a : s.sim.agents)
+      if (mate < 0 && a.settlement != s.sim.agents[(size_t)b.agent].settlement && !a.spell && f.canWed(a.person, b.person)) wolf = (int)i, mate = (int)a.id;
+  }
+  CHECK(wolf >= 0 && mate >= 0);
+  if (mate < 0) return;
+  const Being& b = s.realm.beings()[(size_t)wolf];
+  const int place = b.agent;
+  const PersonId who = b.person;
+  CHECK(s.sim.wed(s.sim.agents[(size_t)mate].person, who));  // moves to another town, and somebody else gets the old place
+  s.days(4.f);
+  CHECK(b.person == who && (b.alive() || !f.person(who).alive()));
+  if (f.person(who).alive()) CHECK(b.agent == f.person(who).agent && b.agent != place);
+  CHECK(s.sim.agents[(size_t)place].spell == Agent::Free);
+  int cursed = 0;
+  for (const Being& o : s.realm.beings()) cursed += o.alive() && o.agent == place;
+  CHECK_EQ(cursed, 0);
+}
+
 TEST(myth_villagers_and_woods_survive) {
   using namespace myth;
   MythScene s, quiet;
@@ -3980,9 +4170,9 @@ TEST(myth_villagers_and_woods_survive) {
   double with = 0, without = 0;
   for (auto& x : s.sim.world.settlements) with += x.marketStock[(size_t)wood];
   for (auto& x : quiet.sim.world.settlements) without += x.marketStock[(size_t)wood];
-  std::printf("  %d of %d villagers, %d killed, %d newcomers; food for %.0f days; wood %.0f, without them %.0f\n", s.sim.aliveCount(), people, t.villagersKilled,
-              t.newcomers, s.sim.lastStats().foodDays, with, without);
-  CHECK_EQ(s.sim.aliveCount() + s.realm.awaited(), people);
+  std::printf("  %d of %d villagers, %d killed; food for %.0f days; wood %.0f, without them %.0f\n", s.sim.aliveCount(), people, t.villagersKilled,
+              s.sim.lastStats().foodDays, with, without);
+  CHECK(s.sim.aliveCount() > people * 97 / 100);  // the places of the dead go to the next generation
   CHECK(t.villagersKilled < people / 20);
   CHECK(with > without * 0.8);
   CHECK(s.sim.lastStats().foodDays > 20.0);

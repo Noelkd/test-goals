@@ -46,9 +46,9 @@ const Feuds::War* Feuds::warOf(int seat) const {
   return nullptr;
 }
 
-const Feuds::Prisoner* Feuds::prisoner(int agent) const {
+const Feuds::Prisoner* Feuds::prisoner(const Agent& a) const {
   for (const Prisoner& p : prisoners)
-    if (p.agent == agent) return &p;
+    if (p.person == a.person) return &p;
   return nullptr;
 }
 
@@ -155,7 +155,7 @@ void Feuds::battle(Sim& sim, War& w) {
   if (nob.governs(loser) && rng.chance(0.6f * nob.character(sim, (uint32_t)nob.rulerOf(loser)).valour)) taken = nob.rulerOf(loser);
   for (const Agent& a : sim.agents) {
     if (taken >= 0) break;
-    if (a.alive && a.settlement == loser && nob.isNoble(a) && nob.seatOf((int)a.id) < 0 && !prisoner((int)a.id) && a.travelPhase == 0) taken = (int)a.id;
+    if (a.alive && a.settlement == loser && nob.isNoble(a) && nob.seatOf((int)a.id) < 0 && !prisoner(a) && a.travelPhase == 0) taken = (int)a.id;
   }
   if (taken >= 0) capture(sim, taken, winner);
 }
@@ -188,7 +188,7 @@ void Feuds::win(Sim& sim, size_t war, bool attackerWon) {
     if (w.aim == Aim::Prisoner) {
       std::vector<int> kin;
       for (const Prisoner& p : prisoners)
-        if (p.home == a && p.captor == d) kin.push_back(p.agent);
+        if (p.home == a && p.captor == d) kin.push_back(sim.families.person(p.person).agent);
       for (int k : kin) release(sim, k);
       text = at.name + " won the war against " + dt.name + ", and the prisoners are free.";
     } else if (e >= 0) {
@@ -219,19 +219,22 @@ void Feuds::move(Sim& sim, Agent& a, int seat) {
   from.occCounts[a.occ]--, to.occCounts[a.occ]++;
   from.jobCounts[a.job]--, to.jobCounts[a.job]++;
   a.settlement = (uint8_t)seat;
+  const Person& p = sim.families.person(a.person);
   const int manor = sim.nobility.houses[(size_t)seat].manor;
+  a.homeB = p.town == seat && p.home >= 0 ? p.home : manor;  // their family keeps their place at home
+  a.workB = manor;
+  if (!a.alive) return;
   a.moving = false;
   a.path.clear();
   a.pathIdx = 0;
   a.moveTo = LOC_none, a.moveBuilding = -1;
   a.chatUntil = 0, a.chatWith = 0;
-  a.homeB = a.workB = manor;
   int others = 0;
-  for (const Agent& o : sim.agents) others += o.alive && o.id != a.id && o.homeB == manor;
+  for (const Agent& o : sim.agents) others += o.alive && o.id != a.id && o.homeB == a.homeB;
   a.homeSlot = (uint8_t)std::min(255, others);
-  a.loc = LOC_home, a.locBuilding = manor;
+  a.loc = LOC_home, a.locBuilding = a.homeB;
   a.room = -1, a.lying = false;
-  const Building& m = sim.world.buildings[(size_t)manor];
+  const Building& m = sim.world.buildings[(size_t)a.homeB];
   a.x = m.doorX, a.y = m.doorY;
   sim.placeIndoors(a);
 }
@@ -240,11 +243,11 @@ void Feuds::capture(Sim& sim, int agent, int captor) {
   Agent& a = sim.agents[(size_t)agent];
   Nobility& nob = sim.nobility;
   const int home = a.settlement;
-  if (!a.alive || prisoner(agent) || home == captor || !nob.isNoble(a) || a.inCombat || a.travelPhase != 0) return;
+  if (!a.alive || prisoner(a) || home == captor || !nob.isNoble(a) || a.inCombat || a.travelPhase != 0) return;
   if (nob.houses[(size_t)captor].manor < 0 || nob.houses[(size_t)home].manor < 0) return;
   const std::string who = nob.styled(sim, a);
   const bool lord = nob.rulerOf(home) == agent;
-  Prisoner p{agent, home, captor, sim.day(), (double)(lord ? nob.rules.ransomLord : nob.rules.ransomNoble) * sim.world.settlements[(size_t)home].population};
+  Prisoner p{a.person, home, captor, sim.day(), (double)(lord ? nob.rules.ransomLord : nob.rules.ransomNoble) * sim.world.settlements[(size_t)home].population};
   if (lord) nob.seats[(size_t)home].captive = true;
   move(sim, a, captor);
   prisoners.push_back(p);
@@ -255,19 +258,20 @@ void Feuds::capture(Sim& sim, int agent, int captor) {
 
 void Feuds::release(Sim& sim, int agent) {
   for (size_t i = 0; i < prisoners.size(); ++i) {
-    if (prisoners[i].agent != agent) continue;
+    Agent& a = sim.agents[(size_t)agent];
+    if (prisoners[i].person != a.person) continue;
     const int home = prisoners[i].home;
     prisoners.erase(prisoners.begin() + (std::ptrdiff_t)i);
-    Agent& a = sim.agents[(size_t)agent];
     if (sim.nobility.rulerOf(home) == agent) sim.nobility.seats[(size_t)home].captive = false;
-    if (a.alive) move(sim, a, home);
+    move(sim, a, home);
+    if (a.alive) sim.makeBeds(a.homeB);
     sim.nobility.gather(sim);
     return;
   }
 }
 
 bool Feuds::playerPaysRansom(Sim& sim, int agent) {
-  const Prisoner* held = prisoner(agent);
+  const Prisoner* held = prisoner(sim.agents[(size_t)agent]);
   if (!held || !sim.agents[(size_t)agent].alive || sim.player.coin < held->ransom) return false;
   const Prisoner p = *held;
   sim.player.coin -= (float)p.ransom;
@@ -282,35 +286,37 @@ void Feuds::settleRansoms(Sim& sim) {
   Nobility& nob = sim.nobility;
   const std::vector<Prisoner> held = prisoners;  // the list changes as they leave
   for (const Prisoner& p : held) {
-    Agent& a = sim.agents[(size_t)p.agent];
+    const int agent = sim.families.person(p.person).agent;  // the dead have been let go by now (Sim::vacate)
+    if (agent < 0) continue;
+    Agent& a = sim.agents[(size_t)agent];
     if (!a.alive) {
-      release(sim, p.agent);
+      release(sim, agent);
       continue;
     }
     Nobility::Seat &home = nob.seats[(size_t)p.home], &captor = nob.seats[(size_t)p.captor];
     const double board = std::min<double>(nob.rules.upkeep, captor.coffer);
     captor.coffer -= board;
     a.coin += (float)board;
-    Rng rng = dice(sim, 2, p.agent % 64, p.captor);
+    Rng rng = dice(sim, 2, agent % 64, p.captor);
     const std::string who = nob.styled(sim, a);
     const int days = sim.day() - p.since;
     // whoever minds the seat wants their lord back; a greedy lord thinks longer about a cousin
     const float keen = nob.governs(p.home) ? 0.35f - 0.25f * nob.character(sim, (uint32_t)home.ruler).greed : 0.35f;
     if (days >= 3 && home.coffer >= p.ransom * 1.1 && rng.chance(keen)) {
       home.coffer -= p.ransom, captor.coffer += p.ransom;
-      release(sim, p.agent);
+      release(sim, agent);
       tellBoth(sim, p.home, p.captor, 1, util::fmt("%s is home again. The ransom was %.0f coins.", who.c_str(), p.ransom));
     } else if (days >= kHeldLong && nob.governs(p.captor)) {
       const Agent& jailer = sim.agents[(size_t)captor.ruler];
       const float mercy = nob.character(sim, jailer.id).mercy;
       if (mercy > 0.5f) {
-        release(sim, p.agent);
+        release(sim, agent);
         offend(p.home, p.captor, -20.f);
         tellBoth(sim, p.home, p.captor, 0, nob.styled(sim, jailer) + " let " + who + " go without a ransom.");
       } else if (mercy < 0.2f && grudge(p.captor, p.home) > 40.f) {
         tellBoth(sim, p.home, p.captor, 2, nob.styled(sim, jailer) + " had " + who + " put to death. No ransom had come.");
         kill(sim, a);
-        release(sim, p.agent);
+        release(sim, agent);
         offend(p.home, p.captor, 40.f);
       }
     }
@@ -321,9 +327,9 @@ void Feuds::settleRansoms(Sim& sim) {
 
 void Feuds::murder(Sim& sim, const Plot& p) {
   Nobility& nob = sim.nobility;
-  Agent& killer = sim.agents[(size_t)p.killer];
+  const Person& killer = sim.families.person(p.killer);
   const int target = nob.rulerOf(p.against);
-  if (!killer.alive || target < 0 || !nob.governs(p.against) || sim.agents[(size_t)target].inCombat) return;
+  if (!killer.alive() || killer.agent < 0 || !sim.agents[(size_t)killer.agent].alive || target < 0 || !nob.governs(p.against) || sim.agents[(size_t)target].inCombat) return;
   Rng rng = dice(sim, 3, p.by, p.against);
   Agent& victim = sim.agents[(size_t)target];
   const Settlement& town = sim.world.settlements[(size_t)p.against];
@@ -370,7 +376,7 @@ void Feuds::scheme(Sim& sim) {
     nob.seats[i].coffer -= fee;
     sim.agents[(size_t)killer].coin += (float)fee;
     lastPlot_[i] = sim.day();
-    plots.push_back({(int)i, foe, killer, sim.day() + 3 + (int)(rng.next() % 5u)});
+    plots.push_back({(int)i, foe, sim.agents[(size_t)killer].person, sim.day() + 3 + (int)(rng.next() % 5u)});
   }
 }
 
