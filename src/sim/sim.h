@@ -46,7 +46,7 @@ enum ExecVerb : uint8_t {
   V_unknown = 0, V_go_home, V_go_work, V_go_market, V_go_guild, V_go_plaza, V_go_tavern,
   V_go_healer, V_go_temple, V_go_well, V_go_explore, V_eat, V_drink, V_buy_food, V_sleep,
   V_rest, V_work, V_socialize, V_visit_family, V_pray, V_study, V_train, V_heal,
-  V_request_advance, V_warm_up, V_idle
+  V_request_advance, V_warm_up, V_idle, V_eat_out
 };
 
 struct Agent {
@@ -70,6 +70,9 @@ struct Agent {
   int32_t busyUntil = 0;
   uint8_t activity = ACT_idle;
   int32_t exploreCooldownUntil = 0;
+  // street life: two acquaintances who meet on the road stop for a chat
+  int32_t chatUntil = 0;
+  float chatYaw = 0;
 
   // needs
   float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
@@ -165,6 +168,8 @@ class Sim {
   uint64_t ticksRun() const { return ticksRun_; }
   int promotionsTotal() const { return promotionsTotal_; }
   bool canAdvanceNPC(const Agent& a) const;
+  bool acquainted(const Agent& a, const Agent& b) const;
+  void streetChats(int32_t m);
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
 

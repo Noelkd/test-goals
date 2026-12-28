@@ -1329,21 +1329,39 @@ void App::demoStep(float dt) {
       demoStep_ = 7;
     }
   } else if (demoStep_ == 6 && demoReal_ > 0.8f) {
-    modal_ = Modal::Map;
-    shot("08_map.png");
+    // a forge workshop yard: chimney, furnace glow, anvil and working smiths
+    modal_ = Modal::None;
+    const Building* shop = nullptr;
+    for (auto& b : w.buildings)
+      if (b.settlement == pl.settlement && (b.spriteName == "forge" || b.spriteName == "grand_forge")) { shop = &b; break; }
+    if (!shop)
+      for (auto& b : w.buildings)
+        if (b.settlement == pl.settlement && (b.spriteName == "workshop" || b.spriteName == "sawmill")) { shop = &b; break; }
+    if (shop) {
+      float fx = std::cos(shop->rot), fy = std::sin(shop->rot);
+      Vec2 p{shop->x + fx * 15.f + (-fy) * 4.f, shop->y + fy * 15.f + fx * 4.f};
+      teleport(p, std::atan2(shop->y - p.y, shop->x - p.x), -0.02f);
+      pl.thirdPerson = true;
+      shot("10_workshop.png");
+    }
     demoStep_ = 7;
     demoReal_ = 0;
   } else if (demoStep_ == 7 && demoReal_ > 0.8f) {
-    modal_ = Modal::None;
-    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
-    shot("09_editor_after_play.png");
+    modal_ = Modal::Map;
+    shot("08_map.png");
     demoStep_ = 8;
     demoReal_ = 0;
   } else if (demoStep_ == 8 && demoReal_ > 0.8f) {
+    modal_ = Modal::None;
+    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
+    shot("09_editor_after_play.png");
+    demoStep_ = 9;
+    demoReal_ = 0;
+  } else if (demoStep_ == 9 && demoReal_ > 0.8f) {
     TRACE("[trace] demo finished, quitting\n");
     // raylib writes screenshots beside the executable's storage path: move them into the demo folder
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
-                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png"}) {
+                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

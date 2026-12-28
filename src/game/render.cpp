@@ -353,6 +353,9 @@ void WorldRenderer::setWorld(const World& w) {
   idxDead_ = atlas_->find("tree_dead");
   idxBush_ = atlas_->find("bush");
   idxPlayer_ = atlas_->find("npc_player");
+  idxSmoke_[0] = atlas_->find("smoke1");
+  idxSmoke_[1] = atlas_->find("smoke2");
+  for (int j = 0; j < 16; ++j) workSprite_[j][0] = workSprite_[j][1] = -1;
   rebuildBuildings();
 }
 
@@ -721,7 +724,22 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   // ---- generic block: four walls + roof
   const float H = b.h * sp.tall;
   const float topY = y0 + H;
-  wm.quad(P(-hw, y0, hd), P(hw, y0, hd), P(hw, topY, hd), P(-hw, topY, hd), tFront, white);
+  const bool isForge = b.spriteName == "forge" || b.spriteName == "grand_forge" || b.spriteName == "engine_house";
+  const bool isOpenShop = b.spriteName == "workshop" || b.spriteName == "sawmill";  // timber yard workshops stand open-fronted
+  const bool isStore = b.spriteName == "granary";
+  if (isOpenShop) {
+    // dark recessed interior, corner posts and a front bench instead of a solid facade
+    wm.quad(P(-hw + 0.4f, y0, hd - 3.0f), P(hw - 0.4f, y0, hd - 3.0f), P(hw - 0.4f, topY - 0.3f, hd - 3.0f), P(-hw + 0.4f, topY - 0.3f, hd - 3.0f), tWood, Color{96, 78, 62, 255});
+    boxSides(-hw, -hw + 0.5f, hd - 3.0f, hd, y0, topY, tSide, white);
+    boxSides(hw - 0.5f, hw, hd - 3.0f, hd, y0, topY, tSide, white);
+    boxTop(-hw, hw, hd - 3.0f, hd, topY - 0.15f, tWood, Color{110, 88, 66, 255});
+    // front beam over the opening
+    boxSides(-hw, hw, hd - 0.35f, hd, topY - 0.55f, topY, tWood, white);
+    // bench along one side
+    boxSides(-hw + 0.8f, hw - 3.6f, hd - 1.0f, hd - 0.25f, y0, y0 + 1.05f, tWood, white);
+  } else {
+    wm.quad(P(-hw, y0, hd), P(hw, y0, hd), P(hw, topY, hd), P(-hw, topY, hd), tFront, white);
+  }
   wm.quad(P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, topY, -hd), P(hw, topY, -hd), tSide, white);
   wm.quad(P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, topY, hd), P(-hw, topY, -hd), tSide, white);
   wm.quad(P(hw, y0, hd), P(hw, y0, -hd), P(hw, topY, -hd), P(hw, topY, hd), tSide, white);
@@ -750,6 +768,61 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     boxSides(-hw, -hw + t, -hd, hd, topY, topY + ph, tSide, white);
     boxSides(hw - t, hw, -hd, hd, topY, topY + ph, tSide, white);
     boxTop(-hw + t, hw - t, -hd + t, hd - t, topY + 0.2f, tStone, white);
+  }
+
+  // ---- workshop dressing: the trade should read from the street
+  const float rhG = sp.roofType == 0 ? std::min(hw, hd) * 1.1f * sp.roofH + 1.2f : 3.5f;
+  const float gy = w.heightAt(b.x, b.y) - 0.3f;
+  if (isForge) {
+    // stone chimney with a dark cap, a glowing furnace mouth and an anvil in the yard
+    const float cu = -hw * 0.58f, cv = -hd * 0.55f, cTop = topY + rhG + 3.2f;
+    boxSides(cu - 0.95f, cu + 0.95f, cv - 0.95f, cv + 0.95f, y0, cTop, tStone, Color{112, 104, 98, 255});
+    boxSides(cu - 1.15f, cu + 1.15f, cv - 1.15f, cv + 1.15f, cTop, cTop + 0.55f, tStone, Color{70, 64, 62, 255});
+    const float fv = hd + 0.07f, fu = hw * 0.12f;
+    wm.quad(P(fu - 1.75f, y0, fv), P(fu + 1.75f, y0, fv), P(fu + 1.75f, y0 + 2.9f, fv), P(fu - 1.75f, y0 + 2.9f, fv), tStone, Color{46, 42, 42, 255});
+    wm.quad(P(fu - 1.2f, y0 + 0.15f, fv + 0.03f), P(fu + 1.2f, y0 + 0.15f, fv + 0.03f), P(fu + 1.2f, y0 + 2.3f, fv + 0.03f), P(fu - 1.2f, y0 + 2.3f, fv + 0.03f), tFlat, Color{232, 104, 34, 255});
+    wm.quad(P(fu - 0.75f, y0 + 0.25f, fv + 0.05f), P(fu + 0.75f, y0 + 0.25f, fv + 0.05f), P(fu + 0.75f, y0 + 1.55f, fv + 0.05f), P(fu - 0.75f, y0 + 1.55f, fv + 0.05f), tFlat, Color{255, 214, 110, 255});
+    boxTop(fu - 2.2f, fu + 2.2f, hd + 0.3f, hd + 3.4f, gy + 0.06f, tFlat, Color{214, 128, 60, 255});  // hearth light on the cobbles
+    const float au = hw * 0.55f, av = hd + 2.9f;
+    boxSides(au - 0.45f, au + 0.45f, av - 0.45f, av + 0.45f, y0, y0 + 0.75f, tWood, Color{130, 100, 72, 255});
+    boxSides(au - 0.75f, au + 0.75f, av - 0.28f, av + 0.28f, y0 + 0.75f, y0 + 1.1f, tFlat, Color{84, 88, 98, 255});
+    boxSides(au - 0.95f, au + 0.5f, av - 0.2f, av + 0.2f, y0 + 1.1f, y0 + 1.36f, tFlat, Color{108, 112, 122, 255});
+    // coal heap and a crate
+    boxSides(-hw - 1.6f, -hw - 0.5f, hd + 0.6f, hd + 1.7f, y0, y0 + 0.8f, tFlat, Color{52, 50, 54, 255});
+  }
+  if (isOpenShop) {
+    // trestle bench with work in progress in front of the opening; logs for the sawmill
+    const float bu = hw * 0.25f, bv = hd + 1.2f;
+    boxSides(bu - 2.0f, bu + 2.0f, bv - 0.35f, bv + 0.35f, y0 + 0.9f, y0 + 1.08f, tWood, Color{196, 158, 106, 255});
+    boxSides(bu - 1.8f, bu - 1.55f, bv - 0.28f, bv + 0.28f, y0, y0 + 0.9f, tWood, Color{120, 92, 66, 255});
+    boxSides(bu + 1.55f, bu + 1.8f, bv - 0.28f, bv + 0.28f, y0, y0 + 0.9f, tWood, Color{120, 92, 66, 255});
+    boxTop(bu - 2.6f, bu + 2.6f, hd + 0.4f, hd + 3.0f, gy + 0.05f, tFlat, Color{222, 196, 150, 255});  // sawdust
+    for (int k = 0; k < 3; ++k) {
+      const float lu = -hw - 2.4f, lv = hd - 0.4f + (float)(k % 2) * 0.75f, ly = y0 + (float)(k / 2) * 0.72f;
+      boxSides(lu, lu + 1.6f, lv, lv + 0.68f, ly, ly + 0.68f, tWood, Color{156, 120, 82, 255});
+    }
+  }
+  if (isStore) {
+    // loading platform, sacks and a hoist beam
+    boxSides(-hw - 0.6f, hw + 0.6f, hd, hd + 2.0f, y0, y0 + 0.55f, tWood, Color{150, 122, 90, 255});
+    boxTop(-hw - 0.6f, hw + 0.6f, hd, hd + 2.0f, y0 + 0.55f, tWood, Color{170, 140, 104, 255});
+    for (int k = 0; k < 4; ++k) {
+      const float su = -hw + 0.8f + (float)k * 1.1f, sv = hd + 0.5f + (float)(k & 1) * 0.8f;
+      boxSides(su, su + 0.75f, sv, sv + 0.7f, y0 + 0.55f, y0 + 1.3f, tFlat, Color{214, 198, 160, 255});
+    }
+    boxSides(hw - 0.5f, hw - 0.2f, hd - 0.2f, hd + 2.2f, topY - 0.3f, topY, tWood, Color{120, 94, 68, 255});
+    boxSides(hw - 0.45f, hw - 0.25f, hd + 2.0f, hd + 2.2f, y0 + 2.2f, topY - 0.3f, tFlat, Color{96, 82, 64, 255});
+  }
+  if (b.kind == BK_workplace || b.kind == BK_guildhall) {
+    // hanging trade sign beside the door, coloured by guild
+    static const Color kJobCol[11] = {{214, 196, 128, 255}, {176, 70, 58, 255}, {84, 110, 170, 255}, {204, 110, 62, 255}, {130, 160, 92, 255},
+                                      {168, 140, 110, 255}, {164, 128, 86, 255}, {120, 104, 190, 255}, {96, 110, 96, 255}, {86, 142, 124, 255}, {196, 134, 78, 255}};
+    const Color jc = kJobCol[((b.job % 11) + 11) % 11];
+    const float su = hw + 0.9f, sv = hd + 0.9f, sTop = y0 + 3.5f;
+    boxSides(su - 0.14f, su + 0.14f, sv - 0.14f, sv + 0.14f, y0, sTop, tWood, Color{120, 92, 66, 255});
+    boxSides(su - 1.15f, su + 0.14f, sv - 0.09f, sv + 0.09f, sTop - 0.2f, sTop, tWood, Color{120, 92, 66, 255});
+    wm.quad(P(su - 1.1f, sTop - 1.02f, sv + 0.02f), P(su - 0.1f, sTop - 1.02f, sv + 0.02f), P(su - 0.1f, sTop - 0.3f, sv + 0.02f), P(su - 1.1f, sTop - 0.3f, sv + 0.02f), tFlat, jc);
+    wm.quad(P(su - 1.1f, sTop - 1.02f, sv - 0.02f), P(su - 0.1f, sTop - 1.02f, sv - 0.02f), P(su - 0.1f, sTop - 0.3f, sv - 0.02f), P(su - 1.1f, sTop - 0.3f, sv - 0.02f), tFlat, jc);
   }
 }
 
@@ -939,14 +1012,24 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
       if (a.activity == ACT_sleep) continue;
+      const int jb = std::min<int>(a.job, jobCount - 1);
       int sp = -1;
       if (a.job < npcSprite_.size()) sp = npcSprite_[a.job];
       if (sp < 0) {
-        sp = atlas_->find("npc_" + sim.jobs.at(std::min<int>(a.job, jobCount - 1)).id);
+        sp = atlas_->find("npc_" + sim.jobs.at(jb).id);
         if (sp < 0) sp = atlas_->find("npc_farm");
         if (a.job < npcSprite_.size()) npcSprite_[a.job] = sp;
       }
       if (sp < 0) continue;
+      if (a.activity == ACT_work && a.loc == LOC_work && jb < 16) {
+        // working figures swing their tools: two frames, each worker a little out of phase
+        if (workSprite_[jb][0] < 0) {
+          workSprite_[jb][0] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w1");
+          workSprite_[jb][1] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w2");
+        }
+        int fr = (int)(timeSec * 2.6f + a.id * 0.53f) & 1;
+        if (workSprite_[jb][fr] >= 0) sp = workSprite_[jb][fr];
+      }
       const SpriteInfo& si = atlas_->info(sp);
       float hgt = 1.78f;
       float bob = (a.activity == ACT_walk) ? std::fabs(std::sin(timeSec * 7.f + a.id * 0.7f)) * 0.08f : 0.f;
@@ -963,6 +1046,30 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     const SpriteInfo& si = atlas_->info(idxPlayer_);
     float hgt = 1.86f;
     lamp(w.heightAt(playerPos.x, playerPos.y) - 0.02f, hgt, hgt * si.aspect, idxPlayer_, playerPos.x, playerPos.y, 255, 255, 255, 30.f, 0.f);
+  }
+
+  // smoke drifting from forge and engine-house chimneys
+  if (idxSmoke_[0] >= 0) {
+    std::vector<int> nbx;
+    w.buildingsNear(camx, camz, 420.f, nbx);
+    for (int bi : nbx) {
+      const Building& b = w.buildings[(size_t)bi];
+      if (b.spriteName != "forge" && b.spriteName != "grand_forge" && b.spriteName != "engine_house") continue;
+      const float fx = std::cos(b.rot), fz = std::sin(b.rot);
+      const float px = -fz, pz = fx;
+      const float cu = -b.w * 0.29f, cv = -b.d * 0.27f;  // chimney position in the building frame
+      const float cxw = b.x + px * cu + fx * cv, czw = b.y + pz * cu + fz * cv;
+      const float baseY = w.heightAt(b.x, b.y) - 0.35f + b.h * 1.0f + 5.2f;
+      for (int k = 0; k < 3; ++k) {
+        float ph = hashFloat(bi * 7 + k, 3, 99);
+        float t = std::fmod(timeSec * 0.16f + ph, 1.f);
+        float sz = 1.3f + t * 3.4f;
+        int shade = 236 - (int)(t * 70);
+        int fr = ((int)(timeSec * 3.f + k) + k) & 1;
+        lamp(baseY + t * 10.5f, sz, sz, idxSmoke_[fr >= 0 ? fr : 0], cxw + (ph - 0.5f) * 1.2f + t * 2.2f, czw + (ph - 0.5f) * 0.8f - t * 0.8f, shade, shade, shade + 4,
+             440.f, 0.f);
+      }
+    }
   }
 
   // ---- 3D buildings: one wall mesh + one roof mesh per settlement

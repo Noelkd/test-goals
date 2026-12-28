@@ -1,5 +1,7 @@
 #include "sim/sim.h"
 
+#include <unordered_map>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -197,7 +199,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   // knowledge of unknown external actions
   static const char* knownVerbs[] = {"go(home)", "go(work)", "go(market)", "go(guild)", "go(plaza)", "go(tavern)", "go(healer)",
                                      "go(temple)", "go(well)", "go(explore)", "eat", "drink", "buy(food)", "sleep", "rest", "work",
-                                     "socialize", "visit(family)", "pray", "study", "train", "heal", "request_advance", "warm_up", "idle"};
+                                     "socialize", "visit(family)", "pray", "study", "train", "heal", "request_advance", "warm_up", "idle", "eat_out"};
   auto known = [&](uint16_t atom) {
     const std::string& n = goal::name(atom);
     for (auto* k : knownVerbs)
@@ -275,7 +277,7 @@ void Sim::buildVariantLookup() {
       {"go(well)", V_go_well}, {"go(explore)", V_go_explore}, {"eat", V_eat}, {"drink", V_drink}, {"buy(food)", V_buy_food},
       {"sleep", V_sleep}, {"rest", V_rest}, {"work", V_work}, {"socialize", V_socialize}, {"visit(family)", V_visit_family},
       {"pray", V_pray}, {"study", V_study}, {"train", V_train}, {"heal", V_heal}, {"request_advance", V_request_advance},
-      {"warm_up", V_warm_up}, {"idle", V_idle}};
+      {"warm_up", V_warm_up}, {"idle", V_idle}, {"eat_out", V_eat_out}};
   for (auto& kv : kVerbs) {
     uint16_t id = goal::find(kv.name);
     if (id != goal::kNoAtom) verbMap_[id] = kv.verb;
@@ -792,6 +794,8 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   // ---------- 2. percepts
   goal::Percept pc;
   fillPercepts(a, pc, hour, isNight, isShift, day);
+  // Commuters set off a little before the shift starts so they arrive on time (and fill the streets).
+  if (!pc.bits.test(pa_[PA_is_shift]) && inShift(a, ((m + 35) / 60) % 24)) pc.bits.set(pa_[PA_is_shift]);
 
   // ---------- 3. goals derived from Maslow's hierarchy
   deriveNeedsGoals(a);
@@ -821,8 +825,16 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   }
   a.ext.clear();
 
-  // ---------- 6. movement
-  if (a.moving) advanceMovement(a, m);
+  // ---------- 6. movement (paused while chatting to an acquaintance in the street)
+  if (a.moving) {
+    if (a.chatUntil > m) {
+      a.yaw = a.chatYaw;
+      a.activity = ACT_social;
+    } else {
+      if (a.activity == ACT_social) a.activity = ACT_walk;
+      advanceMovement(a, m);
+    }
+  }
   (void)job;
 }
 
@@ -968,6 +980,18 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
     } break;
     case V_eat:
       if (a.loc == LOC_home && !a.moving) doEat(a, td, m);
+      break;
+    case V_eat_out:  // a hot meal bought at the tavern
+      if (a.loc == LOC_tavern && !a.moving && a.coin >= 2.f) {
+        a.coin -= 2.f;
+        td.marketCoin[a.settlement] += 2.0;
+        a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
+        a.belonging = std::min(100.f, a.belonging + 1.5f);
+        a.mealsToday++;
+        td.meals++;
+        a.busyUntil = m + 20;
+        a.activity = ACT_eat;
+      }
       break;
     case V_drink:
       if (a.loc == LOC_home || a.loc == LOC_well || a.loc == LOC_tavern || a.loc == LOC_work) {  // water at home, the well, the tavern or the workplace bucket
@@ -1272,6 +1296,16 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
   else if (a.loc == LOC_work) a.locBuilding = a.workB;
   else if (a.loc == LOC_plaza || a.loc == LOC_market) a.locBuilding = -1;
   a.activity = ACT_idle;
+  // Stand somewhere along the frontage of the building instead of all piling onto the door step.
+  if (a.locBuilding >= 0 && a.locBuilding < (int)world.buildings.size() && a.loc != LOC_plaza && a.loc != LOC_market) {
+    const Building& bb = world.buildings[(size_t)a.locBuilding];
+    const float fx = std::cos(bb.rot), fz = std::sin(bb.rot), tx = -fz, tz = fx;
+    const float span = std::max(2.0f, std::min(bb.w, 14.f) * 0.5f + 0.6f);
+    const float u = (hashFloat((int)a.id, 7, 31337) * 2.f - 1.f) * span;
+    const float v = (hashFloat((int)a.id, 11, 31337) * 2.f - 1.f) * 1.3f;
+    a.x = bb.doorX + tx * u + fx * v;
+    a.y = bb.doorY + tz * u + fz * v;
+  }
 }
 
 // ============================================================ tick
@@ -1320,6 +1354,62 @@ const Agent* Sim::nearestAgent(float x, float y, float maxDist, float* distOut) 
   }
   if (best && distOut) *distOut = std::sqrt(bd);
   return best;
+}
+
+bool Sim::acquainted(const Agent& a, const Agent& b) const {
+  if (a.homeB == b.homeB) return true;                          // neighbours and family
+  if (a.job == b.job && ((a.id + b.id) % 3u) == 0u) return true; // guild mates
+  return ((a.id * 31u + b.id * 17u) % 11u) == 0u;               // old friends
+}
+
+void Sim::streetChats(int32_t m) {
+  // Walkers who know each other and pass within a couple of metres stop for a few minutes' talk.
+  const float kR = 3.2f, kCell = 6.f;
+  struct CellHash {
+    size_t operator()(int64_t k) const { return (size_t)((uint64_t)k * 0x9E3779B97F4A7C15ull >> 17); }
+  };
+  std::unordered_map<int64_t, std::vector<int>, CellHash> grid;
+  auto key = [&](int sx, int sz) { return ((int64_t)sx << 32) ^ (int64_t)(uint32_t)sz; };
+  for (size_t i = 0; i < agents.size(); ++i) {
+    const Agent& a = agents[i];
+    if (!a.alive || !a.moving || a.travelPhase != 0 || a.chatUntil > m) continue;
+    if (a.activity != ACT_walk && a.activity != ACT_social) continue;
+    grid[key((int)(a.x / kCell), (int)(a.y / kCell))].push_back((int)i);
+  }
+  if (grid.empty()) return;
+  int chats = 0;
+  for (auto& kv : grid) {
+    const int sx = (int)(kv.first >> 32), sz = (int)(int32_t)(kv.first & 0xFFFFFFFF);
+    const std::vector<int>& here = kv.second;
+    for (int dx = -1; dx <= 1; ++dx)
+      for (int dz = -1; dz <= 1; ++dz) {
+        if (dx < 0 || (dx == 0 && dz < 0)) continue;  // each cell pair once
+        auto it = grid.find(key(sx + dx, sz + dz));
+        if (it == grid.end()) continue;
+        const std::vector<int>& other = it->second;
+        const bool same = (dx == 0 && dz == 0);
+        for (size_t ia = 0; ia < here.size(); ++ia) {
+          for (size_t ib = same ? ia + 1 : 0; ib < other.size(); ++ib) {
+            Agent& A = agents[(size_t)here[ia]];
+            Agent& B = agents[(size_t)other[ib]];
+            if (A.chatUntil > m || B.chatUntil > m) continue;
+            const float ddx = B.x - A.x, ddy = B.y - A.y;
+            if (ddx * ddx + ddy * ddy > kR * kR) continue;
+            if (!acquainted(A, B)) continue;
+            const int32_t until = m + 4 + (int32_t)(hash64(A.id * 131u + B.id) % 5u);
+            A.chatUntil = B.chatUntil = until;
+            A.chatYaw = std::atan2(ddy, ddx);
+            B.chatYaw = std::atan2(-ddy, -ddx);
+            A.belonging = std::min(100.f, A.belonging + 3.5f);
+            B.belonging = std::min(100.f, B.belonging + 3.5f);
+            A.purpose = std::min(100.f, A.purpose + 0.3f);
+            B.purpose = std::min(100.f, B.purpose + 0.3f);
+            ++chats;
+            if (chats > 4000) return;
+          }
+        }
+      }
+  }
 }
 
 void Sim::tick() {
@@ -1388,6 +1478,8 @@ void Sim::tick() {
     }
     promotionsTotal_ += td.promotions;
   }
+
+  streetChats(m);
 
   minute_++;
   ticksRun_++;

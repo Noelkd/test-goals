@@ -430,7 +430,7 @@ void drawTree(Art& a, const std::string& kind, Rng& rng) {
   }
 }
 
-void drawNpc(Art& a, const std::string& job) {
+void drawNpc(Art& a, const std::string& job, int workFrame = -1) {
   // 2-px pixel blocks; figure is 16 blocks wide and 46 tall, feet at BASE.
   const int u = 2;
   auto Bx = [&](int x, int y, int w, int h, Color c) { a.R(CX + (x - 8) * u, BASE - (y + h) * u, w * u, h * u, c); };
@@ -475,11 +475,19 @@ void drawNpc(Art& a, const std::string& job) {
     Bx(1, 14, 3, 22, darken(tunic, 0.66f));
     Bx(12, 14, 3, 22, darken(tunic, 0.66f));
   }
-  // arms
+  // arms (a working figure swings the tool arm: frame 0 raised, frame 1 forward/down)
   Bx(1, 18, 2, 12, tunic);
-  Bx(13, 18, 2, 12, darken(tunic, 0.86f));
   Bx(1, 16, 2, 2, skin);
-  Bx(13, 16, 2, 2, darken(skin, 0.9f));
+  if (workFrame == 0) {
+    Bx(13, 28, 2, 10, darken(tunic, 0.86f));
+    Bx(14, 38, 2, 2, darken(skin, 0.9f));
+  } else if (workFrame == 1) {
+    Bx(13, 21, 4, 2, darken(tunic, 0.86f));
+    Bx(17, 21, 2, 2, darken(skin, 0.9f));
+  } else {
+    Bx(13, 18, 2, 12, darken(tunic, 0.86f));
+    Bx(13, 16, 2, 2, darken(skin, 0.9f));
+  }
   // head
   Bx(4, 34, 8, 9, skin);
   Bx(11, 34, 1, 9, darken(skin, 0.86f));
@@ -512,6 +520,37 @@ void drawNpc(Art& a, const std::string& job) {
       Bx(3, 42, 10, 3, hat);
       Bx(2, 42, 12, 1, darken(hat, 0.7f));
     }
+  }
+  // work pose: the tool moves between the two frames, with sparks/dust on the down stroke
+  if (workFrame >= 0) {
+    const Color steel = Cc(158, 164, 174), wood = pal::timberL, spark = Cc(255, 226, 120), dust = Cc(206, 184, 140);
+    if (job == "blacksmith") {
+      if (workFrame == 0) { Bx(15, 36, 1, 12, wood); Bx(13, 48, 5, 3, steel); }
+      else { Bx(15, 22, 1, 14, wood); Bx(12, 21, 5, 3, steel); Bx(11, 18, 1, 1, spark); Bx(17, 19, 1, 1, spark); Bx(14, 17, 1, 1, pal::gold); Bx(19, 17, 1, 1, spark); }
+    } else if (job == "farm") {
+      if (workFrame == 0) { Bx(15, 34, 1, 14, wood); Bx(13, 48, 5, 1, steel); }
+      else { Bx(15, 14, 1, 18, wood); Bx(13, 13, 5, 1, steel); Bx(12, 11, 1, 1, dust); Bx(17, 12, 1, 1, dust); Bx(19, 10, 1, 1, dust); }
+    } else if (job == "carpenter") {
+      if (workFrame == 0) { Bx(15, 34, 1, 12, wood); Bx(13, 46, 5, 2, steel); Bx(9, 24, 8, 2, Cc(150, 116, 78)); }
+      else { Bx(15, 24, 1, 10, wood); Bx(11, 22, 5, 2, steel); Bx(10, 20, 8, 2, Cc(150, 116, 78)); Bx(12, 19, 1, 1, dust); Bx(16, 19, 1, 1, dust); Bx(18, 20, 1, 1, dust); }
+    } else if (job == "wizard" || job == "necromancer") {
+      Bx(15, 8, 1, 40, Cc(104, 78, 54));
+      if (workFrame == 0) { Bx(14, 47, 3, 3, accent); Bx(13, 48, 1, 1, accent); Bx(17, 48, 1, 1, accent); Bx(15, 50, 1, 1, accent); }
+      else { Bx(14, 47, 3, 3, pal::gold); Bx(12, 44, 1, 1, accent); Bx(18, 43, 1, 1, accent); Bx(14, 52, 1, 1, accent); Bx(16, 41, 1, 1, accent); }
+    } else if (job == "army" || job == "police") {
+      if (workFrame == 0) { Bx(15, 36, 1, 14, steel); Bx(14, 34, 3, 2, pal::timberD); }
+      else { Bx(15, 22, 1, 14, steel); Bx(14, 20, 3, 2, pal::timberD); Bx(18, 24, 1, 1, spark); Bx(19, 28, 1, 1, spark); }
+    } else if (job == "fire") {
+      if (workFrame == 0) { Bx(15, 32, 1, 12, wood); Bx(13, 42, 4, 3, Cc(140, 146, 156)); }
+      else { Bx(15, 24, 1, 10, wood); Bx(14, 25, 4, 3, Cc(140, 146, 156)); Bx(13, 21, 1, 1, Cc(150, 200, 240)); Bx(17, 20, 1, 1, Cc(150, 200, 240)); Bx(15, 18, 1, 1, Cc(150, 200, 240)); Bx(19, 22, 1, 1, Cc(150, 200, 240)); }
+    } else if (job == "government") {
+      if (workFrame == 0) { Bx(14, 32, 3, 4, Cc(236, 224, 190)); }
+      else { Bx(14, 24, 3, 4, Cc(236, 224, 190)); Bx(16, 27, 1, 3, Cc(60, 50, 44)); }
+    } else if (job == "explorer" || job == "adventurer") {
+      if (workFrame == 0) { Bx(15, 36, 1, 12, wood); Bx(13, 48, 5, 2, steel); }
+      else { Bx(15, 24, 1, 12, wood); Bx(12, 22, 5, 2, steel); Bx(11, 19, 1, 1, spark); Bx(17, 20, 1, 1, spark); Bx(19, 18, 1, 1, dust); }
+    }
+    return;
   }
   // tools
   if (job == "wizard" || job == "necromancer") {
@@ -671,7 +710,22 @@ void drawSprite(const std::string& name, Art& a, Rng& rng) {
   } else if (name.rfind("tree_", 0) == 0 || name == "bush") {
     drawTree(a, name, rng);
   } else if (name.rfind("npc_", 0) == 0) {
-    drawNpc(a, name.substr(4));
+    std::string job = name.substr(4);
+    int workFrame = -1;
+    size_t wpos = job.rfind("_w");
+    if (wpos != std::string::npos && wpos + 2 < job.size()) {
+      workFrame = job[wpos + 2] - '1';
+      job = job.substr(0, wpos);
+    }
+    drawNpc(a, job, workFrame);
+  } else if (name == "smoke1" || name == "smoke2") {
+    const bool b = name == "smoke2";
+    const Color lo = Cc(178, 180, 186), hi = Cc(214, 216, 220);
+    if (!b) {
+      a.Circ(48, 66, 22, lo); a.Circ(36, 78, 15, lo); a.Circ(60, 80, 14, lo); a.Circ(48, 62, 15, hi); a.Circ(44, 58, 8, Cc(226, 228, 232));
+    } else {
+      a.Circ(48, 58, 26, lo); a.Circ(32, 74, 18, lo); a.Circ(64, 76, 17, lo); a.Circ(48, 54, 17, hi); a.Circ(52, 48, 9, Cc(230, 232, 236)); a.Circ(28, 88, 10, lo);
+    }
   } else {
     // fallback: small hut
     Spec s = S(); drawGeneric(a, s, rng);
@@ -685,7 +739,11 @@ const char* kSpriteNames[] = {
     "watch_house", "jail", "fire_station", "engine_house", "lodge", "map_room", "adventurers_hall", "trophy_hall", "training_yard", "cistern",
     "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "tree_oak", "tree_pine", "tree_birch",
     "tree_dead", "bush", "npc_player", "npc_farm", "npc_blacksmith", "npc_carpenter", "npc_wizard", "npc_necromancer", "npc_explorer", "npc_adventurer",
-    "npc_government", "npc_army", "npc_police", "npc_fire"};
+    "npc_government", "npc_army", "npc_police", "npc_fire",
+    "npc_farm_w1", "npc_farm_w2", "npc_blacksmith_w1", "npc_blacksmith_w2", "npc_carpenter_w1", "npc_carpenter_w2",
+    "npc_wizard_w1", "npc_wizard_w2", "npc_necromancer_w1", "npc_necromancer_w2", "npc_explorer_w1", "npc_explorer_w2",
+    "npc_adventurer_w1", "npc_adventurer_w2", "npc_government_w1", "npc_government_w2", "npc_army_w1", "npc_army_w2",
+    "npc_police_w1", "npc_police_w2", "npc_fire_w1", "npc_fire_w2", "smoke1", "smoke2"};
 
 }  // namespace
 

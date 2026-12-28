@@ -22,8 +22,11 @@
   <!-- Food: eat at home, buying first when the larder is bare -->
   <line>if G(buy_food) and P(at(market)) then a(buy(food))</line>
   <line>if G(buy_food) and not G(work) and not P(at(market)) then a(go(market))</line>
-  <line>if G(eat) and not G(work) and at_home then a(eat)</line>
-  <line>if G(eat) and not G(work) and not at_home then a(go(home))</line>
+  <!-- Eating out: hungry away from home -> a hot meal at the tavern -->
+  <line>if G(dine_out) and P(at(tavern)) then a(eat_out)</line>
+  <line>if G(dine_out) and not G(work) and not P(at(tavern)) then a(go(tavern))</line>
+  <line>if G(eat) and not G(work) and not G(dine_out) and at_home then a(eat)</line>
+  <line>if G(eat) and not G(work) and not G(dine_out) and not at_home then a(go(home))</line>
 
   <!-- Health -->
   <line>if G(heal) and P(at(healer)) then a(heal)</line>

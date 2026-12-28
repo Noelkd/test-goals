@@ -246,7 +246,11 @@ TEST(rng_and_pool) {
   std::atomic<int> workersSeen{0};
   std::vector<std::atomic<int>> flags(pool.size());
   for (auto& f : flags) f.store(0);
-  pool.parallelFor(200000, 1000, [&](size_t, int w) { flags[(size_t)w].store(1); });
+  // small busy-wait per chunk so the calling thread cannot drain every chunk before helpers wake up
+  pool.parallelFor(200000, 500, [&](size_t, int w) {
+    flags[(size_t)w].store(1);
+    for (volatile int spin = 0; spin < 4000; ++spin) {}
+  });
   for (auto& f : flags) workersSeen += f.load();
   CHECK(workersSeen.load() >= 2);
   // nested parallelFor must not deadlock

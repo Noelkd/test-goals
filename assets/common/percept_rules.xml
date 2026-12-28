@@ -19,6 +19,9 @@
   <rule>if P(at(work)) then insert(at_work)</rule>
   <rule>if P(not at(work)) then delete(at_work)</rule>
 
+  <rule>if P(at(tavern)) then insert(at_tavern)</rule>
+  <rule>if P(not at(tavern)) then delete(at_tavern)</rule>
+
   <rule>if P(is_shift) then insert(on_shift)</rule>
   <rule>if P(not is_shift) then delete(on_shift)</rule>
 

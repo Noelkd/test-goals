@@ -74,5 +74,7 @@ class WorldRenderer {
   std::unordered_map<std::string, int> spriteIndex_;
   std::vector<int> npcSprite_;
   int idxOak_ = -1, idxPine_ = -1, idxBirch_ = -1, idxDead_ = -1, idxBush_ = -1, idxPlayer_ = -1;
+  int idxSmoke_[2] = {-1, -1};
+  int workSprite_[16][2];  // animated work frames per job (0/1), -1 = none
   bool ready_ = false;
 };

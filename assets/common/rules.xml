@@ -10,6 +10,11 @@
   <rule>if G(buy_food) and larder_ok then drop(buy_food)</rule>
   <rule>if G(buy_food) and P(lt(coin, 1)) then drop(buy_food)</rule>
 
+  <!-- Hungry away from home with a stocked pantry and coin in the purse: eat out at the tavern. -->
+  <rule>if G(eat) and not G(work) and larder_ok and not G(dine_out) and P(ge(coin, 3)) and P(ge(hour, 11)) and P(lt(hour, 21)) then adopt(dine_out)</rule>
+  <rule>if not G(eat) and G(dine_out) then drop(dine_out)</rule>
+  <rule>if G(dine_out) and P(lt(coin, 2)) then drop(dine_out)</rule>
+
   <!-- Sleep is adopted at night when not on shift, and dropped once rested or when day breaks. -->
   <rule>if P(is_night) and not G(sleep) and not on_shift and not G(work) then adopt(sleep)</rule>
   <rule>if G(sleep) and P(lt(fatigue, 15)) then drop(sleep)</rule>
