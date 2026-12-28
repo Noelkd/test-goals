@@ -85,6 +85,8 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/sim_main.cpp` | Headless runner/CLI. |
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
+| `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
+| `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
 | `src/game/sprites.{h,cpp}` | Billboards (smoke, bubbles) and the painted facade tiles. |
 | `src/game/{lighting,lamps,figure,foliage}.{h,cpp}` | Sun, shadows and shared shader code; lanterns, candles and fires (§6a); animated people; plants (§6). |
@@ -200,6 +202,22 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   gulls on the shore, owls awake at night, hens with a rooster at the farmhouses. They sit on the plants that were really
   drawn: `drawWorld` lists the tops in `WorldRenderer::perches`. `Birds::takeCalls()` gives every call with its bird, kind
   and position, at the moment the beak opens. Meshes of animals and birds share the tools in `src/game/sculpt.h`.
+
+### 5d. Hills, mountains, gorges and caves
+
+* `land::raise` ranks the cells by noise and gives fixed shares of the land to plains, hills and mountains, so that every
+  seed has all of them. `land::carveRivers` lets each river fall steadily to the sea; where the land around is high it
+  cuts a gorge, listed in `World::gorges`. `land::gradeRoads` keeps roads at most about 0.14 steep. `World::peaks` has the
+  summits, highest first. Towns are scored by the open, even land around them (`fieldsAround`), because farms need it.
+* Caves (`World::caves`, `caves.h`) are kept beside the height map: round nodes joined by links. `heightAt`, `surfaceAt` and
+  `groundAt` only know the hill above. **Ask `World::standingAt(x, y, height)` for the ground of somebody who may be
+  in a cave, and `rockAt` for its walls.** `Player::cave` is the cave the player is in, or -1; foes lose them there.
+  Only the player goes into caves so far.
+* `CaveRenderer` makes the walls from `Cave::hollow`; the terrain shader (`MOUTHS`) cuts the mouth out of the hill with
+  the same shape.
+* The land is seen for 14 km. One depth buffer cannot hold that, so `drawWorld` first draws the far land, clears the
+  depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m.
+* Tests: `land_has_plains_hills_mountains_and_gorges`, `caves_can_be_walked`.
 
 ## 6. Renderer facts worth knowing
 

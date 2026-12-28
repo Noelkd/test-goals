@@ -1495,7 +1495,7 @@ void App::drawMapOverlay(ScreenSize screen) {
   }
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
-  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; The dark arches are caves.",
+  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across. The dark arches are caves.",
              w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str(),
              ws / 1000.0);
 }
