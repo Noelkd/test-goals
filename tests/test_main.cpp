@@ -19,6 +19,8 @@
 #include "sim/crowd.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
+#include "wild/birds.h"
+#include "wild/wildlife.h"
 #include "world/town.h"
 
 static int gChecks = 0, gFails = 0;
@@ -2475,6 +2477,474 @@ TEST(combat_on_the_island) {
   for (auto& a : sim.agents) CHECK(!a.inCombat);
 }
 
+// ============================================================ wild animals
+
+// An island with a player who can be put next to any kind of animal.
+struct WildScene {
+  Sim sim{4};
+  Crowd crowd;
+  combat::Skirmish sk;
+  wild::Wildlife wild;
+  Vec2 home;
+
+  bool start(wild::Species s, int hour, float away) {
+    std::string err;
+    WorldParams p = testParams(777);
+    if (!sim.loadAssets(gAssets, err) || !sim.createWorld(p, &err)) return false;
+    sk.reset(sim);
+    wild.reset(sim);
+    sk.setBeasts(&wild);
+    sim.setHour(hour);
+    if (!wild.findHome(sim, s, sim.player.pos, 1e5f, &home)) return false;
+    // on open ground, `away` metres from the middle of the family
+    for (int k = 0; k < 32; ++k) {
+      const float a = 0.2f * (float)k;
+      const Vec2 at{home.x + std::cos(a) * away, home.y + std::sin(a) * away};
+      if (sim.world.heightAt(at.x, at.y) < 0.6f || sim.world.blocked(at.x, at.y, 0.5f)) continue;
+      sim.player.pos = at;
+      sim.player.yaw = std::atan2(home.y - at.y, home.x - at.x);
+      crowd.reset(sim);
+      return true;
+    }
+    return false;
+  }
+  // The families wake up, and the player stands this far from the nearest one of a kind, on the side away from its home.
+  void approach(wild::Species s, float away) {
+    sk.update(sim, crowd, combat::PlayerInput{}, 0.01f);
+    const wild::Animal* near = nullptr;
+    for (auto& a : wild.animals())
+      if (a.species == s && (!near || dist(a.f.pos, sim.player.pos) < dist(near->f.pos, sim.player.pos))) near = &a;
+    if (!near) return;
+    const Vec2 out = sim.player.pos - near->f.pos;
+    sim.player.pos = near->f.pos + out * (away / std::max(0.1f, dist(sim.player.pos, near->f.pos)));
+  }
+  int count(wild::Species s, wild::Mood m) const {
+    int n = 0;
+    for (auto& a : wild.animals()) n += a.species == s && a.mood == m;
+    return n;
+  }
+  std::string texts() {
+    std::string s;
+    for (auto& e : sk.takeEvents()) s += e.text + "\n";
+    return s;
+  }
+  // Fights whatever comes, guarding the right side, until it is over. Returns the seconds it took, or -1 when beaten.
+  float fight(float seconds, bool guard) {
+    using namespace combat;
+    const float dt = 1.f / 30.f;
+    Player& pl = sim.player;
+    int swing = 0;
+    float held = 0;
+    for (float t = 0; t < seconds; t += dt) {
+      const wild::Animal* foe = nullptr;
+      const wild::Animal* danger = nullptr;
+      for (auto& a : wild.animals()) {
+        if (a.mood != wild::MD_hunt) continue;
+        if (!foe || dist(a.f.pos, pl.pos) < dist(foe->f.pos, pl.pos)) foe = &a;
+        if ((a.f.phase == PH_windup || a.f.phase == PH_swing) && dist(a.f.pos, pl.pos) < 3.5f) danger = &a;
+      }
+      for (auto& a : wild.animals())  // no animal runs through the player
+        if (t > 1.f && a.mood == wild::MD_hunt) CHECK(dist(a.f.pos, pl.pos) > wild::kind(a.species).bodyHalf * 0.8f);
+      if (!foe && t > 1.f) return t;
+      PlayerInput in;
+      if (guard && foe) {
+        const wild::Animal& at = danger ? *danger : *foe;
+        const Vec2 to = at.f.pos - pl.pos;
+        pl.yaw = std::atan2(to.y, to.x);
+        if (danger && sk.player().phase != PH_swing) {
+          in.blockHeld = true;
+          in.dir = blockFor(danger->f.dir);
+          held = 0;
+        } else if (dist(at.f.pos, pl.pos) < 3.f && (sk.player().phase == PH_idle || sk.player().phase == PH_block)) {
+          in.attackPressed = in.attackHeld = true;
+          in.dir = (Dir)(swing++ % 2);
+          held = 0.1f;
+        } else {
+          held -= dt;
+          in.attackHeld = held > 0.f;
+        }
+      }
+      const Vec2 was = pl.pos;
+      sk.update(sim, crowd, in, dt);
+      if (dist(was, pl.pos) > 5.f) return -1.f;  // carried to the healer
+    }
+    return seconds;
+  }
+};
+
+TEST(wild_families_are_settled) {
+  using namespace wild;
+  WildScene s;
+  CHECK(s.start(SP_deer, 10, 60.f));
+  for (int k = 0; k < SP_COUNT; ++k) {
+    Vec2 at;
+    const bool found = s.wild.findHome(s.sim, (Species)k, s.sim.player.pos, 1e5f, &at);
+    CHECK(found);
+    if (!found) continue;
+    CHECK(s.sim.world.heightAt(at.x, at.y) > 1.f);
+    CHECK(s.sim.world.buildingAt(at.x, at.y, 10.f) < 0);
+    for (auto& t : s.sim.world.settlements) CHECK(dist(at, t.center) > t.radius * 1.1f + (kind((uint8_t)k).dangerous ? 200.f : 0.f));
+  }
+  // the same animals are there again after one has been away
+  auto here = [&] {
+    std::vector<uint32_t> ids;
+    s.sk.update(s.sim, s.crowd, combat::PlayerInput{}, 0.01f);
+    for (auto& a : s.wild.animals())
+      if (dist(a.home, s.home) < 1.f) ids.push_back(a.id);
+    return ids;
+  };
+  const auto first = here();
+  CHECK((int)first.size() >= kind(SP_deer).least);
+  const Vec2 back = s.sim.player.pos;
+  s.sim.player.pos = s.sim.world.settlements[0].plaza;
+  if (dist(back, s.sim.player.pos) < 1500.f) s.sim.player.pos = s.sim.world.settlements[1].plaza;
+  CHECK(here().empty());
+  s.sim.player.pos = back;
+  CHECK(here() == first);
+}
+
+TEST(wild_prey_runs_and_can_be_hunted) {
+  using namespace wild;
+  WildScene s;
+  CHECK(s.start(SP_deer, 10, 75.f));
+  const float dt = 1.f / 30.f;
+  Player& pl = s.sim.player;
+  const combat::PlayerInput idle;
+  // left alone they feed and wander, but stay near home and never jump
+  bool grazed = false, roamed = false;
+  float farthest = 0, longest = 0;
+  for (int i = 0; i < 30 * 40; ++i) {
+    std::vector<std::pair<uint32_t, Vec2>> was;
+    for (auto& a : s.wild.animals()) was.push_back({a.id, a.f.pos});
+    s.sk.update(s.sim, s.crowd, idle, dt);
+    for (auto& a : s.wild.animals()) {
+      for (auto& [id, p] : was)
+        if (id == a.id) longest = std::max(longest, dist(p, a.f.pos));
+      CHECK(std::isfinite(a.f.pos.x) && std::isfinite(a.f.yaw) && std::isfinite(a.stride));
+      if (dist(a.home, s.home) > 1.f) continue;
+      grazed = grazed || a.mood == MD_graze, roamed = roamed || a.mood == MD_roam;
+      farthest = std::max(farthest, dist(a.f.pos, a.home));
+    }
+  }
+  CHECK(grazed);
+  CHECK(roamed);
+  CHECK(farthest < 60.f);
+  CHECK(longest < 0.5f);
+  CHECK_EQ(pl.health, 100.f);
+
+  // walk up to one of them: the herd is off
+  const Animal* deer = nullptr;
+  for (auto& a : s.wild.animals())
+    if (a.species == SP_deer && dist(a.home, s.home) < 1.f) deer = &a;
+  CHECK(deer != nullptr);
+  if (!deer) return;
+  const uint32_t id = deer->id;
+  pl.pos = deer->f.pos + Vec2{-15.f, 0};
+  s.sk.update(s.sim, s.crowd, idle, dt);
+  CHECK(s.count(SP_deer, MD_flee) >= 2);
+  const Vec2 from = pl.pos;
+  for (int i = 0; i < 30 * 4; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+  for (auto& a : s.wild.animals())
+    if (a.id == id) CHECK(dist(a.f.pos, from) > 35.f);
+
+  // strike one down: meat and a hide, and one deer less when one comes back
+  const int hides = s.sim.econ.index("hides"), meals = pl.meals;
+  CHECK(hides >= 0);
+  const int had = hides < (int)pl.goods.size() ? pl.goods[(size_t)hides] : 0;
+  pl.weapon = combat::WP_cudgel;
+  pl.weaponDrawn = true;
+  s.texts();
+  bool dead = false;
+  for (int i = 0; i < 30 * 60 && !dead; ++i) {
+    for (auto& a : s.wild.animals())
+      if (a.id == id) {
+        pl.pos = a.f.pos + Vec2{std::cos(a.f.yaw), std::sin(a.f.yaw)} * -1.4f;  // at its heels
+        pl.yaw = a.f.yaw;
+        dead = a.mood == MD_dead;
+      }
+    combat::PlayerInput in;
+    in.dir = combat::DIR_right;
+    in.attackPressed = true;
+    s.sk.update(s.sim, s.crowd, in, dt);
+  }
+  CHECK(dead);
+  CHECK_EQ(pl.meals, meals + kind(SP_deer).meals);
+  CHECK_EQ(pl.goods[(size_t)hides], had + 1);
+  CHECK(pl.bounty == 0.f);
+  CHECK(s.texts().find("The deer falls dead") != std::string::npos);
+  auto herd = [&] {
+    int n = 0;
+    s.sk.update(s.sim, s.crowd, idle, dt);
+    for (auto& a : s.wild.animals()) n += dist(a.home, s.home) < 1.f && a.mood != MD_dead && a.id == id;
+    return n;
+  };
+  pl.pos = s.sim.world.settlements[0].plaza;
+  if (dist(s.home, pl.pos) < 1500.f) pl.pos = s.sim.world.settlements[1].plaza;
+  herd();
+  pl.pos = s.home + Vec2{60.f, 0};
+  CHECK_EQ(herd(), 0);
+}
+
+TEST(wild_hunters_attack) {
+  using namespace wild;
+  const float dt = 1.f / 30.f;
+  const combat::PlayerInput idle;
+  for (Species sp : {SP_boar, SP_wolf, SP_bear}) {
+    WildScene s;
+    CHECK(s.start(sp, 23, 45.f));
+    s.approach(sp, sp == SP_wolf ? 28.f : kind(sp).notice * 0.75f);
+    Player& pl = s.sim.player;
+    pl.coin = 100;
+    pl.weapon = combat::WP_sword;
+    const int swords = s.sim.econ.index("weapons");
+    pl.goods.resize((size_t)s.sim.econ.count(), 0);
+    pl.goods[(size_t)swords] = 1;
+    pl.weaponDrawn = true;
+    s.sk.update(s.sim, s.crowd, idle, dt);
+    s.sk.update(s.sim, s.crowd, idle, dt);
+    if (sp == SP_wolf) {
+      CHECK(s.count(sp, MD_hunt) >= 2);  // the pack comes at once
+    } else {
+      CHECK(s.count(sp, MD_warn) >= 1);  // the others warn first
+      CHECK_EQ(s.sk.threats(), 0);
+    }
+    s.sk.engage(s.sim, s.crowd, -1, combat::kPlayer);  // nobody: harmless
+    for (int i = 0; i < 30 * 6 && s.sk.threats() == 0; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+    CHECK(s.sk.threats() > 0);
+    // whoever guards and answers wins, and gets something for it
+    const float took = s.fight(120.f, true);
+    std::printf("  %s: guarded fight %.0f s, health left %.0f\n", kind(sp).name, took, pl.health);
+    CHECK(took > 0.f && took < 120.f);
+    CHECK(s.count(sp, MD_dead) >= 1);
+
+    // whoever stands and takes it is carried to the healer, alive and not robbed
+    WildScene t;
+    CHECK(t.start(sp, 23, 45.f));
+    t.approach(sp, 6.f);
+    t.sim.player.coin = 100;
+    for (int i = 0; i < 30 * 6 && t.sk.threats() == 0; ++i) t.sk.update(t.sim, t.crowd, idle, dt);
+    CHECK(t.fight(120.f, false) < 0.f);
+    CHECK_EQ(t.sim.player.health, 40.f);
+    CHECK_EQ(t.sim.player.coin, 90.0);
+    CHECK_EQ(t.sk.threats(), 0);
+    CHECK(t.texts().find("mauled") != std::string::npos);
+  }
+}
+
+TEST(wild_hunters_let_go) {
+  using namespace wild;
+  const float dt = 1.f / 30.f;
+  const combat::PlayerInput idle;
+  // a bear that is left alone does nothing
+  WildScene s;
+  CHECK(s.start(SP_bear, 10, 45.f));
+  s.approach(SP_bear, kind(SP_bear).notice * 0.9f);
+  Player& pl = s.sim.player;
+  s.sk.update(s.sim, s.crowd, idle, dt);
+  s.sk.update(s.sim, s.crowd, idle, dt);
+  CHECK(s.count(SP_bear, MD_warn) >= 1);
+  const Vec2 away = (pl.pos - s.home) * (1.f / dist(pl.pos, s.home));
+  for (int i = 0; i < 30 * 5; ++i) {
+    pl.pos = pl.pos + away * (4.f * dt);
+    s.sk.update(s.sim, s.crowd, idle, dt);
+    CHECK_EQ(s.sk.threats(), 0);
+  }
+  CHECK_EQ(s.count(SP_bear, MD_warn), 0);
+  // one that is after the player gives up when they sprint off; nobody can walk away from it
+  s.approach(SP_bear, 8.f);
+  for (int i = 0; i < 30 * 6 && s.sk.threats() == 0; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+  CHECK(s.sk.threats() > 0);
+  for (int i = 0; i < 30 * 40 && s.sk.threats() > 0; ++i) {
+    pl.pos = pl.pos + away * (9.f * dt);
+    s.sk.update(s.sim, s.crowd, idle, dt);
+  }
+  CHECK_EQ(s.sk.threats(), 0);
+}
+
+TEST(wild_hunters_go_for_villagers) {
+  using namespace wild;
+  const float dt = 1.f / 30.f;
+  const combat::PlayerInput idle;
+  // Somebody of a trade (or of none that fights) stands `away` metres from the nearest animal of a kind.
+  auto place = [](WildScene& s, Species sp, bool law, float away) {
+    s.sk.update(s.sim, s.crowd, combat::PlayerInput{}, 0.01f);
+    const Animal* near = nullptr;
+    for (auto& a : s.wild.animals())
+      if (a.species == sp && dist(a.home, s.home) < 1.f && (!near || dist(a.f.pos, s.sim.player.pos) < dist(near->f.pos, s.sim.player.pos))) near = &a;
+    if (!near) return -1;
+    for (size_t i = 0; i < s.sim.agents.size(); ++i) {
+      Agent& a = s.sim.agents[i];
+      const std::string& job = s.sim.jobs.at(a.job).id;
+      if (!a.alive || job == "bandits" || (job == "police" || job == "army") != law) continue;
+      const Vec2 at = near->f.pos - (s.sim.player.pos - near->f.pos) * (away / dist(s.sim.player.pos, near->f.pos));
+      a.x = at.x, a.y = at.y;
+      a.loc = LOC_none, a.locBuilding = -1, a.room = -1;
+      a.moving = false, a.travelPhase = 0, a.activity = ACT_idle;
+      a.health = 100;
+      s.crowd.reset(s.sim);
+      return (int)i;
+    }
+    return -1;
+  };
+  for (Species sp : {SP_boar, SP_wolf, SP_bear}) {
+    WildScene s;
+    CHECK(s.start(sp, 23, 70.f));
+    const int who = place(s, sp, false, 9.f);
+    CHECK(who >= 0);
+    if (who < 0) continue;
+    const std::string name = s.sim.agents[(size_t)who].name;
+    bool ran = false;
+    float t = 0;
+    std::string told;
+    for (; t < 60.f; t += dt) {
+      s.sk.update(s.sim, s.crowd, idle, dt);
+      told += s.texts();
+      CHECK_EQ(s.sk.threats(), 0);  // it is not the player they want
+      const combat::Combatant* c = s.sk.find(who);
+      ran = ran || (c && c->fleeing && c->target <= combat::kBeast);
+      if (!s.sim.agents[(size_t)who].alive || (c && c->f.phase == combat::PH_down)) break;
+    }
+    std::printf("  %s: villager down after %.0f s\n", kind(sp).name, t);
+    CHECK(ran);
+    CHECK(t < 60.f);
+    CHECK(told.find("after " + name) != std::string::npos || told.find("goes for " + name) != std::string::npos);
+    CHECK_EQ(s.sim.agents[(size_t)who].alive, sp == SP_boar);  // a boar only tosses them aside
+    CHECK_EQ(s.count(sp, MD_hunt), 0);
+    CHECK_EQ(s.sim.player.bounty, 0.f);
+    if (sp == SP_boar) {  // they get up again
+      for (int i = 0; i < 30 * 45; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+      const combat::Combatant* c = s.sk.find(who);
+      CHECK(!c || c->f.phase != combat::PH_down);
+      CHECK(s.sim.agents[(size_t)who].health > 0.f);
+    }
+    // the den has had enough: the next one can pass
+    const int next = place(s, sp, false, 9.f);
+    for (int i = 0; i < 30 * 5; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+    CHECK(next >= 0 && s.sk.find(next) == nullptr);
+
+    // an armed man strikes back
+    WildScene l;
+    CHECK(l.start(sp, 23, 70.f));
+    const int guard = place(l, sp, true, 9.f);
+    CHECK(guard >= 0);
+    if (guard < 0) continue;
+    bool wounded = false;
+    for (float u = 0; u < 60.f && !wounded; u += dt) {
+      l.sk.update(l.sim, l.crowd, idle, dt);
+      for (auto& a : l.wild.animals()) wounded = wounded || (a.species == sp && a.f.health < kind(sp).health);
+    }
+    CHECK(wounded);
+  }
+  // the player can draw a hunter off by striking it
+  WildScene s;
+  CHECK(s.start(SP_bear, 23, 70.f));
+  const int who = place(s, SP_bear, false, 9.f);
+  for (int i = 0; i < 30 * 10 && s.count(SP_bear, MD_hunt) == 0; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+  const combat::Combatant* c = s.sk.find(who);
+  CHECK(c && c->target <= combat::kBeast);
+  s.sim.player.weaponDrawn = true;
+  for (int i = 0; i < 30 * 20 && s.sk.threats() == 0; ++i) {
+    for (auto& a : s.wild.animals())
+      if (a.species == SP_bear && a.mood == MD_hunt) {
+        s.sim.player.pos = a.f.pos + Vec2{-1.6f, 0};
+        s.sim.player.yaw = 0;
+      }
+    combat::PlayerInput in;
+    in.attackPressed = i % 30 == 0;
+    in.attackHeld = i % 30 < 15;
+    s.sk.update(s.sim, s.crowd, in, dt);
+  }
+  CHECK(s.sk.threats() > 0);
+  CHECK_EQ(s.sim.player.bounty, 0.f);
+}
+
+TEST(wild_birds) {
+  using namespace wild;
+  WildScene s;
+  CHECK(s.start(SP_deer, 7, 40.f));
+  const World& w = s.sim.world;
+  Player& pl = s.sim.player;
+  Birds birds;
+  // every kind has a home somewhere
+  Vec2 where[BI_COUNT] = {};
+  int flocks[BI_COUNT] = {};
+  const int n = (int)(w.worldSizeMeters() / Birds::kPlace);
+  birds.reset(s.sim);
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      Birds::Flock f;
+      if (!birds.flock(w, x, y, &f)) continue;
+      CHECK(f.kind == BI_gull || w.heightAt(f.home.x, f.home.y) > -0.5f);
+      if (flocks[f.kind]++ == 0) where[f.kind] = f.home;
+    }
+  for (int k : {BI_songbird, BI_crow, BI_gull, BI_owl, BI_hen}) CHECK(flocks[k] > 0);
+
+  const float dt = 1.f / 30.f;
+  for (int k : {BI_songbird, BI_crow, BI_gull, BI_owl, BI_hen}) {
+    for (int hour : {7, 23}) {
+      s.sim.setHour(hour);
+      birds.reset(s.sim);
+      pl.pos = where[k] + Vec2{60.f, 0};  // out of their way
+      pl.y = w.groundAt(pl.pos.x, pl.pos.y);
+      s.crowd.reset(s.sim);
+      std::vector<Perch> trees;
+      for (int i = 0; i < 12; ++i) {
+        const Vec2 at = where[k] + Vec2{std::cos((float)i) * (8.f + 2.f * (float)i), std::sin((float)i) * (8.f + 2.f * (float)i)};
+        trees.push_back({at, std::max(0.f, w.surfaceAt(at.x, at.y)) + 9.f, false});
+      }
+      int calls[BI_COUNT] = {};
+      bool flew = false, sat = false, slept = false;
+      float longest = 0, deepest = 0;
+      for (int i = 0; i < 30 * 60; ++i) {
+        const auto was = birds.birds();
+        birds.update(s.sim, s.crowd, trees, dt);
+        for (size_t b = 0; b < birds.birds().size(); ++b) {
+          const Bird& now = birds.birds()[b];
+          if (b < was.size() && was[b].id == now.id) longest = std::max(longest, std::hypot(dist(was[b].pos, now.pos), now.y - was[b].y));
+          deepest = std::max(deepest, std::max(0.f, w.surfaceAt(now.pos.x, now.pos.y)) - now.y);
+          CHECK(std::isfinite(now.pos.x) && std::isfinite(now.y) && std::isfinite(now.yaw));
+          if (now.kind != k && !(k == BI_hen && now.kind == BI_rooster)) continue;
+          flew = flew || now.state == BS_fly || now.state == BS_soar;
+          sat = sat || now.state == BS_perch;
+          slept = slept || now.state == BS_sleep;
+        }
+        for (const BirdCall& c : birds.takeCalls()) {
+          ++calls[c.kind];
+          bool found = false;  // from the very bird
+          for (const Bird& b : birds.birds()) found = found || (b.id == c.bird && dist(b.pos, c.pos) < 1.f);
+          CHECK(found);
+        }
+      }
+      CHECK(longest < 1.6f);
+      CHECK(deepest < 0.35f);
+      if (hour == 23) {
+        CHECK_EQ(slept, k != BI_owl);
+        CHECK_EQ(calls[BI_songbird] + calls[BI_crow] + calls[BI_gull] + calls[BI_hen] + calls[BI_rooster], 0);
+        if (k == BI_owl) CHECK(calls[BI_owl] > 0 && sat);
+      } else {
+        CHECK_EQ(calls[BI_owl], 0);
+        CHECK_EQ(slept, k == BI_owl);
+        if (k != BI_owl) CHECK(calls[k] > 0);
+        CHECK_EQ(flew && k == BI_hen, false);
+        if (k == BI_songbird) CHECK(flew && sat);
+      }
+    }
+  }
+
+  // walk up to songbirds on the ground: up they go, and away
+  s.sim.setHour(10);
+  birds.reset(s.sim);
+  pl.pos = where[BI_songbird] + Vec2{60.f, 0};
+  birds.update(s.sim, s.crowd, {}, dt);
+  uint32_t id = 0;
+  for (const Bird& b : birds.birds())
+    if (b.kind == BI_songbird && b.state == BS_ground && dist(b.home, where[BI_songbird]) < 1.f) id = b.id, pl.pos = b.pos + Vec2{3.f, 0}, pl.y = b.y;
+  CHECK(id != 0);
+  for (int i = 0; i < 30 * 3; ++i) birds.update(s.sim, s.crowd, {}, dt);
+  for (const Bird& b : birds.birds())
+    if (b.id == id) CHECK(dist(b.pos, pl.pos) > 8.f);
+}
+
 // ------------------------------------------------------------------ sound
 static std::shared_ptr<const audio::Bank> testBank() {
   static auto b = std::make_shared<const audio::Bank>(audio::makeBank());
@@ -2500,6 +2970,17 @@ TEST(sounds_are_clean) {
       if (id < SND_BEDS) CHECK(std::fabs(s.back() - s.front()) <= jump);  // no click where the circle closes
       else CHECK(std::fabs(s.front()) < 0.01f && std::fabs(s.back()) < 0.01f);
     }
+  }
+  // wind and leaves must not come and go like waves on a beach
+  for (SoundId id : {SND_wind, SND_leaves}) {
+    const Samples& s = bank->clips[id][0];
+    double lo = 1e9, hi = 0;
+    for (size_t i = 0; i + 44100 <= s.size(); i += 44100) {
+      double e = 0;
+      for (size_t j = i; j < i + 44100; ++j) e += (double)s[j] * s[j];
+      lo = std::min(lo, e), hi = std::max(hi, e);
+    }
+    CHECK(10 * std::log10(hi / lo) < 4.0);
   }
   const Bank again = makeBank();
   CHECK(again.clips[SND_clang] == bank->clips[SND_clang]);
@@ -2592,11 +3073,27 @@ TEST(soundscape_follows_place_and_hour) {
 
   stay(woods, 10, 5);
   const float leaves = mix.bedGain(SND_leaves);
-  CHECK(leaves > 0.1f);
-  CHECK(mix.bedGain(SND_sea) < 0.1f);
-  CHECK(mix.bedGain(SND_crickets) < 0.01f);
-  stay(woods, 23, 5);
-  CHECK(mix.bedGain(SND_crickets) > 0.1f);
+  CHECK(leaves > 0.05f);
+  CHECK_EQ(mix.bedGain(SND_sea), 0.f);
+  CHECK_EQ(mix.played(SND_cricket), 0);
+  // out in the fields at night there is a cricket now and then, not a choir
+  Vec2 field;
+  float topField = -9;
+  for (int y = 10; y < w.S - 10; y += 4)
+    for (int x = 10; x < w.S - 10; x += 4) {
+      const Vec2 p = w.cellCenter(x, y);
+      if (w.isWaterCell(x, y)) continue;
+      const Surroundings s = lookAround(w, p);
+      float d = 1e9f;  // to the sea
+      for (int j = -5; j <= 5; ++j)
+        for (int i = -5; i <= 5; ++i)
+          if (w.isSeaCoord(x + i, y + j)) d = std::min(d, std::hypot((float)i, (float)j) * w.cell);
+      if (d > 170.f) CHECK_EQ(s.sea, 0.f);  // and the sea stays at the shore
+      if (s.fields - s.sea - s.town > topField) topField = s.fields - s.sea - s.town, field = p;
+    }
+  stay(field, 23, 180);
+  std::printf("    %d crickets in three minutes\n", mix.played(SND_cricket));
+  CHECK(mix.played(SND_cricket) >= 1 && mix.played(SND_cricket) <= 20);
   stay(shore, 12, 5);
   CHECK(mix.bedGain(SND_sea) > 0.4f);
 

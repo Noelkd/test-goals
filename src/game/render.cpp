@@ -230,7 +230,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     return false;
   }
   SetShaderValue(wallShader_.sh, wallShader_.loc("uLit"), &kLitSlot, SHADER_UNIFORM_INT);
-  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err)) return false;
+  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err) || !beasts.init(err) || !birds.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -389,6 +389,8 @@ void WorldRenderer::unload() {
   shadows_.unload();
   figures_.unload();
   foliage_.unload();
+  beasts.unload();
+  birds.unload();
   lamps_.unload();
   motion_.clear();
   for (auto& z : zones_) {
@@ -1499,6 +1501,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
   // trees, bushes and grass
   foliage_.begin(cam.position);
+  // where birds can sit, in view or not
+  perches.clear();
+  auto perch = [&](const Planted& t) {
+    const float seat = t.kind == PL_oak ? 0.93f : (t.kind == PL_birch ? 0.95f : (t.kind == PL_pine ? 0.985f : (t.kind == PL_bush ? 0.80f : 0.f)));  // share of the height
+    if (seat > 0.f && std::hypot(t.x - camx, t.z - camz) < wild::Birds::kForget) perches.push_back({{t.x, t.z}, t.y + t.height * seat, t.kind == PL_bush});
+  };
   auto plant = [&](const Planted& t, float reach) {
     const float dx = t.x - camx, dz = t.z - camz, d = std::sqrt(dx * dx + dz * dz);
     if (d > reach) return false;
@@ -1540,6 +1548,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       }
   };
   eachPatch(trees_, w.cell * kTreePatch, tune.treeRadius, &WorldRenderer::plantTrees, [&](const Planted& t) { treesDrawn += plant(t, tune.treeRadius); });
+  for (const auto& [key, patch] : trees_) {
+    const float size = w.cell * kTreePatch, mx = ((float)(int32_t)(uint32_t)key + 0.5f) * size, mz = ((float)(int32_t)((key ^ (int64_t)(uint32_t)key) >> 32) + 0.5f) * size;
+    if (std::hypot(mx - camx, mz - camz) > wild::Birds::kForget + size) continue;
+    for (const Planted& t : patch.plants) perch(t);
+  }
 
   // garden trees in the towns
   for (auto& s : w.settlements) {
@@ -1548,7 +1561,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
       const Plant kind = r < 0.6f ? PL_oak : (r < 0.8f ? PL_birch : PL_bush);
       const float hgt = kind == PL_bush ? 1.6f : 4.6f + 3.f * r;
-      treesDrawn += plant({kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5)}, tune.treeRadius);
+      const Planted tree{kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5)};
+      perch(tree);
+      treesDrawn += plant(tree, tune.treeRadius);
     }
   }
 
@@ -1755,6 +1770,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
+      beasts.drawShadow(light, c);
+      birds.drawShadow(light, c);
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
@@ -1800,6 +1817,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   }
 
   figures_.draw(light);
+  beasts.draw(light);
+  birds.draw(light);
   foliage_.draw(light);
 
   // ---- water, over the ground it covers

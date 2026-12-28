@@ -64,6 +64,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--seed") { opt_.seed = (uint32_t)std::strtoul(next().c_str(), nullptr, 10); opt_.hasSeed = true; }
     else if (a == "--play") opt_.autoGenerate = true;
     else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
+    else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
     else if (a == "--height") opt_.height = std::atoi(next().c_str());
@@ -75,6 +76,7 @@ int App::run(int argc, char** argv) {
           "  --seed N        world seed\n"
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
+          "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
           "  --width N --height N   window size\n");
       return 0;
@@ -576,6 +578,10 @@ void App::enterGame() {
   modal_ = Modal::None;
   renderer_.setWorld(sim_.world);
   combat_.reset(sim_);
+  wild_.reset(sim_);
+  birds_.reset(sim_);
+  renderer_.perches.clear();
+  combat_.setBeasts(&wild_);
   soundscape_.reset();
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
@@ -597,6 +603,7 @@ void App::enterGame() {
   stats_ = sim_.worldStats;
   updateCamera();
   if (opt_.fight && !demo_) startAtOutlaw();
+  else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
   lastBuildingCount_ = sim_.world.buildings.size();
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
@@ -903,6 +910,7 @@ void App::updateGame(float dt) {
     }
     if (simAccum_ > 8.f) simAccum_ = 0;
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
+    if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
   }
 }
 
@@ -918,6 +926,7 @@ void App::drawGame() {
   BeginMode3D(camera_);
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
   poseFighters();
+  drawWildlife();
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
   EndMode3D();
@@ -1615,6 +1624,7 @@ void App::drawHelp(ScreenSize screen) {
       "  E  talk to the villager in front of you, or use a guild hall door / market stall (F: always the hall or stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
+      "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
