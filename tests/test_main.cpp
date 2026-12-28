@@ -792,6 +792,57 @@ TEST(crowd_walks_without_jumps) {
   CHECK(home * 10 > (int)crowd.bodies().size() * 9);
 }
 
+// Nobody walks through or stands on top of anybody else, and nobody gets stuck for it.
+TEST(people_keep_their_distance) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  sim.player.pos = sim.world.settlements[(size_t)sim.world.cityIndex].plaza;
+  for (const int hour : {7, 12}) {  // the morning crush, and people at their work
+    sim.setHour(hour);
+    Crowd crowd;
+    crowd.reset(sim);
+    const int kFrames = 20, kMinutes = 40;
+    std::vector<Vec2> was(sim.agents.size());
+    std::vector<int> still(sim.agents.size(), 0);
+    int seen = 0, brushing = 0, overlapping = 0, onPlayer = 0, longestStill = 0, onFeet = 0, settled = 0, astray = 0;
+    for (int m = 0; m < kMinutes; ++m) {
+      sim.tick();
+      for (int f = 0; f < kFrames; ++f) {
+        crowd.update(sim, 1.f / kFrames);
+        for (auto& b : crowd.bodies()) {
+          const size_t i = (size_t)b.agent;
+          still[i] = b.walking && dist(b.pos, was[i]) < 0.01f ? still[i] + 1 : 0;
+          longestStill = std::max(longestStill, still[i]);
+          was[i] = b.pos;
+        }
+      }
+      for (auto& b : crowd.bodies()) {
+        if (b.lying || dist(b.pos, sim.player.pos) > Crowd::kCareRadius - 10.f) continue;
+        float nearest = 1e9f;
+        for (auto& o : crowd.bodies())
+          if (&o != &b && !o.lying && o.building == b.building) nearest = std::min(nearest, dist(o.pos, b.pos));
+        ++seen;
+        brushing += nearest < 0.55f;
+        overlapping += nearest < 0.3f;
+        onPlayer += dist(b.pos, sim.player.pos) < 0.5f;
+        onFeet += b.walking;
+        settled += b.arrived;
+        const Agent& a = sim.agents[(size_t)b.agent];
+        astray += b.arrived && a.room >= 0 && b.building != a.locBuilding;
+      }
+    }
+    std::printf("    [space] %02d:00: %d seen a minute, %.1f%% within 55 cm of somebody, %.1f%% within 30 cm; longest standstill %.1f s\n", hour, seen / kMinutes,
+                100.0 * brushing / std::max(1, seen), 100.0 * overlapping / std::max(1, seen), (double)longestStill / kFrames);
+    CHECK(seen > 1000);
+    CHECK(onFeet > 0 && settled > 0);
+    CHECK(brushing * 10 < seen);      // it was one in three
+    CHECK(overlapping * 50 < seen);   // it was one in eight
+    CHECK(onPlayer * 500 < seen);
+    CHECK(longestStill < 5 * kFrames);
+    CHECK_EQ(astray, 0);
+  }
+}
+
 TEST(chat_freeze) {
   Sim sim(8);
   CHECK(makeTestWorld(sim));
