@@ -31,14 +31,17 @@ class Farmland {
   // Shares out the fields around each town among its farmsteads: every piece of land goes to the nearest one.
   void share(const World& w, const std::vector<int>& farmsteads);
   void begin(int farm, int hands, float yieldPerHand);  // corn in the field and in the barn as they are on the first day
+  void settle(const std::vector<Task>& year, int dayOfYear);  // every field as far as its work usually is on that day
   void newYear();                                      // on the first of March every field moves on to its next use
   void paint(int month);                               // refreshes look()
 
   int farmAt(int building) const { return building >= 0 && building < (int)farmOf_.size() ? farmOf_[(size_t)building] : -1; }
+  int places(int settlement) const { return settlement < (int)places_.size() ? places_[(size_t)settlement] : 0; }  // for how many hands there is room
   Field& fieldOf(Farm& f, uint8_t landUse) const { return f.arable[(landUse + 3 - turn_) % 3]; }
   const Field& fieldOf(const Farm& f, uint8_t landUse) const { return f.arable[(landUse + 3 - turn_) % 3]; }
   // The cell being worked for this step, or -1 if the farm has no such land.
-  int front(const Farm& f, const Task& t, uint32_t salt) const;
+  // ahead: for those who find no room on it, the next one.
+  int front(const Farm& f, const Task& t, uint32_t salt, int ahead) const;
 
   FieldLook look(int cell) const { return cell >= 0 && cell < (int)look_.size() ? (FieldLook)look_[(size_t)cell] : FL_none; }
   const std::vector<uint8_t>& looks() const { return look_; }
@@ -50,5 +53,6 @@ class Farmland {
   int turn_ = 0;  // years gone by, modulo 3
   int version_ = 0;
   std::vector<int> farmOf_;    // per building
+  std::vector<int> places_;    // per settlement
   std::vector<uint8_t> look_;  // per cell
 };

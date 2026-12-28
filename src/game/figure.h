@@ -50,6 +50,11 @@ enum class FigureAct : uint8_t {
   Stir,    // both hands round a pot or a frame
   Fine,    // small work held up before the eyes
   Drill,   // sword practice
+  Reap,    // bent low, cutting in short sweeps: sickle
+  Mow,     // upright, both hands swinging a long blade: scythe
+  Thresh,  // beat what lies on the floor: flail
+  Rake,    // draw something in along the ground
+  Sow,     // cast seed from a basket on the arm
   Reach,   // hold something up high, to a lantern
 };
 
@@ -80,6 +85,7 @@ class FigureRenderer {
     bool lying = false;
     bool sprawled = false;   // lying in the open: the whole body shows, not just the head above the covers
     bool toolInHand = true;
+    int tool = -1;           // from toolIndex(): instead of the tool of the trade
     bool lantern = false;    // carries a lantern instead of the tool of the trade
     bool visible = true;     // false: only its shadow is needed
     bool indoors = false;
@@ -92,6 +98,8 @@ class FigureRenderer {
   int lookCount() const { return (int)outfits_.size() - 1; }
   FigureAct workAct(int look) const { return outfit(look).work; }
   int carry(int look) const { return outfit(look).carry; }
+  static int toolIndex(const std::string& name);         // -1 unknown
+  static FigureAct toolUse(const std::string& name);     // how somebody works with it
 
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(), plain_.clear(); }
   Vector3 add(const Person& p);  // returns where the grip of the right hand is

@@ -13,6 +13,7 @@ void Farmland::share(const World& w, const std::vector<int>& farmsteads) {
   farmOf_.assign(w.buildings.size(), -1);
   look_.assign((size_t)w.S * w.S, FL_none);
   turn_ = 0;
+  places_.assign(w.settlements.size(), 0);
   std::vector<std::vector<int>> of(w.settlements.size());  // farms by town
   for (int bi : farmsteads) {
     Farm f;
@@ -20,6 +21,7 @@ void Farmland::share(const World& w, const std::vector<int>& farmsteads) {
     f.settlement = w.buildings[(size_t)bi].settlement;
     farmOf_[(size_t)bi] = (int)farms.size();
     of[(size_t)f.settlement].push_back((int)farms.size());
+    places_[(size_t)f.settlement] += w.buildings[(size_t)bi].capacity;
     farms.push_back(std::move(f));
   }
   auto spot = [&](const Farm& f) { return Vec2{w.buildings[(size_t)f.building].x, w.buildings[(size_t)f.building].y}; };
@@ -80,6 +82,30 @@ void Farmland::begin(int farm, int hands, float yieldPerHand) {
   f.barn = yieldPerHand * (float)hands * 25.f / (float)Sim::kDaysPerYear;  // the last of the old corn lasts into the harvest
 }
 
+void Farmland::settle(const std::vector<Task>& year, int dayOfYear) {
+  // how much of a task is done: all of its time, or for the harvest the first days of it
+  auto done = [&](uint8_t use, uint8_t step) {
+    for (auto& t : year) {
+      if (t.on != use || t.step != step) continue;
+      int first = 0;  // of its months, counted from March
+      while (!(t.months >> first & 1)) ++first;
+      if (first == 0)
+        for (int m = 11; m > 0 && (t.months >> m & 1); --m) first = m;
+      int days = 0;
+      for (int m = first; m < 12 && (t.months >> m & 1); ++m) days += 10;
+      return std::clamp((float)(dayOfYear - first * 10) / (t.rush ? 9.f : 0.7f * (float)days), 0.f, 1.f);
+    }
+    return 0.f;
+  };
+  for (auto& f : farms)
+    for (uint8_t use : {LU_fallow, LU_winter_corn, LU_spring_corn}) {
+      Field& fd = fieldOf(f, use);
+      fd.ploughed = use == LU_spring_corn ? 1.f : done(use, LS_plough);
+      fd.sown = use == LU_winter_corn ? 1.f : done(use, LS_sow);
+      fd.weeded = done(use, LS_weed), fd.reaped = done(use, LS_reap);
+    }
+}
+
 void Farmland::newYear() {
   turn_ = (turn_ + 1) % 3;
   for (auto& f : farms) {
@@ -91,19 +117,20 @@ void Farmland::newYear() {
   }
 }
 
-int Farmland::front(const Farm& f, const Task& t, uint32_t salt) const {
+int Farmland::front(const Farm& f, const Task& t, uint32_t salt, int ahead) const {
   const std::vector<int>* c = nullptr;
   float done = -1.f;
   if (t.on <= LU_spring_corn) {
     const Field& fd = fieldOf(f, t.on);
     c = &fd.cells;
+    if (fd.borrowed && !c->empty()) return (*c)[(hash64((uint64_t)f.building) + (uint64_t)ahead) % c->size()];  // several farms are at work here
     done = t.step == LS_plough ? fd.ploughed : (t.step == LS_sow ? fd.sown : (t.step == LS_weed ? fd.weeded : (t.step == LS_reap ? fd.reaped : -1.f)));
   } else {
     c = t.on == LU_garden ? &f.garden : &f.meadow;
   }
   if (c->empty()) return -1;
   const size_t n = c->size();
-  return (*c)[done >= 0.f ? std::min(n - 1, (size_t)(done * (float)n)) : (size_t)(hash64(salt) % n)];
+  return (*c)[done >= 0.f ? std::min(n - 1, (size_t)(done * (float)n) + (size_t)ahead) : (size_t)(hash64(salt) % n)];
 }
 
 void Farmland::paint(int month) {
@@ -156,6 +183,17 @@ void Sim::startFarms() {
   planWork();
 }
 
+void Sim::skipToDay(int dayOfYear) {
+  const int farmer = jobs.occIndex("farmer");
+  while (this->dayOfYear() != std::clamp(dayOfYear, 0, kDaysPerYear - 1)) {
+    minute_ += kMinutesPerDay;
+    if (this->dayOfYear() == 0) farmland.newYear();
+  }
+  if (farmer >= 0) farmland.settle(jobs.occ(farmer).tasks, this->dayOfYear());
+  for (auto& a : agents) a.task = -1, a.labour = 0;
+  planWork();
+}
+
 // Everybody whose trade has a calendar gets a task for the coming day. Runs once a night, when the day's work is counted.
 void Sim::planWork() {
   std::vector<std::vector<Agent*>> crews(farmland.farms.size());
@@ -166,7 +204,7 @@ void Sim::planWork() {
       continue;
     }
     const int farm = farmland.farmAt(a.workB);
-    if (farm >= 0 && std::any_of(tasks.begin(), tasks.end(), [](const Task& t) { return t.step != LS_none; })) {
+    if (farm >= 0 && jobs.occ(a.occ).worksLand()) {
       crews[(size_t)farm].push_back(&a);
       continue;
     }
@@ -192,7 +230,7 @@ void Sim::planWork() {
     a.afield = false;
     if (t && t->on != LU_none) {
       const int farm = farmland.farmAt(a.workB);
-      const int cell = farm >= 0 ? farmland.front(farmland.farms[(size_t)farm], *t, a.id + (uint32_t)day() / 3u) : -1;
+      const int cell = farm >= 0 ? farmland.front(farmland.farms[(size_t)farm], *t, a.id + (uint32_t)day() / 3u, a.crewSlot / 6) : -1;
       if (cell >= 0) {
         a.afield = true;
         a.pitch = world.cellCenter(cell % world.S, cell / world.S);
@@ -292,10 +330,11 @@ void Sim::farmPitch(Agent& a, int32_t m) {
   const Vec2 mid = world.cellCenter(cell % world.S, cell / world.S);
   const float day = std::clamp(((float)(m % kMinutesPerDay) / 60.f - 6.f) / 12.f, 0.f, 1.f);
   const float along = (day * 2.f - 1.f) * world.cell * 0.42f + (hashFloat((int)a.id, m / 60, 71) - 0.5f) * 1.6f;
-  const float side = ((float)a.crewSlot - 5.5f) * 2.4f;
+  const float side = ((float)(a.crewSlot % 6) - 2.5f) * 4.6f + (hashFloat((int)a.id, 5, 72) - 0.5f) * 1.6f;
   const bool turned = hash64((uint64_t)cell) & 1;  // some fields run the other way
-  for (float shift : {0.f, 9.f, -9.f}) {
-    const Vec2 p = turned ? Vec2{mid.x + along, mid.y + std::clamp(side + shift, -16.f, 16.f)} : Vec2{mid.x + std::clamp(side + shift, -16.f, 16.f), mid.y + along};
+  for (int k = 0; k < 6; ++k) {  // where a house or a pond is in the way, anywhere else on the same piece
+    const float u = k ? (hashFloat((int)a.id, k, 73) - 0.5f) * 30.f : side, v = k ? (hashFloat((int)a.id, k, 74) - 0.5f) * 30.f : along;
+    const Vec2 p = turned ? Vec2{mid.x + v, mid.y + u} : Vec2{mid.x + u, mid.y + v};
     if (world.buildingAt(p.x, p.y, 1.f) >= 0 || world.isWaterCell(world.toCell(p.x), world.toCell(p.y))) continue;
     a.pitch = p;
     return;

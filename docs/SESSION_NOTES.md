@@ -132,8 +132,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts), `lamps` 17–23 and 4–9 (the lamplighters).
 * **Tools**: a resource with `tool-days`. `Agent::toolWear` rises while working; at 1 the work goes at 35 % until a new one is bought.
 * **Wants**: a resource with `life-days` and `want` (share of people who use it). `Agent::wear[]` runs down each night (`wearOut`); at 0 it counts as demand and is bought on the next market trip (`doShop`). `category="service"` perishes; `larder` feeds the pantry.
-* **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers stay while food is short).
-* Wages follow the price of what is made; makers slow down when stores overflow; without materials they earn a third.
+* **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers leave only in October and November, and few do).
+* Wages follow the price of what is made; makers slow down when stores overflow (not the farmers: `steady`); without materials they earn a third.
 * **Crime**: `loot` is coin taken from the town's market till, less where order is high. It lowers order; the watch raises it with diminishing returns.
 * Each occupation is dressed by `NpcLook` / `FigureRenderer::setLooks`: guild colour, dress from a hash of the id, tool from `buildTool`.
 * See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
@@ -161,8 +161,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Sleep lasts until daybreak. It used to be dropped and adopted again every minute once somebody was rested, which sent
   half the town back and forth all night. That was also when people shopped, so the `shop` goal (percept `errand`) now
   sends them to market after work.
-* Farmers react to the trend of the food stores as well as their level. Stores still swing slowly between about 32 and 41
-  days, with a first crest after 30 to 40 days and the bottom near day 130 (seed 4242); the version before this did the same.
+* Farmers work to a calendar and pay no heed to the stores; see `docs/PROFESSIONS.md`, which is also the recipe for giving
+  other trades a working year. Taverns cook what is cheapest, as people do at home, which keeps the foods in balance.
 * Renderer: `streets_` (paving), `zones_` (outsides, split below 65k vertices), `near_` (insides within 36 m and shut doors
   beyond, rebuilt every 4 m). `DrawMesh` unbinds the shader: enable it again before setting a uniform.
 * Upper rooms, and the people and lamps in them, are drawn only for a camera in the building or within about 9 m of it

@@ -44,7 +44,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
   };
   return k;
 }
-const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild", "town", "rank", "place"};
+const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild", "town", "rank", "place", "doing"};
 
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
@@ -54,6 +54,8 @@ bool knownTag(const std::string& t) {
       "other:hunger", "other:health", "other:tool",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
   if (plain.count(t)) return true;
+  static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:other"};
+  if (steps.count(t)) return true;
   return util::startsWith(t, "need:") && needIdFromName(t.substr(5)) >= 0;
 }
 
@@ -263,6 +265,10 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   t.insert(inShift(a, h) ? "on_shift" : "off_shift");
   static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
   t.insert(std::string("at:") + kAt[std::min<int>(oc.at, AT_COUNT - 1)]);
+  if (const Task* task = taskOf(a)) {
+    static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh"};
+    t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_thresh)]);
+  }
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");
@@ -294,7 +300,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
   const std::string trade = util::lower(oc.name);
   TalkVars v = {{"name", a.name}, {"trade", trade}, {"a_trade", withArticle(trade)}, {"guild", jd.guildName},
                 {"town", world.settlements[a.settlement].name}, {"rank", util::lower(jd.guild.ranks[a.rank].name)},
-                {"place", placeOf(jd, oc)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};
+                {"place", placeOf(jd, oc)}, {"doing", workText(a)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};
   if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
   if (!oc.outputs.empty()) {
     v["makes"] = util::lower(econ.def(oc.outputs[0].res).name);

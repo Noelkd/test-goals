@@ -507,6 +507,75 @@ void WorldRenderer::adoptPreview(const std::vector<uint8_t>& rgb, int size) {
   SetTextureWrap(mapTex_, TEXTURE_WRAP_CLAMP);
 }
 
+namespace {
+constexpr int kTreePatch = 8;        // cells along one side of a patch of trees
+constexpr int kTuftPatch = 16;       // steps along one side of a patch of grass
+constexpr float kTuftStep = 1.05f;   // metres between tufts
+constexpr float kTuftFull = 40.f;    // all the grass within this distance, less and less beyond
+
+int64_t patchKey(int px, int py) { return ((int64_t)py << 32) ^ (int64_t)(uint32_t)px; }
+Vec2 patchMiddle(int64_t key, float size) {
+  const int32_t px = (int32_t)(uint32_t)key, py = (int32_t)((key ^ (int64_t)(uint32_t)key) >> 32);
+  return {((float)px + 0.5f) * size, ((float)py + 0.5f) * size};
+}
+}  // namespace
+
+namespace {
+// How a field is drawn: its ground, and what grows on it. Heights in metres, the share is that of the spots with a plant.
+struct CropLook {
+  uint8_t ground[3];
+  Plant plant;
+  float share, low, high, tint;
+};
+const CropLook& cropLook(uint8_t look) {
+  static const CropLook k[FL_COUNT] = {
+      {{126, 132, 72}, PL_grass, 0.60f, 0.16f, 0.50f, 0.94f},       // no farm works it
+      {{132, 126, 76}, PL_grass, 0.40f, 0.14f, 0.40f, 0.98f},       // fallow
+      {{104, 79, 55}, PL_grass, 0.02f, 0.10f, 0.20f, 0.90f},        // ploughed
+      {{116, 112, 62}, PL_green_corn, 1.f, 0.24f, 0.34f, 1.02f},    // sprouting
+      {{122, 134, 68}, PL_green_corn, 1.f, 0.72f, 0.98f, 0.98f},    // green
+      {{200, 192, 120}, PL_corn, 1.f, 0.95f, 1.20f, 0.98f},         // ripe
+      {{172, 152, 94}, PL_corn, 0.85f, 0.16f, 0.26f, 0.96f},        // stubble
+      {{104, 98, 58}, PL_bush, 0.30f, 0.26f, 0.44f, 1.05f},         // garden
+      {{118, 130, 66}, PL_grass, 0.75f, 0.18f, 0.52f, 0.96f},       // meadow
+      {{146, 146, 82}, PL_grass, 0.95f, 0.36f, 0.72f, 1.16f},       // hay
+  };
+  return k[look < FL_COUNT ? look : 0];
+}
+}  // namespace
+
+// Fields change overnight: the ground under them is recoloured and what stood on them is planted anew.
+void WorldRenderer::refreshFarmland(const Farmland& land) {
+  if (!world_ || land.version() == looksVersion_ || land.looks().size() != (size_t)world_->S * world_->S) return;
+  looksVersion_ = land.version();
+  const World& w = *world_;
+  const bool all = looks_.empty();
+  if (all) looks_.assign(land.looks().size(), FL_COUNT);
+  std::vector<uint8_t> changed(looks_.size(), 0);
+  for (size_t i = 0; i < looks_.size(); ++i) {
+    if (looks_[i] == land.looks()[i] || w.biome[i] != B_Farm) continue;
+    looks_[i] = land.looks()[i];
+    changed[i] = 1;
+    const float k = 0.94f + 0.12f * hashFloat((int)(i % (size_t)w.S), (int)(i / (size_t)w.S), 2026);
+    uint8_t c[3];
+    for (int q = 0; q < 3; ++q) c[q] = (uint8_t)((float)cropLook(looks_[i]).ground[q] * k);
+    UpdateTextureRec(groundTex_, {(float)(i % (size_t)w.S), (float)(i / (size_t)w.S), 1, 1}, c);
+  }
+  auto touched = [&](Vec2 mid, float size) {
+    const float h = size * 0.5f;
+    for (int cy = std::max(0, w.toCell(mid.y - h)); cy <= std::min(w.S - 1, w.toCell(mid.y + h)); ++cy)
+      for (int cx = std::max(0, w.toCell(mid.x - h)); cx <= std::min(w.S - 1, w.toCell(mid.x + h)); ++cx)
+        if (changed[(size_t)cy * w.S + cx]) return true;
+    return false;
+  };
+  for (auto it = tufts_.begin(); it != tufts_.end();) it = touched(patchMiddle(it->first, kTuftStep * kTuftPatch), kTuftStep * kTuftPatch) ? tufts_.erase(it) : std::next(it);
+  for (auto it = fields_.begin(); it != fields_.end();) {
+    if (!touched(patchMiddle(it->first, w.cell * kTreePatch), w.cell * kTreePatch - 1.f)) { ++it; continue; }
+    FoliageRenderer::clear(it->second);
+    it = fields_.erase(it);
+  }
+}
+
 void WorldRenderer::buildMapTexture() {
   if (!world_) return;
   const World& w = *world_;
@@ -537,13 +606,10 @@ void WorldRenderer::buildMapTexture() {
     const float olive[3] = {1.06f, 1.01f, 0.66f}, lift = bio == B_Forest ? 1.12f : 1.f;
     for (int c = 0; c < 3 && bio != B_Rock && bio != B_Mountain && bio != B_Beach; ++c)
       rgb[i * 3 + c] = (uint8_t)std::min(255.f, lift * (rgb[i * 3 + c] * (1.f - mute) + lum * olive[c] * mute));
-    if (bio == B_Farm && w.farmCrop[i] == 0) {  // the colour of the ripe corn on it, which has gaps when seen from a hill
-      const float k = 0.94f + 0.12f * hashFloat((int)(i % (size_t)S), (int)(i / (size_t)S), 2026);
-      rgb[i * 3] = (uint8_t)(200.f * k), rgb[i * 3 + 1] = (uint8_t)(192.f * k), rgb[i * 3 + 2] = (uint8_t)(120.f * k);
-    }
     if (w.biome[i] == B_Sea) rgb[i * 3] = 176, rgb[i * 3 + 1] = 160, rgb[i * 3 + 2] = 122;  // sand under the water
     if (w.biome[i] == B_River) rgb[i * 3] = 112, rgb[i * 3 + 1] = 104, rgb[i * 3 + 2] = 78;  // mud on the banks
   }
+  looks_.clear(), looksVersion_ = -1;  // refreshFarmland() colours the fields
   if (groundTex_.id) UnloadTexture(groundTex_);
   groundTex_ = LoadTextureFromImage(Image{rgb.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8});
   SetTextureFilter(groundTex_, TEXTURE_FILTER_BILINEAR);
@@ -1450,19 +1516,6 @@ void WorldRenderer::rebuildBuildings() { buildBuildings(); }
 
 // ---------------------------------------------------------------- plants
 
-namespace {
-constexpr int kTreePatch = 8;        // cells along one side of a patch of trees
-constexpr int kTuftPatch = 16;       // steps along one side of a patch of grass
-constexpr float kTuftStep = 1.05f;   // metres between tufts
-constexpr float kTuftFull = 40.f;    // all the grass within this distance, less and less beyond
-
-int64_t patchKey(int px, int py) { return ((int64_t)py << 32) ^ (int64_t)(uint32_t)px; }
-Vec2 patchMiddle(int64_t key, float size) {
-  const int32_t px = (int32_t)(uint32_t)key, py = (int32_t)((key ^ (int64_t)(uint32_t)key) >> 32);
-  return {((float)px + 0.5f) * size, ((float)py + 0.5f) * size};
-}
-}  // namespace
-
 void WorldRenderer::Patch::add(const Planted& t) {
   low = plants.empty() ? t.y : std::min(low, t.y);
   high = plants.empty() ? t.y + t.height : std::max(high, t.y + t.height);
@@ -1527,9 +1580,10 @@ void WorldRenderer::plantTufts(Patch& out, int px, int py) const {
       else if (bio == B_Forest) { if (r > 0.30f) continue; }
       else if (bio == B_Road) { if (r > 0.10f) continue; }
       else if (bio == B_Farm) {
-        const int cx = w.toCell(x), cy = w.toCell(z);
-        if (w.farmCrop[(size_t)cy * w.S + cx] == 0) t.kind = PL_corn, t.height = 0.95f + 0.25f * q, t.tint = 0.88f + 0.2f * patch;
-        else if (r > 0.6f) continue;
+        const CropLook& c = cropLook(fieldLook((size_t)w.toCell(z) * w.S + w.toCell(x)));
+        if (r > c.share) continue;
+        t.kind = c.plant, t.tint = c.tint * (0.90f + 0.2f * patch);
+        t.height = c.low + (c.high - c.low) * q * (c.plant == PL_grass ? patch : 1.f);
       } else continue;
       if (w.buildingAt(x, z, 0.6f) >= 0 || w.atCaveMouth(x, z, 0.f)) continue;
       t.y = w.surfaceAt(x, z);
@@ -1551,7 +1605,9 @@ FoliageRenderer::Field WorldRenderer::sowField(int px, int py) const {
       const size_t i = (size_t)cy * w.S + cx;
       const uint8_t bio = w.biome[i];
       if (bio != B_Grass && bio != B_Forest && bio != B_Farm) continue;
-      const bool corn = bio == B_Farm && w.farmCrop[i] == 0;
+      const CropLook& c = cropLook(bio == B_Farm ? fieldLook(i) : (uint8_t)FL_none);
+      const bool corn = bio == B_Farm && c.plant != PL_grass && c.plant != PL_bush;
+      if (bio == B_Farm && c.share < 0.05f) continue;
       const int n = std::max(1, (int)std::lround(w.cell / (corn ? 2.5f : (bio == B_Farm ? 3.6f : 4.4f))));
       const float step = w.cell / (float)n;
       for (int k = 0; k < n * n; ++k) {
@@ -1559,13 +1615,13 @@ FoliageRenderer::Field WorldRenderer::sowField(int px, int py) const {
         const float a = (float)(h & 1023) / 1023.f, b = (float)((h >> 10) & 1023) / 1023.f, q = (float)((h >> 20) & 1023) / 1023.f, own = (float)((h >> 30) & 1023) / 1023.f;
         const float x = ((float)cx * w.cell) + ((float)(k % n) + a) * step, z = ((float)cy * w.cell) + ((float)(k / n) + b) * step;
         const float patch = tileNoise(x / 9.f, z / 9.f, 1 << 20, 31), turn = (float)((h >> 40) & 1023) / 1023.f * PI;
-        if (!corn && q > (bio == B_Forest ? 0.45f : (bio == B_Farm ? 0.9f : 0.45f + 0.6f * patch))) continue;
+        if (!corn && q > (bio == B_Forest ? 0.45f : (bio == B_Farm ? c.share : 0.45f + 0.6f * patch))) continue;
         if (!houses.empty() && w.buildingAt(x, z, 1.6f) >= 0) continue;
         const float y = w.surfaceAt(x, z);
         if (y < 0.25f) continue;
-        const float high = corn ? 0.95f + 0.25f * q : 0.16f + 0.42f * own * patch, wide = corn ? 1.75f : 1.0f + 0.5f * own;
-        cards.push_back({x - origin.x, y, z - origin.z, high, std::cos(turn) * wide, std::sin(turn) * wide, corn ? 0.88f + 0.2f * patch : 0.80f + 0.30f * patch,
-                         FoliageRenderer::kindOf(corn ? PL_corn : PL_grass, own)});
+        const float high = bio == B_Farm ? c.low + (c.high - c.low) * (corn ? q : own * patch) : 0.16f + 0.42f * own * patch, wide = corn ? 1.75f : 1.0f + 0.5f * own;
+        cards.push_back({x - origin.x, y, z - origin.z, high, std::cos(turn) * wide, std::sin(turn) * wide, corn ? c.tint * (0.90f + 0.2f * patch) : 0.80f + 0.30f * patch,
+                         FoliageRenderer::kindOf(corn ? c.plant : PL_grass, own)});
       }
     }
   return FoliageRenderer::sow(cards, origin);
@@ -1649,6 +1705,7 @@ Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const
 }
 
 void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
+  refreshFarmland(sim.farmland);
   if (!ready_ || !world_) return;
   const World& w = *world_;
   spritesDrawn = chunksDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
@@ -1779,7 +1836,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   const float tuftNear = std::min(kTuftFull, tune.grassRadius);
   eachPatch(tufts_, kTuftStep * kTuftPatch, tune.grassRadius, &WorldRenderer::plantTufts, [&](const Planted& t) {
     const float u = (float)((t.key >> 36) & 1023) / 1023.f;
-    plant(t, tuftNear + (tune.grassRadius - tuftNear) * (t.kind == PL_corn ? 0.5f + 0.5f * u : u));
+    plant(t, tuftNear + (tune.grassRadius - tuftNear) * (t.kind == PL_corn || t.kind == PL_green_corn ? 0.5f + 0.5f * u : u));
   });
   foliage_.upload();
   // ... where whole meadows and corn fields take over
@@ -1843,6 +1900,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         case ACT_study: m.act = FigureAct::Fine, p.toolInHand = false; break;
         case ACT_work: case ACT_train:
           if (a.loc == LOC_work || a.activity == ACT_train) m.act = figures_.workAct(a.occ), p.toolInHand = true;
+          if (const Task* t = sim.taskOf(a); t && a.loc == LOC_work && a.activity == ACT_work && !t->tool.empty())
+            p.tool = FigureRenderer::toolIndex(t->tool), m.act = FigureRenderer::toolUse(t->tool);
           break;
         default: break;
       }

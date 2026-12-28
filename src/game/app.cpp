@@ -67,6 +67,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
     else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
     else if (a == "--hour") opt_.hour = std::atoi(next().c_str());
+    else if (a == "--day") opt_.dayOfYear = std::atoi(next().c_str());
     else if (a == "--shot") opt_.shot = next();
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
@@ -80,8 +81,9 @@ int App::run(int argc, char** argv) {
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
-          "  --at PLACE      like --play, but start at hills, plain, mountain, summit, gorge, cave or chamber (in a cave),\n"
-          "                  or at X,Z,YAW,PITCH; --hour N sets the time, --shot FILE takes a picture there and exits\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, mountain, summit, gorge, cave or chamber (in a cave),\n"
+          "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
+          "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
           "  --width N --height N   window size\n");
       return 0;
@@ -1053,7 +1055,7 @@ void App::drawAgentCard(ScreenSize screen) {
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + 106;
   char buf[64];
-  std::string how = std::string("Works ") + (jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at));
+  std::string how = sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
   if (oc.tool >= 0) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));

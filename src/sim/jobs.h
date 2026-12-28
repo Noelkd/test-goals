@@ -88,6 +88,11 @@ struct Occupation {
   float share = 0;             // starting share of the population
   std::vector<std::string> aka;  // other names for the same trade
   std::vector<Task> tasks;     // the year's work; empty = the same every day
+  bool worksLand() const {     // ploughs, sows and reaps the fields of a farm
+    for (auto& t : tasks)
+      if (t.step != LS_none) return true;
+    return false;
+  }
 };
 
 struct JobDef {

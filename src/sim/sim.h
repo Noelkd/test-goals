@@ -213,6 +213,7 @@ class Sim {
   bool isNight() const { int h = hour(); return h >= 21 || h < 6; }
   static constexpr int kMinutesPerDay = 1440;
   void setHour(int h);
+  void skipToDay(int dayOfYear);  // forward to the next such day, with the fields as they usually are then; nobody lives through the days between
 
   // ---- queries
   const std::vector<DayStats>& history() const { return history_; }
@@ -340,6 +341,7 @@ class Sim {
   void doEat(Agent& a, ThreadDelta& td, int32_t m);
   void doBuyFood(Agent& a, ThreadDelta& td);
   void doWork(Agent& a, ThreadDelta& td, int32_t m);
+  int foodsByPrice(const Agent& a, std::array<int, 16>& order) const;
   void doShop(Agent& a, ThreadDelta& td);
   void wearOut(Agent& a);           // a day's wear on what the agent owns
   void choosePitch(Agent& a, uint32_t salt);

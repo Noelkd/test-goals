@@ -1471,9 +1471,8 @@ TEST(economy_sustainability) {
            sumP / (double)std::max<size_t>(1, n - from), sumC / (double)std::max<size_t>(1, n - from));
     CHECK(n > from);
     CHECK(allP >= allC);  // production covers consumption over the whole run
-    // Farmers leave the land once the granaries are full (Sim::changeTrades), and the stores then swing slowly between
-    // about 41 and 32 days. The first crest comes after 30 to 40 days, where production only just equals consumption, so
-    // the final week may fall short only a little, and only with more in store than at the start.
+    // Fewer people thresh during the harvest, and the corn in the barns has to last the year, so a week may fall short a
+    // little, but only with more in store than at the start.
     CHECK(sumP >= sumC || (last.foodDays >= (float)startMinDays && sumP >= sumC * 0.95));
   }
   CHECK(last.avgHunger < 55.0f);
@@ -1592,6 +1591,133 @@ TEST(caves_can_be_walked) {
       CHECK(w.biomeAt(c.mouthX, c.mouthY) != B_Town);
     }
   }
+}
+
+// ------------------------------------------------------------------ the farming year
+TEST(farm_calendar_is_read) {
+  Sim sim(1);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  const Occupation& farmer = sim.jobs.occ(sim.jobs.occIndex("farmer"));
+  CHECK(farmer.worksLand());
+  CHECK(sim.jobs.at(farmer.guild).steady);
+  const Task* mend = nullptr;
+  for (auto& t : farmer.tasks)
+    if (t.id == "mend") mend = &t;
+  CHECK(mend != nullptr);
+  if (mend) CHECK_EQ((int)mend->months, 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1);  // nov-mar goes round the end of the year
+  // trades without a calendar are as they were
+  CHECK(sim.jobs.occ(sim.jobs.occIndex("fisher")).tasks.empty());
+  // mistakes are named
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / "tg_farm_calendar";
+  std::error_code ec;
+  auto fails = [&](const std::string& from, const std::string& to, const std::string& word) {
+    fs::remove_all(dir, ec);
+    fs::copy(gAssets, dir, fs::copy_options::recursive);
+    const std::string path = (dir / "jobs" / "05_farm.xml").string();
+    std::string text, e;
+    CHECK(util::readTextFile(path, text));
+    const size_t at = text.find(from);
+    CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    text.replace(at, from.size(), to);
+    CHECK(util::writeTextFile(path, text));
+    Sim other(1);
+    CHECK(!other.loadAssets(dir.string(), e));
+    if (e.find(word) == std::string::npos) std::printf("    expected '%s' in: %s\n", word.c_str(), e.c_str());
+    CHECK(e.find(word) != std::string::npos);
+  };
+  fails("months=\"aug-sep\"", "months=\"aug-smarch\"", "aug-smarch");
+  fails("on=\"meadow\"", "on=\"moon\"", "moon");
+  fails("step=\"reap\"", "step=\"dance\"", "dance");
+  fails("id=\"ditch\"", "id=\"muck\"", "there twice");
+  fs::remove_all(dir, ec);
+}
+
+TEST(farmers_work_their_fields) {
+  Sim sim(0);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(21), &err));
+  // full granaries are the market's business, not a reason to stay at home
+  for (auto& s : sim.world.settlements)
+    for (int f : sim.econ.foods()) s.marketStock[(size_t)f] *= 20.f;
+  int farmsteads = 0, farmHands = 0;
+  for (auto& b : sim.world.buildings) farmsteads += b.kind == BK_farmhouse;
+  const int farmer = sim.jobs.occIndex("farmer"), farm = sim.jobs.index("farm");
+  for (auto& s : sim.world.settlements) farmHands += s.jobCounts[(size_t)farm];
+  std::printf("    %d farm people on %d farmsteads\n", farmHands, farmsteads);
+  CHECK_EQ((size_t)farmsteads, sim.farmland.farms.size());
+  CHECK(farmsteads * 8 < farmHands);
+  sim.setHour(6);
+  sim.advance(5 * 60);  // 11:00
+  int all = 0, busy = 0, out = 0, onLand = 0;
+  for (auto& a : sim.agents) {
+    if (a.occ != farmer) continue;
+    ++all;
+    CHECK(sim.taskOf(a) != nullptr);
+    if (a.loc != LOC_work || a.activity != ACT_work) continue;
+    ++busy;
+    if (!a.afield) continue;
+    ++out;
+    CHECK_EQ(a.room, -1);
+    onLand += sim.world.biomeAt(a.x, a.y) == B_Farm;
+  }
+  std::printf("    %d farmers, %d at work at 11:00, %d of them out in the fields\n", all, busy, out);
+  CHECK(busy > all * 7 / 10);
+  CHECK(out > all / 4);
+  CHECK(onLand > out * 9 / 10);
+  // and they are still farmers, and still paid, a week later
+  sim.advance(7 * 1440);
+  int still = 0;
+  for (auto& a : sim.agents) still += a.occ == farmer;
+  CHECK(still >= all * 95 / 100);
+  const size_t grain = (size_t)sim.econ.index("grain");
+  CHECK(sim.world.settlements[0].priceMul[grain] < 0.85f);  // plenty makes it cheap
+}
+
+TEST(the_farming_year_goes_round) {
+  Sim sim(0);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p = testParams(22);
+  p.cityPopulation = 420, p.townPopulationMin = 120, p.townPopulationMax = 160;  // a small island will do for a whole year
+  CHECK(sim.createWorld(p, &err));
+  const int farmer = sim.jobs.occIndex("farmer");
+  auto barns = [&] {
+    double n = 0;
+    for (auto& f : sim.farmland.farms) n += f.barn;
+    return n;
+  };
+  auto count = [&](FieldLook l) { return (int)std::count(sim.farmland.looks().begin(), sim.farmland.looks().end(), (uint8_t)l); };
+  auto doing = [&](uint8_t step) {
+    int n = 0;
+    for (auto& a : sim.agents)
+      if (a.occ == farmer && sim.taskOf(a) && sim.taskOf(a)->step == step) ++n;
+    return n;
+  };
+  auto until = [&](int doy) { while (sim.dayOfYear() != doy) sim.advance(1440); };
+  CHECK_EQ(sim.season(), 1);
+  CHECK(count(FL_green) > 0);
+  until(54);  // August
+  CHECK(doing(LS_reap) > 0);
+  CHECK(count(FL_ripe) > 0 && count(FL_stubble) > 0);  // the harvest is moving over the fields
+  const double lean = barns();
+  until(76);  // October
+  std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
+  CHECK(barns() > lean * 2);
+  CHECK_EQ(count(FL_ripe), 0);
+  CHECK(doing(LS_sow) > 0 && doing(LS_thresh) > 0 && doing(LS_reap) == 0);
+  until(100);  // January
+  CHECK(count(FL_ploughed) > 0 && count(FL_sprout) > 0);
+  CHECK(doing(LS_thresh) > 0);
+  until(35);  // the next summer, with last year's fallow under corn
+  CHECK(count(FL_stubble) * 10 < count(FL_green));  // hardly a corner was left unsown
+  const DayStats& last = sim.lastStats();
+  std::printf("    a year later: %.1f days of food, %.0f in the barns\n", (double)last.foodDays, barns());
+  CHECK(last.foodDays > 25.f);
+  CHECK(barns() > 0);
 }
 
 // ------------------------------------------------------------------ hot reload
