@@ -7,51 +7,14 @@
 #include <unordered_set>
 
 #include "core/rng.h"
+#include "world/landforms.h"
+#include "world/noise.h"
 #include "world/town.h"
 
 namespace {
 
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
-inline float sstep(float e0, float e1, float x) {
-  float t = clampf((x - e0) / (e1 - e0), 0.f, 1.f);
-  return t * t * (3.f - 2.f * t);
-}
-
-struct Noise {
-  uint32_t seed = 1;
-  float value(float x, float y) const {
-    int xi = (int)std::floor(x), yi = (int)std::floor(y);
-    float fx = x - xi, fy = y - yi;
-    float u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-    float a = hashFloat(xi, yi, seed), b = hashFloat(xi + 1, yi, seed);
-    float c = hashFloat(xi, yi + 1, seed), d = hashFloat(xi + 1, yi + 1, seed);
-    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
-  }
-  float fbm(float x, float y, int oct) const {
-    float sum = 0, amp = 1, norm = 0;
-    for (int i = 0; i < oct; ++i) {
-      sum += amp * value(x, y);
-      norm += amp;
-      x = x * 2.03f + 17.3f;
-      y = y * 2.03f + 9.1f;
-      amp *= 0.5f;
-    }
-    return sum / norm;
-  }
-  float ridged(float x, float y, int oct) const {
-    float sum = 0, amp = 1, norm = 0;
-    for (int i = 0; i < oct; ++i) {
-      float n = value(x, y);
-      n = 1.f - std::fabs(2.f * n - 1.f);
-      sum += amp * n * n;
-      norm += amp;
-      x = x * 2.07f + 31.7f;
-      y = y * 2.07f + 11.3f;
-      amp *= 0.5f;
-    }
-    return sum / norm;
-  }
-};
+inline float sstep(float e0, float e1, float x) { return smoothBetween(e0, e1, x); }
 
 std::string makeName(Rng& rng, const std::vector<std::string>& used, bool port, bool city) {
   static const char* pre[] = {"Ael", "Bran", "Cael", "Dun", "Eld", "Fen", "Gal", "Har", "Ith", "Jor", "Kel", "Lor",
@@ -111,157 +74,7 @@ struct Gen {
   }
   float fbmW(float x, float y, int oct) const { return n.fbm(x, y, oct); }
 
-  // ------------------------------------------------------------ terrain
-  void genHeights() {
-    const float inv = 2.0f / (float)S;
-    pool.parallelFor(S, 16, [&](size_t y, int) {
-      for (int x = 0; x < S; ++x) {
-        float nx = (x + 0.5f) * inv - 1.f, ny = (y + 0.5f) * inv - 1.f;
-        float baseD = std::sqrt(nx * nx + ny * ny);
-        float warp = p.coastRoughness * ((n.fbm(nx * 2.1f + 3.7f, ny * 2.1f + 1.3f, 4) - 0.5f) * 0.46f +
-                                         (n.value(nx * 7.3f + 11.f, ny * 7.3f + 5.f) - 0.5f) * 0.07f);
-        float d = baseD / std::max(0.3f, p.islandRadius) + warp;
-        float landMask = sstep(1.0f, 0.87f, d);
-        float hills = n.fbm(x * 0.0115f + 2.5f, y * 0.0115f + 8.5f, 4);
-        float detail = n.fbm(x * 0.05f + 7.f, y * 0.05f + 3.f, 3);
-        float mm = sstep(0.44f, 0.78f, n.fbm(x * 0.0055f + 40.f, y * 0.0055f + 70.f, 3)) * p.mountains;
-        float ridge = n.ridged(x * 0.0105f + 5.f, y * 0.0105f + 9.f, 5);
-        float land = 2.6f + 10.5f * hills + 4.0f * detail + mm * (36.f + 190.f * ridge) * sstep(0.03f, 0.42f, landMask);
-        float h = landMask * land - (1.f - landMask) * 26.f;
-        if (d > 1.06f) h -= (d - 1.06f) * 30.f;  // deepen the outer sea
-        w.height[(size_t)y * S + x] = h;
-      }
-    });
-    // light 3x3 smoothing
-    std::vector<float> tmp(N);
-    pool.parallelFor(S, 16, [&](size_t y, int) {
-      for (int x = 0; x < S; ++x) {
-        float s = 0, ws = 0;
-        for (int dy = -1; dy <= 1; ++dy)
-          for (int dx = -1; dx <= 1; ++dx) {
-            float wgt = (dx == 0 ? 2.f : 1.f) * (dy == 0 ? 2.f : 1.f);
-            s += w.hClamp(x + dx, y + dy) * wgt;
-            ws += wgt;
-          }
-        tmp[(size_t)y * S + x] = s / ws;
-      }
-    });
-    w.height.swap(tmp);
-  }
-
-  // ------------------------------------------------------------ rivers
-  void carveRiverFrom(int sx, int sy, float width) {
-    int cx = sx, cy = sy;
-    float dirx = 0, diry = 0;
-    bool hasDir = false;
-    std::vector<std::pair<int, int>> path;
-    path.reserve(2048);
-    std::vector<uint8_t> vis(N, 0);  // never revisit a cell: guarantees the walk keeps descending
-    for (int step = 0; step < S * 3; ++step) {
-      if (cx < 1 || cy < 1 || cx >= S - 1 || cy >= S - 1) break;
-      size_t ci = (size_t)cy * S + cx;
-      float hc = w.height[ci];
-      if (hc < 0.1f && step > 8) break;
-      path.push_back({cx, cy});
-      vis[ci] = 1;
-      float best = 1e30f;
-      int bx = cx, by = cy;
-      for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx) {
-          if (!dx && !dy) continue;
-          int nx = cx + dx, ny = cy + dy;
-          if (nx < 1 || ny < 1 || nx >= S - 1 || ny >= S - 1) continue;
-          size_t ni = (size_t)ny * S + nx;
-          if (vis[ni]) continue;
-          float nh = w.height[ni];
-          float len = (dx && dy) ? 1.41421f : 1.f;
-          float dot = hasDir ? (dirx * dx + diry * dy) / len : 0.f;
-          float score = nh - 1.0f * dot + hashFloat(nx, ny, p.seed + 991) * 0.35f;
-          if (score < best) {
-            best = score;
-            bx = nx;
-            by = ny;
-          }
-        }
-      if (bx == cx && by == cy) break;  // boxed in: river ends in a tarn
-      size_t ni = (size_t)by * S + bx;
-      float hn = w.height[ni];
-      if (hn > hc - 0.04f) {
-        hn = hc - 0.04f;
-        w.height[ni] = hn;
-      }
-      float ddx = (float)(bx - cx), ddy = (float)(by - cy);
-      float l = std::sqrt(ddx * ddx + ddy * ddy);
-      if (!hasDir) {
-        dirx = ddx / l;
-        diry = ddy / l;
-        hasDir = true;
-      } else {
-        dirx = dirx * 0.7f + (ddx / l) * 0.3f;
-        diry = diry * 0.7f + (ddy / l) * 0.3f;
-        float dl = std::sqrt(dirx * dirx + diry * diry);
-        if (dl > 1e-4f) {
-          dirx /= dl;
-          diry /= dl;
-        }
-      }
-      cx = bx;
-      cy = by;
-    }
-    int np = (int)path.size();
-    for (int i = 0; i < np; ++i) {
-      float t = np > 1 ? (float)i / (float)(np - 1) : 1.f;
-      float ww = width * (0.5f + 0.6f * t);
-      float depth = 0.35f + 0.85f * ww;
-      int px = path[(size_t)i].first, py = path[(size_t)i].second;
-      int rad = (int)std::ceil(ww + 1.0f);
-      for (int y = py - rad; y <= py + rad; ++y)
-        for (int x = px - rad; x <= px + rad; ++x) {
-          if (x < 1 || y < 1 || x >= S - 1 || y >= S - 1) continue;
-          float d = std::sqrt((float)((x - px) * (x - px) + (y - py) * (y - py)));
-          if (d > ww + 1.0f) continue;
-          size_t idx = (size_t)y * S + x;
-          if (w.height[idx] < 0.2f) continue;
-          float wgt = sstep(ww + 1.0f, ww * 0.2f, d);
-          w.height[idx] = std::min(w.height[idx], w.height[idx] - depth * wgt);
-          if (w.height[idx] < 0.35f) w.height[idx] = 0.35f;
-          if (d <= ww * 0.62f + 0.5f) w.riverFlag[idx] = 1;
-        }
-    }
-  }
-
-  void genRivers() {
-    Rng r = Rng::fromSeed(p.seed, 707);
-    int made = 0;
-    float inner = p.islandRadius * 0.58f;
-    for (int k = 0; k < p.riverCount * 3 && made < p.riverCount; ++k) {
-      // pick a high inland source
-      int bx = -1, by = -1;
-      float bestH = 18.f;
-      for (int t = 0; t < 90; ++t) {
-        float nx = r.range(-inner, inner), ny = r.range(-inner, inner);
-        int x = (int)((nx * 0.5f + 0.5f) * S), y = (int)((ny * 0.5f + 0.5f) * S);
-        if (x < 4 || y < 4 || x >= S - 4 || y >= S - 4) continue;
-        float h = w.height[(size_t)y * S + x];
-        if (h > bestH) {
-          bestH = h;
-          bx = x;
-          by = y;
-        }
-      }
-      if (bx < 0) continue;
-      // keep sources apart
-      bool tooClose = false;
-      for (auto& prev : riverSources)
-        if (std::abs(prev.first - bx) + std::abs(prev.second - by) < S / 10) tooClose = true;
-      if (tooClose) continue;
-      riverSources.push_back({bx, by});
-      carveRiverFrom(bx, by, p.riverWidth);
-      ++made;
-    }
-    if (made < p.riverCount) log.warn(util::fmt("Rivers: created %d of %d (not enough high ground)", made, p.riverCount));
-  }
-  std::vector<std::pair<int, int>> riverSources;
+  std::vector<float> open;  // per cell: 1 on open plains, 0 in the hills and mountains
 
   // ------------------------------------------------------------ settlements
   float flatness(int cx, int cy, int rad) const {
@@ -274,6 +87,16 @@ struct Gen {
         cnt += 1;
       }
     return cnt > 0 ? sum / cnt : 9.f;
+  }
+  // How much of the country around is open and dry, 0..1: there the fields will be.
+  float fieldsAround(int cx, int cy) const {
+    float sum = 0;
+    for (int k = 0; k < 36; ++k) {
+      const float a = (float)k * 2.399963f, r = 6.f + 20.f * std::sqrt(((float)k + 0.5f) / 36.f);
+      const int x = std::clamp(cx + (int)(std::cos(a) * r), 0, S - 1), y = std::clamp(cy + (int)(std::sin(a) * r), 0, S - 1);
+      if (w.hAt(x, y) > 1.f) sum += open[(size_t)y * S + (size_t)x];
+    }
+    return sum / 36.f;
   }
   bool nearRiver(int cx, int cy, int rad) const {
     for (int dy = -rad; dy <= rad; ++dy)
@@ -317,7 +140,7 @@ struct Gen {
       if (sea < 12 || sea > total * 0.62f) continue;
       if (total - sea < 70) continue;
       float fl = flatness(cx, cy, 3);
-      float score = -fl * 4.f + (1.f - std::fabs((float)sea / total - 0.3f)) * 0.6f + hashFloat(cx, cy, p.seed + 5) * 0.05f;
+      float score = -fl * 4.f + (1.f - std::fabs((float)sea / total - 0.3f)) * 0.6f + 0.5f * fieldsAround(cx, cy) + hashFloat(cx, cy, p.seed + 5) * 0.05f;
       if (score > best.score) {
         best.score = score;
         best.x = cx;
@@ -347,7 +170,7 @@ struct Gen {
       }
       if (!ok) continue;
       float fl = flatness(cx, cy, rad);
-      float score = -fl * 5.f + (nearRiver(cx, cy, 7) ? 0.12f : 0.f) + hashFloat(cx, cy, p.seed + stream) * 0.04f;
+      float score = -fl * 5.f + 0.5f * fieldsAround(cx, cy) + (nearRiver(cx, cy, 7) ? 0.12f : 0.f) + hashFloat(cx, cy, p.seed + stream) * 0.04f;
       if (score > best.score) {
         best.score = score;
         best.x = cx;
@@ -482,6 +305,7 @@ struct Gen {
           float h = w.height[i];
           h = h + (target - h) * (t * 0.94f);
           if (h < 0.9f && t > 0.35f) h = 0.9f;
+          if (s.isPort) h = std::min(h, 1.2f + 0.07f * std::max(0.f, dist(c, s.port) - 2.f * cell));  // down to the quay
           w.height[i] = h;
           break;
         }
@@ -495,7 +319,7 @@ struct Gen {
     float h = w.height[i];
     if (h < 0.35f) return 1e30f;
     float sl = w.slopeAt(x, y);
-    float c = 1.0f + sl * 34.f;
+    float c = 1.0f + sl * 34.f + (sl > 0.35f ? (sl - 0.35f) * 90.f : 0.f);  // round the mountains, not over them
     if (w.riverFlag[i]) c += 10.f;
     uint8_t b = w.biome[i];
     if (b == B_Forest) c += 0.5f;
@@ -528,7 +352,7 @@ struct Gen {
     static const int dxs[8] = {1, -1, 0, 0, 1, 1, -1, -1};
     static const int dys[8] = {0, 0, 1, -1, 1, -1, 1, -1};
     int expansions = 0;
-    while (!open.empty() && expansions < 900000) {
+    while (!open.empty() && expansions < (int)N) {
       QN cur = open.top();
       open.pop();
       int cx = cur.i % S, cy = cur.i / S;
@@ -671,7 +495,7 @@ struct Gen {
   void genBiomes() {
     const uint32_t seed = p.seed;
     // initial biome classification from height/slope
-    float mountainH = 66.f + 70.f * (1.f - p.mountains);
+    constexpr float kTreeline = 300.f, kCliff = 0.62f, kSteepestField = 0.16f;
     pool.parallelFor(S, 16, [&](size_t y, int) {
       for (int x = 0; x < S; ++x) {
         size_t i = (size_t)y * S + x;
@@ -680,8 +504,8 @@ struct Gen {
         uint8_t b = B_Grass;
         if (h < 0.f) b = B_Sea;
         else if (h < 2.0f + n.value(x * 0.09f, y * 0.09f) * 1.4f) b = B_Beach;
-        else if (h > mountainH + n.value(x * 0.05f, y * 0.05f) * 16.f) b = B_Mountain;
-        else if (sl > 0.72f && h > 38.f) b = B_Rock;
+        else if (h > kTreeline + (n.value(x * 0.09f, y * 0.09f) - 0.5f) * 110.f) b = B_Mountain;
+        else if (sl > kCliff + (n.value(x * 0.3f, y * 0.3f) - 0.5f) * 0.2f && h > 12.f) b = B_Rock;
         w.biome[i] = b;
       }
     });
@@ -746,6 +570,7 @@ struct Gen {
       int ns = nearS[i];
       float R = w.settlements[(size_t)ns].radius / cell;
       if (df[i] <= R * 1.09f || df[i] >= R * 1.09f + 22.0f) return false;  // fields ring the town out to ~800 m
+      if (w.slopeAt(x, y) > kSteepestField) return false;
       if (n.fbm(x * 0.05f + 31.f, y * 0.05f + 17.f, 3) <= farmThr) return false;
       if (nsOut) *nsOut = ns;
       return true;
@@ -1408,10 +1233,11 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
     log.info(util::fmt("  [gen] %-28s %6.0f ms", what, (now - stageT) * 1000.0));
     stageT = now;
   };
-  g.genHeights();
+  land::raise(w, g.n, pool, g.open);
   stamp("heights");
   g.setProgress(18);
-  g.genRivers();
+  if (const int made = land::carveRivers(w, g.n); made < p.riverCount)
+    log.warn(util::fmt("Rivers: created %d of %d (not enough high ground)", made, p.riverCount));
   stamp("rivers");
   g.setProgress(30);
   g.placeSettlements();
@@ -1427,10 +1253,12 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   g.setProgress(42);
   g.status("Laying roads");
   g.genRoads();
+  land::gradeRoads(w);
   stamp("roads");
   g.setProgress(55);
   g.status("Growing forests and fields");
   g.genBiomes();
+  land::findPeaks(w);
   stamp("biomes");
   g.setProgress(70);
   g.status("Building the city and towns");
@@ -1438,6 +1266,8 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   stamp("allocate");
   g.placeBuildings();
   stamp("buildings");
+  caves::dig(w);
+  stamp("caves");
   g.setProgress(92);
   g.status("Stocking granaries");
   initMarkets(w, jobs, econ, statsOut);

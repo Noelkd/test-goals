@@ -1,0 +1,115 @@
+// Starting the game at a sight of the island (--at), and taking a picture of it (--shot).
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "game/app.h"
+#include "raymath.h"
+
+// --at hills|plain|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
+void App::startAtPlace(const std::string& what) {
+  const World& w = sim_.world;
+  Player& pl = sim_.player;
+  const Vec2 home = pl.pos;
+  auto nearest = [&](const std::vector<Vec2>& v) {
+    return std::min_element(v.begin(), v.end(), [&](const Vec2& a, const Vec2& b) { return dist2(a, home) < dist2(b, home); });
+  };
+  auto facing = [&](Vec2 to) { return std::atan2(to.y - pl.pos.y, to.x - pl.pos.x); };
+  bool found = true;
+  float x = 0, z = 0, yaw = 0, pitch = 0;
+  pl.pitch = 0;
+  pl.settlement = std::max(0, pl.settlement);
+  bool inside = false;
+  if (std::sscanf(what.c_str(), "%f,%f,%f,%f", &x, &z, &yaw, &pitch) >= 2) {
+    pl.pos = {x, z}, pl.yaw = yaw, pl.pitch = pitch;
+  } else if ((what == "mountain" || what == "summit") && !w.peaks.empty()) {
+    std::vector<Vec2> high;
+    for (const Vec2& q : w.peaks)
+      if (high.empty() || w.heightAt(q.x, q.y) > 450.f) high.push_back(q);
+    const Vec2 top = what == "summit" ? w.peaks[0] : *nearest(high);
+    pl.pos = top;
+    if (what == "summit") pl.yaw = facing(home), pl.pitch = -0.12f;
+    else {
+      // from open ground a few kilometres off
+      float best = -1e9f;
+      for (int k = 0; k < 400; ++k) {
+        const float a = (float)k * 2.399963f, d = 2400.f + 6.f * (float)k;
+        const Vec2 p{top.x + std::cos(a) * d, top.y + std::sin(a) * d};
+        const uint8_t b = w.biomeAt(p.x, p.y);
+        if (b != B_Grass && b != B_Farm) continue;
+        const float worth = -w.heightAt(p.x, p.y) - 0.01f * d - 40.f * (float)(w.biomeAt(top.x + std::cos(a) * (d - 120.f), top.y + std::sin(a) * (d - 120.f)) == B_Forest);
+        if (worth > best) best = worth, pl.pos = p;
+      }
+      pl.yaw = facing(top), pl.pitch = 0.08f;
+    }
+  } else if (what == "gorge" && !w.gorges.empty()) {
+    pl.pos = *nearest(w.gorges);
+    float best = 1e9f;  // along the bed, downstream
+    for (int k = 0; k < 32; ++k) {
+      const float a = (float)k * PI / 16.f;
+      float sum = 0;
+      for (float d = 20.f; d < 140.f; d += 20.f) sum += w.surfaceAt(pl.pos.x + std::cos(a) * d, pl.pos.y + std::sin(a) * d);
+      if (sum < best) best = sum, pl.yaw = a;
+    }
+    pl.pitch = 0.12f;
+  } else if ((what == "cave" || what == "chamber") && !w.caves.empty()) {
+    const Cave& c = *std::min_element(w.caves.begin(), w.caves.end(), [&](const Cave& a, const Cave& b) { return dist2({a.mouthX, a.mouthY}, home) < dist2({b.mouthX, b.mouthY}, home); });
+    inside = what == "chamber";
+    if (inside) {
+      const auto& n = *std::max_element(c.nodes.begin(), c.nodes.end(), [](const Cave::Node& a, const Cave::Node& b) { return a.r < b.r; });
+      const auto way = std::find_if(c.links.begin(), c.links.end(), [&](const Cave::Link& l) { return &c.nodes[(size_t)l.b] == &n; });
+      const Cave::Node& from = c.nodes[(size_t)(way == c.links.end() ? 0 : way->a)];
+      const float d = std::hypot(from.x - n.x, from.y - n.y), k = n.r * 0.95f / std::max(1.f, d);
+      pl.pos = {n.x + (from.x - n.x) * k, n.y + (from.y - n.y) * k};
+      pl.y = c.at(pl.pos.x, pl.pos.y).floor;
+      pl.yaw = facing({n.x, n.y});
+    } else {
+      pl.pos = {c.mouthX - c.dirX * 8.f, c.mouthY - c.dirY * 8.f};
+      pl.yaw = std::atan2(c.dirY, c.dirX);
+      pl.pitch = 0.30f;
+    }
+  } else if (what == "hills" || what == "plain") {
+    // the most uneven, or the most even, grassland around
+    float best = -1e9f;
+    for (int k = 0; k < 3000; ++k) {
+      const float a = (float)k * 2.399963f, d = 500.f + 3.f * (float)k;
+      Vec2 p{home.x + std::cos(a) * d, home.y + std::sin(a) * d};
+      if (what == "plain") {  // fields lie around the towns
+        const Settlement& s = w.settlements[(size_t)k % w.settlements.size()];
+        p = {s.center.x + std::cos(a) * (s.radius + 0.4f * (float)k), s.center.y + std::sin(a) * (s.radius + 0.4f * (float)k)};
+      }
+      if (w.biomeAt(p.x, p.y) != (what == "plain" ? B_Farm : B_Grass) || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
+      float lo = 1e9f, hi = -1e9f;
+      for (int q = 0; q < 24; ++q) {
+        const float h = w.heightAt(p.x + std::cos((float)q) * 25.f * (float)q, p.y + std::sin((float)q) * 25.f * (float)q);
+        lo = std::min(lo, h), hi = std::max(hi, h);
+      }
+      const float here = w.heightAt(p.x, p.y), worth = what == "plain" ? lo - hi - 4.f * std::max(0.f, 5.f - lo) : (lo < 2.f ? -1e8f : (hi > 130.f ? -1e8f : (hi - lo) + 0.6f * (here - lo)));
+      if (worth > best) best = worth, pl.pos = p;
+    }
+    best = -1e9f;  // towards the most fields, or over a hollow to the next hills
+    for (int k = 0; k < 24; ++k) {
+      const float a = (float)k * PI / 12.f;
+      float worth = 0;
+      for (float d = 40.f; d < 700.f; d += 40.f) {
+        const Vec2 q{pl.pos.x + std::cos(a) * d, pl.pos.y + std::sin(a) * d};
+        const float h = w.heightAt(q.x, q.y) - w.heightAt(pl.pos.x, pl.pos.y);
+        const uint8_t b = w.biomeAt(q.x, q.y);
+        worth += what == "plain" ? (b == B_Farm ? 1.f : (b == B_Sea || b == B_Town ? -3.f : 0.f)) : (b == B_Forest && d < 150.f ? -40.f : (d < 200.f ? -h : std::fabs(h)));
+      }
+      if (worth > best) best = worth, pl.yaw = a;
+    }
+  } else {
+    found = false;
+    toast("There is no " + what + " on this island.", 1);
+  }
+  if (!found) return;
+  if (!inside) pl.y = w.groundAt(pl.pos.x, pl.pos.y);
+  playerY_ = pl.y = w.standingAt(pl.pos.x, pl.pos.y, pl.y + 0.1f, 0, &pl.cave);
+  pl.floor = 0;
+  sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
+  sim_.updatePlayerSettlement();
+  crowd_.reset(sim_);
+  showIntro_ = false;
+  updateCamera();
+}

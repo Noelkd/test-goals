@@ -38,6 +38,8 @@ class Lamps {
   // Each frame: update, then carry for every light in somebody's hand, then finish before anything is drawn.
   void update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int camBuilding, int camFloor, const SceneLight& s, float dt);
   void carry(const Vector3& flame);
+  void torch(const Vector3& at);    // the lantern of whoever explores a cave
+  void glow(const Vector3& at, const Vector3& col, float reach);  // a light in a cave without a flame
   void finish(SceneLight& s, const Vector3& forward);
   void bindTextures() const;
   void draw(const SceneLight& s, const Vector3& right, const Vector3& up);  // flames and the haze round them
@@ -58,6 +60,7 @@ class Lamps {
     float kind = 0;    // 0 haze, 1 flame
     float seed = 0;
   };
+  Lamp underground(const Vector3& at, const Vector3& col, float reach) const;
   float flicker(float seed, float depth) const;
   void splat(const Lamp& l, float share);
 
