@@ -82,7 +82,10 @@ struct Agent {
   float chatYaw = 0;
   uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
   bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
-  bool patrolDuty = false;  // police who walk a beat instead of manning the station
+  bool patrolDuty = false;  // walk the streets all shift: most of the watch, and the lamplighters
+  int lampFirst = 0, lampEnd = 0;  // lamplighters: their part of Settlement::lanterns
+  int lampAt = -1;          // the lantern they are seeing to, or -1
+  int32_t lampDue = 0;      // when it is done
 
   // trade: outdoor and market trades have a pitch of their own instead of a building (workB == -1)
   Vec2 pitch;
@@ -185,12 +188,13 @@ class Sim {
   }
   int32_t minute() const { return minute_; }
   int hour() const { return (minute_ / 60) % 24; }
+  bool onShift(const Agent& a) const { return inShift(a, hour()); }
   int day() const { return minute_ / 1440; }
   int minuteOfHour() const { return minute_ % 60; }
   int season() const { return (day() / 30) % 4; }  // 0 spring, 1 summer, 2 autumn, 3 winter
   bool isNight() const { int h = hour(); return h >= 21 || h < 6; }
   static constexpr int kMinutesPerDay = 1440;
-  void setHour(int h) { minute_ = (minute_ / kMinutesPerDay) * kMinutesPerDay + std::clamp(h, 0, 23) * 60; }
+  void setHour(int h);
 
   // ---- queries
   const std::vector<DayStats>& history() const { return history_; }
@@ -346,6 +350,10 @@ class Sim {
   bool startTravel(Agent& a, int destSettlement);
   void advanceMovement(Agent& a, int32_t m);
   void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);
+  void streetWage(Agent& a, ThreadDelta& td);
+  void lampRound(Agent& a, ThreadDelta& td, int32_t m);
+  void shareLanterns();   // among the living lamplighters of each town
+  void settleLanterns();  // as they would be at this hour, after a jump in time
 
   enum PAtom : uint8_t {
     PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,

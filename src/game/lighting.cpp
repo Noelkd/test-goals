@@ -34,6 +34,12 @@ const char* kCommonFS =
     "uniform vec3 uCam, uSunDir, uSun, uSky, uGround, uFog, uInside;\n"
     "uniform vec2 uFogRange;\n"
     "uniform float uNight, uTime;\n"
+    "uniform vec3 uDusk, uMist;\n"
+    "uniform vec4 uLampPos[32], uLampRoom[32];\n"
+    "uniform vec3 uLampCol[32];\n"
+    "uniform vec2 uLampAt[32], uGlowAt;\n"
+    "uniform ivec2 uLampCount;\n"
+    "uniform sampler2D uGlowMap;\n"
     "uniform mat4 uShadow[2];\n"
     "uniform sampler2D uShadowMap0;\n"
     "uniform sampler2D uShadowMap1;\n"
@@ -55,23 +61,62 @@ const char* kCommonFS =
     "  if (edge >= 1.0 || p.z >= 1.0 || p.z <= 0.0) return 1.0;\n"
     "  return mix(tapShadow(uShadowMap1, p, 0.0003), 1.0, edge);\n"
     "}\n"
+    // light of lanterns, candles and fires; `soft` lets it reach round to the far side
+    "vec3 lampsOn(vec3 n, vec3 rel, float soft){\n"
+    "  bool in_ = uInside.x > 0.0;\n"
+    "  if (!in_ && uNight <= 0.0) return vec3(0.0);\n"
+    "  int a = in_ ? 16 : 0, b = a + (in_ ? uLampCount.y : uLampCount.x);\n"
+    "  vec3 sum = vec3(0.0);\n"
+    "  for (int i = a; i < b; ++i) {\n"
+    "    vec3 d = uLampPos[i].xyz - rel;\n"
+    "    float q2 = dot(d, d) / (uLampPos[i].w * uLampPos[i].w), k = 1.0 - q2;\n"
+    "    if (k <= 0.0) continue;\n"
+    "    float len = length(d) + 0.001, e = k * k / (1.0 + 25.0 * q2) * clamp((dot(n, d) / len + soft) / (1.0 + soft), 0.0, 1.0);\n"
+    "    if (in_) {\n"
+    "      vec4 r = uLampRoom[i];\n"
+    "      vec2 q = rel.xz - uLampAt[i], o = abs(vec2(q.y * r.x - q.x * r.y, q.x * r.x + q.y * r.y)) - r.zw;\n"
+    "      e *= 1.0 - smoothstep(0.1, 1.4, max(o.x, o.y));\n"  // a little falls through the doorways
+    "    }\n"
+    "    sum += uLampCol[i] * e;\n"
+    "  }\n"
+    "  if (!in_ && uNight > 0.0) {\n"
+    "    vec2 uv = (rel.xz - uGlowAt) / 256.0 + 0.5;\n"
+    "    vec2 m = abs(uv - 0.5);\n"
+    "    vec4 g = texture(uGlowMap, uv);\n"
+    "    float w = g.r + g.g + g.b;\n"  // the alpha is the height of the lamps, weighted by their light
+    "    if (w > 0.001 && max(m.x, m.y) < 0.49) sum += g.rgb * clamp(1.15 - abs(rel.y - g.a / w) * 0.24, 0.0, 1.0) * (0.75 + 0.25 * n.y);\n"
+    "  }\n"
+    "  return sum;\n"
+    "}\n"
     "vec3 lightOn(vec3 n, vec3 rel){\n"
-    "  vec3 amb = mix(uGround, uSky, n.y * 0.5 + 0.5);\n"
+    "  vec3 amb = uInside.x > 0.0 ? uInside * (0.80 + 0.20 * n.y + 0.08 * n.x) : mix(uGround, uSky, n.y * 0.5 + 0.5);\n"
     "  float d = max(dot(n, uSunDir), 0.0);\n"
     "  vec3 l = amb + (d > 0.0 ? uSun * d * smoothstep(0.0, 0.22, d) * shadowAt(rel, n) : vec3(0.0));\n"
-    "  return max(l, uInside * (0.82 + 0.18 * n.y + 0.10 * n.x));\n"
+    "  return l + lampsOn(n, rel, 0.25);\n"
     "}\n"
     // the normal of the flat face being drawn, on the side that is seen
     "vec3 faceNormal(){\n"
     "  vec3 n = normalize(cross(dFdx(vRel), dFdy(vRel)));\n"
     "  return dot(n, vRel) > 0.0 ? -n : n;\n"
     "}\n"
-    "vec3 finish(vec3 col, vec3 rel){\n"
-    "  col = mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, 0.86);\n"  // muted, earthy colours
+    // the colour of the air in a direction; the sky shader has the same
+    "vec3 airTowards(vec3 d){\n"
+    "  float s = max(dot(d, uSunDir), 0.0), side = dot(normalize(d.xz + 0.0001), normalize(uSunDir.xz)) * 0.5 + 0.5;\n"
+    "  return uFog + uDusk * side * side * side + uSun * (s * s * s * s * s * s * 0.16 * (1.0 - uNight));\n"
+    "}\n"
+    "float airBetween(vec3 rel){\n"
     "  float dist = length(rel);\n"
     "  float f = clamp((dist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);\n"
     "  f = 1.0 - (1.0 - f) * (1.0 - f);\n"
-    "  return mix(col, uFog, f);\n"
+    "  if (uInside.x > 0.0) return f;\n"
+    "  float low = clamp(1.0 - (rel.y + uCam.y - uMist.y) / uMist.z, 0.0, 1.0);\n"  // mist lies on the ground
+    "  return max(f, uMist.x * low * (1.0 - exp(-dist * 0.016)));\n"
+    "}\n"
+    "vec3 finish(vec3 col, vec3 rel){\n"
+    "  col = mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, 0.86);\n"  // muted, earthy colours
+    "  vec3 over = max(col - 0.72, 0.0);\n"  // bright light levels off instead of burning out
+    "  col = min(col, 0.72) + 0.28 * over / (over + 0.28);\n"
+    "  return mix(col, airTowards(normalize(rel)), airBetween(rel));\n"
     "}\n";
 
 const char* kDepthFS = "#version 330\nvoid main(){}\n";
@@ -93,13 +138,18 @@ SceneLight SceneLight::forHour(float hour, float dayFactor) {
   const float a = std::clamp(t, 0.02f, 0.98f) * PI;
   s.sunDir = Vector3Normalize({std::cos(a), 0.12f + 0.95f * std::sin(a), 0.42f});
   const float low = sunUp ? std::clamp(1.f - std::sin(a) * 1.7f, 0.f, 1.f) : 0.f;  // 1 at sunrise and sunset
-  const Vector3 noon{0.86f, 0.80f, 0.68f}, dusk{0.90f, 0.52f, 0.28f}, moon{0.15f, 0.19f, 0.28f};
+  const Vector3 noon{0.92f, 0.85f, 0.71f}, dusk{1.02f, 0.56f, 0.27f}, moon{0.19f, 0.25f, 0.37f};
   // fade through the change from one light to the other, so that shadows do not jump
   const float fade = std::clamp(std::sin(a) * 6.f - 0.35f, 0.f, 1.f);
   s.sun = Vector3Scale(sunUp ? mix3(noon, dusk, low) : moon, fade);
-  s.sky = mix3({0.25f, 0.28f, 0.39f}, {0.56f, 0.60f, 0.66f}, dayFactor);
-  s.ground = mix3({0.17f, 0.18f, 0.24f}, {0.36f, 0.33f, 0.29f}, dayFactor);
+  s.sky = mix3({0.20f, 0.245f, 0.37f}, {0.53f, 0.58f, 0.66f}, dayFactor);
+  s.ground = mix3({0.10f, 0.12f, 0.18f}, {0.35f, 0.32f, 0.28f}, dayFactor);
   s.night = 1.f - dayFactor;
+  s.inside = mix3({0.16f, 0.175f, 0.235f}, {0.58f, 0.55f, 0.50f}, dayFactor);
+  const float turn = std::max(1.f - std::fabs(hour - 6.f) / 1.5f, 1.f - std::fabs(hour - 20.f) / 1.6f);  // sunrise and sunset
+  s.dusk = Vector3Scale({0.62f, 0.27f, 0.07f}, std::clamp(turn * 1.3f, 0.f, 1.f));
+  const float dawn = std::clamp(1.f - std::fabs(hour - 6.3f) / 2.8f, 0.f, 1.f);
+  s.mist = {0.10f * s.night + 0.42f * dawn * dawn * (3.f - 2.f * dawn), 0.f, 14.f};
   return s;
 }
 
@@ -109,6 +159,9 @@ bool LitShader::load(const std::string& vs, const std::string& fs) {
   if (!sh.id || sh.id == rlGetShaderIdDefault()) return false;
   vp = loc("uVP"), cam = loc("uCam"), sunDir = loc("uSunDir"), sun = loc("uSun"), sky = loc("uSky"), ground = loc("uGround");
   fog = loc("uFog"), fogRange = loc("uFogRange"), inside = loc("uInside"), night = loc("uNight"), time = loc("uTime"), shadow = loc("uShadow");
+  dusk = loc("uDusk"), mist = loc("uMist"), lampPos = loc("uLampPos"), lampCol = loc("uLampCol"), lampRoom = loc("uLampRoom");
+  lampAt = loc("uLampAt"), lampCount = loc("uLampCount"), glowAt = loc("uGlowAt");
+  if (const int l = loc("uGlowMap"); l >= 0) SetShaderValue(sh, l, &kGlowSlot, SHADER_UNIFORM_INT);
   for (int i = 0; i < kShadowCascades; ++i) {
     const int slot = kShadowSlot + i, l = loc(i ? "uShadowMap1" : "uShadowMap0");
     if (l >= 0) SetShaderValue(sh, l, &slot, SHADER_UNIFORM_INT);
@@ -136,6 +189,15 @@ void LitShader::use(const SceneLight& s, int cascade, bool indoors) const {
   if (night >= 0) rlSetUniform(night, &s.night, SHADER_UNIFORM_FLOAT, 1);
   if (time >= 0) rlSetUniform(time, &s.time, SHADER_UNIFORM_FLOAT, 1);
   if (shadow >= 0) rlSetUniformMatrices(shadow, s.shadowProj, kShadowCascades);
+  setVec3(dusk, s.dusk);
+  setVec3(mist, s.mist);
+  if (lampCount < 0) return;
+  rlSetUniform(lampCount, s.lampCount, SHADER_UNIFORM_IVEC2, 1);
+  rlSetUniform(lampPos, s.lampPos, SHADER_UNIFORM_VEC4, 2 * kLamps);
+  rlSetUniform(lampCol, s.lampCol, SHADER_UNIFORM_VEC3, 2 * kLamps);
+  rlSetUniform(lampRoom, s.lampRoom, SHADER_UNIFORM_VEC4, 2 * kLamps);
+  rlSetUniform(lampAt, s.lampAt, SHADER_UNIFORM_VEC2, 2 * kLamps);
+  rlSetUniform(glowAt, &s.glowAt, SHADER_UNIFORM_VEC2, 1);
 }
 
 // ---------------------------------------------------------------- shadow maps

@@ -320,7 +320,7 @@ const char* kPlantFS =
     "  vec3 n = normalize(vNormal);\n"
     "  float leaf = step(0.02, vColor.a);\n"
     "  float d = mix(max(dot(n, uSunDir), 0.0), dot(n, uSunDir) * 0.45 + 0.55, leaf);\n"  // light passes through leaves
-    "  vec3 l = mix(uGround, uSky, n.y * 0.5 + 0.5) + uSun * max(d, 0.0) * shadowAt(vRel, n * (1.0 + 3.0 * leaf));\n"
+    "  vec3 l = mix(uGround, uSky, n.y * 0.5 + 0.5) + uSun * max(d, 0.0) * shadowAt(vRel, n * (1.0 + 3.0 * leaf)) + lampsOn(n, vRel, 0.6);\n"
     "  finalColor = vec4(finish(t.rgb * vColor.rgb * l, vRel), 1.0);\n"
     "}\n";
 

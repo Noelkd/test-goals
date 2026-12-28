@@ -58,8 +58,9 @@ Pose poseOf(const Fighter& f) {
   }
 }
 
-Color lit(Color c, float light) {
-  return {(unsigned char)((float)c.r * light), (unsigned char)((float)c.g * light), (unsigned char)((float)c.b * light), 255};
+Color lit(Color c, Vector3 light) {
+  auto by = [](unsigned char v, float l) { return (unsigned char)std::min(255.f, (float)v * l); };
+  return {by(c.r, light.x), by(c.g, light.y), by(c.b, light.z), 255};
 }
 
 // How far the shoulders go round with the blow.
@@ -75,7 +76,7 @@ float turnOf(const Fighter& f) {
   }
 }
 
-void drawWeapon(uint8_t kind, Vector3 hand, Vector3 dir, Vector3 right, Vector3 up, float light, bool fist) {
+void drawWeapon(uint8_t kind, Vector3 hand, Vector3 dir, Vector3 right, Vector3 up, Vector3 light, bool fist) {
   dir = Vector3Normalize(dir);
   auto along = [&](float d) { return Vector3Add(hand, Vector3Scale(dir, d)); };
   const Color skin = lit({214, 168, 134, 255}, light), wood = lit({104, 72, 44, 255}, light), steel = lit({196, 202, 212, 255}, light),
@@ -174,14 +175,13 @@ void App::poseFighters() {
 
 // The weapons, in the hands the renderer has just placed.
 void App::drawCombat3D(bool playerVisible) {
-  const float light = 0.35f + 0.65f * dayFactor();
   const Vector3 up{0, 1, 0};
   auto wield = [&](int who, const Fighter& f, float yaw) {
     auto it = renderer_.fighting.find(who);
     if (it == renderer_.fighting.end() || !it->second.drawn) return;
     const Vector3 b = poseOf(f).blade, right{-std::sin(yaw), 0, std::cos(yaw)}, ahead{std::cos(yaw), 0, std::sin(yaw)};
     const Vector3 dir = Vector3Add(Vector3Add(Vector3Scale(right, b.x), Vector3Scale(up, b.y)), Vector3Scale(ahead, b.z));
-    drawWeapon(f.weapon, it->second.grip, dir, right, up, light, false);
+    drawWeapon(f.weapon, it->second.grip, dir, right, up, renderer_.lightAt(it->second.grip), false);
   };
   for (const Combatant& c : combat_.fighters()) wield(c.agent, c.f, c.f.yaw);
 
@@ -197,7 +197,7 @@ void App::drawCombat3D(bool playerVisible) {
     const Vector3 u = Vector3CrossProduct(right, look);
     auto turn = [&](Vector3 v) { return Vector3Add(Vector3Add(Vector3Scale(right, v.x), Vector3Scale(u, v.y)), Vector3Scale(look, v.z)); };
     const Vector3 at = Vector3Add(Vector3Subtract(camera_.position, Vector3Scale(u, 1.55f)), Vector3Scale(look, 0.35f));
-    drawWeapon(pl.weapon, Vector3Add(at, turn(p.hand)), turn(p.blade), right, u, light, true);
+    drawWeapon(pl.weapon, Vector3Add(at, turn(p.hand)), turn(p.blade), right, u, renderer_.lightAt(camera_.position), true);
   }
 }
 

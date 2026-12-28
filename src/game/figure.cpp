@@ -531,7 +531,7 @@ void buildBody(Builder& B, const BodySpec& s) {
 // tool that stands up when the forearm is level is modelled along +x here.
 
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
-                                  "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "staff", "hoe", "axe"};
+                                  "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe"};
 
 void buildTool(Builder& B, const std::string& t) {
   const float hy = 0.80f, hz = 0.190f;
@@ -611,6 +611,10 @@ void buildTool(Builder& B, const std::string& t) {
     B.box(at(-0.045f, -0.25f, -0.045f), at(0.045f, -0.12f, 0.045f), R, S_glow, T_plain);
     B.rod(at(0, -0.12f), at(0, -0.08f), 0.070f, 0.010f, R, S_dark, T_plain, 6);
     B.rod(at(0, -0.27f), at(0, -0.25f), 0.065f, 0.065f, R, S_dark, T_plain, 6);
+  } else if (t == "lamp pole") {  // a wick on a pole, to reach the street lanterns with
+    B.rod(at(-0.60f), at(1.12f), 0.014f, 0.011f, R, S_wood, T_wood);
+    B.rod(at(1.10f), at(1.18f), 0.016f, 0.013f, R, S_dark, T_plain, 6);
+    B.rod(at(1.17f), at(1.24f), 0.015f, 0.004f, R, S_glow, T_plain, 6);
   } else if (t == "staff") {
     B.rod(at(-0.95f), at(0.72f), 0.014f, 0.018f, R, S_wood, T_wood);
     B.ball(at(0.78f), {0.045f, 0.045f, 0.045f}, R, S_glow, T_plain, 8);
@@ -743,6 +747,10 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(true, 0.42f, 1.25f, 0.06f, 0.45f);
       j[FB_head].swing = 0.20f - 0.10f * g;
     } break;
+    case FigureAct::Reach:
+      arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
+      j[FB_head].swing = -0.30f, j[FB_chest].swing = -0.05f;
+      break;
     case FigureAct::Pray:
       arm(false, 0.62f, 1.75f, -0.02f, 0.62f), arm(true, 0.62f, 1.75f, -0.02f, 0.62f);
       j[FB_head].swing = 0.42f, j[FB_head].twist = 0, j[FB_chest].swing = 0.08f;
@@ -867,6 +875,7 @@ bool FigureRenderer::init(std::string* err) {
   for (const char* t : kToolNames) {
     Builder b;
     buildTool(b, t);
+    if (std::string(t) == "lanterns") lanternTool_ = (int)tools_.size();
     tools_.push_back(b.toMesh());
   }
   setLooks({});
@@ -929,6 +938,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "necromancer") o.body = 1, o.hat = H_hood, o.apron = false, tool = "staff", o.cloth = rgb(58, 62, 54), o.hatCol = rgb(44, 47, 43), o.trim = rgb(96, 122, 78);
     else if (l.guild == "explorer") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(76, 116, 100), o.hatCol = rgb(98, 82, 56);
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
+    if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
     auto has = [&](const char* w) { return l.id.find(w) != std::string::npos; };
     if (has("woman") || has("wife") || has("nun") || has("nurse") || has("maid") || has("ress") || has("ster_f") || l.guild == "brothels") o.sex = 1;
     else if (has("man") || has("monk") || has("friar") || has("priest") || has("father")) o.sex = 0;
@@ -940,7 +950,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (tool == "staff" || tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "horses" || tool == "rope") o.work = FigureAct::Talk;
     else if (tool.empty()) o.work = FigureAct::Stir;
     else o.work = FigureAct::Fine;
-    if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff") o.carry = 1;
+    if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff" || tool == "lamp pole") o.carry = 1;
     else if (tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "rope" || tool == "horses") o.carry = 2;
     else if (tool == "sacks" || tool == "barrels") o.carry = 3;
     outfits_.push_back(o);
@@ -977,7 +987,8 @@ Vector3 FigureRenderer::add(const Person& p) {
   const int face = player ? 3 : (woman ? 4 + std::min(age, 2) : (age == 3 ? 7 : age));
   Queued q;
   q.body = bodyFor(o, woman, hair, face, p.distance > 38.f);
-  q.tool = p.toolInHand && o.tool >= 0 && p.distance < 90.f ? &tools_[(size_t)o.tool] : nullptr;
+  const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? o.tool : -1);
+  q.tool = tool >= 0 && p.distance < 90.f ? &tools_[(size_t)tool] : nullptr;
   q.visible = p.visible, q.indoors = p.indoors;
   static const Vector3 kSkin[5] = {rgb(226, 178, 146), rgb(210, 160, 126), rgb(190, 138, 104), rgb(158, 108, 78), rgb(112, 76, 56)};
   static const Vector3 kHair[7] = {rgb(92, 62, 40), rgb(54, 42, 36), rgb(136, 92, 52), rgb(178, 142, 86), rgb(142, 138, 134), rgb(120, 58, 36), rgb(38, 34, 34)};
@@ -1035,9 +1046,9 @@ void FigureRenderer::drawShadow(const SceneLight& s, int cascade) {
   drawList(depth_, true);
 }
 
-void FigureRenderer::draw(const SceneLight& s, bool camInside) {
+void FigureRenderer::draw(const SceneLight& s) {
   lit_.use(s);
-  insideLoc_ = lit_.inside, inside_ = camInside ? s.inside : Vector3{0, 0, 0};
+  insideLoc_ = lit_.inside, inside_ = s.inside;
   Vector3 pal[S_COUNT] = {};
   for (int i = 8; i < S_COUNT; ++i) pal[i] = kFixed[i - 8];
   rlSetUniform(palLoc_, pal, SHADER_UNIFORM_VEC3, S_COUNT);

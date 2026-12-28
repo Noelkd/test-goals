@@ -29,4 +29,7 @@ bool rectsOverlap(const Building& a, const Building& b, float pad);
 // Sets the floor level and divides the building into furnished rooms. Call once its place and size are final.
 void finishBuilding(const World& w, Building& b);
 
+// Lantern posts along the streets and round the square. Call once all buildings stand.
+void placeLanterns(const World& w, Settlement& s);
+
 }  // namespace town

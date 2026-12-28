@@ -186,7 +186,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         }
         occSeen[o.id] = path;
         static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
-        static const char* kShift[] = {"day", "early", "late", "night", "rota"};
+        static const char* kShift[] = {"day", "early", "late", "night", "rota", "lamps"};
         auto pick = [&](const char* attr, const char* def, const char* const* names, int n, uint8_t& dst) {
           const std::string v = od->attr(attr, def);
           for (int i = 0; i < n; ++i)
@@ -194,7 +194,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " has unknown " + attr + "=\"" + v + "\"";
           return false;
         };
-        if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 5, o.shift)) return false;
+        if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 6, o.shift)) return false;
         const std::string tool = od->attr("tool");
         o.tool = tool.empty() ? -1 : econ.index(tool);
         if (!tool.empty() && (o.tool < 0 || econ.def(o.tool).toolDays <= 0)) {

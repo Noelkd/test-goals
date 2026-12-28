@@ -702,7 +702,7 @@ TEST(crowd_walks_without_jumps) {
         const size_t i = (size_t)b.agent;
         here[i] = 1;
         if (crowd.bodyOf(b.agent) != &b) ++mismatched;
-        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / Crowd::pace((uint32_t)i) / dt);
+        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / (sim.agents[i].lampAt >= 0 ? Crowd::kLateLighter : Crowd::pace((uint32_t)i)) / dt);
         else if (m > 0 && dist(b.pos, sim.player.pos) < crowd.radius - 30.f) ++popIns;  // appeared in plain sight
         walked += b.walking;
         chats += b.chatWith >= 0;
@@ -801,6 +801,51 @@ TEST(chat_freeze) {
   CHECK(target->chatWith != 999999u);
   sim.advance(6);
   CHECK(dist(before, Vec2{target->x, target->y}) > 1.f);
+}
+
+TEST(lamplighters) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  auto lit = [&](const Settlement& s) { return (int)std::count_if(s.lanterns.begin(), s.lanterns.end(), [](const StreetLantern& l) { return l.lit; }); };
+  // everywhere there are lanterns, clear of the houses, and somebody to light every one of them
+  for (auto& s : sim.world.settlements) {
+    CHECK(s.lanterns.size() > 10);
+    std::vector<int> cared(s.lanterns.size(), 0);
+    for (auto& a : sim.agents)
+      if (a.settlement == s.id)
+        for (int i = a.lampFirst; i < a.lampEnd; ++i) ++cared[(size_t)i];
+    CHECK(std::all_of(cared.begin(), cared.end(), [](int n) { return n == 1; }));
+    for (auto& l : s.lanterns) CHECK(!sim.world.blocked(l.pos.x, l.pos.y, 0.1f, false));
+  }
+  sim.setHour(16);
+  for (auto& s : sim.world.settlements) CHECK_EQ(lit(s), 0);
+  // a lantern only changes with a lamplighter standing at it
+  int remote = 0, changed = 0;
+  std::vector<std::vector<char>> was(sim.world.settlements.size());
+  auto step = [&](int minutes) {
+    for (int k = 0; k < minutes; ++k) {
+      for (auto& s : sim.world.settlements) {
+        was[(size_t)s.id].clear();
+        for (auto& l : s.lanterns) was[(size_t)s.id].push_back(l.lit);
+      }
+      sim.tick();
+      for (auto& s : sim.world.settlements)
+        for (size_t i = 0; i < s.lanterns.size(); ++i) {
+          if (s.lanterns[i].lit == (bool)was[(size_t)s.id][i]) continue;
+          ++changed;
+          bool there = false;
+          for (auto& a : sim.agents)
+            there |= a.settlement == s.id && a.lampEnd > a.lampFirst && dist({a.x, a.y}, s.lanterns[i].stand) < 1.5f;
+          remote += !there;
+        }
+    }
+  };
+  step(7 * 60);
+  for (auto& s : sim.world.settlements) CHECK(lit(s) >= (int)s.lanterns.size() * 85 / 100);
+  step(10 * 60);  // 9 in the morning
+  for (auto& s : sim.world.settlements) CHECK(lit(s) <= (int)s.lanterns.size() / 4);
+  CHECK(changed > 100);
+  CHECK_EQ(remote, 0);
 }
 
 TEST(police_beats) {

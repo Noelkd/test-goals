@@ -8,6 +8,7 @@
 
 #include "game/figure.h"
 #include "game/foliage.h"
+#include "game/lamps.h"
 #include "game/lighting.h"
 #include "game/sprites.h"
 #include "raylib.h"
@@ -33,6 +34,7 @@ class WorldRenderer {
   void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
   void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
 
+  Vector3 lightAt(const Vector3& p) const { return lamps_.lightAt(light_, p, world_ && world_->insideOf(p.x, p.z) >= 0); }  // after drawWorld
   static void skyColors(float dayFactor, float hour, Color* top, Color* horizon);
 
   Texture2D mapTex() const { return mapTex_; }
@@ -80,7 +82,8 @@ class WorldRenderer {
   };
   std::vector<ZoneMesh> zones_;
   std::vector<ZoneMesh> streets_;   // paving of the lanes and squares (in `wall`)
-  std::vector<Mesh> near_;          // insides of the buildings around the camera, and shut doors further off
+  std::vector<Mesh> near_;          // insides of the buildings around the camera
+  std::vector<Mesh> shut_;          // doors too far off to see in through
   Vector3 nearAt_{1e9f, 0, 0};      // camera position near_ was built for
   void buildStreets();
   void buildNear(const Vector3& cam);
@@ -102,6 +105,8 @@ class WorldRenderer {
   ShadowMaps shadows_;
   FigureRenderer figures_;
   FoliageRenderer foliage_;
+  Lamps lamps_;
+  SceneLight light_;                // of the frame being drawn
   struct Tuft { Plant kind; float x, y, z, height, tint; uint64_t key; };
   std::vector<Tuft> tufts_;         // grass, corn and stones around tuftsAt_
   Vector2 tuftsAt_{1e9f, 0};

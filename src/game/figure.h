@@ -50,6 +50,7 @@ enum class FigureAct : uint8_t {
   Stir,    // both hands round a pot or a frame
   Fine,    // small work held up before the eyes
   Drill,   // sword practice
+  Reach,   // hold something up high, to a lantern
 };
 
 struct FigureMotion {
@@ -79,6 +80,7 @@ class FigureRenderer {
     bool lying = false;
     bool sprawled = false;   // lying in the open: the whole body shows, not just the head above the covers
     bool toolInHand = true;
+    bool lantern = false;    // carries a lantern instead of the tool of the trade
     bool visible = true;     // false: only its shadow is needed
     bool indoors = false;
     float distance = 0;      // from the camera, picks the level of detail
@@ -94,7 +96,7 @@ class FigureRenderer {
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(); }
   Vector3 add(const Person& p);  // returns where the grip of the right hand is
   void drawShadow(const SceneLight& s, int cascade);
-  void draw(const SceneLight& s, bool camInside);
+  void draw(const SceneLight& s);
   int drawn() const { return (int)people_.size(); }
 
  private:
@@ -124,6 +126,7 @@ class FigureRenderer {
   std::vector<Queued> people_;
   std::unordered_map<uint32_t, Mesh> bodies_;
   std::vector<Mesh> tools_;
+  int lanternTool_ = -1;
   Texture2D tex_{};
   Material mat_{};
   LitShader lit_, depth_;
