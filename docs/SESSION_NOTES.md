@@ -253,6 +253,27 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m.
 * Tests: `land_has_plains_hills_mountains_and_gorges`, `caves_can_be_walked`.
 
+### 5f. Other peoples and beasts
+
+* `src/myth/realm.*` is their life, `bodies.cpp` their bodies near the player, `parley.cpp` talking and trading with them;
+  `src/game/creature.*` has the models and camp props, `myth_view.cpp` the drawing, the panel and `--myth RACE`. What they
+  say is in `assets/myth/lines.xml`. The breeds (strength, senses, sleep, size of a band) are the table `kBreeds`.
+* Two clocks: `Realm::live(sim)` goes through every minute for the whole island and has to be called after ticking;
+  `Realm::step()` is called by `Skirmish` and moves those within `kNear` of the player in real time.
+* Fighter ids: villagers from 0, the player -1, nobody -2, animals `kBeast - tag`, these `kMyth - index`.
+* `Realm::findSite` alone decides where they live: goblins and orcs on level ground before a cave, dwarves on a high shelf.
+  `WorldRenderer::camps` keeps trees and boulders out of camps.
+* **War and peace** is `src/sim/diplomacy.*`. Each two of humans, dwarves, goblins and orcs have a grudge from 0 to 100.
+  Raids, killings, thefts and border quarrels add to it, trade and gifts lower it, and with time it goes back to the old enmity
+  between the two. At 100 there is war, for 6 to 12 days. In war no caravans go and nobody sells; in peace nobody raids,
+  though goblins and orcs still steal at night. With `humansDecide` the wars of the humans only begin and end by
+  `declareWar` and `makePeace`, for rulers to use.
+* Werewolves and vampires are villagers with `Agent::spell`; nobody dies of age or marries away while `Away`. Werewolves turn on three nights in eight (`fullMoon`).
+* The place of a villager who is killed goes to a grown child of the town, like any other death (5d). `Being::person` says who a
+  werewolf or vampire is: the curse moves with them to another town and does not pass to whoever gets their old place.
+* `test_goals_sim` prints a tally of caravans, raids, thefts, losses and wars; `--no-myth` runs without them all.
+* Tests: `diplomacy_wars_come_and_go` and all that begin with `myth_`.
+
 ## 6. Renderer facts worth knowing
 
 * `lighting.*`: `SceneLight::forHour` gives sun or moon direction and colours; `LitShader` puts the shared GLSL (light, two shadow

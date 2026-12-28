@@ -20,11 +20,11 @@ bool Sim::tooOldFor(PersonId id, int occ) const {
 void Sim::retire() {
   Rng r = Rng::fromSeed(world.params.seed + (uint64_t)minute_, 6064);
   for (auto& a : agents) {
-    if (!a.alive || a.travelPhase != 0 || a.inCombat || !tooOldFor(a.person, a.occ)) continue;
+    if (!a.alive || a.travelPhase != 0 || a.inCombat || a.spell || !tooOldFor(a.person, a.occ)) continue;
     for (int k = 0; k < 200; ++k) {
       Agent& b = agents[(size_t)(r.next() % agents.size())];
       const JobDef& g = jobs.at(b.job);
-      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || g.appointed || g.underworld || tooOldFor(a.person, b.occ)) continue;
+      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || b.spell || g.appointed || g.underworld || tooOldFor(a.person, b.occ)) continue;
       const Person &p = families.person(a.person), &q = families.person(b.person);
       if (families.age(q.id) < 18.f || families.age(q.id) > 35.f || q.celibate || !suits(p, b.occ) || !suits(q, a.occ)) continue;
       const int was = a.occ;
@@ -127,6 +127,8 @@ void Sim::settleCouple(PersonId stays, PersonId comes) {
 
 bool Sim::wed(PersonId a, PersonId b) {
   const int32_t day = minute_ / kMinutesPerDay;
+  for (PersonId id : {a, b})  // out as a beast, or fighting
+    if (const int i = families.person(id).agent; i >= 0 && (agents[(size_t)i].spell == Agent::Away || agents[(size_t)i].inCombat)) return false;
   if (!families.wed(a, b, day)) return false;
   const int town = families.person(a).town;
   if (families.person(b).town != town) {
@@ -312,6 +314,7 @@ void Sim::vacate(int agent, int32_t day) {
   if (a.alive) aliveCount_.fetch_sub(1);
   a.alive = false;
   a.moving = a.lying = false;
+  a.spell = Agent::Free;
   a.room = -1;
   a.chatUntil = 0;
   a.coin = a.larder = 0;
@@ -350,7 +353,7 @@ void Sim::familyNight(DayStats& d) {
   families.newDay(day);
   for (auto& a : agents)  // those who died during the day
     if (!a.alive && a.vacantSince < 0) families.die(a.person, a.fate, day);
-  families.pass(1.f / families.rules.daysPerYear, day, [&](const Person& p) { return p.agent >= 0 && agents[(size_t)p.agent].inCombat; });
+  families.pass(1.f / families.rules.daysPerYear, day, [&](const Person& p) { return p.agent >= 0 && (agents[(size_t)p.agent].inCombat || agents[(size_t)p.agent].spell == Agent::Away); });
 
   const std::vector<FamilyNews> news = families.news();  // weddings may add to it
   for (size_t i = 0; i < agents.size(); ++i) {

@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<!--
+  What the other folks and beasts say. Loaded when the game starts.
+    race  : goblin orc dwarf vampire unicorn treant
+    topic : hail     called out when they stop the player      demand  the first words when they are hostile
+            greet    the first words otherwise                 who, war, trade, paid, cowed, blood, gift, food: answers
+  In "who", {name} is the speaker and {home} the camp, hold, glade or grove. Every race needs greet, who and farewell.
+-->
+<myth>
+  <lines race="goblin" topic="hail"><line>Oi! Tall one! Stop there!</line><line>Halt! This is goblin ground, and you is on it!</line><line>Shiny! It has shinies! Stand still!</line></lines>
+  <lines race="goblin" topic="demand"><line>There is a toll. There was not one yesterday. There is one now.</line><line>Coins or bones. We is not fussy.</line></lines>
+  <lines race="goblin" topic="greet"><line>What? What you want? We stole nothing. Today.</line><line>No war now, tall one. So we smile. See? Smiling.</line><line>You buy? You look like you buy.</line></lines>
+  <lines race="goblin" topic="who"><line>{name}, of {home}. Remember it. No, forget it. Safer.</line><line>I is {name}. Best thief in {home}. Best trader, I mean.</line></lines>
+  <lines race="goblin" topic="war"><line>You burn our traps, we take your pigs. Who started it? Pigs started it.</line><line>Chief says war. Chief is bigger than me. So, war.</line></lines>
+  <lines race="goblin" topic="trade"><line>All honest goods. Do not look at the names scratched on them.</line><line>Hides, horn, and things that fell off carts.</line></lines>
+  <lines race="goblin" topic="paid"><line>Hah! Clever tall one. Go, go. Tomorrow costs again.</line></lines>
+  <lines race="goblin" topic="cowed"><line>All right, all right! Nobody said fight. Did you say fight? Go away.</line></lines>
+  <lines race="goblin" topic="gift"><line>For nothing? What is wrong with you? ...Give it here.</line></lines>
+  <lines race="goblin" topic="food"><line>Mine! I mean, thank you. Mine!</line></lines>
+  <lines race="goblin" topic="farewell"><line>Go, then.</line></lines>
+
+  <lines race="orc" topic="hail"><line>Stand. You walk where orcs walk.</line><line>Far enough, soft one.</line></lines>
+  <lines race="orc" topic="demand"><line>We are at war with your kind. Give me a reason not to open you.</line><line>Pay, or bleed. Both feed the camp.</line></lines>
+  <lines race="orc" topic="greet"><line>There is peace, so you still have your head. Speak.</line><line>You came to an orc and did not run. Good. What is it?</line></lines>
+  <lines race="orc" topic="who"><line>{name}, blood of {home}. I have buried four chiefs and liked two of them.</line><line>I am {name}. In {home} we eat what we kill and trade what we cannot eat.</line></lines>
+  <lines race="orc" topic="war"><line>Your farms creep over our hunting ground, a field each year. We push back.</line><line>War is honest. Your peace has small letters in it.</line></lines>
+  <lines race="orc" topic="trade"><line>Hides, furs, stone. No haggling. I break hagglers.</line></lines>
+  <lines race="orc" topic="paid"><line>Hm. Walk. Until tomorrow you are under my axe, not before it.</line></lines>
+  <lines race="orc" topic="cowed"><line>Hah! It has teeth! Go in peace, little wolf.</line></lines>
+  <lines race="orc" topic="gift"><line>An orc remembers a gift. An orc also remembers how small it was.</line></lines>
+  <lines race="orc" topic="food"><line>Meat. Good.</line></lines>
+  <lines race="orc" topic="farewell"><line>Go.</line></lines>
+
+  <lines race="dwarf" topic="greet"><line>Well met! Wipe your boots, if you came by the low road.</line><line>A tall one, up here? You must be lost, or in need of a good hammer.</line><line>Aye? Mind your head. Force of habit. We are outdoors.</line></lines>
+  <lines race="dwarf" topic="who"><line>{name}, of {home}, as my mother was, and her mother, back to the first stone.</line><line>{name}. We dig, we smelt, we sing, and the singing is the hard part. {home} is our hall.</line></lines>
+  <lines race="dwarf" topic="demand"><line>You have some nerve, showing your face in our hold.</line></lines>
+  <lines race="dwarf" topic="war"><line>It is a sad thing, this war, and we did not want it. But we can count, and we have counted every wrong.</line></lines>
+  <lines race="dwarf" topic="paid"><line>Gold is gold. Off with you.</line></lines>
+  <lines race="dwarf" topic="cowed"><line>Put it away, lad. There has been enough of that.</line></lines>
+  <lines race="dwarf" topic="trade"><line>Iron, copper, honest tools. If it breaks, your grandchildren may complain to mine.</line></lines>
+  <lines race="dwarf" topic="gift"><line>That goes in the book. Not the book of grudges. The thin one.</line></lines>
+  <lines race="dwarf" topic="food"><line>You cannot eat iron, though my uncle tried. Many thanks.</line></lines>
+  <lines race="dwarf" topic="farewell"><line>Stone keep you.</line></lines>
+
+  <lines race="vampire" topic="hail"><line>Such a late hour, and such a warm throat. Will you not stay a moment?</line><line>You should not walk alone. Let me walk with you.</line></lines>
+  <lines race="vampire" topic="greet"><line>Good evening. Do forgive me, I was only listening to your heart.</line><line>You smell of bread and daylight. How I miss one of them.</line></lines>
+  <lines race="vampire" topic="who"><line>Me? You have passed my door a hundred times. I sleep badly by day, that is all.</line><line>{name}. Ask my neighbours. They will tell you I never trouble anybody. They tire so easily, my neighbours.</line></lines>
+  <lines race="vampire" topic="blood"><line>How courteous. One so rarely meets manners. You may walk in my town tonight.</line></lines>
+  <lines race="vampire" topic="farewell"><line>Until later.</line></lines>
+
+  <lines race="unicorn" topic="greet"><line>It looks at you for a long while, and decides to stay.</line></lines>
+  <lines race="unicorn" topic="who"><line>It breathes on your hand. For a moment you know its name, {name}, as if you had always known it.</line><line>The horn hums, very quietly. The grass where it stands is greener than the rest.</line></lines>
+  <lines race="unicorn" topic="demand"><line>It lowers its horn.</line></lines>
+  <lines race="unicorn" topic="farewell"><line>It bows its head.</line></lines>
+
+  <lines race="treant" topic="greet"><line>Hoom. Do not hurry. You have only just come. Forty years ago there was nobody here at all.</line><line>A small one, without an axe. Good. Good.</line></lines>
+  <lines race="treant" topic="who"><line>They call me {name}. My longer name takes until the first frost. I keep {home}.</line><line>I am {name}. These are my trees. I was theirs first.</line></lines>
+  <lines race="treant" topic="demand"><line>Hrrrm. You have hurt what grows slowly.</line></lines>
+  <lines race="treant" topic="farewell"><line>Go gently.</line></lines>
+</myth>
