@@ -21,6 +21,9 @@ struct NobleRules {
   float taxMin = 0.01f, taxMax = 0.08f, taxFree = 15, houseShare = 0.10f, crownShare = 0.20f, upkeep = 9;
   float watchCost = 0.15f, feastCost = 4, alms = 5, riotBelow = 25;
   int feastEvery = 14;
+  bool wars = true;                                 // houses feud, fight and murder (sim/feud.h)
+  float warCost = 4, warFund = 40, ransomLord = 10, ransomNoble = 4;  // coins per resident
+  int battleEvery = 3, warDays = 24, truceDays = 45;
   std::vector<HouseDef> houses;
   bool load(const std::string& assetsDir, std::string& err);
 };
@@ -38,6 +41,7 @@ class Nobility {
   struct Seat {
     int house = -1;
     int ruler = -1;            // agent index, -1 while the seat is free. Read it through rulerOf()
+    bool captive = false;      // the ruler sits in another house's manor (Feuds::prisoners)
     float tax = 0.03f;         // part of savings taken each night
     float loyalty = 60;        // 0..100: what the townspeople think of their lord
     double coffer = 0;         // the house's own money
@@ -69,8 +73,9 @@ class Nobility {
   void night(Sim& sim);        // taxes, spending, decrees, unrest
 
   int rulerOf(int seat) const { return seat >= 0 && seat < (int)seats.size() ? seats[(size_t)seat].ruler : -1; }
+  bool governs(int seat) const { return rulerOf(seat) >= 0 && !seats[(size_t)seat].captive; }
   int seatOf(int agent) const;                     // the seat they rule, or -1
-  int houseOf(const Agent& a) const;               // the house they belong to or serve, or -1
+  int houseOf(const Sim& sim, const Agent& a) const;  // the house they belong to or serve, or -1
   bool isNoble(const Agent& a) const;              // of the blood, not a retainer
   std::string title(const Sim& sim, const Agent& a) const;  // "Baroness", "Sir"... empty for commoners
   std::string styled(const Sim& sim, const Agent& a) const; // title and name
@@ -85,6 +90,7 @@ class Nobility {
   bool give(Sim& sim, int seat, float coin);       // a gift to the house; false if the player cannot pay
 
  private:
+  friend class Feuds;
   void gather(const Sim& sim);
   int successor(const Sim& sim, int seat) const;   // who follows a dead ruler, or -1
   void crown(Sim& sim, int seat, int agent);

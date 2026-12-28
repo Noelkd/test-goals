@@ -1648,7 +1648,7 @@ TEST(asking_a_lord) {
   CHECK(choose(sim, c, TalkAct::Farewell));
   // and everybody else can say who rules
   for (const Agent& a : sim.agents) {
-    if (a.settlement != seat || !a.alive || nob.houseOf(a) >= 0 || a.activity == ACT_sleep) continue;
+    if (a.settlement != seat || !a.alive || nob.houseOf(sim, a) >= 0 || a.activity == ACT_sleep) continue;
     standBefore(sim, a);
     sim.player.settlement = seat;
     Conversation t;
@@ -1659,6 +1659,139 @@ TEST(asking_a_lord) {
     sim.endTalk(t);
     break;
   }
+}
+
+// ------------------------------------------------------------------ feuds between the houses
+static int headcount(const Sim& sim, int seat) {
+  int living = 0;
+  for (auto& a : sim.agents) living += a.alive && a.settlement == seat;
+  return living;
+}
+
+TEST(houses_go_to_war) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Feuds& f = sim.feuds;
+  CHECK_EQ(f.estates.size(), 3 * sim.nobility.seats.size());
+  CHECK_EQ(f.landHeld(1), 3);
+  CHECK(f.power(sim, 0) > 0.f);
+  CHECK(!f.declare(sim, 1, 1, Feuds::Aim::Land));
+  CHECK(f.declare(sim, 1, 2, Feuds::Aim::Land));
+  CHECK(!f.declare(sim, 3, 2, Feuds::Aim::Land));  // one war at a time
+  CHECK(f.grudge(2, 1) >= 25.f);
+  CHECK_EQ(Feuds::enemyOf(*f.warOf(2), 2), 1);
+  // the winner of a war for land holds it afterwards, and is paid for it
+  for (auto& s : sim.nobility.seats) s.coffer = 1e6;
+  f.wars[0].score = 100.f;
+  f.night(sim);
+  CHECK(f.warOf(1) == nullptr || f.warOf(1)->defender != 2);
+  CHECK_EQ(f.landHeld(1), 4);
+  CHECK_EQ(f.landHeld(2), 2);
+  // stores change hands without a unit made or lost
+  const int grain = sim.econ.index("grain");
+  f.wars.clear();
+  auto stored = [&](int seat) { return sim.world.settlements[(size_t)seat].marketStock[(size_t)grain]; };
+  const float before = stored(3) + stored(2), theirs = stored(2);
+  CHECK(f.declare(sim, 3, 2, Feuds::Aim::Stores));
+  f.wars.back().score = 100.f;
+  f.estates.clear();  // no rents tonight
+  f.night(sim);
+  CHECK(stored(2) < theirs * 0.95f);
+  CHECK(std::fabs(stored(3) + stored(2) - before) < before * 1e-4f);
+}
+
+TEST(battles_and_prisoners) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Feuds& f = sim.feuds;
+  Nobility& nob = sim.nobility;
+  int alive0 = sim.aliveCount();
+  CHECK(f.declare(sim, 1, 2, Feuds::Aim::Land));
+  for (int k = 0; k < 4; ++k) f.battle(sim, f.wars[0]);
+  CHECK(f.wars[0].score != 0.f);
+  CHECK_EQ(sim.aliveCount() + f.slain, alive0);
+  CHECK(f.slain <= 8);
+  f.wars.clear();
+  while (!f.prisoners.empty()) f.release(sim, f.prisoners[0].agent);
+
+  // a captured lord lives in the other manor and governs nothing
+  const int lord = nob.rulerOf(1), house = nob.houseOf(sim, sim.agents[(size_t)lord]);
+  const std::string title = nob.styled(sim, sim.agents[(size_t)lord]);
+  const int at1 = headcount(sim, 1), at2 = headcount(sim, 2);
+  f.capture(sim, lord, 2);
+  CHECK(f.prisoner(lord) != nullptr);
+  if (!f.prisoner(lord)) return;
+  sim.tick();
+  const Agent& a = sim.agents[(size_t)lord];
+  CHECK_EQ((int)a.settlement, 2);
+  CHECK_EQ(a.homeB, nob.houses[2].manor);
+  CHECK_EQ(nob.houseOf(sim, a), house);
+  CHECK_EQ(nob.styled(sim, a), title);
+  CHECK_EQ(nob.rulerOf(1), lord);
+  CHECK(!nob.governs(1));
+  CHECK(nob.governs(2));
+  CHECK_EQ(headcount(sim, 1), at1 - 1);
+  CHECK_EQ(headcount(sim, 2), at2 + 1);
+  sim.advance(1440);
+  CHECK(!nob.seats[1].courtHeld);
+  CHECK(f.prisoner(lord) == nullptr || sim.agents[(size_t)lord].settlement == 2);
+
+  // the player may pay
+  if (f.prisoner(lord)) {
+    const double price = f.prisoner(lord)->ransom;
+    sim.player.coin = 0;
+    CHECK(!f.playerPaysRansom(sim, lord));
+    sim.player.coin = (float)price + 5.f;
+    CHECK(f.playerPaysRansom(sim, lord));
+    CHECK(std::fabs(sim.player.coin - 5.f) < 0.1f);
+    CHECK(nob.seats[1].favour > 99.f);
+  }
+  CHECK(nob.governs(1));
+  CHECK_EQ((int)sim.agents[(size_t)lord].settlement, 1);
+  CHECK_EQ(headcount(sim, 1), at1);
+
+  // their own house pays when it can, and a lord who dies abroad is followed at home
+  f.capture(sim, lord, 2);
+  nob.seats[1].coffer = 1e6;
+  for (int d = 0; d < 40 && f.prisoner(lord); ++d) sim.advance(1440);
+  CHECK(f.prisoner(lord) == nullptr);
+  CHECK(sim.agents[(size_t)lord].alive);
+  f.capture(sim, lord, 2);
+  sim.killAgent(sim.agents[(size_t)lord]);
+  sim.advance(1440);
+  CHECK(nob.rulerOf(1) != lord);
+  CHECK(nob.governs(1));
+  CHECK(f.prisoner(lord) == nullptr);
+  for (size_t i = 0; i < sim.world.settlements.size(); ++i)
+    for (int n : sim.world.settlements[i].occCounts) CHECK(n >= 0);
+}
+
+TEST(murder_among_nobles) {
+  int dead = 0, foiled = 0;
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Nobility& nob = sim.nobility;
+  int killer = -1;
+  for (auto& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).id == "assassin") killer = (int)a.id;
+  CHECK(killer >= 0);
+  if (killer < 0) return;
+  for (int target = 1; target < (int)nob.seats.size(); ++target) {
+    const int lord = nob.rulerOf(target);
+    sim.world.settlements[(size_t)target].safety = 0;
+    sim.feuds.murder(sim, {0, target, killer, 0});
+    if (sim.agents[(size_t)lord].alive) {
+      ++foiled;
+      continue;
+    }
+    ++dead;
+    sim.tick();
+    CHECK(nob.rulerOf(target) != lord);
+    CHECK(nob.governs(target));  // the family goes on
+  }
+  std::printf("    %d murdered, %d escaped\n", dead, foiled);
+  CHECK(dead > 0);
+  CHECK_EQ(sim.feuds.slain, dead);
 }
 
 // ------------------------------------------------------------------ the land

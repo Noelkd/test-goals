@@ -19,6 +19,7 @@
 #include "sim/goal.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
+#include "sim/feud.h"
 #include "sim/nobility.h"
 #include "world/world.h"
 #include "world/worldgen.h"
@@ -274,10 +275,12 @@ class Sim {
   Maslow maslow;
   Dialogue dialogue;
   Nobility nobility;
+  Feuds feuds;
   std::vector<Agent> agents;
   util::Log log;
 
  private:
+  friend class Feuds;
   friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in

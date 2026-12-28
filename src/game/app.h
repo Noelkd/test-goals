@@ -105,7 +105,8 @@ class App {
   Conversation talk_;
   void drawGame();
   void drawHud();
-  void drawCourtPanel(ScreenSize screen);  // the noble house of the town (court_view.cpp)
+  void drawCourtPanel(ScreenSize screen);
+  void drawHouses(float x, float& y, float width);  // the noble house of the town (court_view.cpp)
   void updateNews();                       // tells the player what the lord has done
   void startAtManor();
   int courtSeat_ = -1;

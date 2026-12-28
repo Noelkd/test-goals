@@ -62,7 +62,7 @@ bool knownTag(const std::string& t) {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
       "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master",
       "food:low", "food:high", "order:low", "order:high",
-      "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless",
+      "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war",
       "other:hunger", "other:health", "other:tool",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
   if (plain.count(t)) return true;
@@ -289,9 +289,12 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (a.settlement < nobility.seats.size()) {
     const Nobility::Seat& seat = nobility.seats[a.settlement];
     if (nobility.isNoble(a)) t.insert("noble");
-    else if (nobility.houseOf(a) >= 0) t.insert("retainer");
+    else if (nobility.houseOf(*this, a) >= 0) t.insert("retainer");
     if (seat.ruler == (int)a.id) t.insert("ruler");
     if (seat.ruler < 0) t.insert("no_lord");
+    if (feuds.prisoner((int)a.id)) t.insert("captive");
+    if (seat.captive) t.insert("lord_captive");
+    if (feuds.warOf(a.settlement)) t.insert("war");
     if (seat.tax <= 0.02f) t.insert("tax:low");
     if (seat.tax >= 0.045f) t.insert("tax:high");
     if (seat.loyalty >= 66.f) t.insert("loyal");
@@ -560,7 +563,7 @@ void Sim::talkOptions(Conversation& c) const {
   add(TalkAct::Work, "What do you do?");
   add(TalkAct::Needs, "How are you faring?");
   add(TalkAct::Town, "Tell me about " + s.name);
-  if (nobility.seatOf((int)a.id) >= 0) add(TalkAct::Petition, "I have something to ask of you");
+  if (nobility.seatOf((int)a.id) >= 0 && !feuds.prisoner((int)a.id)) add(TalkAct::Petition, "I have something to ask of you");
   else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
   add(TalkAct::Rumour, "Heard any rumours?");
   if (!trade.empty()) add(TalkAct::Trade, "Let us trade");

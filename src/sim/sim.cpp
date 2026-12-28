@@ -429,6 +429,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   resetDayAccumulators();
   spawnAgents();
   nobility.found(*this);
+  feuds.found(*this);
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
@@ -2050,6 +2051,7 @@ void Sim::finishDay() {
     wearOut(a);
   }
   nobility.night(*this);
+  feuds.night(*this);
   settlePrices();
   tradeBetweenTowns();
   changeTrades();

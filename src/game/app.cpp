@@ -1054,7 +1054,7 @@ void App::drawAgentCard(ScreenSize screen) {
   float bx = r.x + 14, by = r.y + 106;
   char buf[64];
   std::string how = std::string("Works ") + (jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at));
-  if (jd.closed) how = "Works at the manor";
+  if (jd.closed) how = sim_.feuds.prisoner((int)a->id) ? "Held here for a ransom" : "Works at the manor";
   if (oc.tool >= 0) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));

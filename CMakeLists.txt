@@ -29,6 +29,7 @@ add_library(goalsim STATIC
   src/world/caves.cpp
   src/sim/sim.cpp
   src/sim/nobility.cpp
+  src/sim/feud.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
   src/wild/wildlife.cpp
