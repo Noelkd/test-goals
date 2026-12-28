@@ -1,0 +1,579 @@
+#include "combat/skirmish.h"
+
+#include <algorithm>
+#include <cmath>
+
+// GUESS: distances, tempers and fines below are first guesses, to be tuned by playing.
+namespace combat {
+
+namespace {
+constexpr float kSpotPlayer = 24.f;     // outlaws in the wild go for the player from here
+constexpr float kWatchHears = 45.f;     // the watch comes running to a fight this near
+constexpr float kGiveUp = 60.f;
+constexpr float kRun = 3.7f, kStep = 1.7f, kFlee = 4.2f;  // m/s; the player walks 4.8 and sprints 9.2
+constexpr float kKnockedOut = 40.f;     // seconds on the ground
+constexpr float kBodyStays = 120.f;
+constexpr int kAttackersAtOnce = 2;     // the rest circle, as it is no fun to be hit from all sides
+constexpr float kBodyRadius = 0.28f;
+constexpr float kPlayerToughness = 0.25f;  // the player shrugs off this share of every blow
+
+int goodsOf(const Sim& sim, const char* id) {
+  const int r = sim.econ.index(id);
+  return r >= 0 && r < (int)sim.player.goods.size() ? sim.player.goods[(size_t)r] : 0;
+}
+
+bool clearLine(const World& w, const Vec2& a, const Vec2& b) {
+  const float d = dist(a, b);
+  const int n = (int)(d / 0.25f);
+  for (int i = 1; i < n; ++i) {
+    const Vec2 p = a + (b - a) * ((float)i / (float)n);
+    if (w.blocked(p.x, p.y, 0.05f, false)) return false;
+  }
+  return true;
+}
+
+uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
+  const int tool = sim.jobs.occ(a.occ).tool;
+  const std::string id = tool >= 0 ? sim.econ.def(tool).id : std::string();
+  if (side == SIDE_law || id == "weapons") return WP_sword;
+  if (side == SIDE_outlaw) return id == "horses" ? WP_sword : (id == "bows" ? WP_knife : WP_cudgel);
+  return id == "knives" ? WP_knife : WP_fists;
+}
+}  // namespace
+
+// ============================================================ who is who
+
+bool Skirmish::lawful(const Sim& sim, const Agent& a) const {
+  const std::string& id = sim.jobs.at(a.job).id;
+  return id == "police" || id == "army";
+}
+
+bool Skirmish::outlaw(const Sim& sim, const Agent& a) const { return sim.jobs.at(a.job).id == "bandits"; }
+
+// An outlaw at large: at their pitch in the woods, or anywhere outside the towns.
+bool Skirmish::lurking(const Sim& sim, const Agent& a) const {
+  if (!a.alive || a.inCombat || a.room >= 0 || a.activity == ACT_sleep || !outlaw(sim, a)) return false;
+  const Settlement& s = sim.world.settlements[a.settlement];
+  return dist({a.x, a.y}, s.center) > s.radius * 1.1f && a.loc != LOC_home;
+}
+
+int Skirmish::lurkingOutlaw(const Sim& sim, float maxDist, float* distOut) const {
+  int best = -1;
+  float bd = maxDist;
+  for (size_t i = 0; i < sim.agents.size(); ++i) {
+    const Agent& a = sim.agents[i];
+    const float d = dist({a.x, a.y}, sim.player.pos);
+    if (d < bd && lurking(sim, a)) bd = d, best = (int)i;
+  }
+  if (best >= 0 && distOut) *distOut = bd;
+  return best;
+}
+
+const Combatant* Skirmish::find(int agent) const {
+  for (auto& c : them_)
+    if (c.agent == agent) return &c;
+  return nullptr;
+}
+Combatant* Skirmish::seek(int agent) { return const_cast<Combatant*>(static_cast<const Skirmish*>(this)->find(agent)); }
+
+const Fighter* Skirmish::fighterOf(int who) const {
+  if (who == kPlayer) return &me_;
+  const Combatant* c = find(who);
+  return c ? &c->f : nullptr;
+}
+Fighter* Skirmish::fighterOf(int who) { return const_cast<Fighter*>(static_cast<const Skirmish*>(this)->fighterOf(who)); }
+
+int Skirmish::threats() const {
+  int n = 0;
+  for (auto& c : them_)
+    if (c.target == kPlayer && !c.fleeing && c.f.phase != PH_down) ++n;
+  return n;
+}
+
+float Skirmish::playerSpeed() const {
+  switch (me_.phase) {
+    case PH_block: return 0.55f;
+    case PH_windup:
+    case PH_swing: return 0.8f;
+    case PH_stagger: return 0.4f;
+    default: return 1.f;
+  }
+}
+
+std::vector<Event> Skirmish::takeEvents() {
+  std::vector<Event> e;
+  e.swap(events_);
+  return e;
+}
+
+// ============================================================ the player's weapon
+
+bool Skirmish::owns(const Sim& sim, uint8_t id) {
+  if (id == WP_cudgel) return true;  // a stout stick costs nothing
+  if (id == WP_knife) return goodsOf(sim, "knives") > 0;
+  if (id == WP_sword) return goodsOf(sim, "weapons") > 0;
+  return id == WP_fists;
+}
+
+void Skirmish::nextWeapon(Sim& sim) {
+  uint8_t w = sim.player.weapon;
+  do w = (uint8_t)((w + 1) % WP_COUNT);
+  while (!owns(sim, w));
+  sim.player.weapon = w;
+  if (me_.phase != PH_stagger && me_.phase != PH_down) me_.phase = PH_idle, me_.t = 0;
+}
+
+void Skirmish::drawWeapon(Sim& sim, bool drawn) {
+  sim.player.weaponDrawn = drawn;
+  if (!drawn && me_.phase != PH_stagger) me_.phase = PH_idle, me_.t = 0;
+}
+
+// ============================================================ joining and leaving
+
+void Skirmish::reset(Sim& sim) {
+  for (auto& a : sim.agents) a.inCombat = false;
+  them_.clear();
+  bodies_.clear();
+  events_.clear();
+  truce_.clear();
+  me_ = Fighter{};
+  hasLast_ = false;
+  scan_ = 0;
+  rng_ = Rng::fromSeed(sim.world.params.seed, 4711);
+}
+
+Combatant* Skirmish::engage(Sim& sim, int agent, int target) {
+  if (agent < 0 || agent >= (int)sim.agents.size() || !sim.agents[(size_t)agent].alive) return nullptr;
+  if (Combatant* c = seek(agent)) {
+    if (c->f.phase != PH_down) c->target = target;
+    return c;
+  }
+  Agent& a = sim.agents[(size_t)agent];
+  Combatant c;
+  c.agent = agent;
+  c.target = target;
+  c.side = outlaw(sim, a) ? SIDE_outlaw : (lawful(sim, a) ? SIDE_law : SIDE_folk);
+  c.f.pos = {a.x, a.y};
+  c.f.yaw = a.yaw;
+  c.f.health = std::max(1.f, a.health);
+  c.f.skill = std::clamp(a.skill + 8.f * (float)a.rank, 0.f, 100.f);
+  c.f.weapon = weaponOf(sim, a, c.side);
+  c.f.armour = c.side == SIDE_law ? 0.2f : 0.f;
+  c.fleeing = c.side == SIDE_folk;  // townsfolk are no fighters
+  c.strafe = rng_.chance(0.5f) ? 1.f : -1.f;
+  c.think = rng_.range(0.2f, 0.8f);
+  a.inCombat = true;
+  a.chatUntil = 0;
+  a.chatWith = 0;
+  a.lying = false;
+  a.activity = ACT_walk;
+  them_.push_back(c);
+  return &them_.back();
+}
+
+void Skirmish::release(Sim& sim, Combatant& c) {
+  Agent& a = sim.agents[(size_t)c.agent];
+  a.inCombat = false;
+  a.lying = false;
+  if (!a.alive) return;
+  a.x = c.f.pos.x;
+  a.y = c.f.pos.y;
+  a.health = std::max(5.f, c.f.health);
+  truce_[c.agent] = c.looted ? 1200.f : 20.f;
+  if (a.moving || a.travelPhase != 0) return;  // walks on from here
+  // they stand in the open now, whatever they were doing before
+  a.loc = LOC_none;
+  a.locBuilding = -1;
+  a.room = -1;
+  a.activity = ACT_idle;
+  a.busyUntil = 0;
+}
+
+void Skirmish::endAll(Sim& sim) {
+  for (auto& c : them_) release(sim, c);
+  them_.clear();
+}
+
+// ============================================================ the law
+
+void Skirmish::crime(Sim& sim, int coins, const char* what) {
+  const bool first = sim.player.bounty <= 0;
+  sim.player.bounty += (float)coins;
+  if (first) say(Event::Bad, util::fmt("%s! The watch wants you for it.", what));
+}
+
+void Skirmish::lookAround(Sim& sim) {
+  Player& pl = sim.player;
+  const bool friendOfOutlaws = pl.job >= 0 && sim.jobs.at(pl.job).id == "bandits";
+  const bool inside = sim.world.insideOf(pl.pos.x, pl.pos.y) >= 0;
+  // outlaws in a fight nearby, for the watch to come running to
+  std::vector<std::pair<int, Vec2>> trouble;
+  for (auto& c : them_)
+    if (c.side == SIDE_outlaw && c.f.phase != PH_down && !c.fleeing) trouble.push_back({c.agent, c.f.pos});
+
+  for (size_t i = 0; i < sim.agents.size(); ++i) {
+    const Agent& a = sim.agents[i];
+    if (!a.alive || a.inCombat) continue;
+    const Vec2 p{a.x, a.y};
+    const float d = dist(p, pl.pos);
+    if (d > 150.f) continue;  // fights are always near the player
+    if (truce_.count((int)i)) continue;
+    if (!friendOfOutlaws && !inside && d < kSpotPlayer && lurking(sim, a)) {
+      if (threats() == 0) say(Event::Warning, a.name + " bars your way: \"Your purse or your life!\"");
+      engage(sim, (int)i, kPlayer);
+      continue;
+    }
+    if (!lawful(sim, a) || a.room >= 0 || a.activity == ACT_sleep) continue;
+    int foe = kNobody;
+    float bd = kWatchHears;
+    for (auto& t : trouble)
+      if (dist(p, t.second) < bd) bd = dist(p, t.second), foe = t.first;
+    if (foe == kNobody && pl.bounty >= 1.f && !inside && d < kWatchHears) foe = kPlayer;
+    if (foe == kNobody) continue;
+    say(foe == kPlayer ? Event::Bad : Event::Info,
+        a.name + (foe == kPlayer ? " of the watch has recognised you!" : " of the watch comes to your aid!"));
+    engage(sim, (int)i, foe);
+  }
+}
+
+// ============================================================ moving and thinking
+
+void Skirmish::walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt) {
+  const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+  if (len < 0.001f || speed <= 0.f) {
+    c.f.vel = {0, 0};
+    return;
+  }
+  const World& w = sim.world;
+  const Vec2 old = c.f.pos;
+  const Vec2 mv = dir * (speed * dt / len);
+  const bool stuck = w.blocked(old.x, old.y, kBodyRadius);
+  auto ok = [&](float x, float y) { return w.heightAt(x, y) > 0.1f && (stuck || !w.blocked(x, y, kBodyRadius)); };
+  if (ok(old.x + mv.x, old.y + mv.y)) c.f.pos = old + mv;
+  else if (ok(old.x + mv.x, old.y)) c.f.pos.x += mv.x;
+  else if (ok(old.x, old.y + mv.y)) c.f.pos.y += mv.y;
+  c.f.vel = (c.f.pos - old) * (1.f / dt);
+}
+
+void Skirmish::think(Sim& sim, Combatant& c, float dt) {
+  Fighter& f = c.f;
+  const float skill = f.skill / 100.f;
+
+  // whoever is gone or beaten is no target any more
+  const Fighter* foe = c.target == kNobody ? nullptr : fighterOf(c.target);
+  if (foe && (foe->phase == PH_down || dist(foe->pos, f.pos) > kGiveUp)) foe = nullptr;
+  if (c.side == SIDE_law && c.target == kPlayer && sim.player.bounty < 1.f) foe = nullptr;
+  if (!foe) {
+    c.target = kNobody;
+    float bd = 30.f;
+    for (auto& o : them_) {
+      const bool enemies = (c.side == SIDE_law && o.side == SIDE_outlaw) || (o.target == c.agent && !o.fleeing);
+      if (!enemies || o.f.phase == PH_down || &o == &c) continue;
+      if (dist(o.f.pos, f.pos) < bd) bd = dist(o.f.pos, f.pos), c.target = o.agent, foe = &o.f;
+    }
+    if (!foe) {
+      endBlock(f);
+      f.vel = {0, 0};
+      c.bored += dt * 6.f;
+      return;
+    }
+  }
+
+  const Vec2 to = foe->pos - f.pos;
+  const float d = std::max(0.01f, std::sqrt(to.x * to.x + to.y * to.y));
+  const Vec2 ahead = to * (1.f / d), side{-ahead.y, ahead.x};
+
+  if (c.fleeing) {
+    endBlock(f);
+    f.yaw = std::atan2(-to.y, -to.x);
+    walk(sim, c, ahead * -1.f + side * (0.35f * c.strafe), f.phase == PH_stagger ? 0.f : kFlee, dt);
+    if (d > 35.f) c.bored = 1e9f;
+    c.bored += dt;
+    return;
+  }
+  c.bored = d < 6.f ? 0.f : c.bored + dt;
+
+  // turn towards the foe, but not in the middle of a swing
+  if (f.phase != PH_swing && f.phase != PH_stagger) {
+    const float turn = wrapAngle(std::atan2(to.y, to.x) - f.yaw), most = 6.f * dt;
+    f.yaw = wrapAngle(f.yaw + std::clamp(turn, -most, most));
+  }
+
+  const Weapon& w = weapon(f.weapon);
+  // only so many go in at once
+  int busy = 0;
+  for (auto& o : them_)
+    if (&o != &c && o.target == c.target && !o.fleeing && (o.f.phase == PH_windup || o.f.phase == PH_swing || o.f.phase == PH_recover)) ++busy;
+  const bool myTurn = busy < kAttackersAtOnce || f.phase == PH_windup;
+  const float want = myTurn ? w.reach * 0.88f : w.reach + 1.8f;
+
+  // ---- feet
+  Vec2 go{0, 0};
+  float speed = kStep;
+  if (d > want + 0.15f) go = ahead, speed = d > want + 2.5f ? kRun : kStep * 1.35f;
+  else if (d < want - 0.45f) go = ahead * -1.f;
+  else go = side * c.strafe, speed = kStep * 0.5f;
+  if (f.phase == PH_stagger) speed = 0;
+  for (auto& o : them_) {  // keep out of each other's way
+    if (&o == &c || o.f.phase == PH_down) continue;
+    const Vec2 off = f.pos - o.f.pos;
+    const float od = std::sqrt(off.x * off.x + off.y * off.y);
+    if (od < 1.2f && od > 0.01f) go = go + off * (1.2f / od - 1.f);
+  }
+  walk(sim, c, go, speed, dt);
+
+  // ---- guard: notice the swing, then pick a side
+  const float foeOff = std::fabs(wrapAngle(std::atan2(-to.y, -to.x) - foe->yaw));
+  const bool danger = (foe->phase == PH_windup || foe->phase == PH_swing) && d < weapon(foe->weapon).reach + 0.9f && foeOff < 1.4f;
+  if (!danger) {
+    c.noticed = false;
+    c.react = rng_.range(0.42f, 0.60f) - 0.28f * skill;
+    if (f.phase == PH_block) {
+      endBlock(f);
+      c.think = std::min(c.think, 0.05f + 0.25f * (1.f - skill));  // riposte
+    }
+  } else if (!c.noticed) {
+    c.react -= dt;
+    if (c.react <= 0.f) {
+      c.noticed = true;
+      // the greener they are, the likelier they swing back, or guess the wrong side
+      if (f.phase != PH_windup || rng_.chance(0.35f + 0.5f * skill)) {
+        const bool right = rng_.chance(0.35f + 0.5f * skill);
+        startBlock(f, right ? blockFor(foe->dir) : (Dir)rng_.irange(0, DIR_COUNT - 1));
+      }
+    }
+  }
+
+  // ---- sword arm
+  if (f.phase == PH_windup) {
+    c.hold -= dt;
+    if (c.hold <= 0.f && d < w.reach + 0.5f) releaseAttack(f);
+    else if (c.hold < -2.5f) startBlock(f, f.dir), endBlock(f);  // they got away: lower it
+    return;
+  }
+  if (f.phase != PH_idle) return;
+  c.think -= dt;
+  if (c.think > 0.f || !myTurn || d > w.reach + 0.6f) return;
+  Dir dir = (Dir)rng_.irange(0, DIR_COUNT - 1);
+  if (foe->phase == PH_block && dir == blockFor(foe->dir)) dir = (Dir)rng_.irange(0, DIR_COUNT - 1);  // seldom into the guard
+  if (startAttack(f, dir)) {
+    c.hold = w.windup + rng_.range(0.05f, 0.45f);
+    c.think = rng_.range(0.7f, 1.9f) - 0.5f * skill;
+    if (rng_.chance(0.3f)) c.strafe = -c.strafe;
+  }
+}
+
+// ============================================================ blows
+
+void Skirmish::felled(Sim& sim, Combatant& v, int by, bool blunt) {
+  Agent& a = sim.agents[(size_t)v.agent];
+  Player& pl = sim.player;
+  const char* fate = blunt ? "is knocked out" : "falls dead";
+  if (by == kPlayer) {
+    if (v.side == SIDE_outlaw) {
+      std::string got;
+      const double coin = std::floor(a.coin);
+      pl.coin += coin;
+      a.coin -= (float)coin;
+      if (coin > 0) got = util::fmt(" You take %d coins", (int)coin);
+      const int weapons = sim.econ.index("weapons");
+      if (v.f.weapon == WP_sword && weapons >= 0 && rng_.chance(0.5f)) {
+        if ((int)pl.goods.size() < sim.econ.count()) pl.goods.resize((size_t)sim.econ.count(), 0);
+        pl.goods[(size_t)weapons]++;
+        got += got.empty() ? " You take a sword" : " and a sword";
+      }
+      Settlement& s = sim.world.settlements[a.settlement];
+      const double reward = std::min(10.0, std::max(0.0, std::floor(s.treasury)));
+      s.treasury -= reward;
+      pl.coin += reward;
+      s.safety = std::min(100.f, s.safety + 1.f);
+      say(Event::Info, a.name + " " + fate + "." + got + (got.empty() ? "" : ".") +
+                           (reward > 0 ? util::fmt(" %s pays you %d for ridding it of an outlaw.", s.name.c_str(), (int)reward) : ""));
+    } else {
+      say(Event::Bad, a.name + " " + fate + ".");
+      crime(sim, blunt ? 20 : 80, blunt ? "Assault" : "Murder");
+    }
+  } else {
+    say(Event::Info, a.name + " " + fate + ".");
+  }
+  v.looted = true;
+  v.downFor = 0;
+  v.f.vel = {0, 0};
+  a.health = 0;
+  if (blunt) {
+    a.lying = true;
+    return;
+  }
+  bodies_.push_back({v.f.pos, v.f.yaw, 0.f, v.agent});
+  sim.killAgent(a);
+}
+
+void Skirmish::playerSwing(Sim& sim, float t0, float t1) {
+  // among enemies nobody else is hit by accident
+  const bool fighting = threats() > 0;
+  int hit = kNobody;
+  float bd = 1e9f;
+  for (size_t i = 0; i < sim.agents.size(); ++i) {
+    const Agent& a = sim.agents[i];
+    if (!a.alive || std::fabs(a.x - me_.pos.x) > 4.f || std::fabs(a.y - me_.pos.y) > 4.f) continue;
+    const Combatant* c = find((int)i);
+    if (c && c->f.phase == PH_down) continue;
+    const bool enemy = c && (c->target == kPlayer || c->side == SIDE_outlaw);
+    if (!enemy && (fighting || (c && c->side == SIDE_law))) continue;
+    const Vec2 p{a.x, a.y};
+    if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p)) bd = dist(p, me_.pos), hit = (int)i;
+  }
+  if (hit == kNobody) return;
+  const Combatant* before = find(hit);
+  const bool wasEnemy = before && before->target == kPlayer && !before->fleeing;
+  Combatant* c = engage(sim, hit, kPlayer);
+  if (!c) return;
+  const bool blunt = weapon(me_.weapon).blunt;
+  const Blow b = strike(me_, c->f, rng_.f());
+  say(b.outcome == OUT_blocked ? Event::Blocked : Event::Hit);
+  if (b.felled) {
+    felled(sim, *c, kPlayer, blunt);
+    return;
+  }
+  if (c->side != SIDE_outlaw && !wasEnemy) crime(sim, 10, "Assault");
+  // a badly hurt fighter may lose heart; the law stands its ground
+  if (c->side == SIDE_outlaw && !c->fleeing && c->f.health < 25.f && rng_.chance(0.4f)) {
+    c->fleeing = true;
+    say(Event::Info, sim.agents[(size_t)hit].name + " has had enough and runs!");
+  }
+}
+
+void Skirmish::npcSwing(Sim& sim, Combatant& c, float t0, float t1) {
+  Fighter* foe = fighterOf(c.target);
+  if (!foe || foe->phase == PH_down || !sweeps(c.f, t0, t1, foe->pos) || !clearLine(sim.world, c.f.pos, foe->pos)) return;
+  const bool blunt = weapon(c.f.weapon).blunt;
+  const Blow b = strike(c.f, *foe, rng_.f());
+  if (c.target == kPlayer) {
+    say(b.outcome == OUT_blocked ? Event::Blocked : Event::Hurt);
+    if (b.felled) downedBy_ = c.side;
+  } else if (b.felled) {
+    if (Combatant* v = seek(c.target)) felled(sim, *v, c.agent, blunt);
+  }
+}
+
+// The player never dies: robbed or fined, they come round some hours later.
+void Skirmish::playerDown(Sim& sim, Side by) {
+  Player& pl = sim.player;
+  endAll(sim);
+  const Settlement& s = sim.world.settlements[(size_t)pl.settlement];
+  const Building* wake = nullptr;
+  if (by == SIDE_law) {
+    const double fine = std::min(pl.coin, (double)pl.bounty);
+    pl.coin -= fine;
+    pl.bounty = 0;
+    sim.world.settlements[(size_t)pl.settlement].treasury += fine;
+    wake = sim.world.findGuildHall(pl.settlement, sim.jobs.index("police"));
+    say(Event::Bad, util::fmt("The watch overpowers you. You wake outside the watch house, %d coins poorer, your fine paid.", (int)fine));
+  } else {
+    const double lost = std::floor(pl.coin * 0.5);
+    pl.coin -= lost;
+    wake = sim.world.findPublic(pl.settlement, "healer");
+    say(Event::Bad, util::fmt("You are beaten senseless and robbed of %d coins. Someone has carried you to the healer in %s.", (int)lost, s.name.c_str()));
+  }
+  pl.pos = wake ? Vec2{wake->doorX, wake->doorY} : s.plaza;
+  pl.y = sim.world.groundAt(pl.pos.x, pl.pos.y);
+  pl.weaponDrawn = false;
+  me_ = Fighter{};
+  me_.pos = pl.pos;
+  hasLast_ = false;
+  sim.advance(360);  // six hours pass
+  pl.health = 40.f;
+}
+
+// ============================================================ the clockwork
+
+void Skirmish::step(Sim& sim, float dt) {
+  // the player's arm
+  const float p0 = me_.t;
+  const bool pSwing = me_.phase == PH_swing;
+  advance(me_, dt);
+  if (pSwing && !me_.struck) playerSwing(sim, p0, p0 + dt);
+
+  for (size_t i = 0; i < them_.size(); ++i) {
+    if (them_[i].f.phase == PH_down) {
+      them_[i].downFor += dt;
+      continue;
+    }
+    think(sim, them_[i], dt);
+    const float t0 = them_[i].f.t;
+    const bool swinging = them_[i].f.phase == PH_swing;
+    advance(them_[i].f, dt);
+    if (swinging && !them_[i].f.struck) npcSwing(sim, them_[i], t0, t0 + dt);
+    if (me_.phase == PH_down) return;
+  }
+}
+
+void Skirmish::update(Sim& sim, const PlayerInput& in, float dt) {
+  if (dt <= 0.f || sim.agents.empty()) return;
+  Player& pl = sim.player;
+  me_.vel = hasLast_ ? (pl.pos - lastPos_) * (1.f / dt) : Vec2{0, 0};
+  if (dist(me_.vel, {0, 0}) > 15.f) me_.vel = {0, 0};  // moved by something other than their legs
+  lastPos_ = pl.pos;
+  hasLast_ = true;
+  me_.pos = pl.pos;
+  me_.yaw = pl.yaw;
+  me_.health = pl.health;
+  me_.skill = std::clamp(pl.skill, 0.f, 100.f);
+  me_.armour = kPlayerToughness + (goodsOf(sim, "armour") > 0 ? 0.3f : 0.f);
+  if (!owns(sim, pl.weapon)) pl.weapon = WP_cudgel;
+  me_.weapon = pl.weapon;
+
+  // orders
+  if (in.attackPressed && !pl.weaponDrawn && threats() > 0) pl.weaponDrawn = true;
+  if (pl.weaponDrawn) {
+    if (in.blockHeld) startBlock(me_, in.dir);
+    else endBlock(me_);
+    wantSwing_ = in.attackPressed ? 0.25f : wantSwing_ - dt;
+    if (wantSwing_ > 0.f && !in.blockHeld && startAttack(me_, in.dir)) wantSwing_ = 0.f;
+    if (!in.attackHeld) releaseAttack(me_);
+  }
+
+  for (auto it = truce_.begin(); it != truce_.end();) it = (it->second -= dt) <= 0.f ? truce_.erase(it) : std::next(it);
+  scan_ -= dt;
+  if (scan_ <= 0.f) {
+    scan_ = 0.25f;
+    lookAround(sim);
+  }
+
+  // short steps, so that a fast blade cannot jump over anybody
+  const int n = std::max(1, (int)std::ceil(dt / (1.f / 60.f)));
+  for (int i = 0; i < n && me_.phase != PH_down; ++i) step(sim, dt / (float)n);
+  pl.health = me_.health;
+  if (me_.phase == PH_down) {
+    playerDown(sim, downedBy_);
+    return;
+  }
+
+  // hand positions back to the villagers and let go of those who are done
+  for (size_t i = 0; i < them_.size();) {
+    Combatant& c = them_[i];
+    Agent& a = sim.agents[(size_t)c.agent];
+    const bool down = c.f.phase == PH_down;
+    a.x = c.f.pos.x;
+    a.y = c.f.pos.y;
+    a.yaw = c.f.yaw;
+    a.health = c.f.health;
+    a.room = -1;
+    a.activity = c.f.vel.x * c.f.vel.x + c.f.vel.y * c.f.vel.y > 0.5f ? ACT_walk : ACT_idle;
+    bool done = !a.alive || (!down && c.bored > 20.f);
+    if (down && a.alive && c.downFor > kKnockedOut) {
+      c.f.health = 20.f;
+      done = true;
+    }
+    if (done) {
+      release(sim, c);
+      them_.erase(them_.begin() + (std::ptrdiff_t)i);
+    } else {
+      ++i;
+    }
+  }
+  for (auto& b : bodies_) b.age += dt;
+  bodies_.erase(std::remove_if(bodies_.begin(), bodies_.end(), [](const Body& b) { return b.age > kBodyStays; }), bodies_.end());
+}
+
+}  // namespace combat

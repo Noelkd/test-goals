@@ -1,0 +1,107 @@
+#pragma once
+// Fights on the island. Runs in real time (every frame), next to the simulation's minutes: it takes
+// villagers out of their daily round while they fight, moves them, and gives them back afterwards.
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "combat/duel.h"
+#include "core/rng.h"
+#include "sim/sim.h"
+
+namespace combat {
+
+constexpr int kPlayer = -1, kNobody = -2;
+
+enum Side : uint8_t { SIDE_outlaw = 0, SIDE_law, SIDE_folk };
+
+struct Combatant {
+  Fighter f;
+  int agent = kNobody;      // index into Sim::agents
+  Side side = SIDE_folk;
+  int target = kNobody;     // agent index or kPlayer
+  bool fleeing = false;
+  bool looted = false;
+  // the head of an NPC
+  float think = 0;          // seconds until the next decision
+  float react = 0;          // seconds until an incoming swing has been noticed
+  bool noticed = false;     // the swing coming at them has been dealt with
+  float hold = 0;           // seconds to keep a swing drawn back
+  float strafe = 1;
+  float bored = 0;          // seconds without a target in reach
+  float downFor = 0;
+};
+
+struct Body {               // somebody who was killed, left lying for a while
+  Vec2 pos;
+  float yaw = 0, age = 0;
+  int agent = kNobody;
+};
+
+struct PlayerInput {
+  bool attackPressed = false, attackHeld = false;
+  bool blockHeld = false;
+  Dir dir = DIR_right;      // where the mouse was last pushed
+};
+
+struct Event {
+  enum Kind : uint8_t { Info = 0, Warning, Bad, Hurt, Hit, Blocked } kind = Info;
+  std::string text;         // empty for Hurt, Hit and Blocked
+};
+
+class Skirmish {
+ public:
+  void reset(Sim& sim);
+  void update(Sim& sim, const PlayerInput& in, float dt);
+  void endAll(Sim& sim);    // everybody goes home (before time is skipped)
+
+  // player's weapon
+  static bool owns(const Sim& sim, uint8_t weaponId);
+  void nextWeapon(Sim& sim);
+  void drawWeapon(Sim& sim, bool drawn);
+
+  const Fighter& player() const { return me_; }
+  const std::vector<Combatant>& fighters() const { return them_; }
+  const std::vector<Body>& bodies() const { return bodies_; }
+  const Combatant* find(int agent) const;
+  int threats() const;      // people fighting the player right now
+  float playerSpeed() const;  // share of the walking speed left while fighting
+  // Nearest outlaw lying in wait outside the towns, or -1.
+  int lurkingOutlaw(const Sim& sim, float maxDist, float* distOut = nullptr) const;
+  std::vector<Event> takeEvents();
+
+  Combatant* engage(Sim& sim, int agent, int target);  // draws a villager into the fight
+
+ private:
+  Combatant* seek(int agent);
+  void step(Sim& sim, float dt);
+  void lookAround(Sim& sim);
+  void think(Sim& sim, Combatant& c, float dt);
+  void walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt);
+  void playerSwing(Sim& sim, float t0, float t1);
+  void npcSwing(Sim& sim, Combatant& c, float t0, float t1);
+  void felled(Sim& sim, Combatant& victim, int byAgent, bool blunt);
+  void playerDown(Sim& sim, Side by);
+  void crime(Sim& sim, int coins, const char* what);
+  void release(Sim& sim, Combatant& c);
+  const Fighter* fighterOf(int who) const;
+  Fighter* fighterOf(int who);
+  bool lawful(const Sim& sim, const Agent& a) const;
+  bool outlaw(const Sim& sim, const Agent& a) const;
+  bool lurking(const Sim& sim, const Agent& a) const;
+  void say(Event::Kind k, const std::string& t = "") { events_.push_back({k, t}); }
+
+  Fighter me_;
+  Vec2 lastPos_;
+  bool hasLast_ = false;
+  std::vector<Combatant> them_;
+  std::vector<Body> bodies_;
+  std::vector<Event> events_;
+  std::unordered_map<int, float> truce_;  // agent -> seconds before they will pick a fight again
+  Rng rng_;
+  float scan_ = 0;
+  float wantSwing_ = 0;       // an attack ordered a moment too early still counts
+  Side downedBy_ = SIDE_outlaw;
+};
+
+}  // namespace combat

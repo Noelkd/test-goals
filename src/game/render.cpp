@@ -1374,6 +1374,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
       if (a.activity == ACT_sleep && !a.lying) continue;
       const bool indoors = a.room >= 0 && a.locBuilding >= 0;
+      if (a.lying && !indoors) continue;  // knocked out in a fight: drawn by App::drawCombat3D()
       if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
       if (a.occ >= npcSprite_.size()) continue;
       int sp = npcSprite_[a.occ];
