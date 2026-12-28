@@ -423,6 +423,8 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   promotionsTotal_ = 0;
   resetDayAccumulators();
   spawnAgents();
+  diplomacy.reset(world.params.seed);
+  tidings.clear();
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
@@ -1067,6 +1069,45 @@ void Sim::killAgent(Agent& a) {
   ++dayDeaths_;
   aliveCount_.fetch_sub(1);
   world.settlements[a.settlement].deaths++;
+}
+
+void Sim::newcomer(Agent& a) {
+  if (a.alive) return;
+  a.name = firstNames_[(size_t)(a.rng.next() % firstNames_.size())] + a.name.substr(std::min(a.name.size(), a.name.find(' ')));
+  a.alive = true;
+  a.inCombat = a.lying = a.moving = false;
+  a.spell = Agent::Free;
+  a.path.clear();
+  a.pathIdx = 0;
+  a.moveTo = LOC_none;
+  a.travelDest = -1, a.travelPhase = 0;
+  a.busyUntil = a.chatUntil = 0, a.chatWith = 0;
+  a.lampAt = -1;
+  a.rank = 0;
+  a.skill = 12.f + a.rng.f() * 26.f, a.standing = 0;
+  a.hunger = 20.f, a.thirst = 15.f, a.fatigue = 20.f, a.warmth = 0.f, a.health = 95.f, a.belonging = 45.f, a.purpose = 12.f;
+  a.coin = 10.f, a.larder = 2.5f;
+  a.B = a.prog->beliefs, a.G = a.prog->goals;
+  a.activity = ACT_idle;
+  a.loc = LOC_home, a.locBuilding = a.homeB, a.room = -1;
+  if (a.homeB >= 0) a.x = world.buildings[(size_t)a.homeB].doorX, a.y = world.buildings[(size_t)a.homeB].doorY;
+  placeIndoors(a);
+  aliveCount_.fetch_add(1);
+}
+
+void Sim::entomb(Agent& a) {
+  a.spell = Agent::Entombed;
+  a.moving = false;
+  a.path.clear();
+  a.pathIdx = 0;
+  a.moveTo = LOC_none;
+  a.travelDest = -1, a.travelPhase = 0;
+  a.chatUntil = 0, a.chatWith = 0;
+  a.loc = LOC_home, a.locBuilding = a.homeB, a.room = -1;
+  a.activity = ACT_sleep;
+  if (a.homeB < 0) return;
+  a.x = world.buildings[(size_t)a.homeB].doorX, a.y = world.buildings[(size_t)a.homeB].doorY;
+  placeIndoors(a);
 }
 
 bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
@@ -1879,7 +1920,7 @@ void Sim::streetChats(int32_t m) {
       const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
       if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
     }
-    if (!a.alive || a.inCombat || a.travelPhase != 0 || a.chatUntil > m) continue;
+    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.chatUntil > m) continue;
     const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
     const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;
     if (!walking && !atSquare) continue;
@@ -1963,7 +2004,7 @@ void Sim::tick() {
     size_t e = std::min(agents.size(), b + (size_t)chunkSize_);
     for (size_t i = b; i < e; ++i) {
       Agent& a = agents[i];
-      if (!a.alive || a.inCombat) continue;
+      if (!a.alive || a.inCombat || a.spell) continue;
       agentTick(a, td, m, hour, night, inShift(a, hour), day);
     }
   });
@@ -2009,6 +2050,7 @@ void Sim::tick() {
 }
 
 void Sim::finishDay() {
+  diplomacy.passDay(minute_);
   shareLanterns();
   DayStats d;
   d.day = minute_ / kMinutesPerDay;

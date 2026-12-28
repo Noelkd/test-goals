@@ -84,6 +84,17 @@ void drawWeapon(uint8_t kind, Vector3 hand, Vector3 dir, Vector3 right, Vector3 
   if (fist) DrawSphereEx(hand, 0.055f, 6, 6, skin);
   if (kind == WP_cudgel) {
     DrawCylinderEx(along(-0.12f), along(0.82f), 0.022f, 0.042f, 7, wood);
+  } else if (kind == WP_axe) {
+    DrawCylinderEx(along(-0.16f), along(0.80f), 0.020f, 0.024f, 7, wood);
+    // the blade looks down, away from the arm
+    Vector3 edge = Vector3Normalize(Vector3Subtract(up, Vector3Scale(dir, Vector3DotProduct(up, dir))));
+    if (fabsf(dir.y) > 0.95f) edge = Vector3Normalize(Vector3CrossProduct(right, dir));
+    DrawCylinderEx(Vector3Add(along(0.70f), Vector3Scale(edge, 0.06f)), Vector3Add(along(0.70f), Vector3Scale(edge, -0.02f)), 0.030f, 0.050f, 5, steel);
+    DrawCylinderEx(Vector3Add(along(0.70f), Vector3Scale(edge, -0.02f)), Vector3Add(along(0.68f), Vector3Scale(edge, -0.20f)), 0.035f, 0.150f, 4, steel);
+  } else if (kind == WP_hammer) {
+    DrawCylinderEx(along(-0.16f), along(0.72f), 0.020f, 0.022f, 7, wood);
+    const Vector3 across = Vector3Normalize(Vector3CrossProduct(dir, fabsf(dir.y) > 0.9f ? right : up));
+    DrawCylinderEx(Vector3Add(along(0.72f), Vector3Scale(across, -0.13f)), Vector3Add(along(0.72f), Vector3Scale(across, 0.13f)), 0.062f, 0.062f, 4, steel);
   } else if (kind == WP_knife || kind == WP_sword) {
     const float len = kind == WP_sword ? 0.95f : 0.32f;
     DrawCylinderEx(along(-0.14f), along(0.05f), 0.02f, 0.02f, 6, wood);
@@ -165,6 +176,11 @@ void App::poseFighters() {
     if (c.f.phase == PH_down) renderer_.downed.push_back({c.agent, c.f.pos, c.f.yaw, c.f.floor});
     else if (!c.fleeing) pose(c.agent, c.f);
   }
+  for (size_t i = 0; i < realm_.beings().size(); ++i) {
+    const myth::Being& b = realm_.beings()[i];
+    if (!b.near || !b.alive() || !b.present || b.fleeing || b.race == myth::RC_unicorn) continue;
+    if (b.target != kNobody || (realm_.bands()[(size_t)b.band].halt >= 0.f && dist(b.f.pos, sim_.player.pos) < 40.f)) pose(kMyth - (int)i, b.f);
+  }
   for (const Fallen& b : combat_.fallen()) renderer_.downed.push_back({b.agent, b.pos, b.yaw, b.floor});
   if (sim_.player.weaponDrawn) {
     Fighter me = combat_.player();
@@ -184,6 +200,7 @@ void App::drawCombat3D(bool playerVisible) {
     drawWeapon(f.weapon, it->second.grip, dir, right, up, renderer_.lightAt(it->second.grip), false);
   };
   for (const Combatant& c : combat_.fighters()) wield(c.agent, c.f, c.f.yaw);
+  for (size_t i = 0; i < realm_.beings().size(); ++i) wield(kMyth - (int)i, realm_.beings()[i].f, realm_.beings()[i].f.yaw);
 
   const Player& pl = sim_.player;
   if (!pl.weaponDrawn) return;
@@ -203,7 +220,7 @@ void App::drawCombat3D(bool playerVisible) {
 
 void App::drawCombatHud(ScreenSize screen) {
   const Player& pl = sim_.player;
-  if (modal_ == Modal::Talk) return;
+  if (modal_ == Modal::Talk || modal_ == Modal::Parley) return;
   // under the place, time, purse and errand
   float y = pl.errand.kind == Errand::None ? 114.f : 164.f;
   ui::bar({20, y, 220, 18}, pl.health / 100.f, pl.health > 50.f ? ui::th.good : (pl.health > 25.f ? ui::th.warn : ui::th.bad), "health",
@@ -250,6 +267,13 @@ void App::drawCombatHud(ScreenSize screen) {
     std::string name = k.name;
     name[0] = (char)(name[0] - 'a' + 'A');
     plate(a.f, k.height * a.size * 1.35f + 0.35f, a.f.health / k.health, a.mood == wild::MD_hunt ? ui::th.bad : ui::th.warn, name.c_str(), a.mood == wild::MD_hunt);
+  }
+
+  for (const myth::Being& b : realm_.beings()) {
+    if (!b.near || !b.alive() || !b.present || (b.target == kNobody && b.f.health >= 100.f)) continue;
+    const myth::Breed& k = myth::breed(b.race);
+    const bool foe = b.target == kPlayer;
+    plate(b.f, k.height * 1.05f + 0.25f, b.f.health / 100.f, foe ? ui::th.bad : (k.evil ? ui::th.warn : ui::th.accent2), b.agent >= 0 ? k.name : b.name.c_str(), foe);
   }
 
   // the four sides around the middle of the screen

@@ -15,6 +15,7 @@ namespace combat {
 
 constexpr int kPlayer = -1, kNobody = -2;
 constexpr int kBeast = -10;  // animals are kBeast, kBeast - 1, ... (see Beasts::fighter)
+constexpr int kMyth = -100000000;  // and the folks and beasts of src/myth kMyth, kMyth - 1, ...
 
 enum Side : uint8_t { SIDE_outlaw = 0, SIDE_law, SIDE_folk, SIDE_beast };
 
@@ -72,6 +73,8 @@ class Beasts {
   virtual int hunterOf(int agent, Vec2 at) const = 0;   // the nearest animal after this villager, or kNobody
   virtual int threats() const = 0;  // how many are after the player
   virtual void calm() = 0;          // the player is beaten: they lose interest
+  // The player has been beaten: if one of these did it, takes what they take and returns what happened, else "".
+  virtual std::string beatPlayer(Sim&) { return ""; }
 };
 
 struct Clash {                // a blow that met somebody, for whoever wants to show or sound it
@@ -84,7 +87,7 @@ struct Clash {                // a blow that met somebody, for whoever wants to 
 
 class Skirmish {
  public:
-  void setBeasts(Beasts* b) { beasts_ = b; }
+  void setBeasts(Beasts* b, Beasts* more = nullptr) { beasts_.clear(); for (Beasts* k : {b, more}) if (k) beasts_.push_back(k); }
   void reset(Sim& sim);
   void update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt);
   void endAll(Sim& sim, Crowd& crowd);    // everybody goes home (before time is skipped)
@@ -131,7 +134,8 @@ class Skirmish {
   bool lurking(const Sim& sim, const Agent& a, const Vec2& at, bool indoors) const;
   void say(Event::Kind k, const std::string& t = "") { events_.push_back({k, t}); }
 
-  Beasts* beasts_ = nullptr;
+  std::vector<Beasts*> beasts_;
+  int hunterOf(int agent, Vec2 at) const;  // the nearest creature after them, or kNobody
   Fighter me_;
   Vec2 lastPos_;
   bool hasLast_ = false;

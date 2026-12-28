@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "core/rng.h"
 #include "raylib.h"
 #include "raymath.h"
 
@@ -131,6 +132,32 @@ struct Sculptor {
 inline float smooth(float a, float b, float x) {
   const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
   return t * t * (3.f - 2.f * t);
+}
+
+// Short strokes along the body, tiling: fur, and the grain of bark, cloth and skin.
+inline Texture2D strokesTexture() {
+  const int n = 128;
+  std::vector<float> v((size_t)(n * n), 0.5f);
+  for (int i = 0; i < 2600; ++i) {
+    const uint64_t h = hash64((uint64_t)i * 7919 + 5);
+    const int x = (int)(h % n), y = (int)((h >> 12) % n), length = 6 + (int)((h >> 24) % 14);
+    const float shade = (float)((h >> 36) & 255) / 255.f;
+    for (int k = 0; k < length; ++k) {
+      float& c = v[(size_t)(((y + k / 6) % n) * n + (x + k) % n)];
+      c += (shade - c) * 0.55f * (1.f - (float)k / (float)length);
+    }
+  }
+  Image im = GenImageColor(n, n, WHITE);
+  for (int i = 0; i < n * n; ++i) {
+    const unsigned char g = (unsigned char)std::clamp(v[(size_t)i] * 255.f, 0.f, 255.f);
+    ((Color*)im.data)[i] = {g, g, g, 255};
+  }
+  ImageMipmaps(&im);
+  const Texture2D t = LoadTextureFromImage(im);
+  SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+  SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
+  UnloadImage(im);
+  return t;
 }
 
 inline const char* kBeastVS =

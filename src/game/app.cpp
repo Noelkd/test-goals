@@ -65,6 +65,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--play") opt_.autoGenerate = true;
     else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
+    else if (a == "--myth") { opt_.autoGenerate = true; opt_.myth = next(); }
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
     else if (a == "--height") opt_.height = std::atoi(next().c_str());
@@ -77,6 +78,7 @@ int App::run(int argc, char** argv) {
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
+          "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
           "  --width N --height N   window size\n");
       return 0;
@@ -126,6 +128,10 @@ void App::init() {
     if (g.colour.size() == 7) rgb = (unsigned)std::strtoul(g.colour.c_str() + 1, nullptr, 16);
     looks.push_back({o.id, g.id, Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255},
                      o.tool >= 0 ? sim_.econ.def(o.tool).id : std::string(), o.at == AT_water || o.at == AT_forest || o.at == AT_street});
+  }
+  if (!realm_.loadLines(opt_.assets, &err)) {
+    std::fprintf(stderr, "failed to load the lines of the goblins and their like:\n  %s\n", err.c_str());
+    std::exit(1);
   }
   if (!atlas_.build()) {
     std::fprintf(stderr, "sprite atlas failed\n");
@@ -581,7 +587,9 @@ void App::enterGame() {
   wild_.reset(sim_);
   birds_.reset(sim_);
   renderer_.perches.clear();
-  combat_.setBeasts(&wild_);
+  realm_.reset(sim_);
+  parley_ = {};
+  combat_.setBeasts(&wild_, &realm_);
   soundscape_.reset();
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
@@ -604,6 +612,7 @@ void App::enterGame() {
   updateCamera();
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
+  else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   lastBuildingCount_ = sim_.world.buildings.size();
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
@@ -658,6 +667,7 @@ void App::setModal(Modal m) {
 
 void App::closeModal() {
   if (modal_ == Modal::Talk) leaveTalk();
+  if (modal_ == Modal::Parley) realm_.endParley(parley_);
   if (modal_ == Modal::Pause) {
     modal_ = Modal::None;
     return;
@@ -682,7 +692,7 @@ int App::stallNearPlayer() {
 }
 
 void App::interact() {
-  if (startTalk() || interactPlace()) return;
+  if (startParley() || startTalk() || interactPlace()) return;
   toast("Nobody to talk to here. Walk up to a villager, a guild hall door or a market stall.", 0);
 }
 
@@ -791,7 +801,7 @@ void App::updatePlayer(float dt) {
       const float kBody = 0.28f;
       // someone already caught in a wall or a chair may always walk out of it
       auto blocked = [&](float x, float z) {
-        if (w.blocked(x, z, kBody, true, pl.floor)) return true;
+        if (w.blocked(x, z, kBody, true, pl.floor) || realm_.inTent({x, z}, kBody)) return true;
         if (pl.settlement < 0) return false;
         const std::vector<StreetLantern>& posts = w.settlements[(size_t)pl.settlement].lanterns;
         return std::any_of(posts.begin(), posts.end(), [&](const StreetLantern& l) { return dist2(l.pos, {x, z}) < 0.4f * 0.4f; });
@@ -886,7 +896,7 @@ void App::updateGame(float dt) {
       while (i < 5 && sp[i] != speed_) ++i;
       speed_ = sp[std::min(5, i + 1)];
     }
-    if (modal_ != Modal::Talk) {  // a conversation has set the camera
+    if (modal_ != Modal::Talk && modal_ != Modal::Parley) {  // a conversation has set the camera
       updatePlayer(dt);
       updateCombat(dt);
     }
@@ -902,6 +912,8 @@ void App::updateGame(float dt) {
     }
   } else if (modal_ == Modal::Talk) {
     updateTalk();
+  } else if (modal_ == Modal::Parley) {
+    updateParley();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   }
@@ -913,10 +925,12 @@ void App::updateGame(float dt) {
     int steps = 0;
     while (simAccum_ >= 1.f && steps < 150) {
       sim_.tick();
+      realm_.live(sim_);
       simAccum_ -= 1.f;
       ++steps;
     }
     if (simAccum_ > 8.f) simAccum_ = 0;
+    for (const std::string& news : realm_.takeNews()) toast(news, 1);
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
     if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
   }
@@ -935,6 +949,7 @@ void App::drawGame() {
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
   poseFighters();
   drawWildlife();
+  drawMyth();
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
   EndMode3D();
@@ -956,6 +971,7 @@ void App::drawGame() {
   if (modal_ == Modal::Market) drawMarketPanel({W, H});
   if (modal_ == Modal::Board) drawBoardPanel({W, H});
   if (modal_ == Modal::Talk) drawTalkPanel({W, H});
+  if (modal_ == Modal::Parley) drawParley({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -1072,7 +1088,7 @@ void App::drawHud() {
     ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
   }
 
-  if (modal_ == Modal::Talk) return;  // the conversation takes up the bottom of the screen
+  if (modal_ == Modal::Talk || modal_ == Modal::Parley) return;  // the conversation takes up the bottom of the screen
 
   // bottom-left: player / guild panel
   {
@@ -1129,8 +1145,13 @@ void App::drawHud() {
   // interaction prompt at the bottom centre
   if (modal_ == Modal::None && !showIntro_) {
     const Building* hall = nearestGuildHall(12.f);
-    const Body* who = sim_.villagerInFront(crowd_);
+    const int other = realm_.inFront(sim_);
+    const Body* who = other < 0 ? sim_.villagerInFront(crowd_) : nullptr;
     std::string prompt;
+    if (other >= 0) {
+      const myth::Being& b = realm_.beings()[(size_t)other];
+      prompt = b.race == myth::RC_unicorn ? "[E]  Hold out your hand to " + b.name : (realm_.bands()[(size_t)b.band].halt >= 0.f ? "[E]  Answer the " : "[E]  Talk to the ") + std::string(myth::breed(b.race).name);
+    }
     if (who) prompt = "[E]  Talk to " + sim_.agents[(size_t)who->agent].name;
     if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if (who && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
@@ -1144,7 +1165,7 @@ void App::drawHud() {
                   {220, 226, 240, 190}, 1);
     }
   }
-  if (combat_.fighters().empty()) drawAgentCard({W, H});
+  if (!drawBeingCard({W, H}) && combat_.fighters().empty()) drawAgentCard({W, H});
   drawCombatHud({W, H});
 }
 
@@ -1452,6 +1473,7 @@ void App::drawMapOverlay(ScreenSize screen) {
     ui::label(s.name.c_str(), p.x + 9, p.y - 9, 16, ui::th.text);
     ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population);
   }
+  drawCamps(map, map.width / ws);
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
   ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; 6 settlements, forests, farms and rivers between them.",
@@ -1643,6 +1665,7 @@ void App::drawHelp(ScreenSize screen) {
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
+      "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"

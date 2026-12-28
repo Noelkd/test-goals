@@ -27,6 +27,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_neighbour", {"other", "other_trade", "other_place"}},
       {"rumour_food", {"days"}},
       {"rumour_order", {}},
+      {"rumour_beasts", {"tiding"}},
       {"rumour_none", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
@@ -353,6 +354,11 @@ std::string Sim::rumour(Conversation& c) const {
   }
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});
+  // the last few things told of beasts and other folks go round before anything else
+  const size_t T = tidings.size();
+  for (size_t i = 0; i < std::min<size_t>(2, T); ++i)
+    facts.insert(facts.begin() + (std::ptrdiff_t)(hash2((int)a.id, (int)i, (uint64_t)day()) % (facts.size() + 1)),
+                 {"rumour_beasts", {{"tiding", tidings[T - 1 - (hash2((int)a.id, day(), 77u) + i) % std::min<size_t>(6, T)]}}, {}});
   if (c.rumours >= std::min(kRumoursPerTalk, (int)facts.size())) return talkLine(c, "rumour_none");
   const Fact& f = facts[(hash2((int)a.id, day(), 919u) + (uint64_t)c.rumours) % facts.size()];
   ++c.rumours;
