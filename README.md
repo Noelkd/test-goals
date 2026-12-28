@@ -1,0 +1,31 @@
+# test-goals
+
+A fantasy island that lives without you.
+
+One city, five towns, forests, farms and rivers — about the size of Greater Manchester. Everyone in it is a GOAL agent whose goals come from Maslow's hierarchy of needs. The people and trees are pixel sprites; the buildings are real 3D.
+
+- Procedural island generator with a live editor (seed, size, land, forests, farms, rivers, roads, populations)
+- 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
+- GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
+- Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
+- 11 jobs with guild ranks and structures (`assets/jobs/*.xml`): government, army, police, fire, farm, blacksmith, carpenter, wizard, necromancer, explorer, adventurer
+- Food and goods are stocked at world gen; after that the island feeds itself
+- Guild ladder for the player: join, work, deliver commissions, commission structures, get promoted
+- WASD + mouse, first / third person toggle, day/night, map overlay
+- Multithreaded simulation and world generation
+
+## Controls
+
+`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` interact (guild hall door) · `M` map · `H` help · `Esc` menu
+
+## Build
+
+Needs a C++20 compiler (MinGW-w64 g++ works), CMake and Ninja. raylib is fetched automatically.
+
+```
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTEST_GOALS_BUILD_GAME=ON
+cmake --build build -j 16
+build/test_goals.exe
+```
+
+Headless simulation: `build/test_goals_sim.exe --days 30`. Tests: `build/test_goals_tests.exe assets`.

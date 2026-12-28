@@ -20,7 +20,7 @@
   <level id="physiological" name="Physiological" colour="#e05d5d">
     <need id="hunger"  name="Hunger"  type="deficit" threshold="45" satisfied="15" goal="eat"     note="Eat from the larder; if it is bare a buy_food sub-goal is adopted."/>
     <need id="thirst"  name="Thirst"  type="deficit" threshold="55" satisfied="15" goal="drink"   note="Drink at home or at the well."/>
-    <need id="fatigue" name="Rest"    type="deficit" threshold="58" satisfied="22" goal="rest"    note="Rest at home; at night the common rules adopt sleep."/>
+    <need id="fatigue" name="Rest"    type="deficit" threshold="70" satisfied="22" goal="rest"    note="Rest at home; at night the common rules adopt sleep."/>
     <need id="warmth"  name="Warmth"  type="deficit" threshold="60" satisfied="20" goal="warm_up" note="Stay indoors and warm up by the hearth."/>
     <need id="health"  name="Health"  type="deficit" threshold="55" satisfied="25" goal="heal"    note="Value is 100 - health: see the healer below 45 health."/>
   </level>

@@ -1,5 +1,6 @@
 #pragma once
 // The simulation: GOAL agents, Maslow goal derivation, job/economy tick, player guild actions.
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -147,6 +148,7 @@ class Sim {
   int season() const { return (day() / 30) % 4; }  // 0 spring, 1 summer, 2 autumn, 3 winter
   bool isNight() const { int h = hour(); return h >= 21 || h < 6; }
   static constexpr int kMinutesPerDay = 1440;
+  void setHour(int h) { minute_ = (minute_ / kMinutesPerDay) * kMinutesPerDay + std::clamp(h, 0, 23) * 60; }
 
   // ---- queries
   const std::vector<DayStats>& history() const { return history_; }
@@ -163,6 +165,7 @@ class Sim {
   uint64_t ticksRun() const { return ticksRun_; }
   int promotionsTotal() const { return promotionsTotal_; }
   bool canAdvanceNPC(const Agent& a) const;
+  float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
 
   // ---- player
@@ -228,7 +231,6 @@ class Sim {
   void agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
   void fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight, bool isShift, int day) const;
   void deriveNeedsGoals(Agent& a) const;
-  float needValue(const Agent& a, uint8_t needId) const;
   void runGoalProgram(Agent& a, const goal::Percept& p) const;
   bool inShift(const Agent& a, int hour) const;
   void execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift);

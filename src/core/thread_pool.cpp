@@ -4,6 +4,7 @@
 
 namespace {
 thread_local int tlsWorkerId = 0;
+thread_local int tlsNest = 0;  // >0 while this thread is already inside a parallel job
 }
 
 ThreadPool::ThreadPool(int threads) {
@@ -60,7 +61,7 @@ void ThreadPool::runSerial(size_t count, size_t grain, const Fn& fn) {
 void ThreadPool::run(size_t count, size_t grain, const Fn& fn) {
   if (count == 0) return;
   grain = std::max<size_t>(1, grain);
-  if (workers_.empty() || count <= grain || tlsWorkerId != 0) {
+  if (workers_.empty() || count <= grain || tlsWorkerId != 0 || tlsNest > 0) {
     // Serial fallback: nested parallel calls or tiny jobs.
     runSerial(count, grain, fn);
     return;
@@ -73,17 +74,16 @@ void ThreadPool::run(size_t count, size_t grain, const Fn& fn) {
     grain_ = grain;
     next_.store(0);
     remaining_.store((int)workers_.size());
-    {
-      std::lock_guard<std::mutex> dlk(doneMu_);
-      ++gen_;
-    }
+    ++gen_;
   }
   cv_.notify_all();
+  ++tlsNest;
   drain(0);
   {
     std::unique_lock<std::mutex> dlk(doneMu_);
     doneCv_.wait(dlk, [&] { return remaining_.load() == 0; });
   }
+  --tlsNest;
   fn_ = nullptr;
   tasksRun_.fetch_add(1);
 }

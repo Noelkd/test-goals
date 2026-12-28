@@ -1,0 +1,150 @@
+#pragma once
+// Application: world-generator editor (with live progress) + game client (player, HUD, guild UI).
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "game/render.h"
+#include "game/sprites.h"
+#include "raylib.h"
+#include "sim/sim.h"
+
+struct AppOptions {
+  std::string assets;
+  std::string paramsFile;
+  std::string demoDir;        // if set: scripted screenshots then exit
+  uint32_t seed = 0;
+  bool hasSeed = false;
+  bool autoGenerate = false;  // generate and play immediately
+  int width = 1440, height = 860;
+};
+
+class App {
+ public:
+  int run(int argc, char** argv);
+
+ private:
+  enum class Scene { Editor, Game };
+  enum class Modal { None, Guild, Map, Pause, Help };
+
+  struct GenJob {
+    std::thread thread;
+    std::atomic<int> progress{-1};
+    std::atomic<bool> running{false};
+    std::atomic<bool> done{false};
+    std::atomic<bool> ok{false};
+    std::atomic<bool> playAfter{false};
+    std::mutex mu;
+    std::string status;
+    std::vector<uint8_t> previewRgb;
+    int previewSize = 0;
+    std::string err;
+    WorldParams params;
+    double t0 = 0, t1 = 0;
+  };
+  struct Toast {
+    std::string text;
+    double t0 = 0;
+    int level = 0;
+  };
+
+  // lifecycle
+  void init();
+  void shutdown();
+  void update();
+  void draw();
+
+  // editor scene
+  void updateEditor(float dt);
+  void drawEditor();
+  void drawEditorPreview(Rectangle area);
+  void startGeneration(bool thenPlay);
+  void pollGeneration();
+  bool generating() const { return gen_ && gen_->running.load(); }
+  void loadParamsFile(const std::string& path);
+  void randomiseSeed();
+
+  // game scene
+  void enterGame();
+  void openEditorFromGame();
+  void updateGame(float dt);
+  void updatePlayer(float dt);
+  void updateCamera();
+  void interact();
+  void drawGame();
+  void drawHud();
+  void drawAgentCard(Rectangle screen);
+  void drawGuildPanel(Rectangle screen);
+  void drawMapOverlay(Rectangle screen);
+  void drawPauseMenu(Rectangle screen);
+  void drawHelp(Rectangle screen);
+  void drawIntro(Rectangle screen);
+  void drawToasts(Rectangle screen);
+  void drawDebug(Rectangle screen);
+  void applyCursor();
+  void setModal(Modal m);
+  void closeModal();
+  void toast(const std::string& text, int level = 0);
+  float dayFactor() const;
+  std::string clockString() const;
+  std::string seasonName() const;
+  const Building* nearestGuildHall(float maxDist) const;
+  void demoStep(float dt);
+
+  // state
+  AppOptions opt_;
+  Sim sim_;
+  SpriteAtlas atlas_;
+  WorldRenderer renderer_;
+  Scene scene_ = Scene::Editor;
+  WorldParams params_;
+
+  // editor state
+  std::unique_ptr<GenJob> gen_;
+  float shownProgress_ = 0;
+  std::vector<uint8_t> previewRgb_;
+  int previewSize_ = 0;
+  bool previewValid_ = false;
+  WorldStats stats_{};
+  bool haveStats_ = false;
+  double genMs_ = 0;
+  float editorScroll_ = 0;
+  std::string seedText_;
+  double genStart_ = 0;
+
+  // game state
+  Camera3D camera_{};
+  float playerY_ = 0;
+  int speed_ = 1;
+  float simAccum_ = 0;
+  Modal modal_ = Modal::None;
+  bool showIntro_ = false;
+  float introT_ = 0;
+  int guildJob_ = -1;
+  std::string guildMsg_;
+  int guildMsgLevel_ = 0;
+  bool debug_ = false;
+  bool cursorLocked_ = false;
+  float fps_ = 0;
+  std::vector<Toast> toasts_;
+  std::vector<util::LogEntry> logView_;
+  double lastLogPoll_ = 0;
+  bool quit_ = false;
+  float dt_ = 0.016f;
+
+  // demo
+  bool demo_ = false;
+  std::string demoDir_;
+  float demoClock_ = 0;
+  float demoReal_ = 0;
+  int demoStep_ = 0;
+  bool demoShotProgress_ = false;
+  bool demoStartedGen_ = false;
+  std::string pendingShot_;
+  float pendingShotT_ = 0.f;
+  bool pendingShotGo_ = false;
+  size_t lastBuildingCount_ = 0;
+};

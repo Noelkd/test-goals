@@ -416,11 +416,12 @@ bool parseSingleAction(std::string_view text, Action& out, std::string& err) {
   }
   std::string atom = normalizeAtom(hasArgs ? id + "(" + args + ")" : id);
   if (id == "insert" || id == "delete" || id == "adopt" || id == "drop") {
-    if (!hasArgs || atom.find(',') != std::string::npos) {
+    std::string inner = hasArgs ? normalizeAtom(args) : std::string();
+    if (!hasArgs || inner.empty() || inner.find(',') != std::string::npos) {
       err = id + " expects one atom argument: " + t;
       return false;
     }
-    uint16_t a = intern(atom);
+    uint16_t a = intern(inner);  // the belief/goal atom itself, e.g. insert(hungry) -> hungry
     if (a == kNoAtom) {
       err = "atom table full";
       return false;

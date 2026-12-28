@@ -15,6 +15,7 @@
   <line>if G(warm_up) and not G(work) and at_home then a(warm_up)</line>
 
   <!-- Thirst -->
+  <line>if G(drink) and P(at(work)) then a(drink)</line>
   <line>if G(drink) and at_home then a(drink)</line>
   <line>if G(drink) and not at_home and not G(work) then a(go(home))</line>
 
@@ -37,10 +38,10 @@
   <line>if G(earn) and not G(work) and not P(at(work)) then a(go(work))</line>
 
   <!-- Guild life: training, promotion, study -->
-  <line>if G(train) and not G(work) and P(at(guild)) then a(train)</line>
-  <line>if G(train) and not G(work) and not P(at(guild)) then a(go(guild))</line>
   <line>if G(advance_guild) and P(at(guild)) then a(request_advance)</line>
   <line>if G(advance_guild) and not G(work) and not P(at(guild)) then a(go(guild))</line>
+  <line>if G(train) and not G(work) and not G(advance_guild) and P(at(guild)) then a(train)</line>
+  <line>if G(train) and not G(work) and not G(advance_guild) and not P(at(guild)) then a(go(guild))</line>
   <line>if G(study) and not G(work) and P(at(guild)) then a(study)</line>
   <line>if G(study) and not G(work) and not P(at(guild)) then a(go(guild))</line>
 

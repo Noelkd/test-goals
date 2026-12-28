@@ -1,0 +1,1352 @@
+#include "game/app.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+
+#include "core/rng.h"
+#include "core/util.h"
+#include "game/ui.h"
+
+namespace {
+inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+
+std::string goalsText(const Agent& a) {
+  static size_t n = 0;
+  if (n == 0) n = goal::atomCount();
+  std::string s;
+  for (size_t id = 0; id < n; ++id)
+    if (a.G.test(id)) {
+      if (!s.empty()) s += ", ";
+      s += goal::name((uint16_t)id);
+    }
+  return s.empty() ? "(none)" : s;
+}
+
+Color levelColor(int level) { return level == 2 ? ui::th.bad : (level == 1 ? ui::th.warn : ui::th.good); }
+
+std::string wrapCsv(const std::string& s, size_t width) {
+  // soft-wrap a comma separated list
+  std::string out, cur;
+  size_t start = 0;
+  while (start < s.size()) {
+    size_t comma = s.find(", ", start);
+    std::string part = comma == std::string::npos ? s.substr(start) : s.substr(start, comma - start);
+    if (!cur.empty() && cur.size() + part.size() + 2 > width) {
+      out += cur + "\n";
+      cur.clear();
+    }
+    if (!cur.empty()) cur += ", ";
+    cur += part;
+    if (comma == std::string::npos) break;
+    start = comma + 2;
+  }
+  if (!cur.empty()) out += cur;
+  return out;
+}
+}  // namespace
+
+static bool traceOn() { static int v = -1; if (v < 0) v = std::getenv("TEST_GOALS_TRACE") ? 1 : 0; return v == 1; }
+#define TRACE(...) do { if (traceOn()) { std::fprintf(stderr, __VA_ARGS__); std::fflush(stderr); } } while (0)
+
+// ============================================================ lifecycle
+
+int App::run(int argc, char** argv) {
+  for (int i = 1; i < argc; ++i) {
+    std::string a = argv[i];
+    auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+    if (a == "--assets") opt_.assets = next();
+    else if (a == "--params") opt_.paramsFile = next();
+    else if (a == "--seed") { opt_.seed = (uint32_t)std::strtoul(next().c_str(), nullptr, 10); opt_.hasSeed = true; }
+    else if (a == "--play") opt_.autoGenerate = true;
+    else if (a == "--demo") { opt_.demoDir = next(); }
+    else if (a == "--width") opt_.width = std::atoi(next().c_str());
+    else if (a == "--height") opt_.height = std::atoi(next().c_str());
+    else if (a == "--help" || a == "-h") {
+      std::printf(
+          "test_goals - sprite-based 3D fantasy island with GOAL agents\n"
+          "  --assets DIR    assets directory (default: auto-detect)\n"
+          "  --params FILE   world params xml to load in the editor\n"
+          "  --seed N        world seed\n"
+          "  --play          skip the editor: generate a world and start at the port town\n"
+          "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
+          "  --width N --height N   window size\n");
+      return 0;
+    }
+  }
+  if (opt_.assets.empty()) opt_.assets = util::findAssetsDir();
+  if (opt_.assets.empty()) {
+    std::fprintf(stderr, "assets/ not found - pass --assets DIR\n");
+    return 1;
+  }
+  init();
+  TRACE("[trace] init done, window ready=%d\n", (int)IsWindowReady());
+  while (!quit_ && !WindowShouldClose()) {
+    update();
+    BeginDrawing();
+    draw();
+    EndDrawing();
+    if (!pendingShot_.empty() && pendingShotGo_) {
+      TakeScreenshot(pendingShot_.c_str());
+      pendingShot_.clear();
+      pendingShotGo_ = false;
+    }
+  }
+  TRACE("[trace] loop exited quit_=%d scene=%d demo=%d step=%d\n", (int)quit_, (int)scene_, (int)demo_, demoStep_);
+  shutdown();
+  return 0;
+}
+
+void App::init() {
+  SetTraceLogLevel(LOG_WARNING);
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+  InitWindow(opt_.width, opt_.height, "test-goals - island of goals");
+  SetTargetFPS(60);
+  SetExitKey(KEY_NULL);
+  ui::init();
+
+  if (!atlas_.build()) {
+    std::fprintf(stderr, "sprite atlas failed\n");
+    std::exit(1);
+  }
+  std::string err;
+  if (!renderer_.init(&atlas_, &err)) {
+    std::fprintf(stderr, "renderer init failed: %s\n", err.c_str());
+    std::exit(1);
+  }
+  if (!sim_.loadAssets(opt_.assets, err)) {
+    std::fprintf(stderr, "failed to load assets from %s:\n  %s\n", opt_.assets.c_str(), err.c_str());
+    std::exit(1);
+  }
+  params_ = WorldParams{};
+  std::string def = util::pathJoin(opt_.assets, "params/default.xml");
+  if (util::fileExists(def)) params_.load(def);
+  if (!opt_.paramsFile.empty()) loadParamsFile(opt_.paramsFile);
+  if (opt_.hasSeed) params_.seed = opt_.seed;
+  seedText_ = std::to_string(params_.seed);
+  logView_ = sim_.log.snapshot();
+  if (!opt_.demoDir.empty()) {
+    demo_ = true;
+    demoDir_ = opt_.demoDir;
+    params_.seed = opt_.hasSeed ? opt_.seed : params_.seed;
+  }
+  TRACE("[trace] init: demo=%d auto=%d assets=%s\n", (int)demo_, (int)opt_.autoGenerate, opt_.assets.c_str());
+  if (opt_.autoGenerate || demo_) startGeneration(true);
+}
+
+void App::shutdown() {
+  if (gen_) {
+    if (gen_->thread.joinable()) gen_->thread.join();
+    gen_.reset();
+  }
+  sim_.stopWatcher();
+  renderer_.unload();
+  atlas_.unload();
+  if (IsWindowReady()) CloseWindow();
+}
+
+void App::toast(const std::string& text, int level) {
+  toasts_.push_back({text, GetTime(), level});
+  if (toasts_.size() > 6) toasts_.erase(toasts_.begin());
+}
+
+void App::update() {
+  dt_ = std::min(GetFrameTime(), 0.1f);
+  fps_ = fps_ * 0.92f + (1.f / std::max(0.0001f, dt_)) * 0.08f;
+  if (GetTime() - lastLogPoll_ > 0.2) {
+    logView_ = sim_.log.snapshot();
+    lastLogPoll_ = GetTime();
+  }
+  if (gen_) pollGeneration();
+  if (gen_) TRACE("[trace] still have gen after poll\n");
+  if (scene_ == Scene::Editor) updateEditor(dt_);
+  else updateGame(dt_);
+  // expire toasts
+  double now = GetTime();
+  toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(), [&](const Toast& t) { return now - t.t0 > 5.0; }), toasts_.end());
+  if (demo_) demoStep(dt_);
+  applyCursor();
+}
+
+void App::draw() {
+  if (scene_ == Scene::Editor) drawEditor();
+  else drawGame();
+  if (!pendingShot_.empty()) {
+    pendingShotT_ -= dt_;
+    if (pendingShotT_ <= 0.f) pendingShotGo_ = true;
+  }
+}
+
+void App::applyCursor() {
+  bool needCursor = (scene_ == Scene::Editor) || modal_ != Modal::None || showIntro_;
+  if (needCursor && cursorLocked_) {
+    EnableCursor();
+    cursorLocked_ = false;
+  } else if (!needCursor && !cursorLocked_) {
+    DisableCursor();
+    cursorLocked_ = true;
+  }
+}
+
+// ============================================================ editor
+
+void App::randomiseSeed() {
+  uint64_t t = (uint64_t)(GetTime() * 1000.0) ^ ((uint64_t)GetRandomValue(0, 1 << 30) << 20);
+  params_.seed = (uint32_t)(hash64(t) & 0x7FFFFFFF);
+  seedText_ = std::to_string(params_.seed);
+}
+
+void App::loadParamsFile(const std::string& path) {
+  if (params_.load(path)) {
+    seedText_ = std::to_string(params_.seed);
+    toast("Loaded parameters from " + path, 0);
+  } else {
+    toast("Could not load " + path, 2);
+  }
+}
+
+void App::startGeneration(bool thenPlay) {
+  if (generating()) return;
+  // apply seed text
+  if (!seedText_.empty()) params_.seed = (uint32_t)std::strtoul(seedText_.c_str(), nullptr, 10);
+  params_.townPopulationMax = std::max(params_.townPopulationMax, params_.townPopulationMin);
+  genStart_ = util::nowSeconds();
+  gen_ = std::make_unique<GenJob>();
+  gen_->params = params_;
+  gen_->playAfter = thenPlay;
+  gen_->running = true;
+  gen_->done = false;
+  gen_->ok = false;
+  gen_->progress = 0;
+  gen_->t0 = genStart_;
+  shownProgress_ = 0.f;
+  GenJob* job = gen_.get();
+  Sim* sim = &sim_;
+  if (gen_->thread.joinable()) gen_->thread.join();
+  gen_->thread = std::thread([job, sim]() {
+    WorldGenHooks hooks;
+    hooks.status = [job](const std::string& msg) {
+      std::lock_guard<std::mutex> lk(job->mu);
+      job->status = msg;
+    };
+    std::string err;
+    bool ok = sim->createWorld(job->params, &err, &job->progress, &hooks);
+    job->err = err;
+    if (ok) {
+      std::vector<uint8_t> rgb;
+      paintMap(sim->world, rgb);
+      std::lock_guard<std::mutex> lk(job->mu);
+      job->previewRgb = std::move(rgb);
+      job->previewSize = sim->world.S;
+    }
+    job->ok = ok;
+    job->t1 = util::nowSeconds();
+    job->done = true;
+    job->running = false;
+  });
+}
+
+void App::pollGeneration() {
+  if (!gen_ || !gen_->done.load()) return;
+  if (gen_->thread.joinable()) gen_->thread.join();
+  if (gen_->ok.load()) {
+    {
+      std::lock_guard<std::mutex> lk(gen_->mu);
+      previewRgb_ = gen_->previewRgb;
+      previewSize_ = gen_->previewSize;
+    }
+    previewValid_ = !previewRgb_.empty();
+    if (previewValid_) renderer_.adoptPreview(previewRgb_, previewSize_);
+    genMs_ = (gen_->t1 - gen_->t0) * 1000.0;
+    stats_ = sim_.worldStats;
+    haveStats_ = true;
+    toast(util::fmt("Island generated in %.2f s (%d agents, %d buildings)", gen_->t1 - gen_->t0, (int)sim_.agents.size(),
+                    (int)sim_.world.buildings.size()),
+          0);
+    bool play = gen_->playAfter.load();
+    gen_.reset();
+    if (play) enterGame();
+  } else {
+    std::string e = gen_->err;
+    gen_.reset();
+    toast("Generation failed: " + e, 2);
+  }
+}
+
+void App::updateEditor(float dt) {
+  if (generating()) {
+    shownProgress_ += (std::max(0, gen_->progress.load()) - shownProgress_) * std::min(1.f, dt * 5.f);
+  }
+  // live preview of progress for the demo
+  if (demo_ && generating() && !demoShotProgress_ && gen_->progress.load() >= 30) {
+    demoShotProgress_ = true;
+    pendingShot_ = util::pathJoin(demoDir_, "01_generating.png");
+    pendingShotT_ = 0.02f;
+  }
+}
+
+void App::drawEditor() {
+  const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+  ClearBackground({14, 18, 28, 255});
+  // background wash
+  DrawRectangleGradientV(0, 0, (int)W, (int)H, {20, 28, 44, 255}, {10, 12, 20, 255});
+
+  // top bar
+  ui::label("TEST-GOALS", 20, 14, 26, ui::th.accent);
+  ui::label("Procedural island generator  ·  one city, five towns, forests, farms and rivers", 190, 22, 17, ui::th.dim);
+  if (ui::button({W - 108, 12, 92, 32}, "Quit")) { TRACE("[trace] editor Quit clicked\n"); quit_ = true; }
+
+  // left parameter panel
+  Rectangle left{16, 60, 420, H - 76};
+  ui::panel(left);
+  DrawLineEx({left.x + 14, left.y + 42}, {left.x + left.width - 14, left.y + 42}, 1.0f, ui::th.border);
+  ui::label("World parameters", left.x + 16, left.y + 11, 20, ui::th.accent);
+
+  float footerH = 116.f;
+  Rectangle scrollArea{left.x + 10, left.y + 48, left.width - 20, left.height - 48 - footerH};
+  bool hovScroll = ui::hovered(scrollArea) && !generating();
+  if (hovScroll) editorScroll_ -= GetMouseWheelMove() * 42.f;
+
+  BeginScissorMode((int)scrollArea.x, (int)scrollArea.y, (int)scrollArea.width, (int)scrollArea.height);
+  float x = scrollArea.x + 6, w = scrollArea.width - 12;
+  float y = scrollArea.y - editorScroll_ + 4;
+  auto row = [&]() {
+    float r = y;
+    y += 52;
+    return r;
+  };
+  auto section = [&](const char* name) {
+    y += 6;
+    ui::label(name, x, y, 16, ui::th.accent2);
+    DrawLineEx({x, y + 20}, {x + w, y + 20}, 1.0f, {50, 58, 76, 255});
+    y += 28;
+  };
+  bool disabled = generating();
+  auto sF = [&](const char* label, float& v, float lo, float hi, int dec, const char* suffix = "") {
+    float r = row();
+    if (disabled) {
+      ui::label(label, x, r + 1, 16, ui::th.faint);
+      ui::labelf(x, r + 22, 16, ui::th.faint, "%.*f%s", dec, (double)v, suffix);
+      return;
+    }
+    ui::sliderF({x, r, w, 48}, label, v, lo, hi, dec, suffix);
+  };
+  auto sI = [&](const char* label, int& v, int lo, int hi) {
+    float r = row();
+    if (disabled) {
+      ui::label(label, x, r + 1, 16, ui::th.faint);
+      ui::labelf(x, r + 22, 16, ui::th.faint, "%d", v);
+      return;
+    }
+    ui::sliderI({x, r, w, 48}, label, v, lo, hi);
+  };
+
+  // seed row
+  {
+    float r = row();
+    ui::label("Seed", x, r + 6, 16, ui::th.dim);
+    std::string tmp = seedText_;
+    if (!disabled) {
+      bool committed = false;
+      ui::textInput({x + 54, r + 2, w - 54 - 112, 34}, "seed", tmp, 10, true, &committed);
+      seedText_ = tmp;
+      if (ui::button({x + w - 104, r + 2, 104, 34}, "Randomise")) randomiseSeed();
+    } else {
+      ui::label(tmp.c_str(), x + 60, r + 8, 18, ui::th.faint);
+    }
+  }
+
+  section("Land");
+  sF("Island radius", params_.islandRadius, 0.50f, 0.98f, 3);
+  sF("Coastline roughness", params_.coastRoughness, 0.0f, 1.1f, 2);
+  sF("Mountains", params_.mountains, 0.0f, 1.0f, 2);
+  sI("World size (cells per side)", params_.size, 512, 1536);
+  sF("Cell size (metres)", params_.cellMeters, 20.f, 48.f, 0, " m");
+
+  section("Settlements");
+  sI("Cities", params_.cityCount, 0, 2);
+  sI("Towns", params_.townCount, 1, 9);
+  sI("City population", params_.cityPopulation, 600, 8000);
+  sI("Town population (min)", params_.townPopulationMin, 300, 3000);
+  sI("Town population (max)", params_.townPopulationMax, 300, 4000);
+  sF("Minimum town spacing", params_.minTownSpacing, 0.06f, 0.30f, 3);
+  sF("Road network density", params_.roadNetwork, 0.0f, 1.0f, 2);
+
+  section("Countryside");
+  sF("Forest coverage", params_.forestCoverage, 0.0f, 0.85f, 2);
+  sF("Farm belt", params_.farmBelt, 0.0f, 1.0f, 2);
+  sI("Rivers", params_.riverCount, 0, 14);
+  sF("River width", params_.riverWidth, 1.0f, 4.0f, 2);
+
+  section("Starting stocks");
+  sF("Initial food (days)", params_.initialFoodDays, 0.0f, 120.0f, 0);
+  sF("Initial goods (days)", params_.initialGoodsDays, 0.0f, 120.0f, 0);
+
+  y += 6;
+  ui::labelf(x, y, 15, ui::th.faint, "Map: %.1f km x %.1f km  (%.0f km2)", params_.size * params_.cellMeters / 1000.f,
+             params_.size * params_.cellMeters / 1000.f, (double)params_.size * params_.cellMeters * params_.size * params_.cellMeters / 1e6);
+  y += 22;
+  EndScissorMode();
+  // scroll hint
+  float contentBottom = y + editorScroll_;
+  float contentH = contentBottom - scrollArea.y;
+  if (contentH > scrollArea.height) {
+    float t = clampf((editorScroll_) / (contentH - scrollArea.height), 0.f, 1.f);
+    float trackH = scrollArea.height;
+    float thumbH = std::max(30.f, trackH * scrollArea.height / contentH);
+    DrawRectangleRounded({scrollArea.x + scrollArea.width - 4, scrollArea.y + t * (trackH - thumbH), 3, thumbH}, 0.5f, 6, {80, 90, 110, 200});
+  }
+
+  // footer buttons
+  float by = left.y + left.height - footerH + 10;
+  float bw = (left.width - 40) / 2;
+  bool gen = generating();
+  if (ui::button({left.x + 14, by, bw, 40}, gen ? "Generating..." : "Generate", !gen, false)) startGeneration(false);
+  if (ui::button({left.x + 26 + bw, by, bw, 40}, "Generate & Play", !gen, true)) startGeneration(true);
+  by += 48;
+  if (ui::button({left.x + 14, by, bw, 36}, "Save params", !gen)) {
+    std::string p = util::pathJoin(opt_.assets, "params/current.xml");
+    params_.save(p);
+    toast("Saved " + p, 0);
+  }
+  if (ui::button({left.x + 26 + bw, by, bw, 36}, "Load params", !gen)) {
+    std::string p = util::pathJoin(opt_.assets, "params/current.xml");
+    if (util::fileExists(p)) loadParamsFile(p);
+    else toast("No saved params/current.xml yet", 1);
+  }
+  by += 42;
+  if (ui::button({left.x + 14, by, bw, 32}, "Reset defaults", !gen)) {
+    loadParamsFile(util::pathJoin(opt_.assets, "params/default.xml"));
+  }
+  if (ui::button({left.x + 26 + bw, by, bw, 32}, "About / help", !gen)) {
+    toast("Edit parameters, Generate, then Generate & Play.  F1 in game = debug, H = help", 0);
+  }
+
+  // preview panel
+  Rectangle right{452, 60, W - 468, H - 76};
+  drawEditorPreview(right);
+}
+
+void App::drawEditorPreview(Rectangle area) {
+  ui::panel(area);
+  DrawLineEx({area.x + 14, area.y + 42}, {area.x + area.width - 14, area.y + 42}, 1.0f, ui::th.border);
+  ui::label("Island preview", area.x + 16, area.y + 11, 20, ui::th.accent);
+
+  float bottomH = 168.f;
+  Rectangle body{area.x + 16, area.y + 50, area.width - 32, area.height - 50 - bottomH};
+  float side = std::min(body.width, body.height);
+  Rectangle sq{body.x + (body.width - side) * 0.5f, body.y + (body.height - side) * 0.5f, side, side};
+
+  bool gen = generating();
+  if (gen) {
+    // ---- live progress view
+    GenJob* job = gen_.get();
+    std::string status;
+    {
+      std::lock_guard<std::mutex> lk(job->mu);
+      status = job->status.empty() ? "Preparing..." : job->status;
+    }
+    double elapsed = util::nowSeconds() - job->t0;
+    float cx = body.x + body.width * 0.5f;
+    float cy = body.y + 70.f;
+    // animated ring
+    float spin = (float)GetTime() * 160.f;
+    for (int k = 0; k < 12; ++k) {
+      float a0 = (spin + k * 30.f) * DEG2RAD, a1 = a0 + 16.f * DEG2RAD;
+      float r0 = 34.f, r1 = 52.f;
+      Color c = ui::th.accent;
+      c.a = (unsigned char)(60 + 190 * (k / 11.f));
+      DrawTriangle({cx + std::cos(a0) * r0, cy + std::sin(a0) * r0}, {cx + std::cos(a1) * r0, cy + std::sin(a1) * r0},
+                   {cx + std::cos(a0) * r1, cy + std::sin(a0) * r1}, c);
+      DrawTriangle({cx + std::cos(a1) * r0, cy + std::sin(a1) * r0}, {cx + std::cos(a1) * r1, cy + std::sin(a1) * r1},
+                   {cx + std::cos(a0) * r1, cy + std::sin(a0) * r1}, c);
+    }
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%d%%", (int)std::lround(shownProgress_));
+    ui::labelIn(buf, {cx - 60, cy - 14, 120, 28}, 26, ui::th.text, 1);
+    ui::labelIn("Shaping the island", {body.x, cy + 74, body.width, 30}, 26, ui::th.accent, 1);
+    ui::labelIn(status.c_str(), {body.x, cy + 108, body.width, 26}, 20, ui::th.text, 1);
+    Rectangle bar{body.x + body.width * 0.12f, cy + 144, body.width * 0.76f, 20};
+    ui::progress(bar, shownProgress_ / 100.f, ui::th.accent);
+    ui::labelf(body.x, cy + 172, 16, ui::th.dim, "elapsed %.2f s   ·   seed %u   ·   %d cells x %d   ·   %d threads", elapsed, job->params.seed,
+               job->params.size, job->params.size, sim_.pool.size());
+    // stage log lines streamed from the generator
+    float ly = cy + 204;
+    Rectangle logBox{body.x + body.width * 0.08f, ly, body.width * 0.84f, body.y + body.height - ly - 6};
+    ui::panel(logBox);
+    ui::label("Generator log", logBox.x + 12, logBox.y + 8, 15, ui::th.accent2);
+    float ty = logBox.y + 30;
+    std::vector<util::LogEntry> recent;
+    for (auto& e : logView_)
+      if (e.t >= job->t0 - 0.05) recent.push_back(e);
+    int startIdx = std::max(0, (int)recent.size() - (int)((logBox.height - 36) / 21));
+    for (int i = startIdx; i < (int)recent.size(); ++i) {
+      auto& e = recent[(size_t)i];
+      Color c = e.level == 2 ? ui::th.bad : (e.level == 1 ? ui::th.warn : ui::th.text);
+      ui::labelf(logBox.x + 12, ty, 15, c, "%5.2fs  %s", e.t - job->t0, e.msg.c_str());
+      ty += 21;
+    }
+    return;
+  }
+
+  if (previewValid_ && renderer_.mapTex().id) {
+    Texture2D tex = renderer_.mapTex();
+    Rectangle src{0, 0, (float)tex.width, (float)tex.height};
+    DrawRectangleRounded({sq.x - 3, sq.y - 3, sq.width + 6, sq.height + 6}, 0.02f, 6, {36, 42, 58, 255});
+    DrawTexturePro(tex, src, sq, {0, 0}, 0, WHITE);
+    DrawRectangleLinesEx(sq, 1.5f, ui::th.border);
+    // compass
+    ui::labelIn("N", {sq.x, sq.y + 4, sq.width, 20}, 16, {255, 255, 255, 200}, 1);
+    // settlement markers + names
+    for (auto& s : sim_.world.settlements) {
+      Vector2 p{sq.x + (s.center.x / sim_.world.worldSizeMeters()) * sq.width, sq.y + (s.center.y / sim_.world.worldSizeMeters()) * sq.height};
+      DrawCircleV(p, s.isCity ? 5.f : 3.5f, s.isPort ? Color{120, 200, 255, 255} : Color{255, 232, 180, 255});
+      DrawCircleLinesV(p, s.isCity ? 7.f : 5.f, {20, 20, 26, 220});
+      std::string nm = s.name + (s.isPort ? " (port)" : "");
+      int tw = (int)ui::textW(nm.c_str(), 15);
+      int tx = (int)std::min(std::max((float)(p.x + 8), sq.x + 4), sq.x + sq.width - tw - 4);
+      int tyy = (int)std::min(std::max((float)(p.y - 8), sq.y + 4), sq.y + sq.height - 20);
+      DrawRectangle(tx - 3, tyy - 1, tw + 6, 19, {10, 12, 18, 170});
+      ui::label(nm.c_str(), (float)tx, (float)tyy, 15, ui::th.text);
+    }
+  } else {
+    DrawRectangleRounded(sq, 0.02f, 6, {18, 21, 30, 255});
+    DrawRectangleRoundedLinesEx(sq, 0.02f, 6, 1.0f, ui::th.border);
+    ui::labelIn("No island yet", {sq.x, sq.y + sq.height * 0.5f - 40, sq.width, 34}, 28, ui::th.dim, 1);
+    ui::labelIn("Set the parameters on the left, then press Generate", {sq.x, sq.y + sq.height * 0.5f, sq.width, 26}, 18, ui::th.faint, 1);
+    ui::labelIn("A full run takes a couple of seconds on all cores", {sq.x, sq.y + sq.height * 0.5f + 28, sq.width, 26}, 18, ui::th.faint, 1);
+  }
+
+  // stats strip
+  float sy = area.y + area.height - bottomH + 10;
+  float sx = area.x + 18;
+  if (haveStats_) {
+    ui::labelf(sx, sy, 19, ui::th.text, "Seed %u  ·  %d cells x %.0f m = %.1f km per side  ·  %.2f s to generate", params_.seed, sim_.world.S,
+               (double)params_.cellMeters, sim_.world.worldSizeMeters() / 1000.0, genMs_ / 1000.0);
+    ui::labelf(sx, sy + 28, 18, ui::th.text, "Population %d  ·  %d buildings  ·  %d settlements (%d city, %d towns)  ·  port: %s",
+               stats_.population, stats_.buildings, (int)sim_.world.settlements.size(), sim_.world.cityIndex >= 0 ? 1 : 0, stats_.towns,
+               sim_.world.portIndex >= 0 ? sim_.world.settlements[(size_t)sim_.world.portIndex].name.c_str() : "-");
+    ui::labelf(sx, sy + 56, 18, ui::th.text, "Land %.0f km2  ·  forest %.0f%%  ·  farm %.0f%%  ·  roads %.0f km  ·  river cells %d", stats_.landKm2,
+               stats_.forestPct, stats_.farmPct, stats_.roadKm, (int)stats_.riverCells);
+    ui::labelf(sx, sy + 84, 18, ui::th.good, "Initial stocks: %.0f days of food for everyone  ·  %d agents ready to live", (double)stats_.foodDays,
+               stats_.population);
+  } else {
+    ui::label("Generate a world to see population, forest and farmland statistics here.", sx, sy + 8, 18, ui::th.dim);
+  }
+  // legend
+  struct Leg {
+    const char* name;
+    Color c;
+  };
+  Leg legs[] = {{"Sea", {44, 110, 160, 255}}, {"Forest", {52, 100, 52, 255}}, {"Farm", {186, 158, 74, 255}}, {"Town", {140, 128, 112, 255}},
+                {"Road", {164, 136, 96, 255}}, {"River", {62, 150, 196, 255}}, {"Mountains", {196, 198, 204, 255}}};
+  float lx = sx;
+  float lyy = sy + 118;
+  for (auto& l : legs) {
+    DrawRectangleRounded({lx, lyy + 3, 16, 16}, 0.25f, 4, l.c);
+    ui::label(l.name, lx + 22, lyy, 16, ui::th.dim);
+    lx += 32 + ui::textW(l.name, 16);
+  }
+}
+
+// ============================================================ game scene
+
+void App::enterGame() {
+  TRACE("[trace] enterGame\n");
+  scene_ = Scene::Game;
+  modal_ = Modal::None;
+  renderer_.setWorld(sim_.world);
+  playerY_ = sim_.player.y;
+  speed_ = 1;
+  simAccum_ = 0;
+  showIntro_ = !demo_;
+  introT_ = 0;
+  if (demo_) sim_.setHour(9);
+  camera_.up = {0, 1, 0};
+  camera_.fovy = 68;
+  camera_.projection = CAMERA_PERSPECTIVE;
+  if (!previewValid_) {
+    paintMap(sim_.world, previewRgb_);
+    previewSize_ = sim_.world.S;
+    previewValid_ = true;
+  }
+  haveStats_ = true;
+  stats_ = sim_.worldStats;
+  updateCamera();
+  lastBuildingCount_ = sim_.world.buildings.size();
+  if (demo_ && demoStep_ == 0) { demoStep_ = 1; demoReal_ = 0; }
+  TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
+  if (sim_.world.buildings.size() != lastBuildingCount_) {
+    lastBuildingCount_ = sim_.world.buildings.size();
+    renderer_.rebuildBuildings();
+  }
+}
+
+void App::openEditorFromGame() {
+  modal_ = Modal::None;
+  scene_ = Scene::Editor;
+  if (gen_) {
+    if (gen_->thread.joinable()) gen_->thread.join();
+    gen_.reset();
+  }
+}
+
+float App::dayFactor() const {
+  float h = sim_.hour() + sim_.minuteOfHour() / 60.f;
+  return clampf((h - 5.0f) / 2.0f, 0.f, 1.f) * clampf((21.0f - h) / 2.0f, 0.f, 1.f);
+}
+
+std::string App::clockString() const {
+  int h = sim_.hour(), m = sim_.minuteOfHour();
+  const char* days[] = {"Moonday", "Tidesday", "Wyrdsday", "Thorsday", "Freyday", "Saturnday", "Sunday"};
+  return util::fmt("%s  ·  day %d  ·  %02d:%02d", days[sim_.day() % 7], sim_.day() + 1, h, m);
+}
+
+std::string App::seasonName() const {
+  static const char* s[] = {"Spring", "Summer", "Autumn", "Winter"};
+  return s[sim_.season() & 3];
+}
+
+const Building* App::nearestGuildHall(float maxDist) const {
+  const Player& pl = sim_.player;
+  const Building* best = nullptr;
+  float bd = maxDist;
+  for (auto& b : sim_.world.buildings) {
+    if (b.settlement != pl.settlement || b.kind != BK_guildhall || b.job < 0) continue;
+    float d = dist(pl.pos, {b.doorX, b.doorY});
+    if (d < bd) {
+      bd = d;
+      best = &b;
+    }
+  }
+  return best;
+}
+
+void App::setModal(Modal m) {
+  modal_ = m;
+  if (m == Modal::None) return;
+  // recentre the cursor so the user does not have to hunt for it
+  SetMousePosition(GetScreenWidth() / 2, GetScreenHeight() / 2);
+}
+
+void App::closeModal() {
+  if (modal_ == Modal::Pause) {
+    modal_ = Modal::None;
+    return;
+  }
+  modal_ = Modal::None;
+}
+
+void App::interact() {
+  int job = sim_.guildHallNearPlayer(12.f);
+  if (job >= 0) {
+    guildJob_ = job;
+    guildMsg_.clear();
+    guildMsgLevel_ = 0;
+    setModal(Modal::Guild);
+    return;
+  }
+  toast("Nothing to interact with here. Guild halls have doors facing the street.", 0);
+}
+
+void App::updateCamera() {
+  Player& pl = sim_.player;
+  float cy = std::cos(pl.pitch), sy = std::sin(pl.pitch);
+  Vector3 dir{std::cos(pl.yaw) * cy, sy, std::sin(pl.yaw) * cy};
+  Vector3 head{pl.pos.x, playerY_ + 1.62f, pl.pos.y};
+  if (!pl.thirdPerson) {
+    camera_.position = head;
+    camera_.target = {head.x + dir.x, head.y + dir.y, head.z + dir.z};
+    camera_.fovy = 74.f;
+  } else {
+    float d = 5.8f;
+    Vector3 pos{head.x - dir.x * d, head.y - dir.y * d + 1.0f, head.z - dir.z * d};
+    float th = sim_.world.heightAt(pos.x, pos.z);
+    if (pos.y < th + 0.8f) pos.y = th + 0.8f;
+    if (pos.y < 0.9f) pos.y = 0.9f;
+    camera_.position = pos;
+    camera_.target = {head.x + dir.x * 3.f, head.y + dir.y * 3.f - 0.15f, head.z + dir.z * 3.f};
+    camera_.fovy = 64.f;
+  }
+}
+
+void App::updatePlayer(float dt) {
+  Player& pl = sim_.player;
+  const World& w = sim_.world;
+  // mouse look
+  Vector2 md = GetMouseDelta();
+  float sens = 0.0026f;
+  pl.yaw += md.x * sens;
+  pl.pitch -= md.y * sens;
+  pl.pitch = clampf(pl.pitch, -1.2f, 1.2f);
+  if (pl.yaw > PI) pl.yaw -= 2 * PI;
+  if (pl.yaw < -PI) pl.yaw += 2 * PI;
+
+  float f = 0, s = 0;
+  if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) f += 1;
+  if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) f -= 1;
+  if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) s += 1;
+  if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) s -= 1;
+  bool sprint = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+  float fx = std::cos(pl.yaw), fz = std::sin(pl.yaw);
+  float rx = -fz, rz = fx;
+  float dx = fx * f + rx * s, dz = fz * f + rz * s;
+  float len = std::sqrt(dx * dx + dz * dz);
+  float groundH = w.heightAt(pl.pos.x, pl.pos.y);
+  float speed = sprint ? 9.2f : 4.8f;
+  if (groundH < 0.35f) speed *= 0.55f;  // wading
+  if (len > 0.001f) {
+    dx /= len;
+    dz /= len;
+    float nx = pl.pos.x + dx * speed * dt, nz = pl.pos.y + dz * speed * dt;
+    float pad = 24.f, ws = w.worldSizeMeters() - pad;
+    nx = clampf(nx, pad, ws);
+    nz = clampf(nz, pad, ws);
+    float nh = w.heightAt(nx, nz);
+    if (nh > -1.0f) {  // cannot walk into deep water
+      if (w.buildingAt(nx, nz, 0.5f) < 0) {
+        pl.pos.x = nx;
+        pl.pos.y = nz;
+      } else if (w.buildingAt(nx, pl.pos.y, 0.5f) < 0) {
+        pl.pos.x = nx;
+      } else if (w.buildingAt(pl.pos.x, nz, 0.5f) < 0) {
+        pl.pos.y = nz;
+      }
+    }
+  }
+  // jump / gravity
+  groundH = w.heightAt(pl.pos.x, pl.pos.y);
+  if (IsKeyPressed(KEY_SPACE) && pl.onGround) {
+    pl.velY = 5.6f;
+    pl.onGround = false;
+  }
+  pl.velY -= 16.f * dt;
+  playerY_ += pl.velY * dt;
+  if (playerY_ <= groundH) {
+    playerY_ = groundH;
+    pl.velY = 0;
+    pl.onGround = true;
+  }
+  if (groundH < 0.0f && playerY_ < 0.0f) playerY_ = 0.0f;  // float at the shoreline
+  pl.y = playerY_;
+  updateCamera();
+}
+
+void App::updateGame(float dt) {
+  Player& pl = sim_.player;
+  // hot reload (agents / jobs / maslow XML edited on disk)
+  if (sim_.reloadPending()) {
+    if (sim_.pollReload()) toast(util::fmt("Hot-reloaded agent rules from XML (reload #%d)", sim_.reloadCount()), 1);
+  }
+  if (showIntro_) {
+    introT_ += dt;
+    if (introT_ > 16.f || IsKeyPressed(KEY_E) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ESCAPE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+      showIntro_ = false;
+    }
+  }
+  if (IsKeyPressed(KEY_ESCAPE)) {
+    if (modal_ != Modal::None) closeModal();
+    else if (!showIntro_) setModal(Modal::Pause);
+  }
+  if (modal_ == Modal::Map && (IsKeyPressed(KEY_M) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
+  if (modal_ == Modal::Help && (IsKeyPressed(KEY_H) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
+  if (modal_ == Modal::None && !showIntro_) {
+    if (IsKeyPressed(KEY_M)) setModal(Modal::Map);
+    if (IsKeyPressed(KEY_H)) setModal(Modal::Help);
+    if (IsKeyPressed(KEY_F1)) debug_ = !debug_;
+    if (IsKeyPressed(KEY_F5)) sim_.requestReload();
+    if (IsKeyPressed(KEY_V)) {
+      pl.thirdPerson = !pl.thirdPerson;
+      toast(pl.thirdPerson ? "Third-person view" : "First-person view", 0);
+    }
+    if (IsKeyPressed(KEY_E)) interact();
+    if (IsKeyPressed(KEY_LEFT_BRACKET)) {
+      static const int sp[] = {0, 1, 2, 4, 8, 32};
+      int i = 0;
+      while (i < 5 && sp[i] != speed_) ++i;
+      speed_ = sp[std::max(0, i - 1)];
+    }
+    if (IsKeyPressed(KEY_RIGHT_BRACKET)) {
+      static const int sp[] = {0, 1, 2, 4, 8, 32};
+      int i = 0;
+      while (i < 5 && sp[i] != speed_) ++i;
+      speed_ = sp[std::min(5, i + 1)];
+    }
+    updatePlayer(dt);
+  } else if (modal_ == Modal::Guild) {
+    if (IsKeyPressed(KEY_E)) closeModal();
+  }
+  // simulate: 1 real second = 1 sim minute at 1x
+  if (modal_ == Modal::None && !generating()) {
+    simAccum_ += dt * (float)speed_;
+    int steps = 0;
+    while (simAccum_ >= 1.f && steps < 150) {
+      sim_.tick();
+      simAccum_ -= 1.f;
+      ++steps;
+    }
+    if (simAccum_ > 8.f) simAccum_ = 0;
+  }
+}
+
+// ============================================================ game drawing
+
+void App::drawGame() {
+  const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+  float hour = sim_.hour() + sim_.minuteOfHour() / 60.f;
+  float df = dayFactor();
+  ClearBackground({0, 0, 0, 255});  // clears colour AND the depth buffer for the 3D pass
+  renderer_.drawSky((int)W, (int)H, df, hour);
+  BeginMode3D(camera_);
+  bool drawPlayer = sim_.player.thirdPerson && !showIntro_;
+  renderer_.drawWorld(camera_, sim_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
+  EndMode3D();
+
+  // night wash (very light) + vignette
+  if (df < 1.f) {
+    unsigned char a = (unsigned char)((1.f - df) * 36.f);
+    DrawRectangle(0, 0, (int)W, (int)H, {8, 12, 34, a});
+  }
+
+  drawHud();
+
+  if (showIntro_) drawIntro({W, H});
+  if (modal_ == Modal::Guild) drawGuildPanel({W, H});
+  if (modal_ == Modal::Map) drawMapOverlay({W, H});
+  if (modal_ == Modal::Pause) drawPauseMenu({W, H});
+  if (modal_ == Modal::Help) drawHelp({W, H});
+  drawToasts({W, H});
+  if (debug_) drawDebug({W, H});
+}
+
+void App::drawToasts(Rectangle screen) {
+  double now = GetTime();
+  float y = 14;
+  for (auto it = toasts_.rbegin(); it != toasts_.rend(); ++it) {
+    float age = (float)(now - it->t0);
+    float a = clampf(1.f - (age - 4.2f) / 0.8f, 0.f, 1.f);
+    float tw = ui::textW(it->text.c_str(), 18) + 28;
+    Rectangle r{screen.x * 0.5f - tw * 0.5f, y, tw, 34};
+    Color bg = {20, 24, 34, (unsigned char)(230 * a)};
+    DrawRectangleRounded(r, 0.3f, 6, bg);
+    Color edge = levelColor(it->level);
+    edge.a = (unsigned char)(255 * a);
+    DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.2f, edge);
+    Color tc = ui::th.text;
+    tc.a = (unsigned char)(255 * a);
+    ui::labelIn(it->text.c_str(), r, 18, tc, 1);
+    y += 40;
+  }
+}
+
+void App::drawIntro(Rectangle screen) {
+  float W = screen.x, H = screen.y;
+  ui::dim({0, 0, W, H}, 0.42f);
+  float w = std::min(820.f, W - 80), h = 300;
+  Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
+  ui::panel(p);
+  DrawRectangleRoundedLinesEx(p, 0.035f, 8, 1.5f, ui::th.accent);
+  const Settlement& s = sim_.world.settlements[(size_t)sim_.player.settlement];
+  ui::labelIn(s.name.c_str(), {p.x, p.y + 22, p.width, 40}, 34, ui::th.accent, 1);
+  ui::labelIn(s.isPort ? "A port town on the Isle of Goals" : "A town on the Isle of Goals", {p.x, p.y + 64, p.width, 24}, 18, ui::th.dim, 1);
+  std::string body = util::fmt(
+      "You step off the merchant ship onto the dock at %s with %d coins in your purse and no guild to your name.\n\n"
+      "The island lives on its own: farmers sow and reap, smiths mine and forge, wizards study, watchmen walk the night beat - every "
+      "villager is a GOAL agent whose goals come from Maslow's hierarchy of needs, loaded from XML.\n\n"
+      "Follow someone to the Guild Hall ([E] at its door) to join a guild. Commissions earn standing; working shifts earns coin and skill; "
+      "commissioned structures unlock the higher ranks.",
+      s.name.c_str(), (int)sim_.player.coin);
+  ui::wrapText(body.c_str(), {p.x + 40, p.y + 104, p.width - 80, 150}, 19, ui::th.text, 1.35f);
+  ui::labelIn("Press E, Space or click to begin", {p.x, p.y + h - 46, p.width, 30}, 20, ui::th.accent, 1);
+}
+
+void App::drawAgentCard(Rectangle screen) {
+  float d = 0;
+  const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 9.f, &d);
+  if (!a) return;
+  float w = 400, h = 176;
+  Rectangle r{16, screen.y - h - 144, w, h};
+  ui::panel(r);
+  const JobDef& jd = sim_.jobs.at(a->job);
+  ui::label(a->name.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
+  ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", jd.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
+             activityName(a->activity));
+  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
+  // needs bars (two columns)
+  float bx = r.x + 14, by = r.y + 84;
+  char buf[48];
+  snprintf(buf, sizeof(buf), "hunger %2.0f  thirst %2.0f  tired %2.0f", a->hunger, a->thirst, a->fatigue);
+  ui::label(buf, bx, by, 15, ui::th.dim);
+  snprintf(buf, sizeof(buf), "coin %.0f  skill %.0f  standing %.0f", a->coin, a->skill, a->standing);
+  ui::label(buf, bx, by + 20, 15, ui::th.dim);
+  ui::label("goals:", bx, by + 44, 15, ui::th.accent2);
+  std::string g = wrapCsv(goalsText(*a), 34);
+  ui::label(g.c_str(), bx + 52, by + 44, 15, ui::th.text);
+}
+
+void App::drawHud() {
+  const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
+  Player& pl = sim_.player;
+  if (!sim_.world.settlements.empty()) {
+    const Settlement& s = sim_.world.settlements[(size_t)std::clamp(pl.settlement, 0, (int)sim_.world.settlements.size() - 1)];
+    // top-left: place & time
+    ui::label(s.name.c_str(), 20, 14, 28, ui::th.text);
+    ui::labelf(20, 46, 17, ui::th.dim, "%s  ·  %s", clockString().c_str(), seasonName().c_str());
+    ui::labelf(20, 68, 17, ui::th.accent, "◈ %d coins", (int)pl.coin);
+    float sp = dist(pl.pos, s.center);
+    if (sp > s.radius * 1.2f)
+      ui::labelf(20, 90, 16, ui::th.dim, "%.0f m from %s", sp, s.name.c_str());
+    else
+      ui::labelf(20, 90, 16, ui::th.dim, "%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"));
+  }
+  // crosshair in first person
+  if (!pl.thirdPerson && modal_ == Modal::None && !showIntro_) {
+    DrawCircle((int)(W * 0.5f), (int)(H * 0.5f), 2.5f, {255, 255, 255, 170});
+    DrawCircleLines((int)(W * 0.5f), (int)(H * 0.5f), 6.f, {0, 0, 0, 90});
+  }
+
+  // top-right: sim speed & perf
+  {
+    static const int sp[] = {0, 1, 2, 4, 8, 32};
+    float bw = 46, bh = 28, x = W - 16 - 6 * (bw + 4), y = 14;
+    for (int i = 0; i < 6; ++i) {
+      Rectangle r{x + i * (bw + 4), y, bw, bh};
+      bool active = speed_ == sp[i];
+      if (ui::button(r, i == 0 ? "II" : (i == 5 ? "32x" : util::fmt("%dx", sp[i]).c_str()), true, active)) speed_ = sp[i];
+    }
+    ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
+  }
+
+  // bottom-left: player / guild panel
+  {
+    float w = 392, h = 128;
+    Rectangle r{16, H - h - 16, w, h};
+    ui::panel(r);
+    if (pl.job >= 0 && pl.job < sim_.jobs.count()) {
+      const JobDef& jd = sim_.jobs.at(pl.job);
+      ui::label(jd.guildName.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
+      ui::labelf(r.x + 14, r.y + 34, 17, ui::th.text, "%s  ·  skill %.0f  ·  standing %.0f", jd.guild.ranks[(size_t)pl.rank].name.c_str(), pl.skill, pl.standing);
+      int nr = pl.rank + 1;
+      if (nr < (int)jd.guild.ranks.size()) {
+        const RankDef& rd = jd.guild.ranks[(size_t)nr];
+        float t = clampf(pl.standing / std::max(1.f, rd.standing), 0.f, 1.f);
+        ui::bar({r.x + 14, r.y + 62, w - 28, 16}, t, ui::th.accent, util::fmt("next: %s", rd.name.c_str()).c_str(),
+                util::fmt("%.0f / %.0f", pl.standing, rd.standing).c_str());
+        std::string need = util::fmt("needs skill %.0f%s%s", rd.skill, rd.requiresStructure.empty() ? "" : "  +  ",
+                                     rd.requiresStructure.empty() ? "" : jd.structure(rd.requiresStructure)->name.c_str());
+        ui::label(need.c_str(), r.x + 14, r.y + 84, 15, pl.skill >= rd.skill && pl.standing >= rd.standing ? ui::th.good : ui::th.dim);
+      } else {
+        ui::label("Highest rank in the guild", r.x + 14, r.y + 62, 16, ui::th.good);
+      }
+      ui::labelf(r.x + 14, r.y + 104, 15, ui::th.dim, "guilds joined: %d", (int)(pl.joined[0] + pl.joined[1] + pl.joined[2] + pl.joined[3] + pl.joined[4] +
+                                                                                   pl.joined[5] + pl.joined[6] + pl.joined[7] + pl.joined[8] + pl.joined[9] +
+                                                                                   pl.joined[10]));
+    } else {
+      ui::label("No guild yet", r.x + 14, r.y + 8, 20, ui::th.accent);
+      ui::wrapText("Find a Guild Hall (a large hall with a banner around the plaza) and press [E] at its door to join. "
+                   "Earn standing with commissions, then commission structures to unlock higher ranks.",
+                   {r.x + 14, r.y + 36, w - 28, 84}, 16, ui::th.dim, 1.25f);
+    }
+  }
+
+  // bottom-right: market ticker for the current settlement
+  {
+    float w = 336, h = 128;
+    Rectangle r{W - w - 16, H - h - 16, w, h};
+    ui::panel(r);
+    if (!sim_.world.settlements.empty()) {
+      const Settlement& s = sim_.world.settlements[(size_t)std::clamp(pl.settlement, 0, (int)sim_.world.settlements.size() - 1)];
+      ui::label("Market", r.x + 14, r.y + 8, 20, ui::th.accent);
+      float days = sim_.foodDays(pl.settlement);
+      ui::bar({r.x + 14, r.y + 38, w - 28, 18}, clampf(days / 40.f, 0.f, 1.f), days > 10 ? ui::th.good : (days > 4 ? ui::th.warn : ui::th.bad),
+              "food stock", util::fmt("%.1f days", days).c_str());
+      int row = 0;
+      for (int res : sim_.econ.foods()) {
+        if (row >= 2) break;
+        ui::labelf(r.x + 14 + row * 160, r.y + 66, 16, ui::th.text, "%s %.0f", sim_.econ.def(res).name.c_str(), s.marketStock[(size_t)res]);
+        ++row;
+      }
+      ui::labelf(r.x + 14, r.y + 92, 15, ui::th.dim, "look for: %s · %s", sim_.econ.def(sim_.econ.foods()[0]).name.c_str(),
+                 sim_.econ.def(sim_.econ.foods()[1]).name.c_str());
+    }
+  }
+
+  // interaction prompt at the bottom centre
+  if (modal_ == Modal::None && !showIntro_) {
+    const Building* hall = nearestGuildHall(12.f);
+    if (hall) {
+      const JobDef& jd = sim_.jobs.at(hall->job);
+      float tw = ui::textW((jd.guildName + " Hall").c_str(), 20) + 120;
+      Rectangle r{W * 0.5f - tw * 0.5f, H - 96, tw, 38};
+      DrawRectangleRounded(r, 0.35f, 6, {18, 22, 32, 225});
+      ui::labelIn(util::fmt("[E]  Enter the %s Hall", jd.guildName.c_str()).c_str(), r, 20, ui::th.accent, 1);
+    } else {
+      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E interact · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
+                  {220, 226, 240, 190}, 1);
+    }
+  }
+  drawAgentCard({W, H});
+}
+
+void App::drawGuildPanel(Rectangle screen) {
+  if (guildJob_ < 0 || guildJob_ >= sim_.jobs.count()) {
+    modal_ = Modal::None;
+    return;
+  }
+  const float W = screen.x, H = screen.y;
+  Player& pl = sim_.player;
+  const JobDef& jd = sim_.jobs.at(guildJob_);
+  const Settlement& s = sim_.world.settlements[(size_t)pl.settlement];
+  ui::dim({0, 0, W, H}, 0.35f);
+  float w = std::min(780.f, W - 40), h = std::min(720.f, H - 40);
+  Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
+  ui::panelTitle(p, util::fmt("%s  -  %s %s", jd.guildName.c_str(), s.name.c_str(), jd.guildHall()->name.c_str()).c_str());
+  float x = p.x + 20, y = p.y + 48, cw = p.width - 40;
+  ui::wrapText(jd.description.c_str(), {x, y, cw, 40}, 16, ui::th.dim, 1.2f);
+  y += 30;
+  bool member = pl.job == guildJob_ && pl.joined[guildJob_];
+  ui::labelf(x, y, 17, ui::th.text, "You: %s  ·  skill %.0f  ·  standing %.0f  ·  ◈ %.0f", member ? jd.guild.ranks[(size_t)pl.rank].name.c_str() : "not a member",
+             pl.skill, member ? pl.standing : 0.f, pl.coin);
+  y += 28;
+
+  // rank ladder
+  ui::label("Ranks of the guild", x, y, 17, ui::th.accent2);
+  y += 24;
+  for (size_t k = 0; k < jd.guild.ranks.size(); ++k) {
+    const RankDef& rk = jd.guild.ranks[k];
+    bool cur = member && (int)k == pl.rank;
+    bool done = member && (int)k < pl.rank;
+    Color c = cur ? ui::th.accent : (done ? ui::th.good : ui::th.dim);
+    std::string line = util::fmt("%s %zu. %-18s standing %3.0f · skill %2.0f · fee %2.0f", cur ? ">" : " ", k + 1, rk.name.c_str(), rk.standing, rk.skill, rk.fee);
+    if (!rk.requiresStructure.empty()) {
+      int cnt = sim_.world.countStructures(pl.settlement, rk.requiresStructure);
+      const StructureDef* sd = jd.structure(rk.requiresStructure);
+      line += util::fmt(" · needs %s%s", sd ? sd->name.c_str() : rk.requiresStructure.c_str(), cnt > 0 ? " (built)" : " (not built here)");
+    }
+    ui::label(line.c_str(), x + 4, y, 16, c);
+    y += 22;
+  }
+  y += 8;
+  DrawLineEx({x, y}, {x + cw, y}, 1.0f, ui::th.border);
+  y += 10;
+
+  if (!pl.joined[guildJob_]) {
+    ui::wrapText("Joining opens the guild's commissions, shifts and structures. Standing buys promotion; structures unlock the higher ranks.",
+                 {x, y, cw, 44}, 16, ui::th.dim, 1.2f);
+    y += 44;
+    if (ui::button({x, y, 300, 40}, util::fmt("Join the guild  (◈ %.0f)", jd.guild.joinFee).c_str(), pl.coin + 1e-6 >= jd.guild.joinFee, true)) {
+      guildMsgLevel_ = sim_.playerJoinGuild(guildJob_, &guildMsg_) ? 0 : 1;
+    }
+    y += 50;
+  } else {
+    // commission / shift / promotion
+    float bw = (cw - 12) * 0.5f;
+    int ci = sim_.econ.index(jd.commissionItem);
+    if (ci >= 0) {
+      double cost = (double)sim_.econ.def(ci).price * jd.commissionQty;
+      bool can = s.marketStock[(size_t)ci] + 1e-4f >= jd.commissionQty && pl.coin + 1e-6 >= cost;
+      if (ui::button({x, y, bw, 38}, util::fmt("Deliver commission: %.0f %s (◈ %.0f)", jd.commissionQty, sim_.econ.def(ci).name.c_str(), cost).c_str(), can)) {
+        guildMsgLevel_ = sim_.playerDoCommission(guildJob_, &guildMsg_) ? 0 : 1;
+      }
+    }
+    if (ui::button({x + bw + 12, y, bw, 38}, "Work an 8-hour shift", true, false)) {
+      guildMsgLevel_ = sim_.playerWorkShift(guildJob_, &guildMsg_) ? 0 : 1;
+    }
+    y += 46;
+    std::string blocker = sim_.promotionBlocker(guildJob_);
+    int nr = pl.rank + 1;
+    std::string label = nr < (int)jd.guild.ranks.size() ? util::fmt("Request promotion to %s", jd.guild.ranks[(size_t)nr].name.c_str()) : "Request promotion";
+    if (ui::button({x, y, bw, 38}, label.c_str(), blocker.empty(), true)) {
+      guildMsgLevel_ = sim_.playerPromote(guildJob_, &guildMsg_) ? 0 : 1;
+    }
+    ui::labelIn(blocker.empty() ? "You meet every requirement." : blocker.c_str(), {x + bw + 12, y, bw, 38}, 16, blocker.empty() ? ui::th.good : ui::th.dim, 0);
+    y += 50;
+    DrawLineEx({x, y}, {x + cw, y}, 1.0f, ui::th.border);
+    y += 10;
+    ui::label("Guild structures  (commissioning them unlocks higher ranks for you and for every member)", x, y, 17, ui::th.accent2);
+    y += 26;
+    for (auto& st : jd.structures) {
+      if (st.publicBuilding) continue;
+      int built = sim_.world.countStructures(pl.settlement, st.id);
+      std::string cost = util::fmt("◈ %.0f", st.costCoin);
+      for (auto& c : st.cost) cost += util::fmt(" + %.0f %s", c.qty, sim_.econ.def(c.res).name.c_str());
+      std::string status = built > 0 ? util::fmt("built x%d", built) : (pl.rank < st.minRank ? util::fmt("needs rank %d", st.minRank + 1) : cost);
+      bool canBuild = built == 0 && pl.rank >= st.minRank;
+      if (built == 0) {
+        // affordability
+        if (pl.coin + 1e-6 < st.costCoin) canBuild = false;
+        for (auto& c : st.cost)
+          if (s.marketStock[(size_t)c.res] + 1e-4f < c.qty) canBuild = false;
+      }
+      ui::labelf(x + 4, y, 16, built > 0 ? ui::th.good : ui::th.text, "%s%s  -  %s  -  %s", st.guildHall ? "[hall] " : "", st.name.c_str(), st.id.c_str(), status.c_str());
+      if (built == 0 && ui::button({x + cw - 132, y - 4, 128, 28}, "Commission", canBuild)) {
+        guildMsgLevel_ = sim_.playerCommission(guildJob_, st.id, &guildMsg_) ? 0 : 1;
+      }
+      y += 32;
+    }
+  }
+  // message + close
+  if (!guildMsg_.empty()) {
+    Rectangle mr{x, p.y + p.height - 84, cw, 34};
+    DrawRectangleRounded(mr, 0.3f, 6, {18, 22, 32, 220});
+    ui::labelIn(guildMsg_.c_str(), {mr.x + 10, mr.y, mr.width - 20, mr.height}, 16, levelColor(guildMsgLevel_), 0);
+  }
+  if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [E]")) closeModal();
+  if (modal_ == Modal::None) return;
+}
+
+void App::drawMapOverlay(Rectangle screen) {
+  const float W = screen.x, H = screen.y;
+  const World& w = sim_.world;
+  ui::dim({0, 0, W, H}, 0.55f);
+  float side = std::min(W - 120, H - 150);
+  Rectangle map{W * 0.5f - side * 0.5f, 72, side, side};
+  ui::panel({map.x - 18, map.y - 62, side + 36, side + 124});
+  ui::label("Map of the island", map.x, map.y - 52, 24, ui::th.accent);
+  ui::label("M or Esc to close", map.x + side - ui::textW("M or Esc to close", 16), map.y - 44, 16, ui::th.dim);
+  Texture2D tex = renderer_.mapTex();
+  if (tex.id) DrawTexturePro(tex, {0, 0, (float)tex.width, (float)tex.height}, map, {0, 0}, 0, WHITE);
+  DrawRectangleLinesEx(map, 1.5f, ui::th.border);
+  float ws = w.worldSizeMeters();
+  auto toMap = [&](Vec2 p) { return Vector2{map.x + p.x / ws * map.width, map.y + p.y / ws * map.height}; };
+  // roads as thin lines
+  for (auto& r : w.roads) {
+    for (size_t i = 0; i + 1 < r.pts.size(); ++i) DrawLineEx(toMap(r.pts[i]), toMap(r.pts[i + 1]), 1.2f, {240, 220, 170, 70});
+  }
+  for (auto& s : w.settlements) {
+    Vector2 p = toMap(s.center);
+    DrawCircleV(p, s.isCity ? 6.f : 4.f, s.isPort ? Color{120, 200, 255, 255} : Color{255, 232, 180, 255});
+    DrawCircleLinesV(p, s.isCity ? 8.f : 6.f, {20, 20, 26, 220});
+    ui::label(s.name.c_str(), p.x + 9, p.y - 9, 16, ui::th.text);
+    ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population);
+  }
+  // player arrow
+  {
+    Vector2 p = toMap(sim_.player.pos);
+    float yaw = sim_.player.yaw;
+    Vector2 f{std::cos(yaw), std::sin(yaw)};
+    Vector2 r{-f.y, f.x};
+    DrawTriangle({p.x + f.x * 12, p.y + f.y * 12}, {p.x - f.x * 6 + r.x * 6, p.y - f.y * 6 + r.y * 6}, {p.x - f.x * 6 - r.x * 6, p.y - f.y * 6 - r.y * 6},
+                 {255, 90, 80, 255});
+    DrawCircleLinesV(p, 12.f, {255, 90, 80, 200});
+  }
+  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; 6 settlements, forests, farms and rivers between them.",
+             w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str(),
+             ws / 1000.0);
+}
+
+void App::drawPauseMenu(Rectangle screen) {
+  const float W = screen.x, H = screen.y;
+  ui::dim({0, 0, W, H}, 0.5f);
+  float w = 420, h = 388;
+  Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
+  ui::panelTitle(p, "Paused");
+  float x = p.x + 28, y = p.y + 56, bw = w - 56;
+  if (ui::button({x, y, bw, 44}, "Resume", true, true)) modal_ = Modal::None;
+  y += 54;
+  if (ui::button({x, y, bw, 40}, "Help & controls")) modal_ = Modal::Help;
+  y += 48;
+  if (ui::button({x, y, bw, 40}, "Hot-reload XML rules  [F5]")) sim_.requestReload();
+  y += 48;
+  if (ui::button({x, y, bw, 40}, "World generator (new island)")) openEditorFromGame();
+  y += 48;
+  if (ui::button({x, y, bw, 40}, "Save current parameters")) {
+    params_.save(util::pathJoin(opt_.assets, "params/current.xml"));
+    toast("Saved params/current.xml", 0);
+  }
+  y += 54;
+  if (ui::button({x, y, bw, 40}, "Quit to desktop")) { TRACE("[trace] pause Quit clicked\n"); quit_ = true; }
+}
+
+void App::drawHelp(Rectangle screen) {
+  const float W = screen.x, H = screen.y;
+  ui::dim({0, 0, W, H}, 0.55f);
+  float w = std::min(960.f, W - 60), h = std::min(700.f, H - 60);
+  Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
+  ui::panelTitle(p, "How this world works");
+  const char* text =
+      "CONTROLS\n"
+      "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
+      "  E  interact (guild hall door)   ·   M  map   ·   H  help   ·   [ and ]  simulation speed   ·   Esc  menu\n\n"
+      "GOAL AGENTS (XML, hot-reloadable)\n"
+      "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
+      "  Programs live in assets/agents/*.xml and include shared fragments from assets/common/. Edit any XML file, save, and the\n"
+      "  engine hot-reloads it into the running world (a watcher thread notices the change; F5 forces a reload).\n\n"
+      "MASLOW'S HIERARCHY\n"
+      "  Each agent has nine needs in five levels (assets/needs/maslow.xml): physiological (hunger, thirst, rest, warmth, health),\n"
+      "  safety (security), belonging, esteem (rank/standing/skill), self-actualisation (purpose). Only the lowest level with a\n"
+      "  need in deficit contributes goals; those goals are adopted into the agent's GOAL goal base. Higher goals wait their turn.\n\n"
+      "JOBS, GUILDS AND STRUCTURES (assets/jobs/*.xml)\n"
+      "  government, army, police, fire, farm, blacksmith, carpenter, wizard, necromancer, explorer, adventurer. Each job has a\n"
+      "  guild with ranks and the structures (laid out in XML, reachable only by XML-defined criteria) that gate promotion. At a\n"
+      "  guild hall door press [E]: join, deliver commissions for standing, work shifts for coin and skill, request promotion, and\n"
+      "  commission structures - a Grand Forge, Chancery or Observatory unlocks the next rank for you and for every NPC.\n\n"
+      "ECONOMY\n"
+      "  Markets start with a full granary (about 40 days of food). After that the world must feed itself: farmers grow grain,\n"
+      "  vegetables, fish and meat; carpenters fell timber and saw planks; smiths mine iron and forge tools and weapons; wizards and\n"
+      "  necromancers buy grain and potions to brew their goods. Villagers buy food at the market with wages, keep a larder at\n"
+      "  home, and the town provides poor relief only when someone truly cannot afford a meal.\n\n"
+      "MULTI-CORE\n"
+      "  World generation, terrain meshing, the per-minute agent simulation (per-chunk effect buffers merged deterministically) and\n"
+      "  file watching all use a thread pool sized to the CPU. F1 shows frame/tick timings and the GOAL state of the nearest villager.";
+  ui::wrapText(text, {p.x + 26, p.y + 52, p.width - 52, p.height - 100}, 16, ui::th.text, 1.3f);
+  if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [H]")) modal_ = Modal::None;
+}
+
+void App::drawDebug(Rectangle screen) {
+  float x = 16, y = screen.y - 420;
+  if (y < 130) y = 130;
+  Rectangle r{x, y, 520, 260};
+  ui::panel(r);
+  const World& w = sim_.world;
+  ui::labelf(x + 12, y + 8, 15, ui::th.accent2, "DEBUG  (%d threads, %.2f ms/tick, %.0f fps)", sim_.pool.size(), sim_.avgMsPerTick(), fps_);
+  ui::labelf(x + 12, y + 28, 15, ui::th.text, "world %d x %d cells @ %.0f m  ·  %d chunks drawn  ·  %d sprites (%d trees, %d buildings, %d npcs)",
+             w.S, w.S, (double)w.cell, renderer_.chunksDrawn, renderer_.spritesDrawn, renderer_.treesDrawn, renderer_.buildingsDrawn,
+             renderer_.npcsDrawn);
+  ui::labelf(x + 12, y + 48, 15, ui::th.text, "player (%.0f, %.1f, %.0f)  yaw %.2f pitch %.2f  %s  ·  speed %dx", sim_.player.pos.x, playerY_,
+             sim_.player.pos.y, (double)sim_.player.yaw, (double)sim_.player.pitch, sim_.player.thirdPerson ? "3rd" : "1st", speed_);
+  ui::labelf(x + 12, y + 68, 15, ui::th.text, "minute %d  day %d  hour %02d  ·  %.1f%% of sim-day", sim_.minute(), sim_.day(),
+             sim_.hour(), 100.0 * (sim_.minute() % 1440) / 1440.0);
+  float d = 0;
+  const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 30.f, &d);
+  if (a) {
+    const JobDef& jd = sim_.jobs.at(a->job);
+    ui::labelf(x + 12, y + 94, 15, ui::th.accent, "nearest agent: %s  (%.1f m)", a->name.c_str(), d);
+    ui::labelf(x + 12, y + 114, 15, ui::th.text, "%s · %s · rank %d %s · %s at %s", jd.name.c_str(), jd.guildName.c_str(), a->rank,
+               jd.guild.ranks[(size_t)a->rank].name.c_str(), activityName(a->activity), locName(a->loc));
+    ui::labelf(x + 12, y + 134, 15, ui::th.text, "needs: hunger %.0f thirst %.0f fatigue %.0f warmth %.0f health %.0f | security %.0f belonging %.0f esteem %.0f purpose %.0f",
+               a->hunger, a->thirst, a->fatigue, a->warmth, a->health, sim_.needValue(*a, NEED_security), a->belonging, sim_.needValue(*a, NEED_esteem), a->purpose);
+    ui::labelf(x + 12, y + 154, 15, ui::th.text, "larder %.1f  coin %.1f  skill %.0f  standing %.0f  beliefs %zu  goals %zu", a->larder, a->coin, a->skill,
+               a->standing, (size_t)a->B.count(), (size_t)a->G.count());
+    std::string g = wrapCsv(goalsText(*a), 52);
+    ui::label("G: ", x + 12, y + 174, 15, ui::th.accent2);
+    ui::label(g.c_str(), x + 42, y + 174, 15, ui::th.text);
+  } else {
+    ui::label("nearest agent: none within 30 m", x + 12, y + 94, 15, ui::th.dim);
+  }
+}
+
+// ============================================================ scripted demo (screenshots)
+
+void App::demoStep(float dt) {
+  if (!demo_) return;
+  static int lastStep = -1;
+  if (demoStep_ != lastStep) { lastStep = demoStep_; TRACE("[trace] demoStep=%d scene=%d real=%.2f\n", demoStep_, (int)scene_, demoReal_); }
+  double now = GetTime();
+  (void)now;
+  if (scene_ == Scene::Editor) {
+    static int edLogged = 0;
+    if (edLogged < 4 && (int)(demoReal_ * 2) >= edLogged) { TRACE("[trace] editor wait: generating=%d stats=%d preview=%d\n", (int)generating(), (int)haveStats_, (int)previewValid_); ++edLogged; }
+    if (!generating() && haveStats_ && previewValid_ && demoStep_ == 0) {
+      demoStep_ = 1;
+      demoReal_ = 0;
+      pendingShot_ = util::pathJoin(demoDir_, "02_editor_preview.png");
+      pendingShotT_ = 0.3f;
+    }
+    return;
+  }
+  // in game
+  demoReal_ += dt;
+  Player& pl = sim_.player;
+  const World& w = sim_.world;
+  auto shot = [&](const char* name) { pendingShot_ = util::pathJoin(demoDir_, name); pendingShotT_ = 0.02f; TRACE("[trace] shot %s chunks=%d sprites=%d trees=%d buildings=%d npcs=%d cam=(%.1f,%.1f,%.1f)\n", name, renderer_.chunksDrawn, renderer_.spritesDrawn, renderer_.treesDrawn, renderer_.buildingsDrawn, renderer_.npcsDrawn, camera_.position.x, camera_.position.y, camera_.position.z); };
+  auto teleport = [&](Vec2 p, float yaw, float pitch) {
+    pl.pos = p;
+    playerY_ = w.heightAt(p.x, p.y);
+    pl.velY = 0;
+    pl.yaw = yaw;
+    pl.pitch = pitch;
+    updateCamera();
+  };
+  if (demoStep_ == 1 && demoReal_ > 1.2f) {
+    // first person at the docks
+    pl.thirdPerson = false;
+    pl.pitch = 0.04f;
+    updateCamera();
+    shot("03_first_person_dock.png");
+    demoStep_ = 2;
+    demoReal_ = 0;
+  } else if (demoStep_ == 2 && demoReal_ > 0.8f) {
+    pl.thirdPerson = true;
+    updateCamera();
+    shot("04_third_person_dock.png");
+    demoStep_ = 3;
+    demoReal_ = 0;
+  } else if (demoStep_ == 3 && demoReal_ > 0.8f) {
+    const Settlement& s = w.settlements[(size_t)pl.settlement];
+    // stand on the plaza looking at the town hall
+    Vec2 p{s.plaza.x - 6.f, s.plaza.y + s.radius * 0.26f};
+    const Building* th = nullptr;
+    for (auto& b : w.buildings)
+      if (b.settlement == s.id && b.structureId == "town_hall") th = &b;
+    float yaw = th ? std::atan2(th->y - p.y, th->x - p.x) : 0.f;
+    teleport(p, yaw, -0.04f);
+    pl.thirdPerson = true;
+    shot("05_town_plaza.png");
+    demoStep_ = 4;
+    demoReal_ = 0;
+  } else if (demoStep_ == 4 && demoReal_ > 0.8f) {
+    // somewhere on a road in the countryside
+    const RoadEdge* re = nullptr;
+    for (auto& r : w.roads)
+      if (r.length > 1500.f) re = &r;
+    if (!re) re = w.roads.empty() ? nullptr : &w.roads[0];
+    if (re) {
+      size_t k = re->pts.size() * 2 / 5;
+      Vec2 p = re->pts[k];
+      Vec2 q = re->pts[std::min(re->pts.size() - 1, k + 2)];
+      teleport(p, std::atan2(q.y - p.y, q.x - p.x), 0.02f);
+      pl.thirdPerson = false;
+      shot("06_countryside_road.png");
+    }
+    demoStep_ = 5;
+    demoReal_ = 0;
+  } else if (demoStep_ == 5 && demoReal_ > 0.8f) {
+    // guild hall door + open guild panel
+    const Building* hall = nullptr;
+    for (auto& b : w.buildings)
+      if (b.settlement == pl.settlement && b.kind == BK_guildhall && b.job >= 0 && sim_.jobs.at(b.job).id == "blacksmith") hall = &b;
+    if (!hall)
+      for (auto& b : w.buildings)
+        if (b.settlement == pl.settlement && b.kind == BK_guildhall && b.job >= 0) hall = &b;
+    if (hall) {
+      Vec2 p{hall->doorX, hall->doorY};
+      teleport(p, std::atan2(hall->y - p.y, hall->x - p.x), -0.06f);
+      pl.thirdPerson = true;
+      guildJob_ = hall->job;
+      pl.coin = std::max(pl.coin, 150.0);
+      guildMsg_.clear();
+      bool joinedOk = sim_.playerJoinGuild(hall->job, &guildMsg_);
+      (void)joinedOk;
+      modal_ = Modal::Guild;
+      shot("07_guild_hall.png");
+      demoStep_ = 6;
+      demoReal_ = 0;
+    } else {
+      demoStep_ = 7;
+    }
+  } else if (demoStep_ == 6 && demoReal_ > 0.8f) {
+    modal_ = Modal::Map;
+    shot("08_map.png");
+    demoStep_ = 7;
+    demoReal_ = 0;
+  } else if (demoStep_ == 7 && demoReal_ > 0.8f) {
+    modal_ = Modal::None;
+    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
+    shot("09_editor_after_play.png");
+    demoStep_ = 8;
+    demoReal_ = 0;
+  } else if (demoStep_ == 8 && demoReal_ > 0.8f) {
+    TRACE("[trace] demo finished, quitting\n");
+    // raylib writes screenshots beside the executable's storage path: move them into the demo folder
+    for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
+                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png"}) {
+      std::error_code ec;
+      std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
+    }
+    quit_ = true;
+  }
+}

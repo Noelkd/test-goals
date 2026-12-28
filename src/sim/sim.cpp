@@ -510,13 +510,33 @@ void Sim::startPlayer() {
   player = Player{};
   player.settlement = sid;
   player.pos = s.isPort ? s.spawn : s.plaza;
+  float yaw = std::atan2(s.center.y - player.pos.y, s.center.x - player.pos.x);
+  if (s.isPort) {
+    // Arrive on the harbour front: the dock nearest the town centre, looking out to sea.
+    const Building* dock = nullptr;
+    float bd = 1e30f;
+    for (auto& b : world.buildings) {
+      if (b.settlement != sid || b.structureId != "dock") continue;
+      float d2 = (b.x - s.center.x) * (b.x - s.center.x) + (b.y - s.center.y) * (b.y - s.center.y);
+      if (d2 < bd) { bd = d2; dock = &b; }
+    }
+    if (dock) {
+      float fx = std::cos(dock->rot), fy = std::sin(dock->rot);
+      Vec2 at{dock->doorX - fx * 2.5f, dock->doorY - fy * 2.5f};
+      if (world.heightAt(at.x, at.y) > 0.7f) {
+        player.pos = at;
+        yaw = dock->rot;  // facing the dock and the water beyond
+      }
+    }
+  }
   if (world.heightAt(player.pos.x, player.pos.y) < 0.7f) player.pos = s.plaza;
   player.y = world.heightAt(player.pos.x, player.pos.y);
-  player.yaw = std::atan2(s.center.y - player.pos.y, s.center.x - player.pos.x);
+  player.yaw = yaw;
   player.pitch = 0.f;
   player.thirdPerson = true;
   player.coin = 30;
   player.job = -1;
+  if (minute_ < 8 * 60) minute_ = 8 * 60;  // a new game starts in the morning
   log.info(util::fmt("Player starts in %s at the docks (%.0f, %.0f)", s.name.c_str(), player.pos.x, player.pos.y));
 }
 
@@ -565,10 +585,14 @@ float Sim::needValue(const Agent& a, uint8_t needId) const {
                       0.10f * clamp01((float)a.rank / rankMax));
     }
     case NEED_belonging: return a.belonging;
-    case NEED_esteem: {
+    case NEED_esteem: {  // fulfilment = progress up the guild ladder, measured against the next rank's bar
       const JobDef& job = jobs.at(a.job);
-      float rankMax = std::max(1.f, (float)(job.guild.ranks.size() - 1));
-      return std::clamp(0.40f * std::min(100.f, a.standing * 2.0f) + 0.30f * a.skill + 0.30f * (100.f * (float)a.rank / rankMax), 0.f, 100.f);
+      int rankMax = (int)job.guild.ranks.size() - 1;
+      if (rankMax <= 0) return 100.f;
+      int nr = std::min((int)a.rank + 1, rankMax);
+      const RankDef& rd = job.guild.ranks[(size_t)nr];
+      float frac = 0.5f * std::min(1.f, a.standing / std::max(1.f, rd.standing)) + 0.5f * std::min(1.f, a.skill / std::max(1.f, rd.skill));
+      return std::clamp(100.f * ((float)a.rank + frac) / (float)rankMax, 0.f, 100.f);
     }
     case NEED_purpose: return a.purpose;
     default: return 100.f;
@@ -587,6 +611,19 @@ bool Sim::canAdvanceNPC(const Agent& a) const {
 }
 
 void Sim::deriveNeedsGoals(Agent& a) const {
+  // A need is in deficit above `threshold` (deficit type) or below it (growth type). While a goal
+  // derived from the need is already held, the need must reach its `satisfied` level to release it
+  // (hysteresis: prevents goals flapping on and off around the threshold every tick).
+  auto inDeficit = [&](const MbNeed& m, const NeedDef& d) -> bool {
+    float v = needValue(a, m.needId);
+    bool held = (m.goal != goal::kNoAtom && a.G.test(m.goal)) || (m.altGoal != goal::kNoAtom && a.G.test(m.altGoal));
+    for (auto& jg : m.jobGoals)
+      if (a.G.test(jg.second)) held = true;
+    float edge = (held && d.deficit) ? d.satisfied : d.threshold;  // hysteresis only for deficit (physiological) needs
+    bool def = d.deficit ? (v >= edge) : (v <= edge);
+    if (!def && !d.deficit && m.altGoal != goal::kNoAtom && canAdvanceNPC(a)) def = true;  // a promotion waiting at the guild hall is an unmet status need
+    return def;
+  };
   const MbNeed* desired[8];
   int nd = 0;
   for (auto& li : mbLevels_) {
@@ -594,9 +631,7 @@ void Sim::deriveNeedsGoals(Agent& a) const {
     for (int mi : li.mbIdx) {
       const MbNeed& m = mbNeeds_[(size_t)mi];
       const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
-      float v = needValue(a, m.needId);
-      bool def = d.deficit ? (v >= d.threshold) : (v <= d.threshold);
-      if (def) {
+      if (inDeficit(m, d)) {
         anyDeficit = true;
         break;
       }
@@ -606,24 +641,16 @@ void Sim::deriveNeedsGoals(Agent& a) const {
     for (int mi : li.mbIdx) {
       const MbNeed& m = mbNeeds_[(size_t)mi];
       const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
-      float v = needValue(a, m.needId);
-      bool def = d.deficit ? (v >= d.threshold) : (v <= d.threshold);
-      if (!def) continue;
-      uint16_t g = m.goal;
-      for (auto& jg : m.jobGoals) {
-        if (jg.first == a.job) {
-          g = jg.second;
-          break;
-        }
-      }
-      if (g != goal::kNoAtom && nd < 8) desired[nd++] = &m;
+      if (!inDeficit(m, d)) continue;
+      if (m.goal != goal::kNoAtom && nd < 8) desired[nd++] = &m;
     }
     break;
   }
   for (auto& m : mbNeeds_) {
-    uint16_t atoms[4] = {m.goal, m.altGoal, goal::kNoAtom, goal::kNoAtom};
+    uint16_t atoms[8] = {m.goal, m.altGoal, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom};
     int na = 2;
-    for (auto& jg : m.jobGoals) atoms[na++] = jg.second;
+    for (auto& jg : m.jobGoals)
+      if (na < 8) atoms[na++] = jg.second;
     for (int k = 0; k < na; ++k) {
       uint16_t g = atoms[k];
       if (g == goal::kNoAtom) continue;
@@ -667,9 +694,10 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   };
   set(PA_at_home, a.loc == LOC_home);
   set(PA_at_work, a.loc == LOC_work);
-  set(PA_at_market, a.loc == LOC_market);
+  // The market stalls stand on the plaza: standing on the plaza means standing at the market.
+  set(PA_at_market, a.loc == LOC_market || a.loc == LOC_plaza);
   set(PA_at_guild, a.loc == LOC_guild);
-  set(PA_at_plaza, a.loc == LOC_plaza);
+  set(PA_at_plaza, a.loc == LOC_plaza || a.loc == LOC_market);
   set(PA_at_tavern, a.loc == LOC_tavern);
   set(PA_at_healer, a.loc == LOC_healer);
   set(PA_at_temple, a.loc == LOC_temple);
@@ -713,9 +741,15 @@ void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
     if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
     else if (!r.elseA.empty()) apply(r.elseA);
   }
-  for (auto& r : pr.program) {
-    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
-    else if (!r.elseA.empty()) apply(r.elseA);
+  for (auto& r : pr.program) {  // GOAL action selection: first applicable line wins
+    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) {
+      apply(r.thenA);
+      break;
+    }
+    if (!r.elseA.empty()) {
+      apply(r.elseA);
+      break;
+    }
   }
 }
 
@@ -906,6 +940,10 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   if (a.skill < 85.f) a.skill = std::min(85.f, a.skill + 0.006f);
   else a.skill = std::min(100.f, a.skill + 0.002f);
   a.standing += 0.032f;
+  // Chatting with workmates: a word at the bench lifts belonging and earns a little respect (esteem).
+  a.belonging = std::min(100.f, a.belonging + 0.35f);
+  a.standing += 0.012f;
+  a.purpose = std::min(100.f, a.purpose + 0.004f);
   if (job.civic) td.order[sid] += 1.f;  // army / watch / fire / clerks keep order
 }
 
@@ -932,14 +970,14 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       if (a.loc == LOC_home && !a.moving) doEat(a, td, m);
       break;
     case V_drink:
-      if (a.loc == LOC_home || a.loc == LOC_well || a.loc == LOC_tavern) {
+      if (a.loc == LOC_home || a.loc == LOC_well || a.loc == LOC_tavern || a.loc == LOC_work) {  // water at home, the well, the tavern or the workplace bucket
         a.thirst = std::max(0.f, a.thirst - 90.f);
         a.busyUntil = m + 4;
         a.activity = ACT_drink;
       }
       break;
     case V_buy_food:
-      if (a.loc == LOC_market && !a.moving) doBuyFood(a, td);
+      if ((a.loc == LOC_market || a.loc == LOC_plaza) && !a.moving) doBuyFood(a, td);
       break;
     case V_sleep:
       if (a.loc == LOC_home && !a.moving) {
@@ -1011,7 +1049,8 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       }
       break;
     case V_request_advance:
-      if (a.loc == LOC_guild && !a.moving) tryPromoteNPC(a, td);
+      // at the guild hall, or endorsed by the foreman while at work
+      if ((a.loc == LOC_guild || a.loc == LOC_work) && !a.moving) tryPromoteNPC(a, td);
       break;
     case V_idle:
     default: break;
@@ -1566,6 +1605,21 @@ bool Sim::playerCommission(int job, const std::string& structureId, std::string*
       if (world.buildingAt(p.x, p.y, halfDiag) >= 0) continue;
       plot = p;
       found = true;
+    }
+  }
+  if (!found) {
+    // thorough fallback: spiral out from the town edge over every free town plot
+    for (float rr = s.radius * 0.99f; rr > 8.f && !found; rr -= 3.f) {
+      int n = std::max(8, (int)(6.2831853f * rr / 5.f));
+      for (int k = 0; k < n && !found; ++k) {
+        float ang = (float)k * 6.2831853f / (float)n + rr * 0.13f;
+        Vec2 p{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+        if (world.biomeAt(p.x, p.y) != B_Town) continue;
+        if (world.heightAt(p.x, p.y) < 0.5f) continue;
+        if (world.buildingAt(p.x, p.y, halfDiag * 0.85f) >= 0) continue;
+        plot = p;
+        found = true;
+      }
     }
   }
   if (!found) return say("No free plot in town - try again after a while"), false;

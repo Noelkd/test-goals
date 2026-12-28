@@ -111,10 +111,14 @@ void World::buildSpatialIndex() {
 }
 
 void World::spatialAdd(int bi) {
+  if (bgW <= 0) return;
   const Building& b = buildings[(size_t)bi];
   float r = 0.5f * std::sqrt(b.w * b.w + b.d * b.d);
-  int x0 = std::clamp(toCell(b.x - r), 0, bgW - 1), x1 = std::clamp(toCell(b.x + r), 0, bgW - 1);
-  int y0 = std::clamp(toCell(b.y - r), 0, bgW - 1), y1 = std::clamp(toCell(b.y + r), 0, bgW - 1);
+  const float bucketMeters = cell * (float)bgBucket;
+  int x0 = std::clamp((int)std::floor((b.x - r) / bucketMeters), 0, bgW - 1);
+  int x1 = std::clamp((int)std::floor((b.x + r) / bucketMeters), 0, bgW - 1);
+  int y0 = std::clamp((int)std::floor((b.y - r) / bucketMeters), 0, bgW - 1);
+  int y1 = std::clamp((int)std::floor((b.y + r) / bucketMeters), 0, bgW - 1);
   for (int y = y0; y <= y1; ++y)
     for (int x = x0; x <= x1; ++x) bgrid[(size_t)y * bgW + x].push_back(bi);
 }

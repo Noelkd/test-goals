@@ -6,10 +6,9 @@
   <rule>if not on_shift and G(work) then drop(work)</rule>
 
   <!-- Instrumental goal: buying food when the larder runs low and there is coin to spend. -->
-  <rule>if G(eat) and not larder_ok and not G(buy_food) and P(ge(coin, 1)) then adopt(buy_food)</rule>
+  <rule>if not larder_ok and not G(buy_food) and P(ge(coin, 1)) then adopt(buy_food)</rule>
   <rule>if G(buy_food) and larder_ok then drop(buy_food)</rule>
   <rule>if G(buy_food) and P(lt(coin, 1)) then drop(buy_food)</rule>
-  <rule>if not G(eat) and G(buy_food) then drop(buy_food)</rule>
 
   <!-- Sleep is adopted at night when not on shift, and dropped once rested or when day breaks. -->
   <rule>if P(is_night) and not G(sleep) and not on_shift and not G(work) then adopt(sleep)</rule>

@@ -145,9 +145,16 @@ static void runProgram(const goal::Program& pr, goal::Bits& B, goal::Bits& G, co
     if (r.cond.eval(B, G, pr.knowledge, &P)) apply(r.thenA);
     else apply(r.elseA);
   }
+  // program section: the first line whose guard holds (or whose else applies) selects the action
   for (auto& r : pr.program) {
-    if (r.cond.eval(B, G, pr.knowledge, &P)) apply(r.thenA);
-    else apply(r.elseA);
+    if (r.cond.eval(B, G, pr.knowledge, &P)) {
+      apply(r.thenA);
+      break;
+    }
+    if (!r.elseA.empty()) {
+      apply(r.elseA);
+      break;
+    }
   }
 }
 
@@ -484,7 +491,7 @@ TEST(economy_sustainability) {
   CHECK(midWork > alive0 / 5);                       // a large share is actually at the workplace
   CHECK(sim.promotionsTotal() > 10);                 // guild ladders are climbing
   // the first day should show a working commute (agents move away from home)
-  CHECK(last.day == days);
+  CHECK(last.day == days + 1);  // the day-3 mid-morning sample adds one extra day of clock
 }
 
 // ------------------------------------------------------------------ hot reload
@@ -603,7 +610,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   std::printf("test-goals tests (assets: %s)\n", gAssets.c_str());
+  const char* filter = argc > 2 ? argv[2] : nullptr;  // optional test-name substring filter
   for (auto& t : tests()) {
+    if (filter && !std::strstr(t.name, filter)) continue;
     gTest = t.name;
     int before = gFails;
     double t0 = util::nowSeconds();

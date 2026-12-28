@@ -158,12 +158,14 @@ struct Gen {
     bool hasDir = false;
     std::vector<std::pair<int, int>> path;
     path.reserve(2048);
+    std::vector<uint8_t> vis(N, 0);  // never revisit a cell: guarantees the walk keeps descending
     for (int step = 0; step < S * 3; ++step) {
       if (cx < 1 || cy < 1 || cx >= S - 1 || cy >= S - 1) break;
       size_t ci = (size_t)cy * S + cx;
       float hc = w.height[ci];
       if (hc < 0.1f && step > 8) break;
       path.push_back({cx, cy});
+      vis[ci] = 1;
       float best = 1e30f;
       int bx = cx, by = cy;
       for (int dy = -1; dy <= 1; ++dy)
@@ -171,16 +173,19 @@ struct Gen {
           if (!dx && !dy) continue;
           int nx = cx + dx, ny = cy + dy;
           if (nx < 1 || ny < 1 || nx >= S - 1 || ny >= S - 1) continue;
-          float nh = w.height[(size_t)ny * S + nx];
+          size_t ni = (size_t)ny * S + nx;
+          if (vis[ni]) continue;
+          float nh = w.height[ni];
           float len = (dx && dy) ? 1.41421f : 1.f;
           float dot = hasDir ? (dirx * dx + diry * dy) / len : 0.f;
-          float score = nh - 1.2f * dot + hashFloat(nx, ny, p.seed + 991) * 0.45f;
+          float score = nh - 1.0f * dot + hashFloat(nx, ny, p.seed + 991) * 0.35f;
           if (score < best) {
             best = score;
             bx = nx;
             by = ny;
           }
         }
+      if (bx == cx && by == cy) break;  // boxed in: river ends in a tarn
       size_t ni = (size_t)by * S + bx;
       float hn = w.height[ni];
       if (hn > hc - 0.04f) {
@@ -230,12 +235,12 @@ struct Gen {
   void genRivers() {
     Rng r = Rng::fromSeed(p.seed, 707);
     int made = 0;
-    float inner = p.islandRadius * 0.62f;
+    float inner = p.islandRadius * 0.58f;
     for (int k = 0; k < p.riverCount * 3 && made < p.riverCount; ++k) {
       // pick a high inland source
       int bx = -1, by = -1;
-      float bestH = 14.f;
-      for (int t = 0; t < 60; ++t) {
+      float bestH = 18.f;
+      for (int t = 0; t < 90; ++t) {
         float nx = r.range(-inner, inner), ny = r.range(-inner, inner);
         int x = (int)((nx * 0.5f + 0.5f) * S), y = (int)((ny * 0.5f + 0.5f) * S);
         if (x < 4 || y < 4 || x >= S - 4 || y >= S - 4) continue;
@@ -250,7 +255,7 @@ struct Gen {
       // keep sources apart
       bool tooClose = false;
       for (auto& prev : riverSources)
-        if (std::abs(prev.first - bx) + std::abs(prev.second - by) < S / 12) tooClose = true;
+        if (std::abs(prev.first - bx) + std::abs(prev.second - by) < S / 10) tooClose = true;
       if (tooClose) continue;
       riverSources.push_back({bx, by});
       carveRiverFrom(bx, by, p.riverWidth);
@@ -729,27 +734,39 @@ struct Gen {
     // farm mask + forest noise
     std::vector<float> fnoise(N, 0.f);
     const float farmThr = 0.70f - 0.44f * p.farmBelt;
-    auto eligible = [&](int x, int y, size_t i) -> bool {
+    // Rural land: dry land outside every settlement's built-up ground. Farms grow in a belt around
+    // each settlement; forests cover the rest of the countryside up to the requested coverage.
+    auto rural = [&](size_t i) -> bool {
       uint8_t b = w.biome[i];
       if (b != B_Grass && b != B_Beach) return false;
       if (w.riverFlag[i]) return false;
-      if (nearS[i] < 0) return false;
-      float R = w.settlements[(size_t)nearS[i]].radius / cell;
-      return df[i] > R * 1.06f + 0.6f && df[i] < R * 3.4f;
+      int ns = nearS[i];
+      if (ns < 0) return false;
+      float R = w.settlements[(size_t)ns].radius / cell;
+      return df[i] > R * 1.06f + 0.6f;
+    };
+    auto isFarm = [&](int x, int y, size_t i, int* nsOut) -> bool {
+      if (!rural(i)) return false;
+      int ns = nearS[i];
+      float R = w.settlements[(size_t)ns].radius / cell;
+      if (df[i] <= R * 1.09f || df[i] >= R * 1.09f + 22.0f) return false;  // fields ring the town out to ~800 m
+      if (n.fbm(x * 0.05f + 31.f, y * 0.05f + 17.f, 3) <= farmThr) return false;
+      if (nsOut) *nsOut = ns;
+      return true;
     };
     pool.parallelFor(S, 16, [&](size_t y, int) {
       for (int x = 0; x < S; ++x) {
         size_t i = (size_t)y * S + x;
-        if (!eligible(x, y, i)) continue;
-        fnoise[i] = n.fbm(x * 0.021f + 11.3f, y * 0.021f + 4.7f, 4) * 0.78f + n.fbm(x * 0.085f + 3.f, y * 0.085f + 7.f, 2) * 0.22f;
+        if (!rural(i)) continue;
+        fnoise[i] = n.fbm(x * 0.021f + 11.3f, y * 0.021f + 4.7f, 4) * 0.72f + n.fbm(x * 0.085f + 3.f, y * 0.085f + 7.f, 2) * 0.28f;
       }
     });
     std::vector<float> vals;
     vals.reserve(N / 2);
     for (size_t i = 0; i < N; ++i) {
       int x = (int)(i % S), y = (int)(i / S);
-      if (!eligible(x, y, i)) continue;
-      if (n.fbm(x * 0.05f + 31.f, y * 0.05f + 17.f, 3) > farmThr) continue;  // farm cell, not forest
+      if (!rural(i)) continue;
+      if (isFarm(x, y, i, nullptr)) continue;  // fields are not forest
       vals.push_back(fnoise[i]);
     }
     float forestThr = 2.f;  // nothing passes
@@ -763,15 +780,14 @@ struct Gen {
     pool.parallelFor(S, 16, [&](size_t y, int) {
       for (int x = 0; x < S; ++x) {
         size_t i = (size_t)y * S + x;
-        if (!eligible(x, y, i)) continue;
-        int ns = nearS[i];
-        float R = w.settlements[(size_t)ns].radius / cell;
-        if (df[i] > R * 1.09f && df[i] < R * 2.95f && n.fbm(x * 0.05f + 31.f, y * 0.05f + 17.f, 3) > farmThr) {
+        if (!rural(i)) continue;
+        int ns = -1;
+        if (isFarm(x, y, i, &ns)) {
           w.biome[i] = B_Farm;
           w.owner[i] = (uint8_t)ns;
           float r = hashFloat(x / 2, y / 2, seed + 5);
           w.farmCrop[i] = r < 0.52f ? 0 : (r < 0.82f ? 1 : 2);
-        } else if (fnoise[i] > forestThr) {
+        } else if (p.forestCoverage > 0.001f && fnoise[i] >= forestThr) {
           w.biome[i] = B_Forest;
         }
       }
@@ -1101,6 +1117,10 @@ struct Gen {
         if (!placeFromSlots(sp)) ++workFailed;
       if (workFailed) log.warn(util::fmt("%s: %d workplaces did not fit", s.name.c_str(), workFailed));
 
+      // --- Guild improvements (first tier) go in before homes: the markets and keeps need the best plots
+      for (auto& sp : extraSpecs)
+        if (!placeFromSlots(sp)) log.warn(util::fmt("%s: %s did not fit", s.name.c_str(), sp.name.c_str()));
+
       // --- Homes
       int homes = (int)std::ceil(s.population / 5.2f);
       int homeFailed = 0;
@@ -1123,10 +1143,6 @@ struct Gen {
         if (!placeFromSlots(sp)) ++homeFailed;
       }
       if (homeFailed) log.warn(util::fmt("%s: %d homes did not fit", s.name.c_str(), homeFailed));
-
-      // --- City guild improvements (first tier)
-      for (auto& sp : extraSpecs)
-        if (!placeFromSlots(sp)) log.warn(util::fmt("%s: %s did not fit", s.name.c_str(), sp.name.c_str()));
 
       // --- Farmhouses in the settlement's farm belt
       if (farmJob >= 0 && s.jobCounts[(size_t)farmJob] > 0) {
