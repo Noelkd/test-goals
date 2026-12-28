@@ -12,6 +12,12 @@ bool Node::has(std::string_view key) const {
   return false;
 }
 
+bool Node::hasAttr(std::string_view key) const {
+  for (auto& kv : attrs)
+    if (kv.first == key) return true;
+  return false;
+}
+
 std::string Node::attr(std::string_view key, std::string def) const {
   for (auto& kv : attrs)
     if (kv.first == key) return kv.second;
