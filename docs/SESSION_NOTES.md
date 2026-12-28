@@ -86,6 +86,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
 | `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
+| `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
@@ -197,6 +198,13 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The player asks for things through the conversation (`TalkAct::Petition`), once in 3 days; promises hold 14 days.
 * `src/game/court_view.cpp`: the panel at the manor door and the news. `Building::livery` dyes banners and clothes.
   `test_goals --manor` starts at the manor; the headless runner prints the state of every house after a run.
+* `src/sim/feud.*` (`Sim::feuds`): grudges, estates (3 a town, paying whoever holds them in coin and corn), wars, prisoners,
+  plots. All of it runs in `finishDay` after `Nobility::night`. Battles are reckoned from soldiers, knights, pay, loyalty and
+  the lord's valour; nobody acts them out in the field. The dead are real agents (`Feuds::slain` counts them).
+* A prisoner's agent moves to the captor's town and manor, so `Agent::settlement` is not their house: ask
+  `Nobility::houseOf(sim, a)`. A captured lord stays `rulerOf` the seat, but `governs` is false and nothing is decided.
+* A war needs a full coffer, so the first come after 40 to 50 days. In two worlds of 150 days there were at least 9 and 5 wars, 18 and
+  12 dead, and food for 31 to 32 days, as in peace. `wars="false"` in `houses.xml` keeps the island at peace.
 * `Sim::hallNearPlayer` prefers the door the player faces, because halls stand across a lane from each other.
 
 ### 5c. Wild animals
