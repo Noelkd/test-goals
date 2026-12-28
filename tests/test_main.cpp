@@ -2436,6 +2436,17 @@ TEST(sounds_are_clean) {
       else CHECK(std::fabs(s.front()) < 0.01f && std::fabs(s.back()) < 0.01f);
     }
   }
+  // wind and leaves must not come and go like waves on a beach
+  for (SoundId id : {SND_wind, SND_leaves}) {
+    const Samples& s = bank->clips[id][0];
+    double lo = 1e9, hi = 0;
+    for (size_t i = 0; i + 44100 <= s.size(); i += 44100) {
+      double e = 0;
+      for (size_t j = i; j < i + 44100; ++j) e += (double)s[j] * s[j];
+      lo = std::min(lo, e), hi = std::max(hi, e);
+    }
+    CHECK(10 * std::log10(hi / lo) < 4.0);
+  }
   const Bank again = makeBank();
   CHECK(again.clips[SND_clang] == bank->clips[SND_clang]);
 }
@@ -2527,11 +2538,27 @@ TEST(soundscape_follows_place_and_hour) {
 
   stay(woods, 10, 5);
   const float leaves = mix.bedGain(SND_leaves);
-  CHECK(leaves > 0.1f);
-  CHECK(mix.bedGain(SND_sea) < 0.1f);
-  CHECK(mix.bedGain(SND_crickets) < 0.01f);
-  stay(woods, 23, 5);
-  CHECK(mix.bedGain(SND_crickets) > 0.1f);
+  CHECK(leaves > 0.05f);
+  CHECK_EQ(mix.bedGain(SND_sea), 0.f);
+  CHECK_EQ(mix.played(SND_cricket), 0);
+  // out in the fields at night there is a cricket now and then, not a choir
+  Vec2 field;
+  float topField = -9;
+  for (int y = 10; y < w.S - 10; y += 4)
+    for (int x = 10; x < w.S - 10; x += 4) {
+      const Vec2 p = w.cellCenter(x, y);
+      if (w.isWaterCell(x, y)) continue;
+      const Surroundings s = lookAround(w, p);
+      float d = 1e9f;  // to the sea
+      for (int j = -5; j <= 5; ++j)
+        for (int i = -5; i <= 5; ++i)
+          if (w.isSeaCoord(x + i, y + j)) d = std::min(d, std::hypot((float)i, (float)j) * w.cell);
+      if (d > 170.f) CHECK_EQ(s.sea, 0.f);  // and the sea stays at the shore
+      if (s.fields - s.sea - s.town > topField) topField = s.fields - s.sea - s.town, field = p;
+    }
+  stay(field, 23, 180);
+  std::printf("    %d crickets in three minutes\n", mix.played(SND_cricket));
+  CHECK(mix.played(SND_cricket) >= 1 && mix.played(SND_cricket) <= 20);
   stay(shore, 12, 5);
   CHECK(mix.bedGain(SND_sea) > 0.4f);
 

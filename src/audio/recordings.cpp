@@ -113,6 +113,13 @@ bool writeRecordings(Sim& sim, const std::string& dir) {
       s.record("outside_a_forge", 15, turning);
       break;
     }
+  const Vec2 field = best([](const Surroundings& a) { return a.fields - a.sea - a.river - a.woods; });
+  s.clock(14);
+  s.stand(field, town.center);
+  s.record("field_afternoon", 20, turning);
+  s.clock(23);
+  s.stand(field, town.center);
+  s.record("field_night", 30, turning);
   const Vec2 woods = best([](const Surroundings& a) { return a.woods - a.sea - a.river; });
   s.clock(7);
   s.stand(woods, town.center);

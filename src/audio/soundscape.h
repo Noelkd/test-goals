@@ -31,6 +31,7 @@ class Soundscape {
  private:
   struct Worker { float next = 0; int left = 0; bool near = false; };
   void beds(Mixer& mix, const Sim& sim, float day, float dt);
+  void insects(Mixer& mix, const Sim& sim, float day, float dt);
   void people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt);
   void bells(Mixer& mix, const Sim& sim, float speed);
   void fight(Mixer& mix, const Sim& sim, combat::Skirmish& fights, bool jumped);
