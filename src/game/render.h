@@ -94,6 +94,8 @@ class WorldRenderer {
   void buildDetailTexture();
   bool buildTerrain();
   void buildMapTexture();
+  void refreshFarmland(const Farmland& land);  // the fields as they are today
+  uint8_t fieldLook(size_t cell) const { return cell < looks_.size() ? looks_[cell] : (uint8_t)FL_none; }
   bool buildBuildings();
   bool buildSpriteMesh();
   struct ZoneMesh {
@@ -143,6 +145,8 @@ class WorldRenderer {
   void plantTufts(Patch& out, int px, int py) const;
   std::unordered_map<int64_t, FoliageRenderer::Field> fields_;  // the same ground from afar, by square
   FoliageRenderer::Field sowField(int px, int py) const;
+  std::vector<uint8_t> looks_;  // of the fields, as they are drawn (FieldLook per cell)
+  int looksVersion_ = -1;
   void growFields(const Vector3& cam);
   void clearFields();
   std::vector<int> smoky_;          // buildings with a smoking chimney

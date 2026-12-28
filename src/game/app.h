@@ -33,6 +33,7 @@ struct AppOptions {
   bool manor = false;         // ... or before the manor of the town
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
+  int dayOfYear = -1;         // to start on, 0 = the first of March
   std::string shot;           // take a picture there, write it to this file and exit
   int width = 1440, height = 860;
 };

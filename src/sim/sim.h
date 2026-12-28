@@ -18,6 +18,7 @@
 #include "sim/diplomacy.h"
 #include "sim/economy.h"
 #include "sim/family.h"
+#include "sim/farming.h"
 #include "sim/goal.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -98,6 +99,10 @@ struct Agent {
 
   // trade: outdoor and market trades have a pitch of their own instead of a building (workB == -1)
   Vec2 pitch;
+  int16_t task = -1;        // what they do today: index into Occupation::tasks, -1 when the trade has none
+  bool afield = false;      // today's task is out on the land of their farm (workB), at `pitch`
+  uint8_t crewSlot = 0;     // their place in the row of those doing the same
+  float labour = 0;         // work done on the task today, in days of 8 hours
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
@@ -204,10 +209,21 @@ class Sim {
   bool onShift(const Agent& a) const { return inShift(a, hour()); }
   int day() const { return minute_ / 1440; }
   int minuteOfHour() const { return minute_ % 60; }
-  int season() const { return (day() / 30) % 4; }  // 0 spring, 1 summer, 2 autumn, 3 winter
+  // A year has 12 months of 10 days and starts with March. The world begins on the first of July, with the corn
+  // standing high and the harvest a month away.
+  static constexpr int kDaysPerYear = 120, kFirstDay = 40;
+  int dayOfYear() const { return (day() + kFirstDay) % kDaysPerYear; }
+  int month() const { return dayOfYear() / 10; }    // 0 March .. 11 February
+  int season() const { return dayOfYear() / 30; }   // 0 spring, 1 summer, 2 autumn, 3 winter
+  const Task* taskOf(const Agent& a) const {
+    const Occupation& o = jobs.occ(a.occ);
+    return a.task >= 0 && a.task < (int)o.tasks.size() ? &o.tasks[(size_t)a.task] : nullptr;
+  }
+  std::string workText(const Agent& a) const;       // "reaping the winter corn", or where they work
   bool isNight() const { int h = hour(); return h >= 21 || h < 6; }
   static constexpr int kMinutesPerDay = 1440;
   void setHour(int h);
+  void skipToDay(int dayOfYear);  // forward to the next such day, with the fields as they usually are then; nobody lives through the days between
 
   // ---- queries
   const std::vector<DayStats>& history() const { return history_; }
@@ -283,6 +299,7 @@ class Sim {
 
   // ---- data
   World world;
+  Farmland farmland;
   WorldStats worldStats;
   ThreadPool pool;
   Economy econ;
@@ -347,11 +364,17 @@ class Sim {
   void doEat(Agent& a, ThreadDelta& td, int32_t m);
   void doBuyFood(Agent& a, ThreadDelta& td);
   void doWork(Agent& a, ThreadDelta& td, int32_t m);
+  int foodsByPrice(const Agent& a, std::array<int, 16>& order) const;
   void doShop(Agent& a, ThreadDelta& td);
   void wearOut(Agent& a);           // a day's wear on what the agent owns
   void choosePitch(Agent& a, uint32_t salt);
   void findPitches();
   void setWorkplace(Agent& a);
+  void startFarms();
+  void planWork();                  // gives everybody whose trade has a calendar their task for the day
+  void bookFarm(int farm, const std::vector<Agent*>& hands);
+  void planFarm(int farm, std::vector<Agent*>& hands);
+  void farmPitch(Agent& a, int32_t m);  // where they stand in the field at this minute
   void settlePrices();
   float foodTarget(const Settlement& s, int food) const;
   void tradeBetweenTowns();

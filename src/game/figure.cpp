@@ -543,7 +543,8 @@ void buildBody(Builder& B, const BodySpec& s) {
 // tool that stands up when the forearm is level is modelled along +x here.
 
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
-                                  "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe"};
+                                  "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
+                                  "sickle", "scythe", "rake", "flail", "seed basket"};
 
 void buildTool(Builder& B, const std::string& t) {
   const float hy = 0.80f, hz = 0.190f;
@@ -634,6 +635,27 @@ void buildTool(Builder& B, const std::string& t) {
       const float a = (float)k * 2.1f;
       B.rod(at(0.69f), at(0.82f, 0.052f * std::cos(a), 0.052f * std::sin(a)), 0.012f, 0.004f, R, S_wood, T_wood, 4);
     }
+  } else if (t == "sickle") {
+    B.rod(at(-0.06f), at(0.08f), 0.014f, 0.013f, R, S_wood, T_wood);
+    for (int k = 0; k < 6; ++k) {  // a hook of thin steel
+      const float a = -0.6f + 0.55f * (float)k, b = a + 0.55f;
+      B.rod(at(0.23f - 0.15f * std::cos(a), 0, -0.10f - 0.15f * std::sin(a)), at(0.23f - 0.15f * std::cos(b), 0, -0.10f - 0.15f * std::sin(b)), 0.016f - 0.002f * (float)k, 0.014f - 0.002f * (float)k, R, S_steel, T_plain, 5, 0.3f);
+    }
+  } else if (t == "scythe") {
+    B.rod(at(-0.45f), at(1.05f), 0.015f, 0.014f, R, S_wood, T_wood);
+    B.rod(at(-0.10f), at(-0.10f, 0.13f), 0.011f, 0.011f, R, S_wood, T_wood);
+    B.rod(at(1.05f, 0, 0.02f), at(0.98f, 0.02f, -0.38f), 0.030f, 0.022f, R, S_steel, T_plain, 5, 0.18f);
+    B.rod(at(0.98f, 0.02f, -0.38f), at(0.80f, 0.04f, -0.68f), 0.022f, 0.004f, R, S_steel, T_plain, 5, 0.18f);
+  } else if (t == "rake") {
+    B.rod(at(-0.75f), at(0.95f), 0.013f, 0.013f, R, S_wood, T_wood);
+    B.rod(at(0.95f, 0, -0.28f), at(0.95f, 0, 0.28f), 0.014f, 0.014f, R, S_wood, T_wood);
+    for (int k = 0; k < 7; ++k) B.rod(at(0.95f, 0, -0.27f + 0.09f * (float)k), at(0.94f, -0.10f, -0.27f + 0.09f * (float)k), 0.007f, 0.005f, R, S_wood, T_wood, 4);
+  } else if (t == "flail") {
+    B.rod(at(-0.55f), at(0.75f), 0.013f, 0.013f, R, S_wood, T_wood);
+    B.rod(at(0.75f), at(0.80f, -0.05f), 0.008f, 0.008f, R, S_dark, T_plain, 4);
+    B.rod(at(0.80f, -0.05f), at(1.05f, -0.50f), 0.020f, 0.024f, R, S_wood, T_wood);
+  } else if (t == "seed basket") {
+    B.rod(lt(0.02f, -0.02f, 0.02f), lt(0.02f, 0.13f, 0.02f), 0.13f, 0.17f, L, S_wood, T_wood, 9);
   } else if (t == "hoe") {
     B.rod(at(-0.80f), at(0.80f), 0.014f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.79f, 0.02f), at(0.74f, -0.17f), 0.014f, 0.060f, R, S_steel, T_plain, 6, 0.15f);
@@ -823,6 +845,39 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(true, 0.42f, 1.25f, 0.06f, 0.45f);
       j[FB_head].swing = 0.20f - 0.10f * g;
     } break;
+    case FigureAct::Reap: {
+      const float c = t * 0.55f - std::floor(t * 0.55f), cut = c < 0.45f ? ease(c / 0.45f) : 1.f - ease((c - 0.45f) / 0.55f);  // out to the right, then drawn in
+      arm(false, 1.05f - 0.15f * cut, 0.35f + 0.45f * cut, 0.55f - 0.50f * cut, 0.2f, -0.30f);
+      arm(true, 1.15f, 0.40f + 0.12f * cut, 0.05f, 0.25f);  // holds the stalks
+      j[FB_pelvis].swing = 0.42f, j[FB_chest] = {0.52f, 0.f, 0.22f - 0.34f * cut};
+      j[FB_head] = {-0.20f, 0.f, 0.f};
+      j[FB_thighL].swing = 0.62f, j[FB_shinL].swing = -0.62f, j[FB_thighR].swing = 0.16f, j[FB_shinR].swing = -0.52f;
+    } break;
+    case FigureAct::Mow: {
+      const float s = std::sin(t * 1.9f);
+      arm(false, 0.62f, 0.28f, 0.16f, 0.25f, -0.85f), arm(true, 0.78f, 0.55f, 0.10f, 0.45f);
+      j[FB_pelvis] = {0.14f, 0.f, 0.18f * s}, j[FB_chest] = {0.24f, 0.f, 0.60f * s}, j[FB_head] = {0.16f, 0.f, -0.35f * s};
+      j[FB_thighL] = {0.26f, 0.10f, 0.f}, j[FB_shinL].swing = -0.24f, j[FB_thighR] = {0.02f, 0.10f, 0.f}, j[FB_shinR].swing = -0.18f;
+    } break;
+    case FigureAct::Thresh: {
+      const float c = t * 0.75f - std::floor(t * 0.75f), up = c < 0.5f ? ease(c / 0.5f) : (c < 0.68f ? 1.f - ease((c - 0.5f) / 0.18f) : 0.f);
+      arm(false, 0.72f + 1.35f * up, 0.45f + 0.75f * up, 0.02f, 0.35f, -0.95f + 0.75f * up);
+      arm(true, 0.95f + 1.05f * up, 0.45f + 0.75f * up, 0.0f, 0.50f);
+      j[FB_pelvis].swing = 0.16f - 0.12f * up, j[FB_chest].swing = 0.26f - 0.30f * up, j[FB_head].swing = 0.16f;
+      j[FB_thighL].swing = 0.26f, j[FB_shinL].swing = -0.26f, j[FB_thighR].swing = -0.08f, j[FB_shinR].swing = -0.14f;
+    } break;
+    case FigureAct::Rake: {
+      const float s = 0.5f + 0.5f * std::sin(t * 2.0f);  // reach out, draw in
+      arm(false, 0.62f + 0.40f * s, 0.95f - 0.60f * s, 0.04f, 0.35f, -1.25f + 0.15f * s), arm(true, 0.90f + 0.35f * s, 0.95f - 0.55f * s, 0.02f, 0.45f);
+      j[FB_pelvis].swing = 0.10f + 0.08f * s, j[FB_chest] = {0.14f + 0.16f * s, 0.f, -0.10f}, j[FB_head].swing = 0.14f;
+      j[FB_thighL].swing = 0.30f, j[FB_shinL].swing = -0.26f, j[FB_thighR].swing = -0.10f, j[FB_shinR].swing = -0.16f;
+    } break;
+    case FigureAct::Sow: {
+      const float c = t * 0.5f - std::floor(t * 0.5f), cast = c < 0.4f ? 0.f : (c < 0.62f ? ease((c - 0.4f) / 0.22f) : 1.f - ease((c - 0.62f) / 0.38f));  // into the basket, and a wide throw
+      arm(false, 0.45f + 0.35f * cast, 1.35f - 0.95f * cast, 0.05f + 0.75f * cast, 0.70f - 0.95f * cast);
+      arm(true, 0.35f, 1.35f, 0.06f, 0.35f);
+      j[FB_chest] = {0.06f, 0.f, 0.32f * cast - 0.12f}, j[FB_head].swing = 0.10f;
+    } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
       j[FB_head].swing = -0.30f, j[FB_chest].swing = -0.05f;
@@ -976,12 +1031,28 @@ void FigureRenderer::unload() {
   plainShader_.unload();
 }
 
+int FigureRenderer::toolIndex(const std::string& name) {
+  for (size_t i = 0; i < std::size(kToolNames); ++i)
+    if (name == kToolNames[i]) return (int)i;
+  return -1;
+}
+
+FigureAct FigureRenderer::toolUse(const std::string& tool) {
+  if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "axe") return FigureAct::Chop;
+  if (tool == "barrels" || tool == "sacks") return FigureAct::Stand;
+  if (tool == "cauldron" || tool == "dyestuff" || tool == "loom" || tool.empty()) return FigureAct::Stir;
+  if (tool == "tools" || tool == "knives") return FigureAct::Hammer;
+  if (tool == "weapons") return FigureAct::Drill;
+  if (tool == "staff" || tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "horses" || tool == "rope") return FigureAct::Talk;
+  if (tool == "sickle") return FigureAct::Reap;
+  if (tool == "scythe") return FigureAct::Mow;
+  if (tool == "flail") return FigureAct::Thresh;
+  if (tool == "rake") return FigureAct::Rake;
+  if (tool == "seed basket") return FigureAct::Sow;
+  return FigureAct::Fine;
+}
+
 void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
-  auto toolIndex = [](const std::string& t) {
-    for (size_t i = 0; i < std::size(kToolNames); ++i)
-      if (t == kToolNames[i]) return (int)i;
-    return -1;
-  };
   outfits_.clear();
   Outfit pl;  // the player: a traveller with a cloak and a sword
   pl.cloth = rgb(62, 96, 112), pl.legs = rgb(84, 70, 56), pl.hatCol = rgb(70, 54, 42), pl.accent = rgb(206, 168, 92), pl.trim = rgb(150, 124, 80);
@@ -1021,14 +1092,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
     if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
     o.tool = toolIndex(tool);
-    if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "axe") o.work = FigureAct::Chop;
-    else if (tool == "cauldron" || tool == "dyestuff" || tool == "loom" || tool == "barrels" || tool == "sacks") o.work = tool == "barrels" || tool == "sacks" ? FigureAct::Stand : FigureAct::Stir;
-    else if (tool == "tools" || tool == "knives") o.work = FigureAct::Hammer;
-    else if (tool == "weapons") o.work = FigureAct::Drill;
-    else if (tool == "staff" || tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "horses" || tool == "rope") o.work = FigureAct::Talk;
-    else if (l.guild == "nobility") o.work = l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk;
-    else if (tool.empty()) o.work = FigureAct::Stir;
-    else o.work = FigureAct::Fine;
+    o.work = l.guild == "nobility" && tool.empty() ? (l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk) : toolUse(tool);
     if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff" || tool == "lamp pole") o.carry = 1;
     else if (tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "rope" || tool == "horses") o.carry = 2;
     else if (tool == "sacks" || tool == "barrels") o.carry = 3;
@@ -1099,7 +1163,7 @@ Vector3 FigureRenderer::add(const Person& p) {
   const Dress d = dress(p);
   Queued q;
   q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
-  const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? o.tool : -1);
+  const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? (p.tool >= 0 ? p.tool : o.tool) : -1);
   q.tool = tool >= 0 && p.distance < 160.f ? &tools_[(size_t)tool] : nullptr;
   q.visible = p.visible, q.indoors = p.indoors, q.distance = p.distance;
   std::copy(std::begin(d.pal), std::end(d.pal), q.pal);

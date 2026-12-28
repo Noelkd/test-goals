@@ -11,7 +11,7 @@
 // Uploads an atlas of power-of-two tiles with mipmaps that never mix two tiles, and frees the image.
 Texture2D loadTiledTexture(Image& im, bool cutout);
 
-enum Plant { PL_oak = 0, PL_pine, PL_birch, PL_dead, PL_bush, PL_rock, PL_grass, PL_corn, PL_COUNT };
+enum Plant { PL_oak = 0, PL_pine, PL_birch, PL_dead, PL_bush, PL_rock, PL_grass, PL_corn, PL_green_corn, PL_COUNT };
 
 class FoliageRenderer {
  public:
@@ -28,7 +28,7 @@ class FoliageRenderer {
   // Crops and meadows seen from afar: upright cards a few metres wide, sown once for a square of ground. They grow
   // where the single plants of add() thin out, so the two never leave a gap.
   struct Card { float x, y, z, height, ax, az, tint, kind; };  // from the field's origin; half the width along the ground; Card::kindOf()
-  static float kindOf(Plant p, float random) { return (p == PL_corn ? 1.f : 0.f) + 0.98f * random; }
+  static float kindOf(Plant p, float random) { return (p == PL_corn ? 1.f : (p == PL_green_corn ? 2.f : 0.f)) + 0.98f * random; }
   struct Field {
     unsigned int vao = 0, vbo = 0;
     int count = 0;

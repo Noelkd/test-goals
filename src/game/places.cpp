@@ -6,7 +6,7 @@
 #include "game/app.h"
 #include "raymath.h"
 
-// --at hills|plain|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -99,6 +99,36 @@ void App::startAtPlace(const std::string& what) {
       }
       if (worth > best) best = worth, pl.yaw = a;
     }
+  } else if (what == "farm") {
+    // beside the most people at work in the fields, once the morning has brought them there
+    const int until = opt_.hour >= 0 ? opt_.hour : 10;
+    if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    sim_.setHour(5);
+    sim_.advance(std::max(1, (until - 5) * 60));
+    int most = 0;
+    const Agent* pick = nullptr;
+    auto out = [](const Agent& a) { return a.alive && a.afield && a.loc == LOC_work && !a.moving; };
+    for (const Agent& a : sim_.agents) {
+      if (!out(a)) continue;
+      int n = 0;
+      for (const Agent& b : sim_.agents) n += out(b) && dist2({a.x, a.y}, {b.x, b.y}) < 25.f * 25.f;
+      if (n > most) most = n, pick = &a;
+    }
+    if (pick) {
+      const Vec2 at{pick->x, pick->y};
+      float best = 1e9f;
+      for (int k = 0; k < 24; ++k) {  // from where nothing is in the way
+        const float a = (float)k * PI / 12.f;
+        const Vec2 p{at.x + std::cos(a) * 15.f, at.y + std::sin(a) * 15.f};
+        float row = 0;  // how wide the row of people looks from there
+        for (const Agent& b : sim_.agents)
+          if (out(b) && dist2(at, {b.x, b.y}) < 25.f * 25.f) row += std::fabs((b.x - at.x) * std::sin(a) - (b.y - at.y) * std::cos(a));
+        const float worth = std::fabs(w.heightAt(p.x, p.y) - w.heightAt(at.x, at.y) - 1.f) + (w.buildingAt(p.x, p.y, 4.f) >= 0 ? 100.f : 0.f) - row / (float)most;
+        if (worth < best) best = worth, pl.pos = p;
+      }
+      pl.yaw = facing(at);
+    }
+    found = pick != nullptr;
   } else {
     found = false;
     toast("There is no " + what + " on this island.", 1);
@@ -107,7 +137,10 @@ void App::startAtPlace(const std::string& what) {
   if (!inside) pl.y = w.groundAt(pl.pos.x, pl.pos.y);
   playerY_ = pl.y = w.standingAt(pl.pos.x, pl.pos.y, pl.y + 0.1f, 0, &pl.cave);
   pl.floor = 0;
-  sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
+  if (what != "farm") {
+    if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
+  }
   sim_.updatePlayerSettlement();
   crowd_.reset(sim_);
   showIntro_ = false;

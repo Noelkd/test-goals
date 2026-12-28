@@ -10,6 +10,8 @@
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall | food:low food:high order:low order:high
+                 task:plough task:sow task:weed task:reap task:thresh task:other  (what they do today, for trades with a
+                 calendar; {doing} says it in words)
                  married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
                  noble (of a ruling family) ruler retainer | no_lord | tax:low tax:high | loyal restless (the townspeople)
                  other:hunger other:health other:tool  (rumour_neighbour only: what ails the neighbour)
@@ -17,7 +19,7 @@
     priority : only the lines with the highest priority among those that fit are used (default 0)
   Among the lines that fit, those that ask for more are likelier. Every section needs a line without conditions.
 
-  Everywhere: {name} {trade} {a_trade} {guild} {town} {rank} {place}. The others belong to one section and are
+  Everywhere: {name} {trade} {a_trade} {guild} {town} {rank} {place} {doing}. The others belong to one section and are
   checked when the file is loaded.
 -->
 <dialogue>
@@ -75,6 +77,13 @@
     <line job="police">I am {a_trade}. I walk the streets so that you may sleep.</line>
     <line job="fire">I am {a_trade}. All these timber fronts, and people still leave candles burning.</line>
     <line job="farm">I work the land. Without us {town} would be eating its boots by spring.</line>
+    <line job="farm" if="on_shift task:plough">You find me {doing}. Two passes, or the thistles win.</line>
+    <line job="farm" if="on_shift task:sow">You find me {doing}. An even hand, or there are bald patches all summer.</line>
+    <line job="farm" if="on_shift task:weed">You find me {doing}. My back knows every furrow by name.</line>
+    <line job="farm" if="on_shift task:reap" priority="1">Can it wait? We are {doing}, dawn to dusk, before the weather turns.</line>
+    <line job="farm" if="on_shift task:thresh">You find me {doing}. A few sheaves every day, so that there is always bread in {town}.</line>
+    <line job="farm" if="on_shift task:other">You find me {doing}. There is always something, whatever the month.</line>
+    <line job="farm" if="food:high">The stores are full, they tell me. The land does not care. Leave it a year and it is gone.</line>
     <line job="blacksmith">I am {a_trade}. Everything in {town} starts with ore, coal and a sore back.</line>
     <line job="carpenter">I am {a_trade}. Look up at any roof here and you are looking at our work.</line>
     <line job="wizard">I study what others are afraid to ask about. The {guild} pays for the candles.</line>
