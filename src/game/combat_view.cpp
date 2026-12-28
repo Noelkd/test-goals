@@ -227,19 +227,29 @@ void App::drawCombatHud(ScreenSize screen) {
 
   // over the heads of those who are fighting
   const Vector3 look = Vector3Subtract(camera_.target, camera_.position);
+  auto plate = [&](const Fighter& f, float height, float health, Color col, const char* name, bool foe) {
+    const Vector3 head{f.pos.x, sim_.world.groundAt(f.pos.x, f.pos.y) + height, f.pos.y};
+    const Vector3 to = Vector3Subtract(head, camera_.position);
+    if (Vector3DotProduct(to, look) <= 0 || Vector3Length(to) > 35.f) return;
+    const Vector2 s = GetWorldToScreen(head, camera_);
+    DrawRectangleRounded({s.x - 41, s.y - 11, 82, 10}, 0.5f, 4, {10, 12, 18, 200});
+    DrawRectangleRounded({s.x - 39, s.y - 9, 78 * health, 6}, 0.5f, 4, col);
+    ui::labelIn(name, {s.x - 100, s.y - 30, 200, 16}, 15, ui::th.text, 1);
+    // which side to guard
+    if (foe && (f.phase == PH_windup || f.phase == PH_swing)) arrow({s.x, s.y - 48}, blockFor(f.dir), 14, f.phase == PH_swing ? ui::th.bad : ui::th.accent);
+  };
   for (const Combatant& c : combat_.fighters()) {
     if (c.f.phase == PH_down) continue;
-    const Vector3 head{c.f.pos.x, sim_.world.groundAt(c.f.pos.x, c.f.pos.y) + 2.05f, c.f.pos.y};
-    const Vector3 to = Vector3Subtract(head, camera_.position);
-    if (Vector3DotProduct(to, look) <= 0 || Vector3Length(to) > 35.f) continue;
-    const Vector2 s = GetWorldToScreen(head, camera_);
     const Color col = c.target == kPlayer ? ui::th.bad : (c.side == SIDE_law ? ui::th.accent2 : ui::th.warn);
-    DrawRectangleRounded({s.x - 41, s.y - 11, 82, 10}, 0.5f, 4, {10, 12, 18, 200});
-    DrawRectangleRounded({s.x - 39, s.y - 9, 78 * c.f.health / 100.f, 6}, 0.5f, 4, col);
-    ui::labelIn(sim_.agents[(size_t)c.agent].name.c_str(), {s.x - 100, s.y - 30, 200, 16}, 15, ui::th.text, 1);
-    // which side to guard
-    if (c.target == kPlayer && (c.f.phase == PH_windup || c.f.phase == PH_swing))
-      arrow({s.x, s.y - 48}, blockFor(c.f.dir), 14, c.f.phase == PH_swing ? ui::th.bad : ui::th.accent);
+    plate(c.f, 2.05f, c.f.health / 100.f, col, sim_.agents[(size_t)c.agent].name.c_str(), c.target == kPlayer);
+  }
+  for (const wild::Animal& a : wild_.animals()) {
+    const wild::Kind& k = wild::kind(a.species);
+    const bool hurt = a.f.health < k.health;
+    if (a.mood == wild::MD_dead || (a.mood != wild::MD_hunt && a.mood != wild::MD_warn && !hurt)) continue;
+    std::string name = k.name;
+    name[0] = (char)(name[0] - 'a' + 'A');
+    plate(a.f, k.height * a.size * 1.35f + 0.35f, a.f.health / k.health, a.mood == wild::MD_hunt ? ui::th.bad : ui::th.warn, name.c_str(), a.mood == wild::MD_hunt);
   }
 
   // the four sides around the middle of the screen

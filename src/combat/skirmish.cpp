@@ -22,6 +22,15 @@ int goodsOf(const Sim& sim, const char* id) {
   return r >= 0 && r < (int)sim.player.goods.size() ? sim.player.goods[(size_t)r] : 0;
 }
 
+uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
+  const int tool = sim.jobs.occ(a.occ).tool;
+  const std::string id = tool >= 0 ? sim.econ.def(tool).id : std::string();
+  if (side == SIDE_law || id == "weapons") return WP_sword;
+  if (side == SIDE_outlaw) return id == "horses" ? WP_sword : (id == "bows" ? WP_knife : WP_cudgel);
+  return id == "knives" ? WP_knife : WP_fists;
+}
+}  // namespace
+
 bool clearLine(const World& w, const Vec2& a, const Vec2& b) {
   const float d = dist(a, b);
   const int n = (int)(d / 0.25f);
@@ -31,15 +40,6 @@ bool clearLine(const World& w, const Vec2& a, const Vec2& b) {
   }
   return true;
 }
-
-uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
-  const int tool = sim.jobs.occ(a.occ).tool;
-  const std::string id = tool >= 0 ? sim.econ.def(tool).id : std::string();
-  if (side == SIDE_law || id == "weapons") return WP_sword;
-  if (side == SIDE_outlaw) return id == "horses" ? WP_sword : (id == "bows" ? WP_knife : WP_cudgel);
-  return id == "knives" ? WP_knife : WP_fists;
-}
-}  // namespace
 
 // ============================================================ who is who
 
@@ -83,13 +83,19 @@ Combatant* Skirmish::seek(int agent) { return const_cast<Combatant*>(static_cast
 
 const Fighter* Skirmish::fighterOf(int who) const {
   if (who == kPlayer) return &me_;
+  if (who <= kBeast) return beasts_ ? beasts_->fighter(who) : nullptr;
   const Combatant* c = find(who);
   return c ? &c->f : nullptr;
 }
 Fighter* Skirmish::fighterOf(int who) { return const_cast<Fighter*>(static_cast<const Skirmish*>(this)->fighterOf(who)); }
 
+Fighter* Skirmish::villager(int agent) {
+  Combatant* c = agent >= 0 ? seek(agent) : nullptr;
+  return c ? &c->f : nullptr;
+}
+
 int Skirmish::threats() const {
-  int n = 0;
+  int n = beasts_ ? beasts_->threats() : 0;
   for (auto& c : them_)
     if (c.target == kPlayer && !c.fleeing && c.f.phase != PH_down) ++n;
   return n;
@@ -226,10 +232,12 @@ void Skirmish::lookAround(Sim& sim, Crowd& crowd) {
   Player& pl = sim.player;
   const bool friendOfOutlaws = pl.job >= 0 && sim.jobs.at(pl.job).id == "bandits";
   const bool inside = sim.world.insideOf(pl.pos.x, pl.pos.y) >= 0;
-  // outlaws in a fight nearby, for the watch to come running to
+  // outlaws and animals in a fight nearby, for the watch to come running to
   std::vector<std::pair<int, Vec2>> trouble;
   for (auto& c : them_)
     if (c.side == SIDE_outlaw && c.f.phase != PH_down && !c.fleeing) trouble.push_back({c.agent, c.f.pos});
+  for (auto& c : them_)
+    if (c.target <= kBeast && c.f.phase != PH_down && fighterOf(c.target)) trouble.push_back({c.target, c.f.pos});
 
   std::vector<std::pair<int, int>> joining;  // agent, foe
   for (const Body& b : crowd.bodies()) {
@@ -251,7 +259,7 @@ void Skirmish::lookAround(Sim& sim, Crowd& crowd) {
     if (foe == kNobody && pl.bounty >= 1.f && !inside && d < kWatchHears) foe = kPlayer;
     if (foe == kNobody) continue;
     say(foe == kPlayer ? Event::Bad : Event::Info,
-        a.name + (foe == kPlayer ? " of the watch has recognised you!" : " of the watch comes to your aid!"));
+        a.name + (foe == kPlayer ? " of the watch has recognised you!" : (foe <= kBeast ? " of the watch runs to help!" : " of the watch comes to your aid!")));
     joining.push_back({b.agent, foe});
   }
   for (auto& [who, foe] : joining) engage(sim, crowd, who, foe);
@@ -280,13 +288,18 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   Fighter& f = c.f;
   const float skill = f.skill / 100.f;
 
+  if (c.target <= kBeast && beasts_ && f.phase != PH_swing) {  // of a pack, the one that is nearest
+    const int nearest = beasts_->hunterOf(c.agent, f.pos);
+    if (nearest != kNobody) c.target = nearest;
+  }
   // whoever is gone or beaten is no target any more
   const Fighter* foe = c.target == kNobody ? nullptr : fighterOf(c.target);
   if (foe && (foe->phase == PH_down || dist(foe->pos, f.pos) > kGiveUp)) foe = nullptr;
   if (c.side == SIDE_law && c.target == kPlayer && sim.player.bounty < 1.f) foe = nullptr;
   if (!foe) {
-    c.target = kNobody;
-    float bd = 30.f;
+    c.target = beasts_ ? beasts_->hunterOf(c.agent, f.pos) : kNobody;
+    if (c.target != kNobody) foe = fighterOf(c.target);
+    float bd = foe ? dist(foe->pos, f.pos) : 30.f;
     for (auto& o : them_) {
       const bool enemies = (c.side == SIDE_law && o.side == SIDE_outlaw) || (o.target == c.agent && !o.fleeing);
       if (!enemies || o.f.phase == PH_down || &o == &c) continue;
@@ -380,6 +393,7 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   if (startAttack(f, dir)) {
     c.hold = w.windup + rng_.range(0.05f, 0.45f);
     c.think = rng_.range(0.7f, 1.9f) - 0.5f * skill;
+    if (c.target <= kBeast) c.hold = w.windup, c.think *= 0.4f;  // no fencing with a wolf: strike as often as one can
     if (rng_.chance(0.3f)) c.strafe = -c.strafe;
   }
 }
@@ -418,6 +432,18 @@ void Skirmish::felled(Sim& sim, Combatant& v, int by, bool blunt) {
     say(Event::Info, a.name + " " + fate + ".");
   }
   v.looted = true;
+  layLow(sim, v, blunt);
+}
+
+void Skirmish::mauled(Sim& sim, int agent, const std::string& by, bool killed) {
+  Combatant* v = seek(agent);
+  if (!v) return;
+  say(killed ? Event::Bad : Event::Info, sim.agents[(size_t)agent].name + (killed ? " is killed by " : " is knocked down by ") + by + ".");
+  layLow(sim, *v, !killed);
+}
+
+void Skirmish::layLow(Sim& sim, Combatant& v, bool blunt) {
+  Agent& a = sim.agents[(size_t)v.agent];
   v.downFor = 0;
   v.f.vel = {0, 0};
   a.health = 0;
@@ -431,7 +457,9 @@ void Skirmish::felled(Sim& sim, Combatant& v, int by, bool blunt) {
 
 void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
   // among enemies nobody else is hit by accident
-  const bool fighting = threats() > 0;
+  bool fighting = threats() > 0;
+  for (const Combatant& c : them_)  // nor those one comes to save from an animal
+    fighting = fighting || (c.target <= kBeast && c.f.phase != PH_down && dist(c.f.pos, me_.pos) < 12.f);
   int hit = kNobody;
   float bd = 1e9f;
   for (const Body& b : crowd.bodies()) {
@@ -443,6 +471,7 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
     const Vec2 p = c ? c->f.pos : b.pos;
     if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p)) bd = dist(p, me_.pos), hit = b.agent;
   }
+  if (beasts_ && beasts_->struck(sim, *this, me_, t0, t1, bd, events_)) return;
   if (hit == kNobody) return;
   const Combatant* before = find(hit);
   const bool wasEnemy = before && before->target == kPlayer && !before->fleeing;
@@ -465,6 +494,10 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
 }
 
 void Skirmish::npcSwing(Sim& sim, Combatant& c, float t0, float t1) {
+  if (c.target <= kBeast) {
+    if (beasts_) beasts_->struckBy(sim, *this, c.agent, c.f, c.target, t0, t1, events_);
+    return;
+  }
   Fighter* foe = fighterOf(c.target);
   if (!foe || foe->phase == PH_down || !sweeps(c.f, t0, t1, foe->pos) || !clearLine(sim.world, c.f.pos, foe->pos)) return;
   const bool blunt = weapon(c.f.weapon).blunt;
@@ -482,6 +515,7 @@ void Skirmish::npcSwing(Sim& sim, Combatant& c, float t0, float t1) {
 void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
   Player& pl = sim.player;
   endAll(sim, crowd);
+  if (beasts_) beasts_->calm();
   const Settlement& s = sim.world.settlements[(size_t)pl.settlement];
   const Building* wake = nullptr;
   if (by == SIDE_law) {
@@ -491,6 +525,12 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
     sim.world.settlements[(size_t)pl.settlement].treasury += fine;
     wake = sim.world.findGuildHall(pl.settlement, sim.jobs.index("police"));
     say(Event::Bad, util::fmt("The watch overpowers you. You wake outside the watch house, %d coins poorer, your fine paid.", (int)fine));
+  } else if (by == SIDE_beast) {  // animals do not care for coins, but the healer does
+    const double fee = std::min(std::floor(pl.coin), 10.0);
+    pl.coin -= fee;
+    sim.world.settlements[(size_t)pl.settlement].treasury += fee;
+    wake = sim.world.findPublic(pl.settlement, "healer");
+    say(Event::Bad, util::fmt("You are mauled and left for dead. A woodcutter has carried you to the healer in %s, who asks %d coins.", s.name.c_str(), (int)fee));
   } else {
     const double lost = std::floor(pl.coin * 0.5);
     pl.coin -= lost;
@@ -528,6 +568,10 @@ void Skirmish::step(Sim& sim, Crowd& crowd, float dt) {
     advance(them_[i].f, dt);
     if (swinging && !them_[i].f.struck) npcSwing(sim, them_[i], t0, t0 + dt);
     if (me_.phase == PH_down) return;
+  }
+  if (beasts_) {
+    beasts_->step(sim, crowd, *this, me_, dt, events_);
+    if (me_.phase == PH_down) downedBy_ = SIDE_beast;
   }
 }
 

@@ -220,7 +220,7 @@ void Soundscape::fight(Mixer& mix, const Sim& sim, Skirmish& fights, bool jumped
       continue;
     }
     mix.play({steel(c.weapon) ? SND_cut : SND_thump, c.at, c.weapon == WP_fists ? 0.65f : 0.9f, 3, 50, rate * (c.weapon == WP_fists ? 1.2f : 1.f)});
-    if (c.felled || rng_.chance(0.6f)) {  // the same person always has the same voice; the player has a deep one
+    if (c.victim != kNobody && (c.felled || rng_.chance(0.6f))) {  // the same person always has the same voice; the player has a deep one
       Shot s{SND_grunt, c.at, 0.45f, 3, 45, rng_.range(0.95f, 1.05f), 0, 0.05f};
       s.take = c.victim == kPlayer ? 2 * rng_.irange(0, 3) : c.victim % 8;
       mix.play(s);
