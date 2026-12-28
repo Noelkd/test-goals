@@ -1,0 +1,213 @@
+<?xml version="1.0"?>
+<!--
+  What villagers say when the player talks to them. Hot-reloaded like the other rules.
+
+  <line if="..." job="..." priority="...">text</line>
+    if       : conditions separated by spaces, all of which must hold; !x means "not x"
+                 need:hunger need:thirst need:fatigue need:warmth need:health need:security need:belonging
+                 need:esteem need:purpose  (the need that presses most, see needs/maslow.xml), or content
+                 city port town | morning day evening night | winter | indoors outdoors
+                 stranger known friend | guildmate underworld master | on_shift off_shift
+                 tool worn_tool makes | at:workshop at:home at:water at:forest at:market at:street at:tavern
+                 at:temple at:healer at:hall | food:low food:high order:low order:high
+                 other:hunger other:health other:tool  (rumour_neighbour only: what ails the neighbour)
+    job      : guild ids separated by commas, any of which will do
+    priority : only the lines with the highest priority among those that fit are used (default 0)
+  Among the lines that fit, those that ask for more are likelier. Every section needs a line without conditions.
+
+  Everywhere: {name} {trade} {a_trade} {guild} {town} {rank} {place}. The others belong to one section and are
+  checked when the file is loaded.
+-->
+<dialogue>
+  <section id="greeting">
+    <line>Good day to you.</line>
+    <line>Yes? What is it?</line>
+    <line if="stranger">I do not know your face. New to {town}?</line>
+    <line if="stranger">Well met, stranger. I am {name}.</line>
+    <line if="stranger port">Fresh off a ship, are you? You still walk like it.</line>
+    <line if="stranger city">Another newcomer. {town} swallows a dozen of you a day.</line>
+    <line if="known">You again. What can I do for you?</line>
+    <line if="known">Ah, back in {town}, are you?</line>
+    <line if="known morning">Good morning. You are about early.</line>
+    <line if="friend" priority="1">There you are! It is always good to see you.</line>
+    <line if="friend" priority="1">My friend! What do you need?</line>
+    <line if="guildmate !friend">Always a pleasure to meet another of the {guild}.</line>
+    <line if="morning">Good morning. The day is young yet.</line>
+    <line if="evening">Good evening. Nearly time to put my feet up.</line>
+    <line if="night">It is late to be out talking. What do you want?</line>
+    <line if="winter outdoors">Quickly, before my nose freezes off.</line>
+    <line if="underworld stranger">Who sent you? Keep your voice down.</line>
+    <line if="underworld stranger">You are not the watch, are you?</line>
+    <line if="need:hunger">Hm? Forgive me, I was thinking about supper.</line>
+    <line if="need:health">Mind you do not stand too close. I am not well.</line>
+    <line job="police">Keep the peace and we shall get along.</line>
+    <line job="clergy">Peace be with you, traveller.</line>
+    <line job="innkeepers">Welcome, welcome! Come in out of the street.</line>
+    <line job="wizard">You interrupt a rather delicate thought. Speak.</line>
+    <line job="necromancer">Oh, a living one. How refreshing.</line>
+  </section>
+
+  <section id="work">
+    <line>I am {a_trade}. You will find me {place}, most days.</line>
+    <line>{a_trade}, of the {guild}. It is honest work.</line>
+    <line if="makes">I am {a_trade}. I turn out {makes}, and it fetches {price} coins at the market today.</line>
+    <line if="makes at:workshop">I make {makes} {place}. {price} coins apiece at the stalls, less if you buy from me.</line>
+    <line if="at:home">I work at home. My own hearth, my own hours, and nobody shouting at me.</line>
+    <line if="at:water">I am {a_trade}. The water feeds me, and one day I dare say it will take me.</line>
+    <line if="at:forest">I am {a_trade}. It is quiet in the woods. You learn to like it.</line>
+    <line if="at:market">I am {a_trade}. Stand at the market long enough and all of {town} walks past you.</line>
+    <line if="at:street">I am {a_trade}. The streets are my workshop, rain or shine.</line>
+    <line if="at:tavern">I work at the tavern, {a_trade}. You hear everything there, most of it untrue.</line>
+    <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
+    <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
+    <line if="master">I hold the rank of {rank} in the {guild}. That took me years.</line>
+    <line if="on_shift">I am {a_trade}, and I ought to be working this very minute.</line>
+    <line if="off_shift">I am {a_trade}, but my work is done for now. Ask me about anything else.</line>
+    <line job="government">I serve {town} as {a_trade}. If a road is mended or a tax is raised, blame my office.</line>
+    <line job="army">I am {a_trade}. We drill, we march, and we pray it stays at that.</line>
+    <line job="police">I am {a_trade}. I walk the streets so that you may sleep.</line>
+    <line job="fire">I am {a_trade}. All these timber fronts, and people still leave candles burning.</line>
+    <line job="farm">I work the land. Without us {town} would be eating its boots by spring.</line>
+    <line job="blacksmith">I am {a_trade}. Everything in {town} starts with ore, coal and a sore back.</line>
+    <line job="carpenter">I am {a_trade}. Look up at any roof here and you are looking at our work.</line>
+    <line job="wizard">I study what others are afraid to ask about. The {guild} pays for the candles.</line>
+    <line job="necromancer">I am {a_trade}. The dead are no trouble at all. It is their relatives.</line>
+    <line job="explorer,adventurer">I am {a_trade}. A week in {town} and my feet begin to itch.</line>
+    <line job="innkeepers">I am {a_trade}. I pour, I listen, and I forget what I hear if the tip is good.</line>
+    <line job="weavers,tailors">I am {a_trade}. Every thread you are wearing passed through hands like mine.</line>
+    <line job="physicians">I am {a_trade}. Wash your hands, eat your greens and do not come to me too late.</line>
+    <line job="clergy">I am {a_trade}. Some come for the prayers, some for the roof. Both are welcome.</line>
+    <line job="musicians">I am {a_trade}. A tavern without a tune is only a room with a smell.</line>
+    <line if="underworld" priority="2">I am in business. That is all you need to know.</line>
+    <line if="underworld" priority="2">Officially? I am between positions. Unofficially, ask the {guild}.</line>
+  </section>
+
+  <section id="needs">
+    <line>Well enough. I cannot complain, though I often do.</line>
+    <line if="content">Truly? I want for nothing today. That does not happen often.</line>
+    <line if="content">Fed, rested and in good company. Ask me again in winter.</line>
+    <line if="content food:high">Very well. The granary is full and so am I.</line>
+    <line if="need:hunger" priority="1">I am famished. I could eat the thatch off a roof.</line>
+    <line if="need:hunger" priority="1">Hungry, since you ask. I have not had a proper meal today.</line>
+    <line if="need:thirst" priority="1">Parched. I need the well, or better, the tavern.</line>
+    <line if="need:fatigue" priority="1">I am so tired that I could sleep standing up.</line>
+    <line if="need:warmth" priority="1">Chilled to the bone. I want a fire and a thick blanket.</line>
+    <line if="need:health" priority="1">Poorly. I ought to see the healer before it gets worse.</line>
+    <line if="need:security" priority="1">I worry. The larder is low, the purse is light, and there is always tomorrow.</line>
+    <line if="need:belonging" priority="1">A little lonely, truth be told. It is kind of you to stop and talk.</line>
+    <line if="need:belonging" priority="1">I have not sat down with a friend in days. All work.</line>
+    <line if="need:esteem" priority="1">I am still only {rank} in the {guild}. I mean to be more than that.</line>
+    <line if="need:esteem" priority="1">I work as hard as anyone, and does the {guild} notice? It does not.</line>
+    <line if="need:purpose" priority="1">I have all I need, and still I wonder whether this is all there is.</line>
+    <line if="need:purpose master" priority="1">I have mastered my trade. I keep asking myself what comes next.</line>
+  </section>
+
+  <section id="town">
+    <line>{town}? It is home. The market square is the heart of it, and the guild halls stand close by.</line>
+    <line if="city">There is no place on the island like {town}. Every guild has its hall here, and every pickpocket too.</line>
+    <line if="city">Go through {town} by the craft quarters. Follow the hammering to the smiths and your nose to the tanners.</line>
+    <line if="port">Everything that comes to the island comes through {town}. So does everyone.</line>
+    <line if="port">You can smell {town} before you see it. Salt, tar and yesterday's fish.</line>
+    <line if="town">{town} is small enough that your business is everybody's business by noon.</line>
+    <line if="town">A quiet town, {town}. We like it that way.</line>
+    <line if="food:low" priority="1">Have you seen the granary? {days} days of food left in {town}. People are frightened.</line>
+    <line if="food:high">We have {days} days of food laid by. {town} will not starve this season.</line>
+    <line if="order:low" priority="1">Keep a hand on your purse. {town} is not safe these days, whatever the watch says.</line>
+    <line if="order:high">You can walk home at midnight in {town} and nobody will trouble you. The watch sees to that.</line>
+    <line if="underworld">{town} has two faces. You have only been shown the one with the banners.</line>
+    <line if="winter">It is a hard place in winter, {town}. Stay near a fire.</line>
+  </section>
+
+  <section id="rumour_shortage">
+    <line>You cannot get {ware} for love or money. They ask {price} coins now, and people pay it.</line>
+    <line>If you ever come by some {ware}, hold on to it. It is {price} coins at the stalls and rising.</line>
+    <line if="underworld">Between us, whoever sits on a store of {ware} just now will do nicely. {price} coins, last I looked.</line>
+  </section>
+  <section id="rumour_bargain">
+    <line>A carter told me about {ware}. It goes for {other_price} coins in {other_town}. Here they want {price}!</line>
+    <line>If I had a strong back and a free week, I would fetch {ware} from {other_town}. {other_price} coins there, {price} here.</line>
+  </section>
+  <section id="rumour_neighbour">
+    <line>Have you met {other}? The {other_trade}, works {other_place}. Something is the matter there.</line>
+    <line if="other:hunger" priority="1">I saw {other}, the {other_trade}, staring at the bakery. I do not think there has been a meal today.</line>
+    <line if="other:health" priority="1">{other}, the {other_trade}, is looking very poorly. I hope the healer has been sent for.</line>
+    <line if="other:tool" priority="1">{other}, the {other_trade}, is trying to work with worn-out tools. You will find that sorry sight {other_place}.</line>
+  </section>
+  <section id="rumour_food">
+    <line>They say the granary holds {days} days of food. I have learned to listen when people count sacks.</line>
+    <line if="food:low" priority="1">{days} days. That is all the food we have left, they say. Buy your bread early.</line>
+    <line if="food:high" priority="1">The stores are bursting, {days} days of food at the last count. The farmers grumble about the prices, of course.</line>
+  </section>
+  <section id="rumour_order">
+    <line>The watch has been busy, but no busier than usual. Make of that what you like.</line>
+    <line if="order:low" priority="1">There was another theft. That makes I do not know how many. Bar your door at night.</line>
+    <line if="order:high" priority="1">Nothing stolen, nobody robbed. The watch must be bored to tears.</line>
+    <line if="underworld" priority="2">The watch? I could tell you when they change shifts, to the minute. But I will not.</line>
+  </section>
+  <section id="rumour_none">
+    <line>That is all I have heard. Ask somebody else.</line>
+    <line>I have told you everything I know, and a little more than I should.</line>
+  </section>
+
+  <section id="trade_open">
+    <line>I can let you have things a little under the market price. Let us see.</line>
+    <line if="makes">You will not find it cheaper at the stalls, that I promise you.</line>
+    <line if="friend" priority="1">For you, gladly. What will it be?</line>
+    <line if="underworld" priority="1">Not here in the open. Well, quickly then.</line>
+  </section>
+  <section id="trade_bought">
+    <line>{price} coins. Done. Take good care of it.</line>
+    <line>A fair bargain. Enjoy the {ware}.</line>
+  </section>
+  <section id="trade_sold">
+    <line>That saves me a walk to the market. Here are your {price} coins.</line>
+    <line>Good {ware}, that. {price} coins, as agreed.</line>
+  </section>
+
+  <section id="errand_ware">
+    <line>As it happens, yes. I need {ware} and have no time to go to the market. Bring me some and I will pay you {reward} coins.</line>
+    <line>I have run out of {ware}. {reward} coins if you fetch me some. That covers the price and your trouble.</line>
+  </section>
+  <section id="errand_meal">
+    <line>I have not eaten, and I cannot get away. Bring me a meal, any meal, and {reward} coins are yours.</line>
+  </section>
+  <section id="errand_message">
+    <line>Do you know {other}, the {other_trade}? You will find that one {other_place}. Carry word from me, and there are {reward} coins in it.</line>
+    <line>I owe {other} an answer and keep missing the moment. Take my word to the {other_trade} for {reward} coins?</line>
+  </section>
+  <section id="errand_none">
+    <line>Kind of you to ask, but no. Not today.</line>
+    <line>Nothing I can pay you for. Try one of the guild boards.</line>
+    <line if="friend">You have done plenty for me already.</line>
+  </section>
+  <section id="errand_accepted">
+    <line>Bless you. Do not take more than three days over it.</line>
+    <line>Good. I have set the coins aside for you.</line>
+  </section>
+  <section id="errand_declined">
+    <line>As you like. I will ask somebody else.</line>
+    <line>No matter. It was worth a try.</line>
+  </section>
+  <section id="errand_done">
+    <line>You remembered! Here, {reward} coins, and my thanks.</line>
+    <line>Exactly what I needed. {reward} coins, as promised.</line>
+    <line if="friend" priority="1">I knew I could count on you. {reward} coins, my friend.</line>
+  </section>
+  <section id="errand_abandoned">
+    <line>Oh. Well, I will keep my coins, then.</line>
+    <line>A pity. I was counting on you.</line>
+  </section>
+  <section id="message_received">
+    <line>Word from {giver}? At last! Here are the {reward} coins you were promised.</line>
+    <line>So that is what {giver} has decided. Thank you. {reward} coins, I was told to give you.</line>
+  </section>
+
+  <section id="farewell">
+    <line>Safe travels.</line>
+    <line>Good day to you.</line>
+    <line if="friend" priority="1">Come back soon, my friend.</line>
+    <line if="night">Good night. Mind the dark lanes.</line>
+    <line if="underworld">We never spoke.</line>
+    <line job="clergy">Go in peace.</line>
+  </section>
+</dialogue>

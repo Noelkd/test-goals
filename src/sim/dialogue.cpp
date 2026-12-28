@@ -1,0 +1,618 @@
+#include "sim/dialogue.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+
+#include "core/rng.h"
+#include "core/util.h"
+#include "core/xml.h"
+#include "sim/crowd.h"
+#include "sim/sim.h"
+
+// ============================================================ the lines (assets/dialogue/*.xml)
+
+namespace {
+
+// Every section the game speaks from, and the placeholders it fills there besides the common ones.
+const std::map<std::string, std::vector<std::string>>& knownSections() {
+  static const std::map<std::string, std::vector<std::string>> k = {
+      {"greeting", {}},
+      {"work", {"makes", "price", "tool"}},
+      {"needs", {}},
+      {"town", {"days"}},
+      {"rumour_shortage", {"ware", "price"}},
+      {"rumour_bargain", {"ware", "price", "other_town", "other_price"}},
+      {"rumour_neighbour", {"other", "other_trade", "other_place"}},
+      {"rumour_food", {"days"}},
+      {"rumour_order", {}},
+      {"rumour_none", {}},
+      {"trade_open", {}},
+      {"trade_bought", {"ware", "price"}},
+      {"trade_sold", {"ware", "price"}},
+      {"errand_ware", {"ware", "reward"}},
+      {"errand_meal", {"reward"}},
+      {"errand_message", {"other", "other_trade", "other_place", "reward"}},
+      {"errand_none", {}},
+      {"errand_accepted", {}},
+      {"errand_declined", {}},
+      {"errand_done", {"reward"}},
+      {"errand_abandoned", {}},
+      {"message_received", {"giver", "reward"}},
+      {"farewell", {}},
+  };
+  return k;
+}
+const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild", "town", "rank", "place"};
+
+bool knownTag(const std::string& t) {
+  static const std::set<std::string> plain = {
+      "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master",
+      "food:low", "food:high", "order:low", "order:high",
+      "other:hunger", "other:health", "other:tool",
+      "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
+  if (plain.count(t)) return true;
+  return util::startsWith(t, "need:") && needIdFromName(t.substr(5)) >= 0;
+}
+
+// Calls fn for the name inside each {placeholder}; false if a brace is left open.
+template <class Fn>
+bool eachPlaceholder(const std::string& s, Fn fn) {
+  for (size_t i = s.find('{'); i != std::string::npos; i = s.find('{', i + 1)) {
+    const size_t e = s.find('}', i);
+    if (e == std::string::npos) return false;
+    fn(s.substr(i + 1, e - i - 1));
+  }
+  return true;
+}
+
+std::string withArticle(const std::string& noun) {
+  const bool vowel = !noun.empty() && std::string("aeiou").find(noun[0]) != std::string::npos;
+  return (vowel ? "an " : "a ") + noun;
+}
+
+std::string oneLine(const std::string& s) {  // text in the XML may be broken over several lines
+  std::string o;
+  for (char c : s) {
+    const bool space = std::isspace((unsigned char)c) != 0;
+    if (space && (o.empty() || o.back() == ' ')) continue;
+    o += space ? ' ' : c;
+  }
+  return util::trim(o);
+}
+
+}  // namespace
+
+bool Dialogue::load(const std::string& assetsDir, const Jobs& jobs, std::string& err, std::vector<std::string>* warnings) {
+  sections_.clear();
+  for (const std::string& path : util::listDir(util::pathJoin(assetsDir, "dialogue"), ".xml")) {
+    xml::Node root;
+    if (!xml::parseFile(path, root, err)) return false;
+    auto fail = [&](int line, const std::string& what) {
+      err = util::fmt("%s:%d: %s", path.c_str(), line, what.c_str());
+      return false;
+    };
+    if (root.tag != "dialogue") return fail(root.line, "root element must be <dialogue>");
+    for (auto* sec : root.childrenOf("section")) {
+      const std::string id = sec->attr("id");
+      auto known = knownSections().find(id);
+      if (known == knownSections().end()) return fail(sec->line, "unknown section '" + id + "'");
+      for (auto* ln : sec->childrenOf("line")) {
+        DialogueLine l;
+        l.text = oneLine(ln->text);
+        if (l.text.empty()) return fail(ln->line, "empty line");
+        l.priority = std::atoi(ln->attr("priority", "0").c_str());
+        for (std::string t : util::split(ln->attr("if"), ' ')) {
+          t = util::trim(t);
+          if (t.empty()) continue;
+          const bool wanted = t[0] != '!';
+          if (!wanted) t.erase(0, 1);
+          if (!knownTag(t)) return fail(ln->line, "unknown condition '" + t + "'");
+          l.when.emplace_back(t, wanted);
+        }
+        for (std::string j : util::split(ln->attr("job"), ',')) {
+          j = util::trim(j);
+          if (j.empty()) continue;
+          if (jobs.index(j) < 0 && warnings) warnings->push_back(util::fmt("%s:%d: unknown guild '%s'", path.c_str(), ln->line, j.c_str()));
+          l.jobs.push_back(j);
+        }
+        std::string bad;
+        const bool closed = eachPlaceholder(l.text, [&](const std::string& v) {
+          const auto& own = known->second;
+          if (std::find(kCommonVars.begin(), kCommonVars.end(), v) == kCommonVars.end() && std::find(own.begin(), own.end(), v) == own.end())
+            bad = "{" + v + "} means nothing in section '" + id + "'";
+          // not everybody makes something or owns a tool, so those lines have to ask first
+          const std::string need = id != "work" ? "" : (v == "tool" ? "tool" : (v == "makes" || v == "price" ? "makes" : ""));
+          if (!need.empty() && std::find(l.when.begin(), l.when.end(), std::make_pair(need, true)) == l.when.end())
+            bad = "{" + v + "} needs if=\"" + need + "\"";
+        });
+        if (!closed) bad = "a { without a }";
+        if (!bad.empty()) return fail(ln->line, bad);
+        sections_[id].push_back(std::move(l));
+      }
+    }
+  }
+  for (auto& [id, vars] : knownSections()) {
+    const auto& lines = section(id);
+    if (std::none_of(lines.begin(), lines.end(), [](const DialogueLine& l) { return l.when.empty() && l.jobs.empty(); })) {
+      err = "assets/dialogue: section '" + id + "' needs a line without conditions";
+      return false;
+    }
+  }
+  return true;
+}
+
+const std::vector<DialogueLine>& Dialogue::section(const std::string& id) const {
+  static const std::vector<DialogueLine> none;
+  auto it = sections_.find(id);
+  return it == sections_.end() ? none : it->second;
+}
+
+std::string Dialogue::pick(const std::string& id, const TalkTags& tags, const std::string& job, uint64_t seed, std::set<std::string>* used) const {
+  std::vector<const DialogueLine*> fits;
+  auto collect = [&](bool fresh) {
+    int top = -1000000;
+    for (auto& l : section(id)) {
+      if (!l.jobs.empty() && std::find(l.jobs.begin(), l.jobs.end(), job) == l.jobs.end()) continue;
+      if (std::any_of(l.when.begin(), l.when.end(), [&](const auto& w) { return (tags.count(w.first) > 0) != w.second; })) continue;
+      if (fresh && used && used->count(l.text)) continue;
+      if (l.priority > top) top = l.priority, fits.clear();
+      if (l.priority == top) fits.push_back(&l);
+    }
+  };
+  collect(true);
+  if (fits.empty()) collect(false);
+  if (fits.empty()) return {};
+  // the more a line asks for, the better it suits this villager
+  uint64_t total = 0;
+  auto weight = [](const DialogueLine& l) { return (uint64_t)(1 + 3 * (l.when.size() + (l.jobs.empty() ? 0 : 2))); };
+  for (auto* l : fits) total += weight(*l);
+  uint64_t r = hash64(seed) % total;
+  const DialogueLine* chosen = fits.back();
+  for (auto* l : fits) {
+    if (r < weight(*l)) {
+      chosen = l;
+      break;
+    }
+    r -= weight(*l);
+  }
+  if (used) used->insert(chosen->text);
+  return chosen->text;
+}
+
+std::string Dialogue::fill(const std::string& text, const TalkVars& vars) {
+  std::string out;
+  size_t at = 0;
+  for (size_t i = text.find('{'); i != std::string::npos; i = text.find('{', at)) {
+    const size_t e = text.find('}', i);
+    if (e == std::string::npos) break;
+    out += text.substr(at, i - at);
+    auto it = vars.find(text.substr(i + 1, e - i - 1));
+    if (it != vars.end()) {
+      std::string v = it->second;
+      // a name that opens a sentence gets a capital
+      if (!v.empty() && (out.empty() || (out.size() >= 2 && out.back() == ' ' && std::string(".!?").find(out[out.size() - 2]) != std::string::npos)))
+        v[0] = (char)std::toupper((unsigned char)v[0]);
+      out += v;
+    }
+    at = e + 1;
+  }
+  return out + text.substr(at);
+}
+
+// ============================================================ who can be talked to
+
+namespace {
+// First guesses, meant to be tuned by playing.
+constexpr float kTalkReach = 3.2f;         // metres
+constexpr float kDirectDiscount = 0.9f;    // a villager's own wares cost less than at the stall, and they pay as much for materials
+constexpr float kFoodMoney = 5.f;          // coins a villager keeps back when paying for something
+constexpr int kErrandDays = 3;             // how long a villager waits for a favour
+constexpr float kErrandStanding = 2.f;     // guild standing for helping a member of one's own guild
+constexpr int kRumoursPerTalk = 3;
+constexpr int kFriendFavours = 2;          // favours before a villager calls the player a friend
+constexpr float kHungry = 45.f;
+
+std::string coins(float c) { return util::fmt("%.1f", c); }
+std::string placeOf(const JobDef& jd, const Occupation& oc) { return jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at); }
+}  // namespace
+
+const Body* Sim::villagerInFront(const Crowd& crowd) const {
+  const Player& pl = player;
+  const int in = world.insideOf(pl.pos.x, pl.pos.y);
+  const float fx = std::cos(pl.yaw), fy = std::sin(pl.yaw);
+  const Body* best = nullptr;
+  float bs = 1e30f;
+  for (auto& b : crowd.bodies()) {
+    if (b.lying || b.building != in || !agents[(size_t)b.agent].alive) continue;
+    const float d = dist(pl.pos, b.pos);
+    if (d > kTalkReach) continue;
+    const float along = d > 0.01f ? ((b.pos.x - pl.pos.x) * fx + (b.pos.y - pl.pos.y) * fy) / d : 1.f;
+    if (along < 0.55f) continue;
+    const float score = d + 3.f * (1.f - along);  // the one looked at rather than the one brushed past
+    if (score < bs) bs = score, best = &b;
+  }
+  return best;
+}
+
+const Acquaintance& Sim::acquaintance(uint32_t agent) const {
+  static const Acquaintance stranger;
+  auto it = player.known.find(agent);
+  return it == player.known.end() ? stranger : it->second;
+}
+
+// ============================================================ what a villager knows
+
+TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
+  TalkTags t;
+  const JobDef& jd = jobs.at(a.job);
+  const Occupation& oc = jobs.occ(a.occ);
+  const Settlement& s = world.settlements[a.settlement];
+  t.insert(s.isCity ? "city" : (s.isPort ? "port" : "town"));
+  const int h = hour();
+  t.insert(isNight() ? "night" : (h < 11 ? "morning" : (h < 17 ? "day" : "evening")));
+  if (season() == 3) t.insert("winter");
+  t.insert(indoors ? "indoors" : "outdoors");
+  const Acquaintance& ac = acquaintance(a.id);
+  t.insert(ac.talks > 0 ? "known" : "stranger");
+  if (ac.favours >= kFriendFavours) t.insert("friend");
+  if (player.job == a.job) t.insert("guildmate");
+  if (jd.underworld) t.insert("underworld");
+  t.insert(inShift(a, h) ? "on_shift" : "off_shift");
+  static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
+  t.insert(std::string("at:") + kAt[std::min<int>(oc.at, AT_COUNT - 1)]);
+  if (oc.tool >= 0) t.insert("tool");
+  if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
+  if (!oc.outputs.empty()) t.insert("makes");
+  if (a.rank >= 2) t.insert("master");
+  const float days = foodDays(a.settlement);
+  if (days < 15.f) t.insert("food:low");
+  if (days > 35.f) t.insert("food:high");
+  if (s.safety < 40.f) t.insert("order:low");
+  if (s.safety > 75.f) t.insert("order:high");
+  // the worst need of the lowest level of the hierarchy that is not met, as in deriveNeedsGoals
+  std::string need;
+  for (auto& level : maslow.levels) {
+    float worst = -1.f;
+    for (auto& n : level.needs) {
+      const int id = needIdFromName(n.id);
+      if (id < 0) continue;
+      const float v = needValue(a, (uint8_t)id), lack = n.deficit ? v - n.threshold : n.threshold - v;
+      if (lack >= 0.f && lack > worst) worst = lack, need = n.id;
+    }
+    if (!need.empty()) break;
+  }
+  t.insert(need.empty() ? "content" : "need:" + need);
+  return t;
+}
+
+TalkVars Sim::talkVars(const Agent& a) const {
+  const JobDef& jd = jobs.at(a.job);
+  const Occupation& oc = jobs.occ(a.occ);
+  const std::string trade = util::lower(oc.name);
+  TalkVars v = {{"name", a.name}, {"trade", trade}, {"a_trade", withArticle(trade)}, {"guild", jd.guildName},
+                {"town", world.settlements[a.settlement].name}, {"rank", util::lower(jd.guild.ranks[a.rank].name)},
+                {"place", placeOf(jd, oc)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};
+  if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
+  if (!oc.outputs.empty()) {
+    v["makes"] = util::lower(econ.def(oc.outputs[0].res).name);
+    v["price"] = coins(priceOf(a.settlement, oc.outputs[0].res));
+  }
+  return v;
+}
+
+std::string Sim::talkLine(Conversation& c, const std::string& section, const TalkVars& extra, const TalkTags& also) const {
+  const Agent& a = agents[c.agent];
+  TalkTags tags = talkTags(a, c.indoors);
+  tags.insert(also.begin(), also.end());
+  TalkVars vars = talkVars(a);
+  for (auto& [k, v] : extra) vars[k] = v;
+  uint64_t seed = hash2((int)a.id, day() * 64 + c.turn, world.params.seed);
+  for (char ch : section) seed = seed * 131u + (uint64_t)ch;
+  return Dialogue::fill(dialogue.pick(section, tags, jobs.at(a.job).id, seed, &c.used), vars);
+}
+
+// Everything a rumour says is true at the moment it is told.
+std::string Sim::rumour(Conversation& c) const {
+  const Agent& a = agents[c.agent];
+  const Settlement& s = world.settlements[a.settlement];
+  struct Fact {
+    std::string section;
+    TalkVars vars;
+    TalkTags tags;
+  };
+  std::vector<Fact> facts;
+  int dear = -1, bargain = -1, where = -1;
+  float dearMul = 1.25f, gain = 1.3f;
+  for (int r = 0; r < econ.count(); ++r) {
+    if (econ.def(r).service) continue;
+    const float mul = s.priceMul[(size_t)r];
+    if (mul > dearMul) dearMul = mul, dear = r;
+    for (auto& o : world.settlements) {
+      if (o.id == s.id || o.marketStock[(size_t)r] < 5.f || priceOf(s.id, r) < 2.f) continue;
+      const float ratio = priceOf(s.id, r) / std::max(0.01f, priceOf(o.id, r));
+      if (ratio > gain) gain = ratio, bargain = r, where = o.id;
+    }
+  }
+  if (dear >= 0) facts.push_back({"rumour_shortage", {{"ware", util::lower(econ.def(dear).name)}, {"price", coins(priceOf(s.id, dear))}}, {}});
+  if (bargain >= 0)
+    facts.push_back({"rumour_bargain", {{"ware", util::lower(econ.def(bargain).name)}, {"price", coins(priceOf(s.id, bargain))},
+                                        {"other_town", world.settlements[(size_t)where].name}, {"other_price", coins(priceOf(where, bargain))}}, {}});
+  const size_t n = agents.size(), start = (size_t)(hash2((int)a.id, day(), 515u) % n);
+  int told = 0;
+  for (size_t i = 0; i < n && told < 2; ++i) {
+    const Agent& o = agents[(start + i) % n];
+    if (!o.alive || o.id == a.id || o.settlement != a.settlement || !acquainted(a, o)) continue;
+    const char* why = o.health < 50.f ? "other:health" : (o.hunger >= 70.f ? "other:hunger" : (jobs.occ(o.occ).tool >= 0 && o.toolWear >= 1.f ? "other:tool" : nullptr));
+    if (!why) continue;
+    const Occupation& oo = jobs.occ(o.occ);
+    facts.push_back({"rumour_neighbour", {{"other", o.name}, {"other_trade", util::lower(oo.name)}, {"other_place", placeOf(jobs.at(o.job), oo)}}, {why}});
+    ++told;
+  }
+  facts.push_back({"rumour_food", {}, {}});
+  facts.push_back({"rumour_order", {}, {}});
+  if (c.rumours >= std::min(kRumoursPerTalk, (int)facts.size())) return talkLine(c, "rumour_none");
+  const Fact& f = facts[(hash2((int)a.id, day(), 919u) + (uint64_t)c.rumours) % facts.size()];
+  ++c.rumours;
+  return talkLine(c, f.section, f.vars, f.tags);
+}
+
+// ============================================================ errands
+
+// What this villager would ask for today: something they lack themselves, or word to be carried to a friend.
+Errand Sim::errandFrom(const Agent& a) const {
+  Errand e;
+  if (acquaintance(a.id).lastErrandDay == day() || player.settlement != a.settlement) return e;
+  const Settlement& s = world.settlements[a.settlement];
+  const Occupation& oc = jobs.occ(a.occ);
+  e.giver = e.target = a.id;
+  e.due = minute_ + kErrandDays * kMinutesPerDay;
+  auto affordable = [&](float reward) {
+    e.reward = std::round(reward);
+    return a.coin >= e.reward;
+  };
+  if (a.hunger >= kHungry) {
+    float cheapest = 1e30f;
+    for (int f : econ.foods())
+      if (s.marketStock[(size_t)f] >= 1.f) cheapest = std::min(cheapest, priceOf(s.id, f));
+    e.kind = Errand::Meal;
+    if (cheapest < 1e29f && affordable(cheapest + 3.f)) return e;
+  }
+  auto fetch = [&](int res) {
+    e.kind = Errand::Ware;
+    e.res = res;
+    const float price = priceOf(s.id, res);
+    return !econ.def(res).service && s.marketStock[(size_t)res] >= 1.f && affordable(price * 1.15f + 3.f);
+  };
+  if (oc.tool >= 0 && a.toolWear >= 0.85f && fetch(oc.tool)) return e;
+  const size_t W = std::min(econ.wants().size(), a.wear.size());
+  for (size_t i = 0; i < W; ++i) {
+    const size_t k = (i + (size_t)hash2((int)a.id, day(), 33u)) % W;
+    if (a.wear[k] == 0 && fetch(econ.wants()[k])) return e;
+  }
+  e.kind = Errand::Message;
+  e.res = -1;
+  const size_t n = agents.size(), start = (size_t)(hash2((int)a.id, day(), 71u) % n);
+  if (hash2((int)a.id, day(), 72u) % 10u < 7u)  // some have nothing to say to anybody today
+    for (size_t i = 0; i < n; ++i) {
+      const Agent& o = agents[(start + i) % n];
+      if (!o.alive || o.id == a.id || o.settlement != a.settlement || o.homeB == a.homeB || o.travelPhase != 0 || !acquainted(a, o)) continue;
+      e.target = o.id;
+      if (affordable(3.f + std::min(6.f, dist({a.x, a.y}, {o.x, o.y}) / 60.f))) return e;
+      break;
+    }
+  return Errand{};
+}
+
+bool Sim::errandReady(uint32_t agent) const {
+  const Errand& e = player.errand;
+  if (e.kind == Errand::None || e.target != agent) return false;
+  if (e.kind == Errand::Ware) return e.res >= 0 && (size_t)e.res < player.goods.size() && player.goods[(size_t)e.res] > 0;
+  return e.kind == Errand::Message || player.meals > 0;
+}
+
+std::string Sim::errandText() const {
+  const Errand& e = player.errand;
+  if (e.kind == Errand::None || e.target >= agents.size()) return {};
+  const Agent& to = agents[e.target];
+  if (e.kind == Errand::Message) return util::fmt("Carry word from %s to %s", agents[e.giver].name.c_str(), to.name.c_str());
+  return util::fmt("Bring %s to %s", e.kind == Errand::Meal ? "a meal" : ("1 " + util::lower(econ.def(e.res).name)).c_str(), to.name.c_str());
+}
+
+// The coins set aside go back to whoever offered them.
+void Sim::dropErrand() {
+  if (player.errand.kind != Errand::None && player.errand.giver < agents.size()) agents[player.errand.giver].coin += player.errand.reward;
+  player.errand = Errand{};
+}
+
+bool Sim::errandLapsed(std::string* msg) {
+  const Errand& e = player.errand;
+  if (e.kind == Errand::None) return false;
+  const bool gone = !agents[e.target].alive;
+  if (!gone && minute_ <= e.due) return false;
+  if (msg) *msg = gone ? agents[e.target].name + " has died. There is nobody left to do the favour for."
+                       : agents[e.giver].name + " has stopped waiting for your favour.";
+  dropErrand();
+  return true;
+}
+
+// ============================================================ the conversation
+
+bool Sim::startTalk(const Body& who, Conversation& c) {
+  c = Conversation{};
+  if (who.agent < 0 || (size_t)who.agent >= agents.size()) return false;
+  const uint32_t agent = (uint32_t)who.agent;
+  Agent& a = agents[agent];
+  if (!a.alive || who.lying || dist(player.pos, who.pos) > kTalkReach + 0.5f) return false;
+  errandLapsed(nullptr);
+  c.open = true;
+  c.agent = agent;
+  c.indoors = who.building >= 0;
+  // Stop and turn to the player: agentTick holds the agent until chatUntil, and Crowd its body.
+  a.chatUntil = minute_ + 2;
+  a.chatWith = 0;
+  a.chatYaw = a.yaw = std::atan2(player.pos.y - who.pos.y, player.pos.x - who.pos.x);
+  c.log.push_back({false, talkLine(c, "greeting")});
+  Acquaintance& ac = player.known[agent];
+  if (ac.lastTalkDay != day()) a.belonging = std::min(100.f, a.belonging + 3.5f);  // as a chat with a neighbour
+  ac.lastTalkDay = day();
+  ++ac.talks;
+  talkOptions(c);
+  return true;
+}
+
+void Sim::endTalk(Conversation& c) {
+  if (c.open && c.agent < agents.size()) agents[c.agent].chatUntil = std::min(agents[c.agent].chatUntil, minute_ + 1);
+  c.open = false;
+}
+
+void Sim::talkOptions(Conversation& c) const {
+  const Agent& a = agents[c.agent];
+  const Occupation& oc = jobs.occ(a.occ);
+  const Settlement& s = world.settlements[a.settlement];
+  const bool here = player.settlement == a.settlement;  // wares are kept in the town they live in
+  std::vector<TalkOption> trade;
+  if (here) {
+    for (auto& o : oc.outputs) {
+      if (econ.def(o.res).service) continue;
+      const float price = priceOf(s.id, o.res) * kDirectDiscount;
+      const bool stock = s.marketStock[(size_t)o.res] >= 1.f;
+      trade.push_back({TalkAct::Buy, util::fmt("Buy 1 %s for %s coins%s", util::lower(econ.def(o.res).name).c_str(), coins(price).c_str(), stock ? "" : " (none left)"),
+                       o.res, stock && player.coin >= price});
+    }
+    for (auto& i : oc.inputs) {
+      if (econ.def(i.res).service || econ.def(i.res).food) continue;
+      const float price = priceOf(s.id, i.res) * kDirectDiscount;
+      const int have = (size_t)i.res < player.goods.size() ? player.goods[(size_t)i.res] : 0;
+      trade.push_back({TalkAct::Sell, util::fmt("Sell 1 %s for %s coins (you have %d)", util::lower(econ.def(i.res).name).c_str(), coins(price).c_str(), have),
+                       i.res, have > 0 && a.coin >= price + kFoodMoney});
+    }
+  }
+  c.options.clear();
+  auto add = [&](TalkAct act, const std::string& text) { c.options.push_back({act, text, -1, true}); };
+  if (c.page == Conversation::Page::Trade) {
+    c.options = trade;
+    add(TalkAct::Back, "Let us talk of something else");
+    return;
+  }
+  if (c.page == Conversation::Page::Offer) {
+    add(TalkAct::Accept, util::fmt("I will do it for %.0f coins", c.offer.reward));
+    add(TalkAct::Decline, "Not today");
+    return;
+  }
+  const Errand& e = player.errand;
+  if (errandReady(a.id))
+    add(TalkAct::Deliver, e.kind == Errand::Message ? "I have word from " + agents[e.giver].name
+                                                    : "I have brought the " + (e.kind == Errand::Meal ? std::string("meal") : util::lower(econ.def(e.res).name)) + " you asked for");
+  add(TalkAct::Work, "What do you do?");
+  add(TalkAct::Needs, "How are you faring?");
+  add(TalkAct::Town, "Tell me about " + s.name);
+  add(TalkAct::Rumour, "Heard any rumours?");
+  if (!trade.empty()) add(TalkAct::Trade, "Let us trade");
+  if (e.kind == Errand::None) add(TalkAct::AskErrand, "Do you need a hand with anything?");
+  else if (e.giver == a.id) add(TalkAct::Abandon, "I cannot do that favour after all");
+  add(TalkAct::Farewell, "Farewell");
+}
+
+void Sim::talkChoose(Conversation& c, size_t option) {
+  if (!c.open || option >= c.options.size() || !c.options[option].enabled) return;
+  const TalkOption o = c.options[option];
+  Agent& a = agents[c.agent];
+  Settlement& s = world.settlements[a.settlement];
+  ++c.turn;
+  c.log.push_back({true, o.text});
+  auto say = [&](const std::string& t) { c.log.push_back({false, t}); };
+  const std::string ware = o.res >= 0 ? util::lower(econ.def(o.res).name) : "";
+  switch (o.act) {
+    case TalkAct::Work: say(talkLine(c, "work")); break;
+    case TalkAct::Needs: say(talkLine(c, "needs")); break;
+    case TalkAct::Town: say(talkLine(c, "town")); break;
+    case TalkAct::Rumour: say(rumour(c)); break;
+    case TalkAct::Trade:
+      c.page = Conversation::Page::Trade;
+      say(talkLine(c, "trade_open"));
+      break;
+    case TalkAct::Buy: {
+      const float price = priceOf(s.id, o.res) * kDirectDiscount;
+      if (s.marketStock[(size_t)o.res] < 1.f || player.coin < price) break;
+      s.marketStock[(size_t)o.res] -= 1.f;
+      s.demandToday[(size_t)o.res] += 1.f;
+      player.coin -= price;
+      a.coin += price;
+      if (econ.def(o.res).food) player.meals += 1;
+      else player.goods[(size_t)o.res] += 1;
+      say(talkLine(c, "trade_bought", {{"ware", ware}, {"price", coins(price)}}));
+      break;
+    }
+    case TalkAct::Sell: {
+      const float price = priceOf(s.id, o.res) * kDirectDiscount;
+      if (player.goods[(size_t)o.res] < 1 || a.coin < price + kFoodMoney) break;
+      player.goods[(size_t)o.res] -= 1;
+      s.marketStock[(size_t)o.res] += 1.f;  // makers draw their materials from the town's store
+      s.supplyToday[(size_t)o.res] += 1.f;
+      player.coin += price;
+      a.coin -= price;
+      say(talkLine(c, "trade_sold", {{"ware", ware}, {"price", coins(price)}}));
+      break;
+    }
+    case TalkAct::AskErrand: {
+      c.offer = errandFrom(a);
+      if (c.offer.kind == Errand::None) {
+        say(talkLine(c, "errand_none"));
+        break;
+      }
+      c.page = Conversation::Page::Offer;
+      const Agent& to = agents[c.offer.target];
+      const Occupation& oo = jobs.occ(to.occ);
+      TalkVars v = {{"reward", util::fmt("%.0f", c.offer.reward)}, {"other", to.name}, {"other_trade", util::lower(oo.name)}, {"other_place", placeOf(jobs.at(to.job), oo)}};
+      if (c.offer.res >= 0) v["ware"] = util::lower(econ.def(c.offer.res).name);
+      say(talkLine(c, c.offer.kind == Errand::Meal ? "errand_meal" : (c.offer.kind == Errand::Ware ? "errand_ware" : "errand_message"), v));
+      break;
+    }
+    case TalkAct::Accept:
+      c.page = Conversation::Page::Topics;
+      if (player.errand.kind != Errand::None || a.coin < c.offer.reward) break;
+      a.coin -= c.offer.reward;
+      player.errand = c.offer;
+      player.known[a.id].lastErrandDay = day();
+      say(talkLine(c, "errand_accepted"));
+      break;
+    case TalkAct::Decline:
+      c.page = Conversation::Page::Topics;
+      say(talkLine(c, "errand_declined"));
+      break;
+    case TalkAct::Deliver: {
+      if (!errandReady(a.id)) break;
+      const Errand e = player.errand;
+      if (e.kind == Errand::Meal) {
+        player.meals -= 1;
+        a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
+      } else if (e.kind == Errand::Ware) {
+        player.goods[(size_t)e.res] -= 1;
+        if (jobs.occ(a.occ).tool == e.res) a.toolWear = 0.f, a.toolAsked = false;
+        for (size_t k = 0; k < econ.wants().size() && k < a.wear.size(); ++k)
+          if (econ.wants()[k] == e.res) a.wear[k] = 250;
+      }
+      player.coin += e.reward;
+      player.known[e.giver].favours += 1;
+      agents[e.giver].belonging = std::min(100.f, agents[e.giver].belonging + 8.f);
+      if (player.job >= 0 && player.job == agents[e.giver].job) player.standing += kErrandStanding;
+      player.errand = Errand{};
+      const TalkVars v = {{"reward", util::fmt("%.0f", e.reward)}, {"giver", agents[e.giver].name}};
+      say(talkLine(c, e.kind == Errand::Message ? "message_received" : "errand_done", v));
+      break;
+    }
+    case TalkAct::Abandon:
+      dropErrand();
+      say(talkLine(c, "errand_abandoned"));
+      break;
+    case TalkAct::Back: c.page = Conversation::Page::Topics; break;
+    case TalkAct::Farewell:
+      say(talkLine(c, "farewell"));
+      endTalk(c);
+      return;
+  }
+  talkOptions(c);
+}

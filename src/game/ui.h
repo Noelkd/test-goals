@@ -37,6 +37,7 @@ void labelf(float x, float y, float size, Color c, const char* fmt, ...);
 // align: 0 left, 1 centre, 2 right; vertically centred in r
 void labelIn(const char* text, Rectangle r, float size, Color c, int align);
 void wrapText(const char* text, Rectangle r, float size, Color c, float lineGap = 1.25f);
+float wrapHeight(const char* text, float width, float size, float lineGap = 1.25f);  // of the same text wrapped
 
 // All ui:: widgets below take a real screen-space rectangle (x, y, width, height). The App::draw*
 // overlay helpers in app.h take a ScreenSize{W, H} instead.

@@ -73,12 +73,13 @@ void labelIn(const char* text, Rectangle r, float size, Color c, int align) {
   label(text, x, y, size, c);
 }
 
-void wrapText(const char* text, Rectangle r, float size, Color c, float lineGap) {
+// Wraps the text into r, draws it if asked to, and returns the height it takes.
+static float wrap(const char* text, Rectangle r, float size, Color c, float lineGap, bool draw) {
   std::string line, word;
   float y = r.y;
   auto flush = [&](bool force) {
     if (line.empty() && !force) return;
-    label(line.c_str(), r.x, y, size, c);
+    if (draw) label(line.c_str(), r.x, y, size, c);
     y += size * lineGap;
     line.clear();
   };
@@ -109,7 +110,12 @@ void wrapText(const char* text, Rectangle r, float size, Color c, float lineGap)
     ++p;
   }
   if (!line.empty()) flush(true);
+  return y - r.y;
 }
+
+void wrapText(const char* text, Rectangle r, float size, Color c, float lineGap) { wrap(text, r, size, c, lineGap, true); }
+
+float wrapHeight(const char* text, float width, float size, float lineGap) { return wrap(text, {0, 0, width, 0}, size, BLANK, lineGap, false); }
 
 bool hovered(Rectangle r) {
   Vector2 m = GetMousePosition();
