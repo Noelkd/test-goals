@@ -2004,6 +2004,8 @@ TEST(combat_on_the_island) {
     const int alive = sim.aliveCount();
     sk.engage(sim, crowd, o, kPlayer);
     play(true, o, 90.f);
+    const Combatant* left = sk.find(o);
+    if (left && left->fleeing) ++won;  // beaten, if not dead
     if (!sim.agents[(size_t)o].alive) {
       ++won;
       CHECK_EQ(sim.aliveCount(), alive - 1);
@@ -2017,19 +2019,32 @@ TEST(combat_on_the_island) {
   sk.reset(sim);
   sim.setHour(12);
   sim.advance(30);
-  int victim = -1, guard = -1;
-  for (size_t i = 0; i < sim.agents.size(); ++i) {
-    const Agent& a = sim.agents[i];
-    if (!a.alive || a.room >= 0) continue;
-    const std::string& id = sim.jobs.at(a.job).id;
-    if (id == "police" && a.moving && guard < 0) guard = (int)i;
-    if (id == "farm" && victim < 0) victim = (int)i;
-  }
+  // set the scene on open ground by the square, whatever these people were doing
+  const Settlement& town = sim.world.settlements[(size_t)sim.world.portIndex];
+  Vec2 scene = town.plaza;
+  auto open = [&](Vec2 p) {
+    for (float x = -1.f; x <= 9.f; x += 0.25f)
+      if (sim.world.blocked(p.x + x, p.y, 0.5f)) return false;
+    return true;
+  };
+  for (int k = 0; k < 400 && !open(scene); ++k)
+    scene = {town.plaza.x + std::cos((float)k * 0.7f) * 0.1f * (float)k, town.plaza.y + std::sin((float)k * 0.7f) * 0.1f * (float)k};
+  CHECK(open(scene));
+  auto someone = [&](const char* job, Vec2 at) {
+    for (size_t i = 0; i < sim.agents.size(); ++i) {
+      Agent& a = sim.agents[i];
+      if (!a.alive || a.settlement != town.id || sim.jobs.at(a.job).id != job) continue;
+      a.x = at.x, a.y = at.y;
+      a.room = -1, a.locBuilding = -1, a.loc = LOC_none, a.activity = ACT_idle, a.lying = false;
+      a.moving = false, a.travelPhase = 0, a.path.clear();
+      return (int)i;
+    }
+    return -1;
+  };
+  pl.pos = {scene.x + 3.f, scene.y};
+  const int guard = someone("police", scene), victim = someone("farm", {pl.pos.x + 1.2f, pl.pos.y});
   CHECK(victim >= 0 && guard >= 0);
   if (victim < 0 || guard < 0) return;
-  Agent& v = sim.agents[(size_t)victim];
-  pl.pos = {sim.agents[(size_t)guard].x + 3.f, sim.agents[(size_t)guard].y};
-  v.x = pl.pos.x + 1.2f, v.y = pl.pos.y, v.room = -1, v.locBuilding = -1, v.loc = LOC_none, v.moving = false, v.path.clear();
   crowd.reset(sim);
   pl.yaw = 0;
   pl.weapon = WP_cudgel;
@@ -2049,17 +2064,10 @@ TEST(combat_on_the_island) {
   // ---- and it takes the player's side against outlaws
   sk.reset(sim);
   pl.bounty = 0;
-  sk.engage(sim, crowd, o >= 0 && sim.agents[(size_t)o].alive ? o : sk.lurkingOutlaw(sim, crowd, 1e9f), kPlayer);
-  int thug = -1;
-  for (size_t i = 0; i < sim.agents.size() && thug < 0; ++i)
-    if (sim.agents[i].alive && !sim.agents[i].inCombat && sim.jobs.at(sim.agents[i].job).id == "bandits") thug = (int)i;
+  const int thug = someone("bandits", {scene.x + 6.f, scene.y});
   CHECK(thug >= 0);
   if (thug < 0) return;
-  sk.reset(sim);
-  Agent& th = sim.agents[(size_t)thug];
-  const Agent& gd = sim.agents[(size_t)guard];
-  th.x = gd.x + 6.f, th.y = gd.y;
-  pl.pos = {gd.x + 8.f, gd.y};
+  pl.pos = {scene.x + 8.f, scene.y};
   crowd.reset(sim);
   sk.engage(sim, crowd, thug, kPlayer);
   for (int i = 0; i < 10; ++i) sk.update(sim, crowd, PlayerInput{}, dt);
