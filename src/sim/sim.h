@@ -136,6 +136,7 @@ struct Player {
   Vec2 pos;
   float y = 0, yaw = 0, pitch = 0;
   int floor = 0;  // 1 upstairs in a building, else 0
+  int cave = -1;  // index in World::caves while there is rock overhead
   bool thirdPerson = true;
   float velY = 0;
   bool onGround = true;

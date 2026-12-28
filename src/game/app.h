@@ -30,6 +30,9 @@ struct AppOptions {
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
   std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
+  std::string at;             // ... or at a sight of the island: see App::startAtPlace
+  int hour = -1;              // of the day to start at there
+  std::string shot;           // take a picture there, write it to this file and exit
   int width = 1440, height = 860;
 };
 
@@ -144,6 +147,7 @@ class App {
   void startAtOutlaw();
   // wild animals (wild_view.cpp)
   void drawWildlife();        // hands them to the renderer; before drawWorld
+  void startAtPlace(const std::string& what);  // places.cpp
   void startAtAnimal(const std::string& kind);
   // goblins, orcs, dwarves and beasts (myth_view.cpp)
   void drawMyth();            // hands them and their camps to the renderer; after poseFighters, before drawWorld
@@ -204,6 +208,7 @@ class App {
   // game state
   Camera3D camera_{};
   float playerY_ = 0;
+  int lastCave_ = -1, shotFrames_ = 0;
   int speed_ = 1;
   float simAccum_ = 0;
   Modal modal_ = Modal::None;

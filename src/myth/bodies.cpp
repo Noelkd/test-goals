@@ -522,7 +522,7 @@ void Realm::step(Sim& sim, Crowd& crowd, Skirmish& fight, Fighter& player, float
   Scene s{sim, crowd, fight, player, out};
   scan_ -= dt;
   const bool scanning = scan_ <= 0.f;
-  if (scanning) safe_ = sim.world.insideOf(player.pos.x, player.pos.y) >= 0;
+  if (scanning) safe_ = sim.world.insideOf(player.pos.x, player.pos.y) >= 0 || sim.player.cave >= 0;  // they do not follow indoors or underground
   for (size_t i = 0; i < bands_.size(); ++i) {
     Band& b = bands_[i];
     if (scanning && !b.known && b.race != RC_werewolf && b.race != RC_vampire && dist(b.home, player.pos) < 70.f) {

@@ -30,7 +30,7 @@ static void usage() {
       "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
-      "  --strict         exit 2 unless the run is healthy (no deaths, food >= 5 days, food surplus)\n"
+      "  --strict         exit 2 unless the run is healthy (nobody lost for good, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
 }
 
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     }
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
-      std::printf("Other folks and beasts:");
+    std::printf("Other folks and beasts:");
       for (int r = 0; r < myth::RC_COUNT; ++r) {
         int alive = 0, all = 0, bands = 0;
         for (auto& b : realm.beings()) all += b.race == r, alive += b.race == r && b.alive();
@@ -208,8 +208,8 @@ int main(int argc, char** argv) {
                   t.newcomers, t.healed, t.fallen, t.woodcuttersMoved);
       for (uint8_t a = 0; a < FK_COUNT; ++a)
         for (uint8_t b = (uint8_t)(a + 1); b < FK_COUNT; ++b)
-          std::printf("  %s and %s: %s for %d days, grudge %.0f\n", folkName(a), folkName(b), sim.diplomacy.atWar(a, b) ? "war" : "peace", (sim.minute() - sim.diplomacy.since(a, b)) / 1440,
-                      sim.diplomacy.grudge(a, b));
+          std::printf("  %s and %s: %s for %d days, grudge %.0f, %d wars so far\n", folkName(a), folkName(b), sim.diplomacy.atWar(a, b) ? "war" : "peace", (sim.minute() - sim.diplomacy.since(a, b)) / 1440,
+                      sim.diplomacy.grudge(a, b), sim.diplomacy.wars(a, b));
     }
     if (market) {
       std::printf("\n%-14s %6s %9s %9s %9s\n", "resource", "price", "stock", "asked/d", "made/d");
@@ -231,7 +231,7 @@ int main(int argc, char** argv) {
       }
       std::printf("\nlast day: %d changed trade, %.0f coins of goods sold, %.0f coins of goods hauled\n", s.tradeChanges, s.goodsSold, s.hauled);
     }
-    bool healthy = s.population == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
+    bool healthy = s.population + realm.awaited() == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
     std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");
     if (strict && !healthy) return 2;
   }

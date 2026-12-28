@@ -54,7 +54,7 @@ std::string Realm::line(const std::string& race, const std::string& topic, uint6
 
 int Realm::inFront(const Sim& sim) const {
   const Player& pl = sim.player;
-  if (sim.world.insideOf(pl.pos.x, pl.pos.y) >= 0) return -1;
+  if (pl.cave >= 0 || sim.world.insideOf(pl.pos.x, pl.pos.y) >= 0) return -1;
   int best = -1;
   float bs = 1e9f;
   for (size_t i = 0; i < beings_.size(); ++i) {

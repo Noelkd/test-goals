@@ -249,7 +249,7 @@ void Skirmish::crime(Sim& sim, int coins, const char* what) {
 void Skirmish::lookAround(Sim& sim, Crowd& crowd) {
   Player& pl = sim.player;
   const bool friendOfOutlaws = pl.job >= 0 && sim.jobs.at(pl.job).id == "bandits";
-  const bool inside = sim.world.insideOf(pl.pos.x, pl.pos.y) >= 0;
+  const bool inside = pl.cave >= 0 || sim.world.insideOf(pl.pos.x, pl.pos.y) >= 0;
   // outlaws and animals in a fight nearby, for the watch to come running to
   std::vector<std::pair<int, Vec2>> trouble;
   for (auto& c : them_)
@@ -297,9 +297,14 @@ void Skirmish::walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt) {
   const int floor = c.f.floor;
   const bool stuck = w.blocked(old.x, old.y, kBodyRadius, true, floor);
   auto ok = [&](float x, float y) { return w.heightAt(x, y) > 0.1f && (stuck || !w.blocked(x, y, kBodyRadius, true, w.floorAt(x, y, floor))); };
-  if (ok(old.x + mv.x, old.y + mv.y)) c.f.pos = old + mv;
-  else if (ok(old.x + mv.x, old.y)) c.f.pos.x += mv.x;
-  else if (ok(old.x, old.y + mv.y)) c.f.pos.y += mv.y;
+  // Along whatever is in the way (houses stand at any angle), by the smallest turn that is free.
+  for (float turn : {0.f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f, 1.4f, -1.4f}) {
+    const float cs = std::cos(turn), sn = std::sin(turn);
+    const Vec2 to = old + Vec2{mv.x * cs - mv.y * sn, mv.x * sn + mv.y * cs} * (turn == 0.f ? 1.f : std::max(0.3f, cs));
+    if (!ok(to.x, to.y)) continue;
+    c.f.pos = to;
+    break;
+  }
   c.f.floor = w.floorAt(c.f.pos.x, c.f.pos.y, floor);
   c.f.vel = (c.f.pos - old) * (1.f / dt);
 }
@@ -316,6 +321,7 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   const Fighter* foe = c.target == kNobody ? nullptr : fighterOf(c.target);
   if (foe && (foe->phase == PH_down || dist(foe->pos, f.pos) > kGiveUp)) foe = nullptr;
   if (c.side == SIDE_law && c.target == kPlayer && sim.player.bounty < 1.f) foe = nullptr;
+  if (c.target == kPlayer && sim.player.cave >= 0) foe = nullptr;  // they do not know where the player went
   if (!foe) {
     c.target = hunterOf(c.agent, f.pos);
     if (c.target != kNobody) foe = fighterOf(c.target);
@@ -366,23 +372,24 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   bool roundabout = false;
   const World& world = sim.world;
   const int in = world.insideOf(foe->pos.x, foe->pos.y), from = world.insideOf(f.pos.x, f.pos.y);
-  if ((in >= 0 || from >= 0) && !clearLine(world, f.pos, foe->pos, f.floor, foe->floor)) {
+  auto open = [&](const Vec2& p, int there) {
+    const int n = 1 + (int)(dist(p, f.pos) / 0.06f);  // close together, or a door post goes unnoticed and they walk against it for ever
+    int floor = f.floor;
+    for (int i = 1; i <= n; ++i) {
+      const Vec2 q = f.pos + (p - f.pos) * ((float)i / (float)n);
+      floor = world.floorAt(q.x, q.y, floor);
+      if (world.blocked(q.x, q.y, kBodyRadius + 0.02f, true, floor)) return false;
+    }
+    return floor == there;
+  };
+  // (somebody seen through a doorway can still have its post in front of them)
+  if ((in >= 0 || from >= 0) && (!clearLine(world, f.pos, foe->pos, f.floor, foe->floor) || (d > want + 0.15f && !open(foe->pos, foe->floor)))) {
     const Building& b = world.buildings[(size_t)(from >= 0 ? from : in)];
     std::vector<Vec2> way;
     if (from >= 0 && in != from) world.indoorRoute(b, f.pos, {b.doorX, b.doorY}, way, f.floor);
     else if (dist(f.pos, {b.doorX, b.doorY}) < 4.f || from >= 0) world.indoorRoute(b, f.pos, foe->pos, way, f.floor, foe->floor);
     else way.push_back({b.doorX, b.doorY});
     // make for the furthest point of the way that they can walk straight to
-    auto open = [&](const Vec2& p, int there) {
-      const int n = 1 + (int)(dist(p, f.pos) / 0.2f);
-      int floor = f.floor;
-      for (int i = 1; i <= n; ++i) {
-        const Vec2 q = f.pos + (p - f.pos) * ((float)i / (float)n);
-        floor = world.floorAt(q.x, q.y, floor);
-        if (world.blocked(q.x, q.y, kBodyRadius, true, floor)) return false;
-      }
-      return floor == there;
-    };
     size_t to = way.size();
     int floor = f.floor;
     for (size_t k = 0; k < way.size() && k < 12; ++k) {
@@ -601,6 +608,7 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
   pl.pos = wake ? Vec2{wake->doorX, wake->doorY} : s.plaza;
   pl.floor = 0;
   pl.y = sim.world.groundAt(pl.pos.x, pl.pos.y);
+  pl.cave = -1;
   pl.weaponDrawn = false;
   me_ = Fighter{};
   me_.pos = pl.pos;

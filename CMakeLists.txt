@@ -26,6 +26,8 @@ add_library(goalsim STATIC
   src/world/world.cpp
   src/world/worldgen.cpp
   src/world/town.cpp
+  src/world/landforms.cpp
+  src/world/caves.cpp
   src/sim/sim.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
@@ -104,6 +106,8 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/bird.cpp
     src/game/wild_view.cpp
     src/game/myth_view.cpp
+    src/game/places.cpp
+    src/game/cave_view.cpp
     src/game/lamps.cpp
     src/game/ui.cpp
   )

@@ -121,6 +121,7 @@ class Realm : public combat::Beasts {
   void live(Sim& sim);      // catches up with the minutes of the simulation; call it after ticking
 
   const std::vector<Being>& beings() const { return beings_; }
+  int awaited() const { return (int)graves_.size(); }  // villagers killed whose place nobody has taken yet
   const std::vector<Band>& bands() const { return bands_; }
   const Tally& tally() const { return tally_; }
   std::vector<std::string> takeNews();   // wars, raids and wonders worth telling the player at once
@@ -152,11 +153,12 @@ class Realm : public combat::Beasts {
  private:
   // ---- the life of the island (realm.cpp)
   // Where a race makes its home. The only place that knows about the lie of the land.
-  bool findSite(const World& w, Race r, Vec2* at);
+  bool findSite(const World& w, Race r, Vec2* at, std::string* name);
   void settle(Sim& sim, Race r, int bands);
   void chooseCursed(Sim& sim, Race r, Being& b);
   void minute(Sim& sim, int32_t m);
   void daily(Sim& sim, int32_t m);
+  void borderQuarrels(Sim& sim, int32_t m);
   void campLife(Sim& sim, Being& b, int32_t m, int hour);
   void nightLife(Sim& sim, Being& b, int32_t m, int hour);
   void planParty(Sim& sim, int band, int32_t m, int hour);

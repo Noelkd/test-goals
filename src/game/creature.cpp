@@ -434,7 +434,7 @@ void buildProp(Shape& S, CampProp what) {
       const Color wall{132, 128, 122, 255}, turf{88, 104, 56, 255};
       const float R = 2.1f;
       std::vector<Ring> rs;
-      S.box({-2.3f, -0.6f, -R}, {1.4f, 1.30f, R}, 0, wall);
+      S.box({-2.3f, -2.4f, -R}, {1.4f, 1.30f, R}, 0, wall);  // the cellar shows on a slope
       for (int k = 0; k < 6; ++k) {  // courses of the front
         const float y = -0.05f + 0.24f * (float)k;
         for (int i = -3; i < 3; ++i) {
@@ -447,7 +447,10 @@ void buildProp(Shape& S, CampProp what) {
         S.sheet({1.75f, 1.18f, z * (R + 0.35f)}, {1.75f, 2.55f, 0}, {-2.5f, 2.55f, 0}, {-2.5f, 1.18f, z * (R + 0.35f)}, 0, turf);
         S.box({1.42f, -0.1f, z > 0 ? 0.52f : -0.74f}, {1.66f, 1.62f, z > 0 ? 0.74f : -0.52f}, 0, shade(wall, 0.72f));
         S.spike({1.80f, 1.12f, z * (R + 0.40f)}, {1.80f, 2.62f, 0}, 0.075f, 0.075f, 0, kWood, 5);
-        S.sheet({1.40f, 1.28f, z * R}, {1.40f, 2.46f, 0}, {1.40f, 1.28f, 0}, {1.40f, 1.28f, z * R * 0.99f}, 0, shade(wall, 0.9f));
+        for (float x : {1.40f, -2.30f}) {
+          const Vector3 eave{x, 1.28f, z * R}, ridge{x, 2.46f, 0}, middle{x, 1.28f, 0};
+          x * z > 0 ? S.sheet(eave, middle, ridge, ridge, 0, shade(wall, 0.9f)) : S.sheet(eave, ridge, middle, middle, 0, shade(wall, 0.9f));
+        }
       }
       S.box({1.42f, 1.60f, -0.80f}, {1.70f, 1.84f, 0.80f}, 0, shade(wall, 0.66f));
       S.box({1.44f, -0.1f, -0.52f}, {1.54f, 1.60f, 0.52f}, 0, {92, 62, 38, 255});

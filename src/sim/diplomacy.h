@@ -30,6 +30,7 @@ class Diplomacy {
   bool mayTrade(uint8_t a, uint8_t b) const { return a < FK_COUNT && b < FK_COUNT && !atWar(a, b); }
   float grudge(uint8_t a, uint8_t b) const { return a == b || a >= FK_COUNT || b >= FK_COUNT ? 0.f : rel(a, b).grudge; }  // 0..100
   int32_t since(uint8_t a, uint8_t b) const { return rel(a, b).since; }  // minute the present war or peace began
+  int wars(uint8_t a, uint8_t b) const { return a == b || a >= FK_COUNT || b >= FK_COUNT ? 0 : rel(a, b).wars; }  // so far
 
   void declareWar(uint8_t a, uint8_t b, int32_t minute, const std::string& why);
   void makePeace(uint8_t a, uint8_t b, int32_t minute);
@@ -42,7 +43,7 @@ class Diplomacy {
   std::vector<Tiding> takeTidings();  // wars and peaces nobody has been told of yet
 
  private:
-  struct Relation { bool war = false; float grudge = 0; int32_t since = 0, until = 0; };
+  struct Relation { bool war = false; float grudge = 0; int32_t since = 0, until = 0; float old = 0; int wars = 0; };  // old: what is never quite forgotten
   static int index(uint8_t a, uint8_t b) { return a < b ? a * FK_COUNT + b : b * FK_COUNT + a; }
   const Relation& rel(uint8_t a, uint8_t b) const { return rel_[index(a, b)]; }
   Relation& rel(uint8_t a, uint8_t b) { return rel_[index(a, b)]; }

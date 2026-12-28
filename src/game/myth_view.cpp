@@ -163,6 +163,7 @@ void App::drawParley(ScreenSize screen) {
 
 // Who is that? In the corner where villagers are described.
 bool App::drawBeingCard(ScreenSize screen) {
+  if (sim_.player.cave >= 0) return false;  // whoever is near stands on the hill above
   const Being* best = nullptr;
   float bd = 14.f;
   for (const Being& b : realm_.beings())

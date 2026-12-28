@@ -650,7 +650,7 @@ void Wildlife::step(Sim& sim, Crowd& crowd, Skirmish& fight, Fighter& player, fl
   if (dist(player.pos, wokeAt_) > 25.f) wakeDens(sim, player.pos);
   scan_ -= dt;
   const bool scanning = scan_ <= 0.f;
-  if (scanning) safe_ = refuge(sim.world, player.pos);
+  if (scanning) safe_ = sim.player.cave >= 0 || refuge(sim.world, player.pos);
   if ((raid_ -= dt) <= 0.f) raid(scene);
   for (Animal& a : animals_) {
     if (a.mood == MD_dead) {

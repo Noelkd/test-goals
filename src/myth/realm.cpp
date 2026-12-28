@@ -12,6 +12,7 @@ namespace {
 constexpr int32_t kDay = 1440;
 constexpr float kPace = 70.f;            // metres a minute on a journey
 constexpr float kPi = 3.14159265f;
+constexpr float kQuarrelWay = 5000.f;    // camps nearer than this get in each other's way
 constexpr int32_t kMourning = 12 * kDay; // until a band has replaced somebody it lost
 constexpr int32_t kNewcomer = 6 * kDay;  // until a dead villager's house and trade are taken over
 constexpr float kGrove = 100.f;          // no felling this near a grove
@@ -100,10 +101,41 @@ std::vector<std::string> Realm::takeNews() {
 
 // ============================================================ who lives where
 
-bool Realm::findSite(const World& w, Race r, Vec2* at) {
+bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
   const float size = w.worldSizeMeters();
   float best = -1e9f;
-  for (int tries = 0; tries < 900; ++tries) {
+  auto rough = [&](Vec2 p) {  // metres the ground rises or falls within a camp; 99 where there is water
+    const float h = w.heightAt(p.x, p.y);
+    float most = 0;
+    for (int k = 0; k < 8; ++k) {
+      const Vec2 q = p + polar(11.f, (float)k * kPi / 4.f);
+      most = dry(w, q) ? std::max(most, std::fabs(w.heightAt(q.x, q.y) - h)) : 99.f;
+      if (most > 90.f) break;
+    }
+    return most;
+  };
+  if (r == RC_goblin || r == RC_orc) {  // at the mouth of a cave, if there is one to spare
+    for (const Cave& c : w.caves) {
+      Vec2 p;
+      float flat = 99.f;
+      for (float out = 17.f; out < 60.f; out += 7.f)  // on the most level ground in front of it
+        for (float side : {0.f, -0.5f, 0.5f}) {
+          const float a = std::atan2(-c.dirY, -c.dirX) + side;
+          const Vec2 q = Vec2{c.mouthX, c.mouthY} + polar(out, a);
+          const float f = rough(q) + 0.02f * out;
+          if (f < flat) flat = f, p = q;
+        }
+      if (flat > 6.f || !dry(w, p) || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
+      float town = 1e9f, other = 1e9f;
+      for (const Settlement& s : w.settlements) town = std::min(town, dist(p, s.center) - s.radius);
+      for (const Band& b : bands_) other = std::min(other, dist(p, b.home));
+      if (town < 500.f || other < 400.f) continue;
+      const float score = rng_.f() - std::fabs(town - (r == RC_orc ? 3000.f : 1500.f)) / 1500.f - flat * 0.4f;
+      if (score > best) best = score, *at = p, *name = c.name;
+    }
+    if (best > -1e8f) return true;
+  }
+  for (int tries = 0; tries < (r == RC_dwarf ? 4000 : 900); ++tries) {
     const Vec2 p{rng_.range(0.04f, 0.96f) * size, rng_.range(0.04f, 0.96f) * size};
     const uint8_t bio = w.biomeAt(p.x, p.y);
     const float h = w.heightAt(p.x, p.y), slope = w.slopeAt(w.toCell(p.x), w.toCell(p.y));
@@ -114,20 +146,19 @@ bool Realm::findSite(const World& w, Race r, Vec2* at) {
     for (const Band& b : bands_) other = std::min(other, dist(p, b.home) * (b.race == r || breed(b.race).evil != breed(r).evil ? 1.f : 1.8f));
     if (town < (r == RC_treant || r == RC_unicorn ? 260.f : 700.f) || other < 700.f) continue;
     float score = rng_.f() - slope * 1.5f;
+    if (r != RC_goblin && r != RC_orc)  // the caves are taken
+      for (const Cave& c : w.caves) score -= dist(p, {c.mouthX, c.mouthY}) < 900.f ? 1.5f : 0.f;
     switch (r) {
       case RC_goblin: score += bio == B_Forest ? 1.f : (bio == B_Grass ? 0.3f : -3.f); score -= std::fabs(town - 1500.f) / 1500.f; break;
       case RC_orc: score += std::min(h, 60.f) / 40.f + (bio == B_Farm || bio == B_Road ? -3.f : 0.f); score -= std::fabs(town - 2200.f) / 2200.f; break;
-      case RC_dwarf: score += h / 25.f - std::max(0.f, town - 4000.f) / 3000.f; break;  // as high as they can live
+      case RC_dwarf: score += std::min(h, 400.f) / 100.f - std::max(0.f, town - 4000.f) / 3000.f; break;  // high up, where there is a shelf to build on
       case RC_unicorn: score += bio == B_Grass ? 1.f : (bio == B_Forest ? 0.6f : -3.f); score -= town / 6000.f; break;
       default: score += bio == B_Forest ? 2.f : -9.f; score -= town / 4000.f; break;
     }
-    // room for a camp: level and dry all round
-    bool room = true;
-    for (int k = 0; k < 8 && room; ++k) {
-      const Vec2 q = p + polar(11.f, (float)k * kPi / 4.f);
-      room = dry(w, q) && std::fabs(w.heightAt(q.x, q.y) - h) < (r == RC_dwarf ? 6.f : 4.f);
-    }
-    if (room && score > best) best = score, *at = p;
+    if (score <= best) continue;
+    const float uneven = rough(p);
+    score -= uneven * 0.5f;
+    if (uneven < (r == RC_dwarf ? 6.f : 4.f) && score > best) best = score, *at = p;
   }
   return best > -2.f;
 }
@@ -144,13 +175,14 @@ void Realm::settle(Sim& sim, Race r, int count) {
   for (int n = 0; n < count; ++n) {
     Band b;
     b.race = r;
-    if (!findSite(sim.world, r, &b.home)) return;
-    b.name = kPlace[r][n % 6];
+    if (!findSite(sim.world, r, &b.home, &b.name)) return;
+    if (b.name.empty()) b.name = kPlace[r][n % 6];
     b.first = (int)beings_.size();
     b.count = rng_.irange(k.least, k.most);
     b.food = (float)b.count * rng_.range(5.f, 9.f);
     b.coin = k.folk == FK_none ? 0.f : (float)b.count * rng_.range(4.f, 12.f);
     b.goods.assign((size_t)sim.econ.count(), 0.f);
+    for (auto& [res, units] : makes_[r]) b.goods[(size_t)res] = units * (float)b.count * rng_.range(3.f, 7.f);  // days of work
     b.nextTrade = rng_.irange(0, 3) * kDay;
     for (int i = 0; i < b.count; ++i) {
       Being x;
@@ -312,7 +344,7 @@ void Realm::barter(Sim& sim, Band& b, Settlement& s) {
     value += n * price;
   }
   tally_.waresSold += value;
-  if (value > 0) sim.diplomacy.soothe(breed(b.race).folk, FK_human, breed(b.race).evil ? 3.f : 5.f), ++tally_.caravans;
+  if (value > 0) sim.diplomacy.soothe(breed(b.race).folk, FK_human, breed(b.race).evil ? 2.f : 5.f), ++tally_.caravans;
 }
 
 // Between two camps: food against wares, at list prices.
@@ -333,7 +365,7 @@ void Realm::barter(Sim& sim, Band& a, Band& b) {
     }
   };
   swap(b, a), swap(a, b), feed(a, b), feed(b, a);
-  if (value > 0) ++tally_.campTrades, sim.diplomacy.soothe(breed(a.race).folk, breed(b.race).folk, 3.f);
+  if (value > 0) ++tally_.campTrades, sim.diplomacy.soothe(breed(a.race).folk, breed(b.race).folk, 2.f);
 }
 
 // ============================================================ parties: caravans, thieves and raiders
@@ -400,7 +432,7 @@ void Realm::planParty(Sim& sim, int bi, int32_t m, int hour) {
   const bool evil = breed(b.race).evil;
   Party p;
   if (evil && warHuman && rng_.chance(b.race == RC_goblin ? 0.30f : 0.24f)) p.kind = Party::Raid;
-  else if (evil && !warHuman && rng_.chance(b.race == RC_goblin ? 0.13f : 0.05f)) p.kind = Party::Theft;
+  else if (evil && !warHuman && rng_.chance(b.race == RC_goblin ? 0.13f : 0.10f)) p.kind = Party::Theft;
   else if (foeCamp >= 0 && rng_.chance(0.18f)) p.kind = Party::Raid, p.band = foeCamp;
   if (p.kind == Party::None) return;
   if (p.band < 0) {  // a lonely farmhouse
@@ -525,7 +557,7 @@ void Realm::runParty(Sim& sim, int bi, int32_t m) {
       if (p.kind == Party::Theft && p.food + p.coin > 0.5f) {
         ++tally_.thefts;
         const std::string text = util::fmt("Something was stolen from a farm near %s in the night. There were %s tracks.", where.c_str(), breed(b.race).name);
-        sim.diplomacy.wrong({m, me, FK_human, p.town, 0, text}, b.race == RC_goblin ? 6.f : 7.f);
+        sim.diplomacy.wrong({m, me, FK_human, p.town, 0, text}, 8.f);
         news(sim, text);
       }
       return turnBack();
@@ -648,6 +680,19 @@ void Realm::nightLife(Sim& sim, Being& b, int32_t m, int hour) {
                       : util::fmt("%s of %s woke pale as wax, with two little wounds on the neck.", who.c_str(), s.name.c_str()));
 }
 
+// Neighbours in the hills who never liked each other find something to quarrel about. Enough of it brings war.
+void Realm::borderQuarrels(Sim& sim, int32_t m) {
+  static const char* about[] = {"a stolen goat", "a shifted border stone", "a caravan that came back empty", "an old song about somebody's grandmother"};
+  for (size_t i = 0; i < bands_.size(); ++i)
+    for (size_t j = i + 1; j < bands_.size(); ++j) {
+      const Band &a = bands_[i], &b = bands_[j];
+      const uint8_t fa = breed(a.race).folk, fb = breed(b.race).folk;
+      if (fa == FK_none || fb == FK_none || fa == fb || dist(a.home, b.home) > kQuarrelWay || !living(a) || !living(b)) continue;
+      if (sim.diplomacy.atWar(fa, fb) || sim.diplomacy.grudge(fa, fb) < 25.f || !rng_.chance(0.06f)) continue;
+      sim.diplomacy.wrong({m, fa, fb, -1, 0, util::fmt("%s and %s fell out over %s.", a.name.c_str(), b.name.c_str(), about[rng_.next() % 4])}, 14.f);
+    }
+}
+
 void Realm::daily(Sim& sim, int32_t m) {
   for (Tiding& t : sim.diplomacy.takeTidings()) news(sim, t.text, t.text.find("humans") != std::string::npos);
   for (size_t i = 0; i < graves_.size();) {
@@ -656,6 +701,7 @@ void Realm::daily(Sim& sim, int32_t m) {
     if (!a.alive) sim.newcomer(a), ++tally_.newcomers;
     graves_.erase(graves_.begin() + (std::ptrdiff_t)i);
   }
+  borderQuarrels(sim, m);
   for (Band& b : bands_) {
     const Breed& k = breed(b.race);
     const int n = living(b);

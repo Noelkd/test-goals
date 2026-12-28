@@ -108,13 +108,13 @@ void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish
 
 void Soundscape::beds(Mixer& mix, const Sim& sim, float day, float dt) {
   const Surroundings& s = here_;
-  const bool winter = sim.season() == 3, indoors = s.building >= 0;
+  const bool winter = sim.season() == 3, cave = sim.player.cave >= 0, indoors = cave || s.building >= 0;
   // the wind changes slowly: anything faster sounds like waves
   if (std::fabs(gust_ - gustTo_) < 0.05f) gustTo_ = rng_.f();
   gust_ += std::clamp(gustTo_ - gust_, -0.02f * dt, 0.02f * dt);
   const float height = clamp01(sim.world.heightAt(sim.player.pos.x, sim.player.pos.y) / 250.f);
   const float open = 1.f - std::max(0.6f * s.woods, 0.7f * s.town);
-  const float out = indoors ? 0.35f : 1.f, wall = indoors ? 0.8f : 0.f;
+  const float out = cave ? 0.12f : (indoors ? 0.35f : 1.f), wall = indoors ? 0.8f : 0.f;
   const float wind = (0.04f + 0.1f * open + 0.25f * height) * (0.75f + 0.5f * gust_) * (winter ? 1.4f : 1.f);
   mix.setBed(SND_wind, out * wind, wall);
   mix.setBed(SND_sea, out * 0.8f * s.sea, std::max(wall, 0.35f * (1.f - s.sea)), s.toSea, 1.f);
@@ -124,7 +124,8 @@ void Soundscape::beds(Mixer& mix, const Sim& sim, float day, float dt) {
   mix.setBed(SND_fire, 0.6f * s.hearth, 0);
 
   float wet = 0.03f + 0.05f * s.town + 0.05f * s.woods, seconds = 0.5f;
-  if (indoors) {
+  if (cave) wet = 0.45f, seconds = 2.2f;
+  else if (indoors) {
     const Building& b = sim.world.buildings[(size_t)s.building];
     const bool church = b.structureId == "temple";
     wet = church ? 0.4f : 0.16f;
@@ -136,7 +137,7 @@ void Soundscape::beds(Mixer& mix, const Sim& sim, float day, float dt) {
 // Now and then one cricket in the grass, on warm nights.
 void Soundscape::insects(Mixer& mix, const Sim& sim, float day, float dt) {
   static const float kWarm[4] = {0.6f, 1.f, 0.6f, 0.f};  // spring, summer, autumn, winter
-  if (here_.building >= 0 || !now(0.07f * (1.f - day) * kWarm[sim.season() & 3] * here_.fields, dt)) return;
+  if (here_.building >= 0 || sim.player.cave >= 0 || !now(0.07f * (1.f - day) * kWarm[sim.season() & 3] * here_.fields, dt)) return;
   const float a = rng_.range(0.f, 6.2831853f), d = rng_.range(8.f, 25.f);
   mix.play({SND_cricket, {sim.player.pos.x + std::cos(a) * d, sim.player.pos.y + std::sin(a) * d}, 0.12f, 8, 45, rng_.range(0.95f, 1.05f)});
 }
