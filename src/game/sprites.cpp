@@ -434,264 +434,6 @@ void drawTree(Art& a, const std::string& kind, Rng& rng) {
   }
 }
 
-// The tool of a trade: carried at the side, raised (frame 0) or in use (frame 1).
-template <class F>
-void drawTool(F&& Bx, const std::string& tool, int frame) {
-  const Color steel = Cc(158, 164, 174), wood = pal::timberL, dark = pal::timberD, spark = Cc(255, 226, 120), paper = Cc(236, 224, 190);
-  const bool up = frame == 0, down = frame == 1;
-  if (tool == "tools") {
-    if (up) { Bx(15, 36, 1, 11, wood); Bx(13, 47, 5, 3, steel); }
-    else if (down) { Bx(15, 23, 1, 11, wood); Bx(13, 20, 5, 3, steel); Bx(12, 18, 1, 1, spark); Bx(18, 19, 1, 1, spark); }
-    else { Bx(15, 10, 1, 20, wood); Bx(13, 29, 5, 3, steel); }
-  } else if (tool == "knives") {
-    const int y = up ? 34 : (down ? 21 : 14);
-    Bx(15, y, 1, 3, dark); Bx(15, y + 3, 1, 7, steel);
-    if (down) Bx(11, 20, 8, 1, wood);
-  } else if (tool == "needles") {
-    Bx(10, up ? 22 : 20, 7, 6, Cc(222, 206, 180)); Bx(10, up ? 22 : 20, 7, 1, Cc(180, 150, 120));
-    Bx(up ? 17 : 14, up ? 33 : 24, 1, 3, steel);
-  } else if (tool == "spindle") {
-    Bx(15, 20, 1, 24, wood); Bx(14, 38, 3, 7, Cc(236, 230, 214)); Bx(down ? 18 : 17, down ? 10 : 18, 1, down ? 20 : 12, Cc(236, 230, 214)); Bx(down ? 17 : 16, down ? 8 : 16, 3, 3, dark);
-  } else if (tool == "loom") {
-    if (frame < 0) { Bx(14, 14, 3, 12, Cc(206, 190, 160)); Bx(14, 26, 3, 1, dark); }
-    else {
-      Bx(12, 4, 1, 34, dark); Bx(20, 4, 1, 34, dark); Bx(12, 37, 9, 1, dark);
-      Bx(13, 8, 7, 29, Cc(214, 204, 180)); Bx(13, 8, 7, 9, Cc(140, 112, 160)); Bx(up ? 13 : 18, 18, 2, 1, wood);
-    }
-  } else if (tool == "nets") {
-    Bx(15, 8, 1, 40, wood);
-    const int y = down ? 4 : 40;
-    for (int k = 0; k < 4; ++k) { Bx(15 + k * 2, y, 1, 9, Cc(190, 186, 170)); Bx(15, y + k * 3, 8, 1, Cc(190, 186, 170)); }
-    if (down) Bx(18, y + 4, 3, 2, Cc(120, 170, 200));
-  } else if (tool == "cauldron") {
-    if (frame < 0) { Bx(13, 8, 6, 6, Cc(60, 58, 62)); Bx(13, 14, 1, 4, steel); Bx(18, 14, 1, 4, steel); }
-    else {
-      Bx(12, 3, 9, 8, Cc(60, 58, 62)); Bx(11, 11, 11, 1, Cc(90, 88, 92)); Bx(13, 0, 2, 3, Cc(232, 130, 60)); Bx(17, 0, 2, 3, Cc(250, 190, 80));
-      Bx(up ? 15 : 18, 11, 1, 16, wood); Bx(up ? 14 : 17, up ? 30 : 32, 2, 2, Cc(220, 224, 230));
-    }
-  } else if (tool == "books") {
-    const int y = frame < 0 ? 20 : 24;
-    Bx(11, y, 7, 6, Cc(126, 60, 54)); Bx(12, y + 1, 5, 4, paper); Bx(14, y, 1, 6, Cc(90, 40, 40));
-    if (down) Bx(15, y + 7, 2, 1, spark);
-  } else if (tool == "quills") {
-    const int y = frame < 0 ? 20 : 22;
-    Bx(11, y, 6, 7, paper); Bx(12, y + 4, 4, 1, Cc(90, 84, 80)); Bx(12, y + 2, 3, 1, Cc(90, 84, 80));
-    Bx(down ? 16 : 14, y + 5, 1, 6, Cc(248, 248, 252));
-  } else if (tool == "instruments") {
-    Bx(9, 20, 6, 7, Cc(178, 112, 58)); Bx(11, 22, 2, 2, Cc(60, 40, 30)); Bx(15, 25, 5, 2, dark);
-    if (frame >= 0) { Bx(up ? 17 : 19, up ? 38 : 34, 1, 4, pal::gold); Bx(up ? 16 : 18, up ? 38 : 34, 1, 1, pal::gold); }
-  } else if (tool == "boats") {
-    Bx(15, 4, 1, 40, wood); Bx(14, down ? 0 : 2, 3, 8, dark);
-    if (down) { Bx(12, 0, 2, 1, Cc(150, 200, 240)); Bx(18, 1, 2, 1, Cc(150, 200, 240)); }
-  } else if (tool == "carts") {
-    Bx(13, 12, 9, 6, wood); Bx(13, 18, 9, 1, dark); Bx(17, 6, 4, 4, dark); Bx(18, 7, 2, 2, wood); Bx(14, 19, 6, down ? 3 : 4, Cc(200, 180, 130));
-  } else if (tool == "sacks") {
-    Bx(12, frame < 0 ? 26 : 28, 7, 10, Cc(196, 172, 124)); Bx(14, frame < 0 ? 36 : 38, 3, 2, Cc(150, 126, 84));
-    if (down) Bx(14, 24, 1, 3, Cc(230, 214, 170));
-  } else if (tool == "barrels") {
-    Bx(13, 9, 6, 8, wood); Bx(13, 11, 6, 1, steel); Bx(13, 15, 6, 1, steel); if (down) Bx(15, 6, 1, 3, Cc(150, 200, 240));
-  } else if (tool == "baskets") {
-    Bx(12, 14, 8, 5, Cc(184, 146, 84)); Bx(13, 19, 6, 2, up ? Cc(200, 90, 70) : Cc(150, 180, 90)); Bx(12, 21, 1, 3, Cc(150, 116, 66)); Bx(19, 21, 1, 3, Cc(150, 116, 66));
-  } else if (tool == "cards") {
-    Bx(12, 24, 4, 4, wood); Bx(up ? 17 : 15, 25, 4, 4, dark); Bx(13, 28, 6, 1, Cc(236, 230, 214));
-  } else if (tool == "bows") {
-    Bx(16, 14, 1, 26, wood); Bx(15, 12, 1, 2, wood); Bx(15, 40, 1, 2, wood); Bx(up ? 13 : 15, 14, 1, 26, Cc(230, 228, 220)); if (up) Bx(13, 27, 8, 1, steel);
-  } else if (tool == "weapons") {
-    if (up) { Bx(15, 36, 1, 14, steel); Bx(14, 34, 3, 2, dark); }
-    else { Bx(15, 20, 1, 16, steel); Bx(14, 19, 3, 2, dark); }
-  } else if (tool == "rope") {
-    Bx(12, 18, 6, 7, Cc(190, 160, 110)); Bx(14, 20, 2, 3, dark); if (frame >= 0) Bx(15, up ? 25 : 8, 1, 12, Cc(190, 160, 110));
-  } else if (tool == "dyestuff") {
-    Bx(15, up ? 34 : 22, 1, 9, wood); Bx(14, up ? 43 : 31, 3, 3, up ? Cc(196, 70, 70) : Cc(70, 110, 190)); Bx(12, 8, 5, 5, Cc(120, 90, 150));
-  } else if (tool == "horses") {
-    Bx(15, 18, 1, 16, dark); Bx(16, 18, 4, 1, Cc(150, 116, 66)); Bx(20, 12, 1, 7, Cc(150, 116, 66));
-  } else if (tool == "lanterns") {
-    Bx(14, up ? 34 : 14, 4, 6, dark); Bx(15, up ? 35 : 15, 2, 4, spark);
-  } else if (frame >= 0) {  // bare hands: gestures
-    Bx(up ? 15 : 17, up ? 38 : 24, 2, 2, pal::gold);
-  }
-}
-
-void drawNpc(Art& a, const std::string& job, int workFrame = -1, const NpcLook* look = nullptr) {
-  // 2-px pixel blocks; figure is 16 blocks wide and 46 tall, feet at BASE.
-  const int u = 2;
-  auto Bx = [&](int x, int y, int w, int h, Color c) { a.R(CX + (x - 8) * u, BASE - (y + h) * u, w * u, h * u, c); };
-  Color tunic = Cc(120, 140, 90), legs = Cc(74, 66, 60), skin = Cc(226, 184, 146), hair = Cc(92, 62, 40), hat = Cc(150, 130, 90), accent = pal::gold;
-  bool hatOn = true, dressRobe = false, apron = false, cape = false;
-  if (job == "farm") { tunic = Cc(120, 150, 84); hat = Cc(214, 184, 112); legs = Cc(96, 82, 60); }
-  else if (job == "blacksmith") { tunic = Cc(96, 78, 66); hat = Cc(60, 54, 52); legs = Cc(56, 52, 50); apron = true; accent = Cc(214, 150, 70); }
-  else if (job == "carpenter") { tunic = Cc(150, 118, 78); hat = Cc(112, 78, 50); legs = Cc(84, 66, 48); apron = true; accent = Cc(170, 140, 96); }
-  else if (job == "wizard") { tunic = Cc(92, 76, 158); hat = Cc(76, 62, 140); dressRobe = true; legs = Cc(76, 62, 140); accent = Cc(180, 200, 255); }
-  else if (job == "necromancer") { tunic = Cc(58, 66, 54); hat = Cc(40, 44, 40); dressRobe = true; legs = Cc(40, 44, 40); accent = Cc(140, 190, 110); }
-  else if (job == "explorer") { tunic = Cc(70, 128, 110); hat = Cc(96, 84, 54); legs = Cc(84, 72, 54); cape = true; accent = Cc(190, 160, 90); }
-  else if (job == "adventurer") { tunic = Cc(150, 104, 62); hat = Cc(176, 180, 188); legs = Cc(70, 62, 56); accent = Cc(212, 216, 224); }
-  else if (job == "government") { tunic = Cc(184, 164, 96); hat = Cc(70, 60, 48); legs = Cc(70, 62, 56); accent = Cc(240, 226, 180); }
-  else if (job == "army") { tunic = Cc(150, 62, 54); hat = Cc(150, 154, 162); legs = Cc(64, 58, 54); accent = Cc(190, 194, 202); }
-  else if (job == "police") { tunic = Cc(64, 92, 150); hat = Cc(48, 64, 110); legs = Cc(50, 52, 62); accent = Cc(200, 206, 216); }
-  else if (job == "fire") { tunic = Cc(186, 84, 54); hat = Cc(200, 168, 72); legs = Cc(60, 52, 50); accent = Cc(230, 200, 110); }
-  else if (job == "player") { tunic = Cc(52, 104, 132); hat = Cc(60, 46, 36); legs = Cc(70, 60, 52); cape = true; accent = Cc(232, 196, 120); }
-
-  int hatStyle = 0;
-  if (look) {
-    const uint64_t h = hash64(std::hash<std::string>{}(look->id));
-    const float shade = 0.80f + 0.36f * (float)(h & 255u) / 255.f;
-    auto sh = [&](unsigned char v) { return (int)std::min(255.f, (float)v * shade); };
-    tunic = Cc(sh(look->cloth.r), sh(look->cloth.g), sh(look->cloth.b));
-    static const unsigned char kLegs[6][3] = {{74, 66, 60}, {96, 82, 60}, {60, 58, 66}, {88, 62, 50}, {64, 74, 62}, {104, 92, 78}};
-    static const unsigned char kHats[7][3] = {{206, 190, 160}, {112, 78, 50}, {60, 54, 52}, {150, 62, 54}, {70, 92, 120}, {92, 112, 70}, {214, 184, 112}};
-    static const unsigned char kHair[5][3] = {{92, 62, 40}, {54, 42, 36}, {150, 104, 58}, {196, 160, 96}, {150, 146, 142}};
-    const unsigned char* l = kLegs[(h >> 8) % 6];
-    const unsigned char* t = kHats[(h >> 16) % 7];
-    const unsigned char* k = kHair[(h >> 24) % 5];
-    legs = Cc(l[0], l[1], l[2]);
-    hat = Cc(t[0], t[1], t[2]);
-    hair = Cc(k[0], k[1], k[2]);
-    hatStyle = 1 + (int)((h >> 32) % 5);  // cap, straw, hood, coif, bare
-    if (look->guild == "farm" || (look->outdoors && hatStyle == 5)) { hatStyle = 2; hat = Cc(214, 184, 112); }
-    dressRobe = ((h >> 40) % 5) < 2 || look->guild == "clergy" || look->guild == "lawyers" || look->guild == "physicians";
-    apron = !dressRobe && (look->tool == "tools" || look->tool == "knives" || look->tool == "cauldron");
-    if (look->guild == "clergy") hatStyle = look->tool == "quills" ? 5 : 3, hat = darken(tunic, 0.8f);
-  }
-
-  // legs / robe
-  if (dressRobe) {
-    Bx(3, 0, 10, 20, tunic);
-    Bx(3, 0, 10, 2, darken(tunic, 0.7f));
-    Bx(4, 0, 3, 14, darken(tunic, 0.85f));
-    Bx(9, 0, 3, 14, darken(tunic, 0.75f));
-  } else {
-    Bx(4, 0, 3, 16, legs);
-    Bx(9, 0, 3, 16, legs);
-    Bx(4, 0, 3, 3, Cc(52, 42, 34));
-    Bx(9, 0, 3, 3, Cc(52, 42, 34));
-  }
-  // torso
-  Bx(3, 16, 10, 17, tunic);
-  Bx(3, 16, 3, 17, darken(tunic, 0.86f));
-  Bx(10, 16, 3, 17, darken(tunic, 0.8f));
-  Bx(3, 19, 10, 2, darken(tunic, 0.6f));  // belt
-  Bx(7, 19, 2, 2, accent);
-  if (apron) {
-    Bx(6, 15, 4, 15, Cc(64, 48, 38));
-    Bx(6, 26, 4, 3, Cc(46, 34, 28));
-  }
-  if (cape) {
-    Bx(1, 14, 3, 22, darken(tunic, 0.66f));
-    Bx(12, 14, 3, 22, darken(tunic, 0.66f));
-  }
-  // arms (a working figure swings the tool arm: frame 0 raised, frame 1 forward/down)
-  Bx(1, 18, 2, 12, tunic);
-  Bx(1, 16, 2, 2, skin);
-  if (workFrame == 0) {
-    Bx(13, 28, 2, 10, darken(tunic, 0.86f));
-    Bx(14, 38, 2, 2, darken(skin, 0.9f));
-  } else if (workFrame == 1) {
-    Bx(13, 21, 4, 2, darken(tunic, 0.86f));
-    Bx(17, 21, 2, 2, darken(skin, 0.9f));
-  } else {
-    Bx(13, 18, 2, 12, darken(tunic, 0.86f));
-    Bx(13, 16, 2, 2, darken(skin, 0.9f));
-  }
-  // head
-  Bx(4, 34, 8, 9, skin);
-  Bx(11, 34, 1, 9, darken(skin, 0.86f));
-  Bx(5, 37, 1, 1, Cc(40, 34, 32));
-  Bx(8, 37, 1, 1, Cc(40, 34, 32));
-  Bx(6, 40, 4, 1, darken(skin, 0.7f));
-  Bx(4, 41, 8, 2, hair);
-  Bx(3, 36, 1, 6, hair);
-  // hats
-  if (look) {
-    if (hatStyle == 1) { Bx(3, 42, 10, 3, hat); Bx(2, 42, 12, 1, darken(hat, 0.7f)); }
-    else if (hatStyle == 2) { Bx(1, 43, 14, 2, hat); Bx(4, 43, 8, 4, darken(hat, 0.92f)); }
-    else if (hatStyle == 3) { Bx(3, 41, 10, 5, hat); Bx(2, 33, 2, 11, hat); Bx(12, 33, 2, 11, darken(hat, 0.85f)); }
-    else if (hatStyle == 4) { Bx(3, 41, 10, 4, Cc(236, 230, 218)); Bx(3, 35, 1, 7, Cc(220, 212, 198)); Bx(12, 35, 1, 7, Cc(206, 198, 184)); }
-    else { Bx(3, 41, 10, 4, hair); Bx(12, 35, 1, 7, hair); }
-  } else if (hatOn) {
-    if (job == "wizard") {
-      Bx(3, 43, 10, 2, hat);
-      a.Tri((float)(CX - 12), (float)(BASE - 45 * u), (float)(CX + 12), (float)(BASE - 45 * u), (float)(CX + 3), (float)(BASE - 58 * u), hat);
-      a.Tri((float)CX + 3, (float)(BASE - 58 * u), (float)CX + 3, (float)(BASE - 45 * u), (float)(CX + 12), (float)(BASE - 45 * u), darken(hat, 0.8f));
-      Bx(7, 48, 2, 2, accent);
-    } else if (job == "farm") {
-      Bx(1, 43, 14, 2, hat);
-      Bx(4, 43, 8, 4, darken(hat, 0.92f));
-      Bx(4, 46, 8, 1, accent);
-    } else if (job == "necromancer" || job == "explorer" || job == "police" || job == "fire") {
-      Bx(3, 42, 10, 4, hat);
-      Bx(2, 42, 2, 8, hat);
-      Bx(12, 42, 2, 8, darken(hat, 0.85f));
-      Bx(3, 45, 10, 1, accent);
-    } else if (job == "army" || job == "adventurer") {
-      Bx(3, 42, 10, 4, hat);
-      Bx(7, 45, 2, 3, accent);
-      Bx(3, 45, 10, 1, darken(hat, 0.7f));
-    } else {
-      Bx(3, 42, 10, 3, hat);
-      Bx(2, 42, 12, 1, darken(hat, 0.7f));
-    }
-  }
-  if (look) {
-    drawTool(Bx, look->tool, workFrame);
-    return;
-  }
-  // work pose: the tool moves between the two frames, with sparks/dust on the down stroke
-  if (workFrame >= 0) {
-    const Color steel = Cc(158, 164, 174), wood = pal::timberL, spark = Cc(255, 226, 120), dust = Cc(206, 184, 140);
-    if (job == "blacksmith") {
-      if (workFrame == 0) { Bx(15, 36, 1, 12, wood); Bx(13, 48, 5, 3, steel); }
-      else { Bx(15, 22, 1, 14, wood); Bx(12, 21, 5, 3, steel); Bx(11, 18, 1, 1, spark); Bx(17, 19, 1, 1, spark); Bx(14, 17, 1, 1, pal::gold); Bx(19, 17, 1, 1, spark); }
-    } else if (job == "farm") {
-      if (workFrame == 0) { Bx(15, 34, 1, 14, wood); Bx(13, 48, 5, 1, steel); }
-      else { Bx(15, 14, 1, 18, wood); Bx(13, 13, 5, 1, steel); Bx(12, 11, 1, 1, dust); Bx(17, 12, 1, 1, dust); Bx(19, 10, 1, 1, dust); }
-    } else if (job == "carpenter") {
-      if (workFrame == 0) { Bx(15, 34, 1, 12, wood); Bx(13, 46, 5, 2, steel); Bx(9, 24, 8, 2, Cc(150, 116, 78)); }
-      else { Bx(15, 24, 1, 10, wood); Bx(11, 22, 5, 2, steel); Bx(10, 20, 8, 2, Cc(150, 116, 78)); Bx(12, 19, 1, 1, dust); Bx(16, 19, 1, 1, dust); Bx(18, 20, 1, 1, dust); }
-    } else if (job == "wizard" || job == "necromancer") {
-      Bx(15, 8, 1, 40, Cc(104, 78, 54));
-      if (workFrame == 0) { Bx(14, 47, 3, 3, accent); Bx(13, 48, 1, 1, accent); Bx(17, 48, 1, 1, accent); Bx(15, 50, 1, 1, accent); }
-      else { Bx(14, 47, 3, 3, pal::gold); Bx(12, 44, 1, 1, accent); Bx(18, 43, 1, 1, accent); Bx(14, 52, 1, 1, accent); Bx(16, 41, 1, 1, accent); }
-    } else if (job == "army" || job == "police") {
-      if (workFrame == 0) { Bx(15, 36, 1, 14, steel); Bx(14, 34, 3, 2, pal::timberD); }
-      else { Bx(15, 22, 1, 14, steel); Bx(14, 20, 3, 2, pal::timberD); Bx(18, 24, 1, 1, spark); Bx(19, 28, 1, 1, spark); }
-    } else if (job == "fire") {
-      if (workFrame == 0) { Bx(15, 32, 1, 12, wood); Bx(13, 42, 4, 3, Cc(140, 146, 156)); }
-      else { Bx(15, 24, 1, 10, wood); Bx(14, 25, 4, 3, Cc(140, 146, 156)); Bx(13, 21, 1, 1, Cc(150, 200, 240)); Bx(17, 20, 1, 1, Cc(150, 200, 240)); Bx(15, 18, 1, 1, Cc(150, 200, 240)); Bx(19, 22, 1, 1, Cc(150, 200, 240)); }
-    } else if (job == "government") {
-      if (workFrame == 0) { Bx(14, 32, 3, 4, Cc(236, 224, 190)); }
-      else { Bx(14, 24, 3, 4, Cc(236, 224, 190)); Bx(16, 27, 1, 3, Cc(60, 50, 44)); }
-    } else if (job == "explorer" || job == "adventurer") {
-      if (workFrame == 0) { Bx(15, 36, 1, 12, wood); Bx(13, 48, 5, 2, steel); }
-      else { Bx(15, 24, 1, 12, wood); Bx(12, 22, 5, 2, steel); Bx(11, 19, 1, 1, spark); Bx(17, 20, 1, 1, spark); Bx(19, 18, 1, 1, dust); }
-    }
-    return;
-  }
-  // tools
-  if (job == "wizard" || job == "necromancer") {
-    Bx(15, 6, 1, 38, Cc(104, 78, 54));
-    Bx(14, 43, 3, 3, accent);
-  } else if (job == "adventurer" || job == "player" || job == "army" || job == "police") {
-    Bx(15, 20, 1, 18, accent);
-    Bx(14, 19, 3, 2, pal::timberD);
-  } else if (job == "blacksmith") {
-    Bx(14, 8, 1, 30, pal::timberL);
-    Bx(13, 37, 4, 3, Cc(140, 144, 152));
-  } else if (job == "farm") {
-    Bx(15, 10, 1, 34, pal::timberL);
-    Bx(13, 42, 5, 1, Cc(170, 174, 180));
-  } else if (job == "carpenter") {
-    Bx(15, 14, 1, 28, pal::timberL);
-    Bx(13, 40, 4, 3, Cc(170, 174, 180));
-  } else if (job == "government") {
-    Bx(14, 24, 3, 4, Cc(236, 224, 190));
-  } else if (job == "explorer") {
-    Bx(0, 20, 2, 10, Cc(120, 96, 62));
-  } else if (job == "fire") {
-    Bx(15, 30, 1, 14, pal::timberL);
-    Bx(14, 28, 3, 3, Cc(190, 194, 202));
-  }
-}
-
 void drawSprite(const std::string& name, Art& a, Rng& rng) {
   auto S = [&]() {
     Spec s;
@@ -823,15 +565,6 @@ void drawSprite(const std::string& name, Art& a, Rng& rng) {
     drawLighthouse(a, rng);
   } else if (name.rfind("tree_", 0) == 0 || name == "bush") {
     drawTree(a, name, rng);
-  } else if (name.rfind("npc_", 0) == 0) {
-    std::string job = name.substr(4);
-    int workFrame = -1;
-    size_t wpos = job.rfind("_w");
-    if (wpos != std::string::npos && wpos + 2 < job.size()) {
-      workFrame = job[wpos + 2] - '1';
-      job = job.substr(0, wpos);
-    }
-    drawNpc(a, job, workFrame);
   } else if (name == "bubble") {
     // white speech bubble with a tail (tinted per conversation by the renderer)
     const Color white = Cc(255, 255, 255), edge = Cc(176, 182, 196);
@@ -866,26 +599,17 @@ const char* kSpriteNames[] = {
     "wizard_tower", "library", "academy", "crypt", "ossuary", "dark_spire", "watchtower", "citadel", "barracks", "armory",
     "watch_house", "jail", "fire_station", "engine_house", "lodge", "map_room", "adventurers_hall", "trophy_hall", "training_yard", "cistern",
     "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "tree_oak", "tree_pine", "tree_birch",
-    "tree_dead", "bush", "npc_player", "npc_farm", "npc_blacksmith", "npc_carpenter", "npc_wizard", "npc_necromancer", "npc_explorer", "npc_adventurer",
-    "npc_government", "npc_army", "npc_police", "npc_fire",
-    "npc_farm_w1", "npc_farm_w2", "npc_blacksmith_w1", "npc_blacksmith_w2", "npc_carpenter_w1", "npc_carpenter_w2",
-    "npc_wizard_w1", "npc_wizard_w2", "npc_necromancer_w1", "npc_necromancer_w2", "npc_explorer_w1", "npc_explorer_w2",
-    "npc_adventurer_w1", "npc_adventurer_w2", "npc_government_w1", "npc_government_w2", "npc_army_w1", "npc_army_w2",
-    "npc_police_w1", "npc_police_w2", "npc_fire_w1", "npc_fire_w2", "smoke1", "smoke2",
+    "tree_dead", "bush", "smoke1", "smoke2",
     "bubble", "bubble_d1", "bubble_d2", "bubble_d3"};
 
 }  // namespace
 
-bool SpriteAtlas::build(const std::vector<NpcLook>& looks) {
+bool SpriteAtlas::build() {
   names_.clear();
   byName_.clear();
   infos_.clear();
   for (auto* n : kSpriteNames) names_.push_back(n);
-  const size_t firstLook = names_.size();
-  for (auto& l : looks)
-    for (const char* f : {"", "_w1", "_w2"}) names_.push_back("occ_" + l.id + f);
-  // close to square, so that hundreds of trades still fit a 4096-pixel texture
-  cols = std::clamp((int)std::ceil(std::sqrt((double)names_.size() * 128.0 / 96.0)), 8, 42);
+  cols = 8;
   rows = ((int)names_.size() + cols - 1) / cols;
   slotW = 96;
   slotH = 128;
@@ -893,8 +617,7 @@ bool SpriteAtlas::build(const std::vector<NpcLook>& looks) {
   for (size_t i = 0; i < names_.size(); ++i) {
     Art a;
     Rng rng = Rng::fromSeed(hash64(i * 7919 + 13), 3);
-    if (i >= firstLook) drawNpc(a, "", (int)((i - firstLook) % 3) - 1, &looks[(i - firstLook) / 3]);
-    else drawSprite(names_[i], a, rng);
+    drawSprite(names_[i], a, rng);
     int col = (int)(i % cols), row = (int)(i / cols);
     ImageDraw(&atlas, a.im, {0, 0, (float)slotW, (float)slotH}, {(float)col * slotW, (float)row * slotH, (float)slotW, (float)slotH}, WHITE);
     Rectangle bb = GetImageAlphaBorder(a.im, 2.0f);
