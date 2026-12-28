@@ -24,6 +24,11 @@ const Weapon kWeapons[WP_COUNT] = {
     {"Fangs",     11.f, 1.55f, 0.45f, 0.26f, 0.45f, false},
     {"Tusks",     19.f, 1.45f, 0.50f, 0.32f, 0.50f, false},
     {"Claws",     27.f, 2.05f, 0.62f, 0.34f, 0.60f, false},
+    {"Axe",       27.f, 2.00f, 0.55f, 0.32f, 0.48f, false},
+    {"Hammer",    22.f, 1.85f, 0.52f, 0.30f, 0.44f, true},
+    {"Talons",    16.f, 1.60f, 0.30f, 0.22f, 0.32f, false},
+    {"Horn",      24.f, 1.90f, 0.45f, 0.28f, 0.45f, false},
+    {"Bough",     34.f, 3.60f, 0.95f, 0.42f, 0.85f, true},
 };
 }  // namespace
 

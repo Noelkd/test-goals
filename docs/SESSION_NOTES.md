@@ -85,8 +85,8 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/sim_main.cpp` | Headless runner/CLI. |
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
-| `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
-| `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
+| `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5f). |
+| `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5f). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
@@ -183,7 +183,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The tuning (reach, discount, rewards, days allowed) is a set of first guesses: constants in `dialogue.cpp`, `errandFrom`.
 * `src/game/talk.cpp`: panel, camera, mark over the villager, errand line and map mark. Demo shot `21_talk`.
 
-### 5e. Nobles
+### 5f. Nobles
 
 * `assets/jobs/36_nobility.xml` is a closed guild (`closed="true"`: nobody joins it, promotion and the jobs board do not
   apply). Its posts are filled by number, not by share: `per-town` / `per-city` in the occupation. They come out of the
@@ -201,6 +201,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `src/sim/feud.*` (`Sim::feuds`): grudges, estates (3 a town, paying whoever holds them in coin and corn), wars, prisoners,
   plots. All of it runs in `finishDay` after `Nobility::night`. Battles are reckoned from soldiers, knights, pay, loyalty and
   the lord's valour; nobody acts them out in the field. The dead are real agents (`Feuds::slain` counts them).
+* The crown speaks for all humans to the other peoples: `Feuds::crownAndPeoples` sets `Diplomacy::humansDecide` and calls
+  `declareWar` / `makePeace` by temper, grudge and coffer. With the crown empty or captive, those wars come and go by themselves.
 * A prisoner's agent moves to the captor's town and manor, so `Agent::settlement` is not their house: ask
   `Nobility::houseOf(sim, a)`. A captured lord stays `rulerOf` the seat, but `governs` is false and nothing is decided.
 * A war needs a full coffer, so the first come after 40 to 50 days. In two worlds of 150 days there were at least 9 and 5 wars, 18 and
@@ -244,6 +246,26 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The land is seen for 14 km. One depth buffer cannot hold that, so `drawWorld` first draws the far land, clears the
   depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m.
 * Tests: `land_has_plains_hills_mountains_and_gorges`, `caves_can_be_walked`.
+
+### 5e. Other peoples and beasts
+
+* `src/myth/realm.*` is their life, `bodies.cpp` their bodies near the player, `parley.cpp` talking and trading with them;
+  `src/game/creature.*` has the models and camp props, `myth_view.cpp` the drawing, the panel and `--myth RACE`. What they
+  say is in `assets/myth/lines.xml`. The breeds (strength, senses, sleep, size of a band) are the table `kBreeds`.
+* Two clocks: `Realm::live(sim)` goes through every minute for the whole island and has to be called after ticking;
+  `Realm::step()` is called by `Skirmish` and moves those within `kNear` of the player in real time.
+* Fighter ids: villagers from 0, the player -1, nobody -2, animals `kBeast - tag`, these `kMyth - index`.
+* `Realm::findSite` alone decides where they live: goblins and orcs on level ground before a cave, dwarves on a high shelf.
+  `WorldRenderer::camps` keeps trees and boulders out of camps.
+* **War and peace** is `src/sim/diplomacy.*`. Each two of humans, dwarves, goblins and orcs have a grudge from 0 to 100.
+  Raids, killings, thefts and border quarrels add to it, trade and gifts lower it, and with time it goes back to the old enmity
+  between the two. At 100 there is war, for 6 to 12 days. In war no caravans go and nobody sells; in peace nobody raids,
+  though goblins and orcs still steal at night. With `humansDecide` the wars of the humans only begin and end by
+  `declareWar` and `makePeace`, for rulers to use.
+* Werewolves and vampires are villagers with `Agent::spell`. Werewolves turn on three nights in eight (`fullMoon`).
+* A villager who is killed is replaced after six days (`Sim::newcomer`), because the population has no births.
+* `test_goals_sim` prints a tally of caravans, raids, thefts, losses and wars; `--no-myth` runs without them all.
+* Tests: `diplomacy_wars_come_and_go` and all that begin with `myth_`.
 
 ## 6. Renderer facts worth knowing
 
@@ -325,7 +347,7 @@ All 17 findings from the review (`docs/CODE_REVIEW.md` F1–F17) are fixed — t
 Still open / later (explicitly "later" in the review):
 1. **Save/load** — no persistence yet. A save would need the world arrays + buildings/settlements, agents (incl. `B/G`, path, RNG state, `prog` by job index), `Player` (goods, active posting), `minute_`, history and day accumulators; nothing designed or started.
 2. **Weather** — mentioned as a future idea; no design yet.
-3. **Money is not conserved** — wages of private trades are created, and civic wages (farm included) push treasuries far below zero, so savings grow about 40 coins a day per villager. This predates the trades work; prices react to stock and demand, not to purses. Since the lords tax savings (§5e), savings grow far more slowly.
+3. **Money is not conserved** — wages of private trades are created, and civic wages (farm included) push treasuries far below zero, so savings grow about 40 coins a day per villager. This predates the trades work; prices react to stock and demand, not to purses. Since the lords tax savings (§5f), savings grow far more slowly.
 4. Low-value polish/notes: `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state.
 
 ## 10. Verified numbers / seeds

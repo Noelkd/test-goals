@@ -15,6 +15,7 @@
 #include "core/thread_pool.h"
 #include "core/util.h"
 #include "sim/dialogue.h"
+#include "sim/diplomacy.h"
 #include "sim/economy.h"
 #include "sim/goal.h"
 #include "sim/jobs.h"
@@ -85,6 +86,8 @@ struct Agent {
   float chatYaw = 0;
   uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
   bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
+  enum Spell : uint8_t { Free = 0, Away, Entombed };
+  uint8_t spell = Free;     // set by src/myth, and the daily round waits: Away, nobody sees them (they are out as a beast); Entombed, lying in bed all day
   bool patrolDuty = false;  // walk the streets all shift: most of the watch, and the lamplighters
   int lampFirst = 0, lampEnd = 0;  // lamplighters: their part of Settlement::lanterns
   int lampAt = -1;          // the lantern they are seeing to, or -1
@@ -228,6 +231,8 @@ class Sim {
   int pickStall(Agent& a, bool foodOnly) const;
   void startPatrolLeg(Agent& a);
   void killAgent(Agent& a);  // a violent death, outside tick()
+  void newcomer(Agent& a);   // somebody new to town takes over the home and trade of a dead villager
+  void entomb(Agent& a);     // puts them to bed at home at once, as Agent::Entombed
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
 
@@ -276,6 +281,8 @@ class Sim {
   Dialogue dialogue;
   Nobility nobility;
   Feuds feuds;
+  Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
+  std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
   std::vector<Agent> agents;
   util::Log log;
 

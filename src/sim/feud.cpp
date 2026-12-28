@@ -14,6 +14,7 @@ constexpr float kPlotGrudge = 45.f;     // hatred enough for murder
 constexpr int kHeldLong = 45;           // days after which a captor tires of an unpaid prisoner
 constexpr float kFoodRent = 0.05f;      // part of a day's harvest an estate brings to a foreign holder
 constexpr double kPlunderGoods = 0.12, kPlunderCoffer = 0.2;
+constexpr int kPeopleWar = 18;          // days after which any war with another people ends
 constexpr float kKnight = 5.f;          // a knight is worth this many soldiers
 }  // namespace
 
@@ -444,6 +445,45 @@ void Feuds::considerWar(Sim& sim) {
   }
 }
 
+// The crown speaks for all humans. While nobody wears it, wars come and go as people's tempers do (Diplomacy).
+void Feuds::crownAndPeoples(Sim& sim) {
+  Nobility& nob = sim.nobility;
+  int crown = -1;
+  for (const Settlement& t : sim.world.settlements)
+    if (t.isCity) crown = t.id;
+  Diplomacy& world = sim.diplomacy;
+  world.humansDecide = nob.governs(crown);
+  if (!world.humansDecide) return;
+  Nobility::Seat& s = nob.seats[(size_t)crown];
+  const Agent& king = sim.agents[(size_t)s.ruler];
+  const Nobility::Character c = nob.character(sim, king.id);
+  const std::string who = nob.styled(sim, king);
+  const double cost = 0.5 * nob.rules.warCost * sim.world.settlements[(size_t)crown].population;
+  for (uint8_t folk = FK_dwarf; folk < FK_COUNT; ++folk) {
+    const int days = (sim.minute() - world.since(FK_human, folk)) / Sim::kMinutesPerDay;
+    Rng rng = dice(sim, 8, folk);
+    if (world.atWar(FK_human, folk)) {
+      const bool broke = s.coffer < cost;
+      if (!broke) {  // the men on the walls of every town
+        s.coffer -= cost;
+        sim.world.settlements[(size_t)crown].treasury += cost;
+      }
+      // a merciful ruler ends it early, a bold one sees it through, and nobody fights for ever
+      const bool tired = days >= 5 && rng.chance(0.08f + 0.2f * c.mercy - 0.06f * c.valour + (broke ? 0.2f : 0.f));
+      if (!tired && days < kPeopleWar) continue;
+      world.makePeace(FK_human, folk, sim.minute());
+      nob.tell(sim, crown, 0, who + " made peace with the " + folkName(folk) + ".");
+    } else {
+      const float g = world.grudge(FK_human, folk), want = g + 25.f * c.valour + 10.f * c.greed - 25.f * c.mercy;
+      const bool busy = warOf(crown) != nullptr;  // one war is enough, unless the other is forced on them
+      if (days < 10 || (g < 95.f && (busy || s.coffer < 10.0 * cost)) || want < 75.f || !rng.chance(0.2f)) continue;
+      const auto wrongs = std::count_if(world.incidents().begin(), world.incidents().end(), [&](const Incident& i) { return i.by == folk && i.against == FK_human; });
+      world.declareWar(FK_human, folk, sim.minute(), wrongs > 0 ? who + " will not suffer their raids any longer." : who + " calls the towns to arms.");
+      nob.tell(sim, crown, 1, who + " declared war on the " + folkName(folk) + ".");
+    }
+  }
+}
+
 void Feuds::night(Sim& sim) {
   if (n_ == 0 || !sim.nobility.rules.wars) return;
   Nobility& nob = sim.nobility;
@@ -492,4 +532,5 @@ void Feuds::night(Sim& sim) {
     ++k;
   }
   considerWar(sim);
+  crownAndPeoples(sim);
 }

@@ -63,6 +63,8 @@ class Feuds {
   bool playerPaysRansom(Sim& sim, int agent);
   void murder(Sim& sim, const Plot& p);            // carries a plot out, for better or worse
 
+  void crownAndPeoples(Sim& sim);                  // war and peace with orcs, goblins and dwarves
+
  private:
   void makePeace(Sim& sim, size_t war, const std::string& how);
   void win(Sim& sim, size_t war, bool attackerWon);

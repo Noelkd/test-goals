@@ -19,13 +19,14 @@ constexpr float kRaidPause = 150.f;    // seconds between two raids, wherever th
 constexpr float kTether = 170.f;       // hunters do not follow further than this from home
 
 //  name    danger health arm  half  high  walk run  tired breath notice weapon   family meals hides furs
-const Kind kKinds[SP_COUNT] = {
+const Kind kKinds[SP_ALL] = {
     {"deer", false, 45.f, 0.f, 0.62f, 1.15f, 1.0f, 11.f, 6.8f, 7.f, 24.f, WP_fists, 3, 6, 3, 1, 0},
     {"hare", false, 8.f, 0.f, 0.18f, 0.28f, 0.7f, 11.5f, 6.0f, 4.f, 13.f, WP_fists, 1, 3, 1, 0, 0},
     {"fox", false, 22.f, 0.f, 0.32f, 0.38f, 1.1f, 10.f, 6.5f, 6.f, 20.f, WP_fangs, 1, 2, 0, 0, 1},
     {"boar", true, 75.f, 0.25f, 0.52f, 0.85f, 0.9f, 8.6f, 6.0f, 6.f, 15.f, WP_tusks, 1, 3, 3, 1, 0},
     {"wolf", true, 45.f, 0.f, 0.52f, 0.78f, 1.3f, 8.0f, 6.0f, 12.f, 15.f, WP_fangs, 3, 5, 0, 0, 1},
     {"bear", true, 100.f, 0.45f, 0.80f, 1.10f, 1.0f, 7.4f, 5.4f, 9.f, 22.f, WP_claws, 1, 1, 4, 0, 2},
+    {"unicorn", false, 100.f, 0.1f, 0.70f, 1.38f, 1.3f, 11.f, 7.f, 20.f, 22.f, WP_horn, 2, 3, 0, 0, 0},
 };
 
 float len(Vec2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
@@ -45,7 +46,7 @@ const char* bearing(Vec2 from, Vec2 to) {  // the map has north at the top
 bool dry(const World& w, Vec2 p) { return w.heightAt(p.x, p.y) > 0.5f; }
 }  // namespace
 
-const Kind& kind(uint8_t s) { return kKinds[s < SP_COUNT ? s : (uint8_t)SP_deer]; }
+const Kind& kind(uint8_t s) { return kKinds[s < SP_ALL ? s : (uint8_t)SP_deer]; }
 
 bool Wildlife::night(const Sim& sim) { return sim.hour() >= 21 || sim.hour() < 5; }
 
