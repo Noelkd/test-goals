@@ -1,6 +1,7 @@
 // Unit + integration tests for test-goals (no external test framework).
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "audio/soundscape.h"
@@ -1414,24 +1416,43 @@ TEST(economy_sustainability) {
 
 // ------------------------------------------------------------------ hot reload
 TEST(hot_reload) {
+  // on a copy: other tests read the real assets at the same time
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("test_goals_hot_" + std::to_string((long long)(util::nowSeconds() * 1e6)));
+  struct Cleanup {
+    fs::path dir;
+    ~Cleanup() {
+      std::error_code ec;
+      fs::remove_all(dir, ec);
+    }
+  } cleanup{dir};
+  fs::copy(gAssets, dir, fs::copy_options::recursive);
   Sim sim(4);
   std::string err;
-  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.loadAssets(dir.string(), err));
+  std::string path = (dir / "agents/farmer.xml").string();
+  std::string orig;
+  CHECK(util::readTextFile(path, orig));
+  // the watcher notices an edit by itself
+  CHECK(util::writeTextFile(path, orig + "\n<!-- noticed -->\n"));
+  fs::last_write_time(path, fs::last_write_time(path) + std::chrono::seconds(5));
+  bool noticed = false;
+  for (int i = 0; i < 1000 && !noticed; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    noticed = sim.pollReload();
+  }
+  CHECK(noticed);
+  sim.stopWatcher();  // from here on reloads are requested by hand
+  sim.pollReload();
+  const int before = sim.reloadCount();
   WorldParams p = testParams(99);
   CHECK(sim.createWorld(p, &err));
   sim.advance(30);
-  std::string path = util::pathJoin(gAssets, "agents/farmer.xml");
-  std::string orig;
-  CHECK(util::readTextFile(path, orig));
-  struct Restore {
-    std::string path, orig;
-    ~Restore() { util::writeTextFile(path, orig); }
-  } restore{path, orig};
   std::string modified = orig + "\n<!-- hot reload test -->\n";
   CHECK(util::writeTextFile(path, modified));
   sim.requestReload();
   CHECK(sim.pollReload());
-  CHECK_EQ(sim.reloadCount(), 1);
+  CHECK_EQ(sim.reloadCount(), before + 1);
   for (auto& a : sim.agents)
     if (a.alive) CHECK(a.prog != nullptr);
   sim.advance(5);  // keep running with the reloaded programs
@@ -1440,11 +1461,11 @@ TEST(hot_reload) {
   CHECK(util::writeTextFile(path, broken));
   sim.requestReload();
   CHECK(!sim.pollReload());
-  CHECK_EQ(sim.reloadCount(), 1);
+  CHECK_EQ(sim.reloadCount(), before + 1);
   CHECK(util::writeTextFile(path, orig));
   sim.requestReload();
   CHECK(sim.pollReload());
-  CHECK_EQ(sim.reloadCount(), 2);
+  CHECK_EQ(sim.reloadCount(), before + 2);
   sim.advance(5);
 }
 

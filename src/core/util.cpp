@@ -77,7 +77,7 @@ bool dirExists(const std::string& path) {
 int64_t fileMTime(const std::string& path) {
   std::error_code ec;
   auto t = fs::last_write_time(fs::path(path), ec);
-  if (ec) return -1;
+  if (ec) return kNoMTime;
   return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count();
 }
 bool readTextFile(const std::string& path, std::string& out) {
