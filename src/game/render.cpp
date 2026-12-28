@@ -1917,7 +1917,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       FigureRenderer::Person p;
       p.look = a.occ;
       setKin(p, sim, a);
-      const int house = sim.nobility.houseOf(a);
+      const int house = sim.nobility.houseOf(sim, a);
       if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
       p.pos = {px, ground, pz};
       p.distance = std::sqrt(d2);
@@ -2010,7 +2010,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     FigureRenderer::Person p;
     p.look = a.occ;
     setKin(p, sim, a);
-    const int house = sim.nobility.houseOf(a);
+    const int house = sim.nobility.houseOf(sim, a);
     if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
     p.distance = dist(f.pos, {camx, camz});
     if (p.distance > tune.npcRadius || (int)a.occ >= figures_.lookCount()) continue;

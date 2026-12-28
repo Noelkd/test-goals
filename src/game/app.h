@@ -29,8 +29,8 @@ struct AppOptions {
   bool autoGenerate = false;  // generate and play immediately
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
-  std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
   bool manor = false;         // ... or before the manor of the town
+  std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
   int dayOfYear = -1;         // to start on, 0 = the first of March
@@ -123,7 +123,9 @@ class App {
   Conversation talk_;
   void drawGame();
   void drawHud();
-  void drawCourtPanel(ScreenSize screen);  // the noble house of the town (court_view.cpp)
+  void drawCourtPanel(ScreenSize screen);
+  void drawRule(float x, float& y, float width);
+  void drawHouses(float x, float& y, float width);  // the noble house of the town (court_view.cpp)
   void updateNews();                       // tells the player what the lord has done
   void startAtManor();
   int courtSeat_ = -1;

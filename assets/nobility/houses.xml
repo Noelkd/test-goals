@@ -10,10 +10,18 @@
   watch-cost, feast-cost : coins per resident for a night of extra watch, and for a feast
   alms             : coins given to somebody destitute
   riot-below       : loyalty under which people riot
+
+  Between the houses:
+  wars             : false for an island at peace, without murder either
+  war-cost         : coins per resident for a day of war, paid to soldiers and knights
+  war-fund         : coins per resident a lord wants in the coffer before starting one
+  battle-every, war-days, truce-days : days between battles, before both sides tire, and of peace after a war
+  ransom-lord, ransom-noble : what a prisoner costs, in coins per resident of their town
 -->
 <nobility>
   <rule tax-min="0.01" tax-max="0.08" tax-free="15" house-share="0.10" crown-share="0.20" upkeep="9"
-        watch-cost="0.15" feast-cost="4" feast-every="14" alms="5" riot-below="25"/>
+        watch-cost="0.15" feast-cost="4" feast-every="14" alms="5" riot-below="25"
+        wars="true" war-cost="4" war-fund="40" battle-every="3" war-days="24" truce-days="45" ransom-lord="10" ransom-noble="4"/>
   <house name="Ravenscar" colour="#7a2636"/>
   <house name="Aldermere" colour="#28507e"/>
   <house name="Thornhold" colour="#2f6a46"/>

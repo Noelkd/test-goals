@@ -86,6 +86,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
 | `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
+| `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
@@ -176,7 +177,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   spouse, children, looks, and birth in years of `Families::now()`. Numbers are in `assets/family/family.xml` (hot-reloads);
   `days-per-year` 4 is the pace of life and does not touch the seasons.
 * `PersonId` is for good. An agent index is not: `Sim::fillPlaces` gives the slot of somebody dead to a grown child from the
-  next night on. Store `Agent::person` to remember someone. Agents stay grouped by town, so moving town means changing slot.
+  next night on. Store `Agent::person` to remember someone. Agents stay grouped by town, so moving town means changing slot (a prisoner is the exception, see Nobles).
 * `Families::found` plays 120 years before the game starts; `Sim::foundFamilies` then moves those families into the homes and
   gives them the trades that `spawnAgents` handed out. Trades named for men or women, and vows, are in `Occupation::sex` / `celibate`.
 * `Sim::familyNight` (`src/sim/bloodlines.cpp`) runs first in `finishDay`: deaths, estates (a third to the widow, the rest to the
@@ -213,6 +214,22 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The player asks for things through the conversation (`TalkAct::Petition`), once in 3 days; promises hold 14 days.
 * `src/game/court_view.cpp`: the panel at the manor door and the news. `Building::livery` dyes banners and clothes.
   `test_goals --manor` starts at the manor; the headless runner prints the state of every house after a run.
+* `src/sim/feud.*` (`Sim::feuds`): grudges, estates (3 a town, paying whoever holds them in coin and corn), wars, prisoners,
+  plots. All of it runs in `finishDay` after `Nobility::night`. Battles are reckoned from soldiers, knights, pay, loyalty and
+  the lord's valour; nobody acts them out in the field. The dead are real agents (`Feuds::slain` counts them).
+* Rising: `Nobility::fillPosts` raises the worthiest commoner to a free noble post and knights a soldier for a free
+  knight's. An empty seat waits 10 days, then somebody from the town takes it and the house gets their name. A dead noble's
+  post goes first to a grown child of a noble (`Nobility::mayFollow`, asked by `Sim::fillPlaces`), who also takes an empty seat.
+* The player: `Plea::Nobility` (favour 80, 500 coins, a free post) sets `Player::nobleOf`; `playerTakesSeat` takes an empty
+  seat. The ruler is then -1 with `Seat::playerRules`, and the orders in `App::drawRule` are kept like promises.
+* The crown speaks for all humans to the other peoples: `Feuds::crownAndPeoples` sets `Diplomacy::humansDecide` and calls
+  `declareWar` / `makePeace` by temper, grudge and coffer. With the crown empty or captive, those wars come and go by themselves.
+* A prisoner's agent moves to the captor's town and manor, so `Agent::settlement` is not their house: ask
+  `Nobility::houseOf(sim, a)`. A captured lord stays `rulerOf` the seat, but `governs` is false and nothing is decided.
+  `Feuds` stores prisoners and plotters by `PersonId`. A prisoner's `Person` keeps town and home; `Sim::setHome` and `makeBeds`
+  leave the agent alone, and `Sim::vacate` gives a dead prisoner's slot back to their own town.
+* A war needs a full coffer, so the first come after 40 to 50 days. In 150 days with families and the farming year
+  (seed 4242) there were at least 6 wars and 12 dead, and food for 70 days at the end. `wars="false"` in `houses.xml` keeps the island at peace.
 * `Sim::hallNearPlayer` prefers the door the player faces, because halls stand across a lane from each other.
 
 ### 5c. Wild animals

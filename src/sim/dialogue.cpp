@@ -34,8 +34,8 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_neighbour", {"other", "other_trade", "other_place"}},
       {"rumour_food", {"days"}},
       {"rumour_order", {}},
-      {"rumour_beasts", {"tiding"}},
       {"rumour_ruler", {"news"}},
+      {"rumour_beasts", {"tiding"}},
       {"rumour_none", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
@@ -58,6 +58,8 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"petition_poor", {}},
       {"petition_again", {}},
       {"petition_gift", {}},
+      {"petition_noble", {"house"}},
+      {"petition_not_noble", {"house"}},
       {"farewell", {}},
   };
   return k;
@@ -69,7 +71,7 @@ bool knownTag(const std::string& t) {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
       "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master",
       "food:low", "food:high", "order:low", "order:high",
-      "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless",
+      "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
       "married", "widowed", "single", "vowed", "parent", "young", "old", "one_child", "mother", "father", "orphan",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
@@ -318,9 +320,13 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (a.settlement < nobility.seats.size()) {
     const Nobility::Seat& seat = nobility.seats[a.settlement];
     if (nobility.isNoble(a)) t.insert("noble");
-    else if (nobility.houseOf(a) >= 0) t.insert("retainer");
+    else if (nobility.houseOf(*this, a) >= 0) t.insert("retainer");
     if (seat.ruler == (int)a.id) t.insert("ruler");
-    if (seat.ruler < 0) t.insert("no_lord");
+    if (seat.playerRules) t.insert("player_rules");
+    else if (seat.ruler < 0) t.insert("no_lord");
+    if (feuds.prisoner(a)) t.insert("captive");
+    if (seat.captive) t.insert("lord_captive");
+    if (feuds.warOf(a.settlement)) t.insert("war");
     if (seat.tax <= 0.02f) t.insert("tax:low");
     if (seat.tax >= 0.045f) t.insert("tax:high");
     if (seat.loyalty >= 66.f) t.insert("loyal");
@@ -352,7 +358,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
   if (a.settlement < nobility.seats.size()) {
     const Nobility::Seat& seat = nobility.seats[a.settlement];
     v["name"] = nobility.styled(*this, a);
-    v["lord"] = seat.ruler >= 0 ? nobility.styled(*this, agents[(size_t)seat.ruler]) : "nobody";
+    v["lord"] = seat.ruler >= 0 ? nobility.styled(*this, agents[(size_t)seat.ruler]) : (seat.playerRules ? "you" : "nobody");
     v["house"] = nobility.houses[(size_t)seat.house].name;
     v["tax"] = Nobility::perHundred(seat.tax);
   }
@@ -623,6 +629,10 @@ void Sim::talkOptions(Conversation& c) const {
     add(TalkAct::AskAlms, "The poor need help");
     add(TalkAct::AskWatch, "The streets are not safe");
     add(TalkAct::AskFeast, "People would love a feast");
+    if (player.nobleOf < 0) {
+      add(TalkAct::AskNobility, util::fmt("I would join your house (%.0f coins)", Nobility::kNobleGift));
+      c.options.back().enabled = player.coin >= Nobility::kNobleGift;
+    }
     add(TalkAct::Gift, util::fmt("Accept %.0f coins for your house", kGift));
     c.options.back().enabled = player.coin >= kGift;
     add(TalkAct::Back, "That is all I came to ask");
@@ -636,7 +646,7 @@ void Sim::talkOptions(Conversation& c) const {
   add(TalkAct::Needs, "How are you faring?");
   add(TalkAct::Family, "Tell me about your family");
   add(TalkAct::Town, "Tell me about " + s.name);
-  if (nobility.seatOf((int)a.id) >= 0) add(TalkAct::Petition, "I have something to ask of you");
+  if (nobility.seatOf((int)a.id) >= 0 && !feuds.prisoner(a)) add(TalkAct::Petition, "I have something to ask of you");
   else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
   add(TalkAct::Rumour, "Heard any rumours?");
   if (!trade.empty()) add(TalkAct::Trade, "Let us trade");
@@ -676,6 +686,9 @@ void Sim::talkChoose(Conversation& c, size_t option) {
       }
       break;
     }
+    case TalkAct::AskNobility:
+      say(talkLine(c, nobility.plead(*this, a.settlement, Nobility::Plea::Nobility) == Nobility::Answer::Yes ? "petition_noble" : "petition_not_noble"));
+      break;
     case TalkAct::Gift:
       if (nobility.give(*this, a.settlement, kGift)) say(talkLine(c, "petition_gift"));
       break;

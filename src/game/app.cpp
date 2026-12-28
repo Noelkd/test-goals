@@ -83,8 +83,8 @@ int App::run(int argc, char** argv) {
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
-          "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --manor         like --play, but start before the manor of the ruling house\n"
+          "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --at PLACE      like --play, but start at hills, plain, farm, mountain, summit, gorge, cave or chamber (in a cave),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -628,8 +628,8 @@ void App::enterGame() {
   updateCamera();
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
-  else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (opt_.manor && !demo_) startAtManor();
+  else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
   newsSeen_ = sim_.minute();
   lastBuildingCount_ = sim_.world.buildings.size();
@@ -1020,6 +1020,7 @@ void App::drawGame() {
   if (tree_) drawFamilyTree({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
   if (modal_ == Modal::Court) drawCourtPanel({W, H});
+  if (modal_ == Modal::Parley) drawParley({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -1085,7 +1086,7 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
   std::string how = sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
-  if (jd.closed) how = "Works at the manor";
+  if (jd.closed) how = sim_.feuds.prisoner(*a) ? "Held here for a ransom" : "Works at the manor";
   if (oc.tool >= 0) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
@@ -1119,7 +1120,7 @@ void App::drawHud() {
       ui::labelf(20, 90, 16, ui::th.dim, "%.0f m from %s", sp, s.name.c_str());
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"),
-                 lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
+                 sim_.nobility.seats.size() > (size_t)s.id && sim_.nobility.seats[(size_t)s.id].playerRules ? "  ·  under your rule" : lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
   }
   drawErrandLine();
   if (modal_ == Modal::None) drawRoomPanel();
@@ -1736,8 +1737,8 @@ void App::drawHelp(ScreenSize screen) {
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
-      "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
+      "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"

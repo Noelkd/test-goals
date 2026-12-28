@@ -49,9 +49,10 @@ void Sim::makeBeds(int home) {
   int next = 0;
   for (PersonId id : families.atHome(home)) {
     const Person& p = families.person(id);
-    if (p.agent < 0) continue;
+    auto here = [&](const Person& q) { return q.agent >= 0 && !feuds.prisoner(agents[(size_t)q.agent]); };
+    if (!here(p)) continue;
     const Person& s = families.person(families.spouseOf(id));
-    const bool couple = s.id != kNoPerson && s.agent >= 0 && s.home == home;
+    const bool couple = s.id != kNoPerson && here(s) && s.home == home;
     if (!couple) singles.push_back(&agents[(size_t)p.agent]);
     else if (!p.woman && next < beds) {
       agents[(size_t)p.agent].homeSlot = (uint8_t)next;
@@ -75,7 +76,7 @@ void Sim::setHome(PersonId id, int home) {
   if (was == home) return;
   families.moveHome(id, home);
   const int i = families.person(id).agent;
-  if (i >= 0) {
+  if (i >= 0 && !feuds.prisoner(agents[(size_t)i])) {  // prisoners see the new home when they are let go
     Agent& a = agents[(size_t)i];
     a.homeB = home;
     if (a.loc == LOC_home || (a.loc == LOC_work && a.workB == was)) {  // they walk to the new house from the old one
@@ -127,8 +128,8 @@ void Sim::settleCouple(PersonId stays, PersonId comes) {
 
 bool Sim::wed(PersonId a, PersonId b) {
   const int32_t day = minute_ / kMinutesPerDay;
-  for (PersonId id : {a, b})  // out as a beast, or fighting
-    if (const int i = families.person(id).agent; i >= 0 && (agents[(size_t)i].spell == Agent::Away || agents[(size_t)i].inCombat)) return false;
+  for (PersonId id : {a, b})  // out as a beast, fighting, or a prisoner
+    if (const int i = families.person(id).agent; i >= 0 && (feuds.prisoner(agents[(size_t)i]) || agents[(size_t)i].spell == Agent::Away || agents[(size_t)i].inCombat)) return false;
   if (!families.wed(a, b, day)) return false;
   const int town = families.person(a).town;
   if (families.person(b).town != town) {
@@ -319,6 +320,7 @@ void Sim::vacate(int agent, int32_t day) {
   a.chatUntil = 0;
   a.coin = a.larder = 0;
   a.vacantSince = day;
+  feuds.release(*this, agent);  // whoever dies a prisoner is missed at home, not where they were held
   if (Person& p = families.person(a.person); p.agent == agent) p.agent = -1;
 }
 
@@ -411,7 +413,9 @@ void Sim::fillPlaces(int32_t day) {
   auto tradeFor = [&](const Person& p, int town, int left) {  // left: the trade of the dead
     if (jobs.occ(left).id == "lord") left = jobs.occIndex("noble");  // a seat goes to the next of the household, not to a newcomer
     const Settlement& s = world.settlements[(size_t)town];
-    const bool ok = suits(p, left);
+    // a noble's post goes to their children; other grown children take a common trade, and the lord picks somebody
+    // who has earned it (Nobility::fillPosts)
+    const bool ok = suits(p, left) && nobility.mayFollow(*this, p, left);
     if (ok && (jobs.at(jobs.occ(left).guild).appointed || s.occCounts[(size_t)left] <= 1)) return left;  // posts and rare crafts are kept up
     Rng r = Rng::fromSeed(p.id, 6062);
     for (PersonId parent : {p.father, p.mother}) {

@@ -433,9 +433,10 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   promotionsTotal_ = 0;
   resetDayAccumulators();
   spawnAgents();
+  nobility.found(*this);
+  feuds.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
-  nobility.found(*this);
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
@@ -2080,6 +2081,7 @@ void Sim::finishDay() {
     wearOut(a);
   }
   nobility.night(*this);
+  feuds.night(*this);
   settlePrices();
   tradeBetweenTowns();
   changeTrades();
@@ -2249,11 +2251,11 @@ void Sim::tradeBetweenTowns() {
 // Labour follows the money: each day a few villagers whose trade pays badly take up one that is short of hands.
 void Sim::changeTrades() {
   const int day = minute_ / kMinutesPerDay;
-  size_t first = 0;
+  std::vector<std::vector<int>> residents(world.settlements.size());  // people may move: do not count on their order
+  for (const Agent& a : agents) residents[a.settlement].push_back((int)a.id);
   for (auto& s : world.settlements) {
-    size_t last = first;
-    while (last < agents.size() && agents[last].settlement == s.id) ++last;
-    const size_t n = last - first;
+    const std::vector<int>& people = residents[(size_t)s.id];
+    const size_t n = people.size();
     if (n == 0) continue;
     // coin a day's work brings in after materials, at today's prices, relative to list prices
     auto prospects = [&](const Occupation& o) -> float {
@@ -2277,7 +2279,7 @@ void Sim::changeTrades() {
     std::unordered_map<int, int> joined;  // no stampedes: a trade takes on a few new hands a day
     const int tries = (int)n / 50 + 1;
     for (int t = 0; t < tries; ++t) {
-      Agent& a = agents[first + (size_t)(hash64((uint64_t)day * 7919u + (uint64_t)s.id * 131u + (uint64_t)t) % n)];
+      Agent& a = agents[(size_t)people[(size_t)(hash64((uint64_t)day * 7919u + (uint64_t)s.id * 131u + (uint64_t)t) % n)]];
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < 12) continue;
@@ -2292,7 +2294,7 @@ void Sim::changeTrades() {
       float bestV = caught ? 0.f : now + (guild.steady ? 0.8f : 0.35f);
       for (int c = 0; c < 16; ++c) {
         // half the trades they think of are those of their neighbours, so the big ones are always in mind
-        const int o = c % 2 ? (int)agents[first + (size_t)(a.rng.next() % n)].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
+        const int o = c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
         const Occupation& oc = jobs.occ(o);
         const JobDef& g = jobs.at(oc.guild);
         if (o == a.occ || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
@@ -2304,7 +2306,6 @@ void Sim::changeTrades() {
       }
       if (best >= 0 && changeTrade(a, best)) ++joined[best];
     }
-    first = last;
   }
 }
 
