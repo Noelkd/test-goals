@@ -144,6 +144,41 @@ bool Sim::wed(PersonId a, PersonId b) {
   return true;
 }
 
+// ============================================================ the player's own family
+
+// First guesses, meant to be tuned by playing.
+constexpr double kWeddingFeast = 40;    // coins
+constexpr float kHouseConsent = 50.f;   // what a noble house must think of the player (Seat::favour)
+constexpr int kCourtshipFavours = 2;    // done for them, as for a friend
+constexpr float kAgeGap = 16.f;
+
+bool Sim::playerMayCourt(const Agent& a) const {
+  return a.alive && a.spell == Agent::Free && families.age(a.person) >= 18.f && families.canWed(player.person, a.person);
+}
+
+Sim::Courted Sim::playerPropose(uint32_t agent) {
+  if (agent >= agents.size() || !playerMayCourt(agents[agent])) return Courted::No;
+  Agent& a = agents[agent];
+  const PersonId id = a.person;
+  const int seat = a.settlement, house = families.person(id).house;
+  const auto known = player.known.find(agent);
+  if (known == player.known.end() || known->second.favours < kCourtshipFavours) return Courted::TooSoon;
+  if (std::fabs(families.age(player.person) - families.age(id)) > kAgeGap) return Courted::TooOld;
+  // a lady of a noble house needs its consent; she who rules gives it herself
+  if (house >= 0 && nobility.seats[(size_t)seat].favour < kHouseConsent) return Courted::TooHigh;
+  if (player.coin < kWeddingFeast) return Courted::NoMoney;
+  if (!families.wed(player.person, id, minute_ / kMinutesPerDay)) return Courted::No;
+  player.coin -= kWeddingFeast;
+  world.settlements[(size_t)seat].marketCoin += kWeddingFeast;
+  Person& me = families.person(player.person);
+  me.town = seat;
+  me.house = house;
+  if (house >= 0) me.surname = families.person(id).surname = nobility.houses[(size_t)house].name;  // the name of the house goes on
+  a.name = families.person(id).name();
+  a.belonging = std::min(100.f, a.belonging + 25.f);
+  return Courted::Yes;
+}
+
 // ============================================================ the beginning
 
 // The agents have a trade, a town and a home with a number of places, but are nobody yet. The families the island's
@@ -364,6 +399,10 @@ std::vector<PersonId> Sim::chooseHouse(const Settlement& s, const std::vector<Pe
     return line;
   };
   auto member = [&](PersonId id) { return here[id] && (!families.person(id).woman || !families.spouseOf(id)); };
+  auto marriageable = [&](PersonId id) {
+    const Person& p = families.person(id);
+    return p.woman && !p.spouse && p.children.empty() && families.age(id) >= 17.f && families.age(id) < 28.f;
+  };
   int bestScore = 1 << 30;
   std::vector<PersonId> best;
   for (PersonId id : people) {
@@ -375,7 +414,8 @@ std::vector<PersonId> Sim::chooseHouse(const Settlement& s, const std::vector<Pe
     int n = 0;
     for (PersonId m : line)
       if (member(m)) n += 1 + (here[families.spouseOf(m)] != 0);
-    const int score = n >= places ? n - places : 1000 + places - n;
+    const bool daughter = std::any_of(line.begin(), line.end(), [&](PersonId m) { return member(m) && marriageable(m); });
+    const int score = (n >= places ? n - places : 1000 + places - n) + (daughter ? 0 : 6);  // a house with a daughter to give away makes more of a story
     if (n > 0 && score < bestScore) bestScore = score, best = std::move(line);
   }
   if (best.empty()) return out;
@@ -404,6 +444,8 @@ std::vector<PersonId> Sim::chooseHouse(const Settlement& s, const std::vector<Pe
     for (PersonId m : best)
       if (out.empty() && (pass == 1 || (families.spouseOf(m) && !families.childrenOf(m).empty()))) take(m);
   if (out.empty()) return out;
+  for (PersonId m : best)
+    if (marriageable(m) && std::none_of(out.begin(), out.end(), marriageable)) take(m);
   for (PersonId c : families.childrenOf(out[0])) take(c);
   for (PersonId b : families.siblingsOf(out[0])) take(b);
   for (PersonId m : best) take(m);
@@ -498,7 +540,7 @@ void Sim::nobleNight(DayStats& d) {
   };
   for (PersonId id : singles) {
     const Person& p = families.person(id);
-    if (p.house < 0 || families.spouseOf(id) || !r.chance(std::min(1.f, 1.5f * families.rules.wedding / families.rules.daysPerYear))) continue;
+    if (p.house < 0 || families.spouseOf(id) || !r.chance(std::min(1.f, (p.woman && !bound(id) && families.age(id) < 30.f ? 0.4f : 1.5f) * families.rules.wedding / families.rules.daysPerYear))) continue;  // daughters are in no hurry
     const int seat = p.town;
     PersonId best = kNoPerson;
     float bestGap = 14.f;
@@ -573,6 +615,11 @@ void Sim::vacate(int agent, int32_t day) {
 // without kin to the town.
 void Sim::bequeath(PersonId id, float coin, float larder) {
   auto give = [&](PersonId to, float c, float l) {
+    if (to == player.person) {
+      player.coin += c;
+      player.meals += (int)l;
+      return;
+    }
     Person& p = families.person(to);
     if (p.agent >= 0) agents[(size_t)p.agent].coin += c, agents[(size_t)p.agent].larder += l;
     else p.purse += c;

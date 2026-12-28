@@ -584,6 +584,8 @@ void Sim::startPlayer() {
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
+  player.person = families.traveller(22.f);
+  families.person(player.person).town = sid;
   player.settlement = sid;
   player.pos = s.isPort ? s.spawn : s.plaza;
   float yaw = std::atan2(s.center.y - player.pos.y, s.center.x - player.pos.x);

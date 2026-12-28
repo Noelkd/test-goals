@@ -35,7 +35,7 @@ void App::drawFamilyTree(ScreenSize screen) {
   const float w = std::min(1220.f, screen.w - 40), h = std::min(690.f, screen.h - 40);
   const Rectangle p{(screen.w - w) * 0.5f, (screen.h - h) * 0.5f, w, h};
   DrawRectangle(0, 0, (int)screen.w, (int)screen.h, ui::th.overlay);
-  ui::panelTitle(p, ("The family of " + me.name()).c_str());
+  ui::panelTitle(p, (tree_ == sim_.player.person ? "Your family" : "The family of " + me.name()).c_str());
   const char* help = treeBack_.empty() ? "click a relative to follow the line   ·   T to close" : "Backspace: go back   ·   T to close";
   ui::label(help, p.x + w - 20 - ui::textW(help, 15), p.y + 14, 15, ui::th.dim);
 
@@ -51,7 +51,7 @@ void App::drawFamilyTree(ScreenSize screen) {
     DrawRectangleLinesEx(r, self ? 2.f : 1.f, self ? ui::th.accent : ui::th.border);
     BeginScissorMode((int)x + 2, (int)y, (int)bw - 4, (int)boxH);
     const std::string kin = self ? "" : f.kinship(tree_, id);
-    ui::label(q.name().c_str(), x + 9, y + 6, 17, q.alive() ? (self ? ui::th.accent : ui::th.text) : ui::th.dim);
+    ui::label((id == sim_.player.person ? "You, " + q.name() : q.name()).c_str(), x + 9, y + 6, 17, q.alive() ? (self ? ui::th.accent : ui::th.text) : ui::th.dim);
     const std::string years = q.cause != DC_none ? util::fmt("died at %d", (int)f.age(id))
                               : q.gone           ? "left the island"
                                                  : util::fmt("%d years", (int)f.age(id));
@@ -144,7 +144,9 @@ void App::familyToasts() {
   if (sim_.day() == familyDay_) return;
   familyDay_ = sim_.day();
   const Families& f = sim_.families;
+  const PersonId me = sim_.player.person;
   auto known = [&](PersonId id) {
+    if (id && (id == me || !f.kinship(me, id).empty())) return true;
     return id && std::any_of(sim_.player.known.begin(), sim_.player.known.end(), [&](const auto& k) { return k.second.talks > 0 && sim_.personOf((int)k.first) == id; });
   };
   int told = 0;
@@ -154,6 +156,8 @@ void App::familyToasts() {
     if (n.kind == FamilyNews::Death && known(n.who)) s = util::fmt("%s has died %s, aged %d", a.name().c_str(), deathCauseText(a.cause), (int)f.age(n.who));
     if (n.kind == FamilyNews::Wedding && (known(n.who) || known(n.other))) s = a.name() + " has married " + b.first + " " + b.maiden;
     if (n.kind == FamilyNews::Birth && (known(a.mother) || known(a.father))) s = util::fmt("%s and %s have a %s, %s", b.first.c_str(), f.person(a.father).name().c_str(), a.woman ? "daughter" : "son", a.first.c_str());
+    if (n.kind == FamilyNews::Birth && a.father == me) s = util::fmt("You have a %s! %s and you have called the child %s", a.woman ? "daughter" : "son", b.first.c_str(), a.first.c_str());
+    if (n.kind == FamilyNews::Death && !f.kinship(me, n.who).empty()) s = util::fmt("Your %s %s has died %s, aged %d", f.kinship(me, n.who).c_str(), a.first.c_str(), deathCauseText(a.cause), (int)f.age(n.who));
     if (!s.empty() && ++told <= 3) toast(s, n.kind == FamilyNews::Death ? 1 : 0);
   }
 }

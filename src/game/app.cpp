@@ -903,11 +903,15 @@ void App::updateGame(float dt) {
       setModal(Modal::Map);
     }
     if (IsKeyPressed(KEY_H)) setModal(Modal::Help);
-    if (IsKeyPressed(KEY_T))
+    if (IsKeyPressed(KEY_T)) {
       if (const Body* b = crowd_.nearest(pl.pos, 9.f, nullptr, sim_.world.insideOf(pl.pos.x, pl.pos.y), pl.floor)) {
         setModal(Modal::Family);
         openTree(sim_.agents[(size_t)b->agent].person);
+      } else {  // nobody near: one's own
+        setModal(Modal::Family);
+        openTree(pl.person);
       }
+    }
     if (IsKeyPressed(KEY_F1)) debug_ = !debug_;
     if (IsKeyPressed(KEY_F5)) sim_.requestReload();
     if (IsKeyPressed(KEY_V)) {
@@ -2089,6 +2093,19 @@ void App::demoStep(float dt) {
         openTree(id);
     }
     if (tree_) shot("26_family_tree.png");
+    demoStep_ = 29;
+    demoReal_ = 0;
+  } else if (demoStep_ == 29 && demoReal_ > 0.8f) {
+    // married into a noble house
+    for (const Agent& a : sim_.agents) {
+      if (sim_.families.person(a.person).house < 0 || !sim_.playerMayCourt(a)) continue;
+      sim_.player.known[a.id].favours = 2;
+      sim_.player.coin += 100;
+      sim_.nobility.seats[a.settlement].favour = 100.f;
+      if (sim_.playerPropose(a.id) == Sim::Courted::Yes) break;
+    }
+    openTree(sim_.player.person);
+    shot("27_your_family.png");
     demoStep_ = 10;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
@@ -2105,7 +2122,7 @@ void App::demoStep(float dt) {
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
                           "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
-                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png", "26_family_tree.png"}) {
+                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png", "26_family_tree.png", "27_your_family.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

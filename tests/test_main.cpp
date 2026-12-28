@@ -1828,6 +1828,98 @@ TEST(a_dead_lord_is_followed) {
   CHECK(living <= counted);
 }
 
+// Makes the player welcome and asks for their hand, as the talk panel does.
+static std::string askHand(Sim& sim, uint32_t agent) {
+  const Agent& a = sim.agents[agent];
+  standBefore(sim, a);
+  sim.player.settlement = a.settlement;
+  Conversation c;
+  if (!sim.startTalk(bodyFor(a), c)) return "no talk";
+  CHECK(!choose(sim, c, TalkAct::Propose));
+  CHECK(choose(sim, c, TalkAct::Family));
+  CHECK(choose(sim, c, TalkAct::Propose));
+  CHECK(plainLine(c.log.back().text));
+  CHECK(c.options.size() <= 10);
+  const std::string said = c.log.back().text;
+  sim.endTalk(c);
+  return said;
+}
+
+TEST(the_player_marries) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Families& f = sim.families;
+  const PersonId me = sim.player.person;
+  CHECK(me != kNoPerson && f.person(me).alive() && f.person(me).agent < 0);
+  sim.setHour(17);
+  auto find = [&](bool noble) {
+    for (auto& a : sim.agents)
+      if (sim.playerMayCourt(a) && (f.person(a.person).house >= 0) == noble && f.age(a.person) < 30.f && a.activity != ACT_sleep && a.travelPhase == 0) return (int)a.id;
+    return -1;
+  };
+  int bride = find(false);
+  CHECK(bride >= 0);
+  if (bride < 0) return;
+  sim.player.coin = 100;
+  askHand(sim, (uint32_t)bride);
+  CHECK(!f.spouseOf(me));  // they hardly know each other
+  sim.player.known[(uint32_t)bride].favours = 2;
+  sim.player.coin = 10;
+  askHand(sim, (uint32_t)bride);
+  CHECK(!f.spouseOf(me));  // and who pays for the feast?
+  sim.player.coin = 100;
+  askHand(sim, (uint32_t)bride);
+  const PersonId wife = sim.agents[(size_t)bride].person;
+  CHECK_EQ(f.spouseOf(me), wife);
+  CHECK_EQ(f.spouseOf(wife), me);
+  CHECK(sim.agents[(size_t)bride].name == f.person(wife).name() && f.person(wife).surname == f.person(me).surname);
+  CHECK_EQ((int)sim.player.coin, 60);
+  CHECK(find(false) < 0);  // one wife is enough
+  {  // supper at home
+    const Agent& a = sim.agents[(size_t)bride];
+    standBefore(sim, a);
+    sim.agents[(size_t)bride].larder = 3.f;
+    sim.player.hunger = 80.f;
+    Conversation c;
+    CHECK(sim.startTalk(bodyFor(a), c));
+    CHECK(choose(sim, c, TalkAct::Family));
+    CHECK(choose(sim, c, TalkAct::Supper));
+    CHECK(sim.player.hunger < 60.f);
+    sim.endTalk(c);
+  }
+  // children come, and carry the player's name and looks
+  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f;
+  sim.advance(3 * 1440);
+  checkFamilies(sim);
+  CHECK(!f.person(me).children.empty());
+  for (PersonId c : f.person(me).children) CHECK(f.person(c).surname == f.person(me).surname && f.person(c).mother == wife);
+  // a widower inherits, and may marry again: this time a lady, once her house thinks well enough of him
+  if (const int i = f.person(wife).agent; i >= 0) {
+    sim.agents[(size_t)i].coin = 900.f;
+    const double had = sim.player.coin;
+    sim.killAgent(sim.agents[(size_t)i]);
+    sim.advance(1440);
+    CHECK(sim.player.coin > had + 250.0);
+  }
+  f.person(me).born = f.now() - 24.f;
+  int lady = find(true);
+  for (int d = 0; d < 6 && lady < 0; ++d) sim.advance(1440), f.person(me).born = f.now() - 24.f, lady = find(true);
+  CHECK(lady >= 0);
+  if (lady < 0) return;
+  sim.player.coin = 500;
+  sim.player.known[(uint32_t)lady].favours = 2;
+  Nobility::Seat& seat = sim.nobility.seats[sim.agents[(size_t)lady].settlement];
+  seat.favour = 10.f;
+  CHECK(sim.playerPropose((uint32_t)lady) == Sim::Courted::TooHigh);
+  seat.favour = 80.f;
+  CHECK(sim.playerPropose((uint32_t)lady) == Sim::Courted::Yes);
+  CHECK_EQ(f.person(me).house, seat.house);
+  CHECK(f.person(me).surname == sim.nobility.houses[(size_t)seat.house].name);
+  sim.advance(2 * 1440);
+  checkFamilies(sim);
+  checkHouses(sim);
+}
+
 TEST(asking_a_lord) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -3929,6 +4021,10 @@ TEST(myth_the_curse_and_the_family) {
   s.until(12);
   const Families& f = s.sim.families;
   int wolf = -1, mate = -1;
+  for (const Being& b : s.realm.beings())  // whoever carries a curse has to be free to marry
+    if (b.agent >= 0)
+      if (const int i = f.person(f.spouseOf(b.person)).agent; i >= 0) s.sim.killAgent(s.sim.agents[(size_t)i]);
+  s.days(1.f);
   for (size_t i = 0; i < s.realm.beings().size() && mate < 0; ++i) {
     const Being& b = s.realm.beings()[i];
     if (b.agent < 0 || !b.alive()) continue;

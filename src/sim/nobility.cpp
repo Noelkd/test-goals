@@ -194,7 +194,7 @@ PersonId Nobility::heir(const Sim& sim, int seat) const {
   if (!of) return kNoPerson;
   const Families& f = sim.families;
   auto fit = [&](const Person& p) {
-    if (p.id == of || !f.grown(p.id) || (p.house >= 0 && (p.house != s.house || p.town != seat))) return false;  // or they belong to another house now
+    if (p.id == of || p.id == sim.player.person || !f.grown(p.id) || (p.house >= 0 && (p.house != s.house || p.town != seat))) return false;  // or they belong to another house now
     return p.agent < 0 || sim.agents[(size_t)p.agent].alive;
   };
   const PersonId next = f.heirOf(of, fit), spouse = f.spouseOf(of);

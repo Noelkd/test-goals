@@ -57,7 +57,8 @@ struct Acquaintance {
 
 enum class TalkAct : uint8_t {
   Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell,
-  Ruler, Petition, AskTax, AskAlms, AskWatch, AskFeast, Gift  // the lord of the town, and speaking to one
+  Ruler, Petition, AskTax, AskAlms, AskWatch, AskFeast, Gift,  // the lord of the town, and speaking to one
+  Propose, Supper  // come after Family: marriage, and eating with one's wife
 };
 struct TalkOption {
   TalkAct act = TalkAct::Farewell;
@@ -81,4 +82,5 @@ struct Conversation {
   Errand offer;                 // on the table while page == Offer
   std::set<std::string> used;   // lines already spoken
   int turn = 0, rumours = 0;
+  bool askedFamily = false;
 };

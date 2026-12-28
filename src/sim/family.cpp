@@ -256,6 +256,16 @@ void Families::founderLooks(Person& p) {
   for (uint8_t& g : p.hair) g = (uint8_t)(p.skin >= 2.5f ? rng_.next() % 2 : 1 + rng_.next() % 5);
 }
 
+PersonId Families::traveller(float age) {
+  const PersonId id = add();
+  Person& p = person(id);
+  p.first = rng_.pick(kMen);
+  p.surname = p.maiden = makeSurname(rng_);
+  p.born = now_ - age;
+  p.skin = 1.f, p.hair[0] = p.hair[1] = 2;  // as FigureRenderer::dress draws the player
+  return id;
+}
+
 PersonId Families::arrive(int town, bool woman, float age, int32_t day) {
   const PersonId id = add();
   Person& p = person(id);

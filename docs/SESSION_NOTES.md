@@ -184,7 +184,15 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Births follow the room in a town (`room` in `Families::pass`), so the number of people stays near the number of places.
 * Children under 14 have no agent and are not seen in the streets; they eat from the family table and add nothing to food demand.
   A child who takes up a parent's trade starts with 60 % of that parent's skill. Without this, food stores end lower.
-* Tests: `family_model`, `families_and_villagers`. The tree on screen is `src/game/family_view.cpp`, demo shot `26_family_tree`.
+* **Noble houses are families.** `Person::house` is the house somebody belongs to; whoever has one and an agent is a `lord` or
+  `noble` of that town. `Sim::chooseHouse` picks one family per town when the world is made. `Nobility::heir` finds the next ruler
+  in the family tree, also among commoners and in other towns (`joinHouse`). `Sim::nobleNight` marries the houses to each other;
+  younger children without a place, or who marry a commoner, leave the house (`leaveHouse`). `Seat::person` is the ruler for life.
+* **The player** is `Player::person`, a man of 22 without an agent, in no town's list, who ages but does not die.
+  `Sim::playerPropose` has the terms of a wedding; the talk panel offers it once their family has been asked about. A noble
+  wife brings the player into her house (`Person::house`), and the children too.
+* Tests: `family_model`, `families_and_villagers`, `noble_houses_are_families`, `the_player_marries`. The tree on screen is
+  `src/game/family_view.cpp`, demo shots `26_family_tree` and `27_your_family`.
 
 ### 5c. Conversations
 

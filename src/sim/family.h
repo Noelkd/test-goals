@@ -98,6 +98,7 @@ class Families {
   bool wed(PersonId a, PersonId b, int32_t day);       // homes are the caller's business
   void die(PersonId id, uint8_t cause, int32_t day);
   void depart(PersonId id, int32_t day);               // leaves the island
+  PersonId traveller(float age);                       // the player: known to the families, but in no town's list, and never dies
   PersonId arrive(int town, bool woman, float age, int32_t day);  // a stranger from over the sea
   void moveHome(PersonId id, int building);            // with the children who still need them
   void moveTown(PersonId id, int town);                // likewise; they have no home there yet
