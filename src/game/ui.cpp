@@ -167,6 +167,7 @@ bool sliderF(Rectangle r, const char* text, float& value, float lo, float hi, in
   Rectangle track{r.x, r.y + labelH, r.width, r.height - labelH - 4};
   if (hovered(r) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) gActive = id;
   bool changed = false;
+  if (gActive == id && !IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) gActive.clear();  // let go
   if (gActive == id) {
     float t = std::clamp((GetMouseX() - track.x - 6) / std::max(1.f, track.width - 12), 0.f, 1.f);
     float nv = lo + (hi - lo) * t;

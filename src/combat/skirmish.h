@@ -51,6 +51,14 @@ struct Event {
   std::string text;         // empty for Hurt, Hit and Blocked
 };
 
+struct Clash {                // a blow that met somebody, for whoever wants to show or sound it
+  Vec2 at;
+  uint8_t weapon = WP_fists, guard = WP_fists;  // of the attacker and of the one who was struck at
+  Outcome outcome = OUT_hit;
+  bool felled = false;
+  int victim = kNobody;       // agent index or kPlayer
+};
+
 class Skirmish {
  public:
   void reset(Sim& sim);
@@ -71,6 +79,7 @@ class Skirmish {
   // Nearest outlaw lying in wait outside the towns, or -1.
   int lurkingOutlaw(const Sim& sim, const Crowd& crowd, float maxDist, Vec2* at = nullptr) const;
   std::vector<Event> takeEvents();
+  std::vector<Clash> takeClashes();
 
   Combatant* engage(Sim& sim, Crowd& crowd, int agent, int target);  // draws a villager into the fight
 
@@ -91,6 +100,7 @@ class Skirmish {
   bool lawful(const Sim& sim, const Agent& a) const;
   bool outlaw(const Sim& sim, const Agent& a) const;
   bool lurking(const Sim& sim, const Agent& a, const Vec2& at, bool indoors) const;
+  void clash(const Fighter& from, const Fighter& to, int victim, const Blow& b);
   void say(Event::Kind k, const std::string& t = "") { events_.push_back({k, t}); }
 
   Fighter me_;
@@ -99,6 +109,7 @@ class Skirmish {
   std::vector<Combatant> them_;
   std::vector<Fallen> fallen_;
   std::vector<Event> events_;
+  std::vector<Clash> clashes_;
   std::unordered_map<int, float> truce_;  // agent -> seconds before they will pick a fight again
   Rng rng_;
   float scan_ = 0;

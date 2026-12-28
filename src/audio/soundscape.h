@@ -1,0 +1,55 @@
+#pragma once
+// Decides what is heard on the island: the beds of wind, sea, woods and crowds by place and hour, birds, bells and
+// people at work around the player, and every blow of a fight. It only watches; the mixer makes the noise.
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "audio/mixer.h"
+#include "combat/skirmish.h"
+
+namespace audio {
+
+// What there is to hear around a place, 0 none .. 1 all around
+struct Surroundings {
+  float sea = 0, river = 0, woods = 0, fields = 0, town = 0;
+  Vec2 toSea, toRiver, toWoods;                       // which way it lies; short when it is on all sides
+  int building = -1, room = -1;
+  float hearth = 0;
+};
+Surroundings lookAround(const World& w, Vec2 at);
+// How loud the people around are, 0..1: those who are up, and mostly those in the same place
+float bustleAt(const Sim& sim, const Crowd& crowd, Vec2 at, int building);
+
+class Soundscape {
+ public:
+  void reset();       // after a new world
+  // Once a frame, after the fight. speed: sim minutes per second.
+  void update(Mixer& mix, const Sim& sim, const Crowd& crowd, combat::Skirmish& fights, float dt, float speed);
+  static void silence(Mixer& mix);
+
+ private:
+  struct Worker { float next = 0; int left = 0; bool near = false; };
+  void beds(Mixer& mix, const Sim& sim, float day, float dt);
+  void wildlife(Mixer& mix, const Sim& sim, float hour, float day, float dt);
+  void people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt);
+  void bells(Mixer& mix, const Sim& sim, float speed);
+  void fight(Mixer& mix, const Sim& sim, combat::Skirmish& fights, bool jumped);
+  bool now(float perSecond, float dt) { return rng_.f() < perSecond * dt; }
+  Vec2 somewhere(Vec2 at, float from, float to);
+  float muffleTo(int building) const { return building == here_.building ? 0.f : 0.6f; }
+
+  Rng rng_;
+  Surroundings here_;
+  Vec2 last_;
+  bool started_ = false;
+  float bustle_ = 0, look_ = 0, gust_ = 0.5f, gustTo_ = 0.5f;
+  int32_t minute_ = 0;
+  std::unordered_map<int, Worker> workers_;      // agents one can hear working
+  std::vector<const Body*> talkers_;
+  std::unordered_map<int, uint8_t> phases_;      // of the fighters, last frame
+  bool drawn_ = false;
+  uint8_t weapon_ = 0;
+};
+
+}  // namespace audio
