@@ -8,6 +8,10 @@
 #include "raylib.h"
 
 constexpr int kShadowCascades = 2;
+constexpr int kLamps = 16;           // lamps that light each surface properly, outdoors and again indoors
+constexpr float kGlowSpan = 256.f;   // metres covered by the glow map, which holds the light of all the others
+constexpr int kGlowSize = 128;
+constexpr int kLitSlot = 10, kGlowSlot = 11;  // texture slots
 
 struct SceneLight {
   Vector3 cam{};
@@ -17,7 +21,17 @@ struct SceneLight {
   Vector3 sun{}, sky{}, ground{};  // direct light, and ambient light from above and below
   Vector3 fog{};
   float fogNear = 0, fogFar = 1;
-  Vector3 inside{};                // least light indoors: fire and candles
+  Vector3 inside{};                // what daylight or moonlight there is indoors
+  Vector3 dusk{};                  // the colour of the sky around a low sun
+  Vector3 mist{};                  // strength, level of the ground, height
+  // Lamps: the first kLamps are outdoors, the others indoors. `lampRoom` keeps those in their room: cosine and
+  // sine of the building's turn, half its width and depth, with the middle in `lampAt`.
+  Vector4 lampPos[2 * kLamps]{};   // position from the camera, and reach
+  Vector3 lampCol[2 * kLamps]{};
+  Vector4 lampRoom[2 * kLamps]{};
+  Vector2 lampAt[2 * kLamps]{};
+  int lampCount[2]{};
+  Vector2 glowAt{};                // middle of the glow map from the camera
   float night = 0;                 // 0 day .. 1 night: windows are lit
   float time = 0;
 
@@ -28,6 +42,7 @@ struct SceneLight {
 struct LitShader {
   Shader sh{};
   int vp = -1, cam = -1, sunDir = -1, sun = -1, sky = -1, ground = -1, fog = -1, fogRange = -1, inside = -1, night = -1, time = -1, shadow = -1;
+  int dusk = -1, mist = -1, lampPos = -1, lampCol = -1, lampRoom = -1, lampAt = -1, lampCount = -1, glowAt = -1;
 
   // `vs` and `fs` are the parts after the common code; an empty `fs` makes a depth-only shader.
   bool load(const std::string& vs, const std::string& fs);

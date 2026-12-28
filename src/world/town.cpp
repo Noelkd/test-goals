@@ -669,4 +669,57 @@ void finishBuilding(const World& w, Building& b) {
   clearTheWay(b);
 }
 
+void placeLanterns(const World& w, Settlement& s) {
+  std::vector<StreetLantern> all;
+  std::vector<Vec2> doors;
+  for (auto& b : w.buildings)
+    if (b.settlement == s.id) doors.push_back({b.doorX, b.doorY});
+  auto add = [&](Vec2 pos, Vec2 towards) {  // towards: the middle of the street
+    const Vec2 d = towards - pos;
+    const float len = std::max(0.01f, dist(towards, pos));
+    const Vec2 stand = pos + d * (std::min(0.8f, len) / len);
+    if (!dryGround(w, pos) || w.blocked(pos.x, pos.y, 0.15f, false) || w.blocked(stand.x, stand.y, 0.3f)) return;
+    for (auto& l : all)
+      if (dist2(l.pos, pos) < 15.f * 15.f) return;
+    for (auto& q : doors)
+      if (dist2(q, pos) < 1.5f * 1.5f) return;
+    all.push_back({pos, stand, false});
+  };
+  const float kStep = 24.f;
+  for (size_t i = 0; i < s.square.size(); ++i) {
+    const Vec2 a = s.square[i], b = s.square[(i + 1) % s.square.size()];
+    const int n = std::max(1, (int)std::lround(dist(a, b) / kStep));
+    for (int k = 0; k < n; ++k) {
+      const Vec2 p = a + (b - a) * ((float)k / (float)n), in = s.plaza - p;
+      const float len = std::max(1.f, dist(p, s.plaza));
+      add(p + in * (1.2f / len), s.plaza);
+    }
+  }
+  for (size_t i = 0; i < s.lanes.size(); ++i) {
+    const StreetLane& l = s.lanes[i];
+    const float len = dist(l.a, l.b);
+    const int n = std::max(1, (int)std::lround(len / kStep));
+    const Vec2 d = (l.b - l.a) * (1.f / std::max(0.01f, len)), side{-d.y, d.x};
+    for (int k = 0; k < n; ++k)
+      for (float shift : {0.f, 1.8f, -1.8f, 3.4f}) {  // past a door, if there is one just there
+        const Vec2 mid = l.a + d * (len * ((float)k + 0.5f) / (float)n + shift);
+        const size_t before = all.size();
+        const float out = ((int)i + k) % 2 ? l.half - 0.25f : 0.25f - l.half;
+        add(mid + side * out, mid);
+        if (all.size() > before) break;
+      }
+  }
+  // a walk past all of them: always on to the nearest one left
+  s.lanterns.clear();
+  Vec2 at = s.plaza;
+  while (!all.empty()) {
+    size_t best = 0;
+    for (size_t i = 1; i < all.size(); ++i)
+      if (dist2(all[i].pos, at) < dist2(all[best].pos, at)) best = i;
+    at = all[best].pos;
+    s.lanterns.push_back(all[best]);
+    all.erase(all.begin() + (std::ptrdiff_t)best);
+  }
+}
+
 }  // namespace town

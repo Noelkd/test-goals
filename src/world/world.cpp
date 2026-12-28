@@ -167,6 +167,28 @@ bool World::blocked(float wx, float wy, float radius, bool furniture) const {
   return false;
 }
 
+bool World::clearLine(Vec2 a, Vec2 b) const {
+  const float len = dist(a, b);
+  const int n = (int)std::ceil(len);
+  for (int i = 0; i <= n; ++i) {
+    const Vec2 p = a + (b - a) * ((float)i / (float)std::max(1, n));
+    if (blocked(p.x, p.y, 0.3f)) return false;
+  }
+  return true;
+}
+
+void World::straighten(std::vector<Vec2>& way, size_t from) const {
+  size_t kept = from;
+  for (size_t i = from; i + 1 < way.size(); ++kept) {
+    size_t next = i + 1;
+    for (size_t k = std::min(way.size() - 1, i + 6); k > next; --k)
+      if (dist2(way[i], way[k]) < 70.f * 70.f && clearLine(way[i], way[k])) next = k;
+    way[kept + 1] = way[next];
+    i = next;
+  }
+  way.resize(std::min(way.size(), kept + 1));
+}
+
 Vec2 World::roomSpot(const Building& b, int room, uint32_t key) const {
   const Room& r = b.rooms[(size_t)std::clamp(room, 0, (int)b.rooms.size() - 1)];
   const float m = 0.4f;

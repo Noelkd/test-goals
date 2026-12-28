@@ -86,6 +86,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/beast.cpp
     src/game/bird.cpp
     src/game/wild_view.cpp
+    src/game/lamps.cpp
     src/game/ui.cpp
   )
   target_link_libraries(test_goals PRIVATE goalsim raylib)

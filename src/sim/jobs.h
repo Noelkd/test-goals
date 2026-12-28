@@ -54,7 +54,7 @@ struct BoardPosting {
 // weaving, sewing...) and outdoor ones (fishing, felling, portering...) need nothing but their tool.
 enum WorkAt : uint8_t { AT_workshop = 0, AT_home, AT_water, AT_forest, AT_market, AT_street, AT_tavern, AT_temple, AT_healer, AT_hall, AT_COUNT };
 const char* workAtText(uint8_t at);  // "at home", "by the water"...
-enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota };
+enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota, SHIFT_lamps };  // lamps: at dusk and at dawn
 
 // A job a villager can hold. Guilds (JobDef) group any number of them.
 struct Occupation {

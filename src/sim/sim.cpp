@@ -531,6 +531,7 @@ void Sim::spawnAgents() {
         a.health = 88.f + a.rng.f() * 12.f;
         // most police walk a beat; the rest man the watch house
         a.patrolDuty = (job.id == "police") && (a.rng.f() < 0.68f);
+        if (jobs.occ(o).shift == SHIFT_lamps) a.patrolDuty = true;
         a.prog = programs_[(size_t)j];
         a.B = a.prog->beliefs;
         a.G = a.prog->goals;
@@ -546,6 +547,8 @@ void Sim::spawnAgents() {
     }
   }
   aliveCount_ = (int)agents.size();
+  shareLanterns();
+  settleLanterns();
   chunkDeltas_.clear();
   size_t nChunks = (agents.size() + (size_t)chunkSize_ - 1) / (size_t)chunkSize_;
   if (nChunks == 0) nChunks = 1;
@@ -800,6 +803,7 @@ bool Sim::inShift(const Agent& a, int hour) const {
     case SHIFT_early: return hour >= 5 && hour < 13;
     case SHIFT_late: return hour >= 13 && hour < 21;
     case SHIFT_night: return hour >= 19 || hour < 3;
+    case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 9);
     default: break;
   }
   const std::string& id = jobs.at(a.job).id;
@@ -922,7 +926,9 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
 
   // ---------- 7. the beat: patrolling officers walk the streets all shift
   if (a.patrolDuty) {
-    if (isShift) {
+    if (isShift && jobs.occ(a.occ).shift == SHIFT_lamps) {
+      lampRound(a, td, m);
+    } else if (isShift) {
       policePatrolTick(a, td, m);
       if (!a.moving && a.chatUntil <= m && a.travelPhase == 0) startPatrolLeg(a);
     }
@@ -1265,7 +1271,7 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
   switch (verb) {
     case V_go_home: startMove(a, LOC_home, a.homeB); break;
     case V_go_work:
-      if (a.patrolDuty && isShift) break;  // officers on patrol keep walking their beat
+      if (a.patrolDuty && (isShift || jobs.occ(a.occ).shift == SHIFT_lamps)) break;  // their work is in the streets
       startMove(a, LOC_work, a.workB);
       break;
     case V_go_market: {
@@ -1710,9 +1716,107 @@ void Sim::startPatrolLeg(Agent& a) {
 }
 
 void Sim::policePatrolTick(Agent& a, ThreadDelta& td, int32_t m) {
-  const JobDef& job = jobs.at(a.job);
   const int sid = a.settlement;
   td.order[sid] += 1.5f * (1.f + 0.1f * (float)a.rank) * (100.f - world.settlements[(size_t)sid].safety) / 40.f;
+  streetWage(a, td);
+  (void)m;
+}
+
+void Sim::setHour(int h) {
+  minute_ = (minute_ / kMinutesPerDay) * kMinutesPerDay + std::clamp(h, 0, 23) * 60;
+  settleLanterns();
+}
+
+// The lamplighter goes from lantern to lantern, lighting them at dusk and putting them out at dawn. They keep
+// to the pace of a Body, so that somebody watching sees each lantern change when they have come to it.
+void Sim::lampRound(Agent& a, ThreadDelta& td, int32_t m) {
+  streetWage(a, td);
+  Settlement& s = world.settlements[a.settlement];
+  const bool want = hour() >= 12;
+  if (a.moving || a.travelPhase != 0 || a.chatUntil > m) return;
+  if (a.hunger > 78.f && a.lampAt < 0 && a.larder >= 1.f) {  // home for a meal, and out again
+    if (a.loc != LOC_home) startMove(a, LOC_home, a.homeB);
+    else if (a.busyUntil <= m) doEat(a, td, m);
+    return;
+  }
+  const Vec2 at{a.x, a.y};
+  if (a.lampAt >= 0) {
+    StreetLantern& l = s.lanterns[(size_t)a.lampAt];
+    if (l.lit != want && dist2(l.stand, at) < 1.f) {
+      a.activity = ACT_work;
+      a.yaw = std::atan2(l.pos.y - at.y, l.pos.x - at.x);
+      if (m < a.lampDue) return;
+      l.lit = want;
+      a.lampAt = -1;
+      return;  // and a look at the work
+    }
+    a.lampAt = -1;
+  }
+  float best = 1e30f;
+  const int end = std::min(a.lampEnd, (int)s.lanterns.size());
+  for (int i = a.lampFirst; i < end; ++i) {
+    const float d = dist2(s.lanterns[(size_t)i].stand, at);
+    if (s.lanterns[(size_t)i].lit != want && d < best) best = d, a.lampAt = i;
+  }
+  if (a.lampAt < 0) {  // all done
+    if (a.loc != LOC_home) startMove(a, LOC_home, a.homeB);
+    return;
+  }
+  const Vec2 to = s.lanterns[(size_t)a.lampAt].stand;
+  a.path.assign(1, at);
+  if (a.room >= 0 && a.locBuilding >= 0) {
+    const Building& b = world.buildings[(size_t)a.locBuilding];
+    a.path.push_back({b.doorX, b.doorY});
+  }
+  const size_t out = a.path.size() - 1;
+  std::vector<int> nodes;
+  streetPath(a.settlement, nearestStreetNode(s, a.path.back().x, a.path.back().y), nearestStreetNode(s, to.x, to.y), nodes);
+  for (int n : nodes) a.path.push_back(s.streets[(size_t)n].p);
+  a.path.push_back(to);
+  world.straighten(a.path, out);
+  float len = 0;
+  for (size_t i = 1; i < a.path.size(); ++i) len += dist(a.path[i - 1], a.path[i]);
+  a.pathIdx = 0;
+  a.moving = true;
+  a.moveTo = LOC_none;
+  a.moveBuilding = a.locBuilding = -1;
+  a.room = -1, a.lying = false;
+  a.loc = LOC_none;
+  a.activity = ACT_walk;
+  a.lampDue = m + 3 + (int32_t)std::min(90.f, len / 2.4f);
+  a.busyUntil = a.lampDue;
+}
+
+void Sim::shareLanterns() {
+  std::vector<std::vector<Agent*>> lighters(world.settlements.size());
+  for (auto& a : agents)
+    if (a.alive && jobs.occ(a.occ).shift == SHIFT_lamps) lighters[a.settlement].push_back(&a);
+  for (size_t t = 0; t < lighters.size(); ++t) {
+    const int n = (int)lighters[t].size(), lamps = (int)world.settlements[t].lanterns.size();
+    for (int k = 0; k < n; ++k) {
+      Agent& a = *lighters[t][(size_t)k];
+      a.lampFirst = lamps * k / n, a.lampEnd = lamps * (k + 1) / n;
+      a.lampAt = -1;
+    }
+  }
+}
+
+void Sim::settleLanterns() {
+  const float h = (float)hour() + (float)minuteOfHour() / 60.f;
+  for (auto& a : agents) {
+    if (!a.alive || jobs.occ(a.occ).shift != SHIFT_lamps) continue;
+    auto& all = world.settlements[a.settlement].lanterns;
+    const int end = std::min(a.lampEnd, (int)all.size());
+    for (int i = a.lampFirst; i < end; ++i) {
+      const float f = (float)(i - a.lampFirst + 1) / (float)(end - a.lampFirst);
+      all[(size_t)i].lit = h < 4.5f + 3.f * f || h > 17.5f + 3.f * f;
+    }
+  }
+}
+
+void Sim::streetWage(Agent& a, ThreadDelta& td) {
+  const JobDef& job = jobs.at(a.job);
+  const int sid = a.settlement;
   float wage = job.baseWage * (0.7f + 0.3f * a.skill / 100.f) * (1.f + 0.12f * (float)a.rank) / 60.f;
   a.coin += wage;
   td.treasury[sid] -= wage;
@@ -1720,7 +1824,6 @@ void Sim::policePatrolTick(Agent& a, ThreadDelta& td, int32_t m) {
   a.standing += 0.016f;
   a.belonging = std::min(100.f, a.belonging + 0.2f);
   a.purpose = std::min(100.f, a.purpose + 0.003f);
-  (void)m;
 }
 
 bool Sim::acquainted(const Agent& a, const Agent& b) const {
@@ -1872,6 +1975,7 @@ void Sim::tick() {
 }
 
 void Sim::finishDay() {
+  shareLanterns();
   DayStats d;
   d.day = minute_ / kMinutesPerDay;
   d.promotions = dayPromotions_;

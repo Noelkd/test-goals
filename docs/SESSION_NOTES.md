@@ -87,11 +87,11 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
 | `src/game/sprites.{h,cpp}` | Billboards (smoke, bubbles) and the painted facade tiles. |
-| `src/game/{lighting,figure,foliage}.{h,cpp}` | Sun, shadows and shared shader code; animated people; plants (§6). |
+| `src/game/{lighting,lamps,figure,foliage}.{h,cpp}` | Sun, shadows and shared shader code; lanterns, candles and fires (§6a); animated people; plants (§6). |
 | `src/game/render.{h,cpp}` | World renderer: terrain, water, sky, buildings and their insides, and the passes that draw them with people and plants (§6). |
 | `src/game/app.{h,cpp}` (~1700 lines) | App shell: CLI options, editor screen, generation thread + progress, game loop, `updatePlayer` (walk/jump/collide, third-person orbit camera), `teleport`, modals (`Guild`, `Board`, `Map`, `Pause`, `Help`, `Market`), HUD (top-left status + hunger/meals, bottom-left NPC & guild cards, bottom-right market ticker, prompts), `interact()` (guild hall door → Guild panel, stall → Market panel), `stallNearPlayer()`, toasts, jobs-board modal (`drawBoardPanel`, `B` key), demo harness (`--demo`: a `demoStep_` state machine driving teleports + `shot(name)` 13 PNGs incl. `13_jobs_board.png`), `TRACE(...)` gated by `TEST_GOALS_TRACE`. Overlay helpers take `ScreenSize`. |
 | `src/game/main.cpp` | entry point. |
-| `tests/test_main.cpp` | Own CHECK/CHECK_EQ/TEST macros. Tests: xml_basics, goal_conditions, goal_interpreter, safe_atom_guards, rng_and_pool, assets_load, worldgen_invariants_and_determinism, worldgen_stalls, player_market, street_chats, indoor_routes_use_the_doors, crowd_walks_without_jumps, chat_freeze, police_beats, dine_out, jobs_board, economy_sustainability (30 days, slow), hot_reload, player_guild_progression. Uses `TEST_GOALS_DAYS`. |
+| `tests/test_main.cpp` | Own CHECK/CHECK_EQ/TEST macros. Tests: xml_basics, goal_conditions, goal_interpreter, safe_atom_guards, rng_and_pool, assets_load, worldgen_invariants_and_determinism, worldgen_stalls, player_market, street_chats, indoor_routes_use_the_doors, crowd_walks_without_jumps, chat_freeze, police_beats, dine_out, lamplighters, jobs_board, economy_sustainability (30 days, slow), hot_reload, player_guild_progression. Uses `TEST_GOALS_DAYS`. |
 
 ## 4. The sim tick (order matters)
 
@@ -127,7 +127,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * **Occupation** = the job a villager holds (`Agent::occ` → `Jobs::occs`); **JobDef** = the guild (`Agent::job`). No limit on either.
   `<occupation id name at headcount tool inputs outputs shift loot aka/>`: quantities are per 8-hour day; `headcount` is relative within the guild (the shipped files use people per 1000 residents at the start), the guild's `share` sets its part of the population.
 * `at`: `workshop | home | water | forest | market | street | tavern | temple | healer | hall`. Only `workshop` gets buildings. `water/forest/market/street` workers have `workB == -1` and a `pitch` (`choosePitch`); home workers have `workB == homeB`.
-* `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts).
+* `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts), `lamps` 17–23 and 4–9 (the lamplighters).
 * **Tools**: a resource with `tool-days`. `Agent::toolWear` rises while working; at 1 the work goes at 35 % until a new one is bought.
 * **Wants**: a resource with `life-days` and `want` (share of people who use it). `Agent::wear[]` runs down each night (`wearOut`); at 0 it counts as demand and is bought on the next market trip (`doShop`). `category="service"` perishes; `larder` feeds the pantry.
 * **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers stay while food is short).
@@ -210,12 +210,30 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   when out of view; `rebuildBuildings` clears them. Each tuft of grass has its own reach (40 m to `grassRadius`), so grass thins
   out instead of ending at a line.
 * Buildings have no normals: the wall shader takes the normal of the drawn face from screen derivatives. Window panes are painted
-  with alpha 153, which the shader turns into dark glass by day and lamplight by night.
+  with alpha 153, which the shader turns into dark glass by day and, when somebody is up in there, lamplight by night.
 * `loadTiledTexture` makes mipmaps that do not mix neighbouring atlas tiles; use it for every atlas.
 * `matVP = MatrixMultiply(matView, matProj)` (raymath order). `DrawMesh` leaves no shader bound: call `LitShader::use` again
   before setting a uniform.
 * `sprites.*` still draws the smoke and speech bubbles (billboards, `spriteMesh_`) and paints the wall tiles.
 * Smoke: keep the chimney offsets in `addBuilding` in sync with the emitters in `drawWorld`.
+
+### 6a. Lamps, candles and fires
+
+* `Settlement::lanterns` are placed by `town::placeLanterns` (after `buildSpatialIndex`), in the order of a walk past
+  them. `Sim::shareLanterns` gives each lamplighter a stretch, `Sim::lampRound` walks it: want lit after noon, out
+  before. Lamplighters' bodies in `Crowd` take the straight way, do not chat, and run when late, so that the body stands
+  at the lantern when it changes. `setHour` settles the lanterns for the new hour.
+* `game/lamps.*` collects every light each frame. The nearest ones (up to 16 outdoors within 48 m, 16 indoors) go to
+  the shaders as uniforms (`lampsOn` in `lighting.cpp`); lanterns further off, and the light of windows, go into the
+  **glow map**, 256 m of ground around the camera (rgb light, alpha height weighted by light). A lamp near the limit is
+  shared between the two, so nothing pops. No lamp casts shadows; indoor lamps are held in their room by its rectangle.
+* `lampsInside(b)` decides where a building's candles and fires are; both the geometry and the light use it.
+* A wall vertex carries a tag (`vertexTexCoord2.x`: `Lamps::buildingTag` or `lanternTag`), by which the shader looks
+  up how brightly that house or lantern is lit. Its alpha says what it is: 254 embers, 253 daylight in a window seen
+  from inside, 252 lantern glass. A house is lit while somebody is up in it, or in the evening while one of its people
+  is not yet in bed; it lingers up to 50 minutes so that a street does not go dark at once.
+* Fog has two parts: distance (`fogNear` .. `terrainFar`) and a morning mist on the ground (`SceneLight::mist`). The
+  glow of a low sun (`dusk`) is in both the fog and the sky shader; change `airTowards` and `kSkyFS` together.
 
 ## 7. Demo harness (`--demo DIR`)
 
@@ -248,7 +266,7 @@ Still open / later (explicitly "later" in the review):
 1. **Save/load** — no persistence yet. A save would need the world arrays + buildings/settlements, agents (incl. `B/G`, path, RNG state, `prog` by job index), `Player` (goods, active posting), `minute_`, history and day accumulators; nothing designed or started.
 2. **Weather** — mentioned as a future idea; no design yet.
 3. **Money is not conserved** — wages of private trades are created, and civic wages (farm included) push treasuries far below zero, so savings grow about 40 coins a day per villager. This predates the trades work; prices react to stock and demand, not to purses.
-4. Low-value polish/notes: `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state; night lighting balance was mentioned earlier.
+4. Low-value polish/notes: `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state.
 
 ## 10. Verified numbers / seeds
 

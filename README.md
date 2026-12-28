@@ -8,7 +8,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
-- 355 trades in 42 guilds (`assets/jobs/*.xml`), including every occupation listed by the [Medieval Londoners](https://medievallondoners.ace.fordham.edu/occupations/) project, plus an underworld (`assets/jobs/underworld/*.xml`): thieves, assassins, bandits, pirates, smugglers, swindlers and brothels
+- 356 trades in 42 guilds (`assets/jobs/*.xml`), including every occupation listed by the [Medieval Londoners](https://medievallondoners.ace.fordham.edu/occupations/) project, plus an underworld (`assets/jobs/underworld/*.xml`): thieves, assassins, bandits, pirates, smugglers, swindlers and brothels
 - Towns laid out like medieval ones: crooked lanes around a market square, narrow houses wall to wall with jettied upper floors, yards and trees behind them, craft quarters, and alehouses on the busier streets
 - Every house, tavern, workshop and hall has furnished ground-floor rooms you can walk into. Villagers use them: they work at the bench, eat in the hall, drink in the taproom and sleep in their own beds. Indoors, a panel lists the rooms and who is in each. Upper floors are for show only
 - 141 raw materials, goods, tools and services. Nothing is scripted to sell: things wear out, villagers and makers ask for more, prices follow shortage and plenty, goods travel between towns, and people change trades
@@ -20,8 +20,9 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Wild animals live in the woods, meadows and hills: deer, hares and foxes that graze and run from you, and boar, wolves and bears that attack. Boar and bears warn you first; wolves hunt in packs and are bold at night. They fight by the same rules as people, and leave meat, hides and furs
 - Hunters go for villagers too: townsfolk run, the watch and outlaws strike back, and now and then a pack leaves its den to raid people working in the open
 - Birds: songbirds and crows in the trees and fields, gulls along the shore, owls at night, hens and roosters by the farmhouses. They feed, perch, circle, call, and fly up when you come close
-- Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, windows lit at night, forests, corn fields and rivers
+- Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, forests, corn fields and rivers
 - Talk to any villager who is awake: ask about their work, how they are, the town and the latest rumours, trade with them, and do small favours for coin. What they say depends on their trade, needs, town and how well they know you (`assets/dialogue/villagers.xml`)
+- Lamplighters who walk their rounds, lighting the street lanterns at dusk and putting them out at dawn; a night watch with lanterns; rooms lit by the candles, hearths and forges in them; windows that go dark as people go to bed
 - Ambient sound and the sounds of fighting, all computed in code: sea, rivers, wind and woods, crickets by night, the murmur of the square, smiths and carpenters at work, temple bells, hearths, and steel, wood and flesh when blows land. Sounds come from where they are made. The volume is in the `Esc` menu
 - WASD + mouse, first / third person toggle, day/night, map overlay
 - Multithreaded simulation and world generation

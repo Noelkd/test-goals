@@ -135,6 +135,12 @@ struct Frontage {  // a side of a block where buildings can face the street
   bool square = false;      // looks onto the market square
 };
 
+struct StreetLantern {
+  Vec2 pos;            // the post
+  Vec2 stand;          // where the lamplighter stands to reach it
+  bool lit = false;
+};
+
 struct Settlement {
   int id = 0;
   std::string name;
@@ -156,6 +162,7 @@ struct Settlement {
   std::vector<Frontage> frontages;
   std::vector<Vec2> square;         // outline of the market square
   std::vector<Vec2> trees;          // garden and churchyard trees
+  std::vector<StreetLantern> lanterns;  // in the order of a walk past all of them
   Vec2 plaza, port, dock, spawn;
   std::vector<float> marketStock;  // per resource
   // Emergent market state, per resource. The price asked is def.price * priceMul.
@@ -204,6 +211,8 @@ struct World {
   int insideOf(float wx, float wy, int* room = nullptr) const;
   // Walls, furniture and closed buildings stop somebody of this radius from standing here.
   bool blocked(float wx, float wy, float radius, bool furniture = true) const;
+  bool clearLine(Vec2 a, Vec2 b) const;  // nothing in the way of somebody walking straight from a to b
+  void straighten(std::vector<Vec2>& way, size_t from = 0) const;  // leaves out corners after `from` that can be cut
   // A free place to stand in a room; the same key always gives the same place.
   Vec2 roomSpot(const Building& b, int room, uint32_t key) const;
   // Appends the way from one point to another in or just outside a building with rooms: through the
