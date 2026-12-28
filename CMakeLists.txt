@@ -23,6 +23,7 @@ add_library(goalsim STATIC
   src/sim/economy.cpp
   src/world/world.cpp
   src/world/worldgen.cpp
+  src/world/town.cpp
   src/sim/sim.cpp
 )
 target_include_directories(goalsim PUBLIC src)

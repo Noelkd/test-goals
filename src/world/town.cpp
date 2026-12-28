@@ -1,0 +1,672 @@
+#include "world/town.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <queue>
+
+namespace town {
+namespace {
+
+constexpr float kTau = 6.2831853f;
+constexpr float kSquareHalf = 1.2f;  // paved edge between the square and the houses around it
+
+struct Poly {
+  std::vector<Vec2> p;
+  std::vector<float> half;  // half the street width along edge i (p[i] -> p[i+1])
+};
+
+float area(const std::vector<Vec2>& p) {
+  float a = 0;
+  for (size_t i = 0; i < p.size(); ++i) {
+    const Vec2 &u = p[i], &v = p[(i + 1) % p.size()];
+    a += u.x * v.y - v.x * u.y;
+  }
+  return a * 0.5f;
+}
+Vec2 centroid(const std::vector<Vec2>& p) {
+  Vec2 c;
+  for (auto& q : p) c = c + q;
+  return c * (1.f / (float)std::max<size_t>(1, p.size()));
+}
+bool inside(const std::vector<Vec2>& p, const Vec2& q) {
+  bool in = false;
+  for (size_t i = 0, j = p.size() - 1; i < p.size(); j = i++)
+    if ((p[i].y > q.y) != (p[j].y > q.y) && q.x < (p[j].x - p[i].x) * (q.y - p[i].y) / (p[j].y - p[i].y) + p[i].x) in = !in;
+  return in;
+}
+float segDist(const Vec2& a, const Vec2& b, const Vec2& q, float* tOut = nullptr) {
+  const Vec2 d = b - a;
+  const float l2 = d.x * d.x + d.y * d.y;
+  const float t = l2 > 1e-6f ? std::clamp(((q.x - a.x) * d.x + (q.y - a.y) * d.y) / l2, 0.f, 1.f) : 0.f;
+  if (tOut) *tOut = t;
+  return dist(a + d * t, q);
+}
+
+// Cuts a block in two along a slightly bent lane. False when no sensible cut was found.
+bool cut(const Poly& in, float half, Rng& rng, Poly& a, Poly& b) {
+  const size_t n = in.p.size();
+  size_t li = 0;
+  for (size_t i = 1; i < n; ++i)
+    if (dist(in.p[i], in.p[(i + 1) % n]) > dist(in.p[li], in.p[(li + 1) % n])) li = i;
+  // measure the block along its longest side, and cut across the longer way
+  const Vec2 e = in.p[(li + 1) % n] - in.p[li];
+  const float el = std::max(1e-3f, std::sqrt(e.x * e.x + e.y * e.y));
+  Vec2 ax{e.x / el, e.y / el}, ay{-ax.y, ax.x};
+  auto extent = [&](const Vec2& dir, float& lo, float& hi) {
+    lo = 1e30f, hi = -1e30f;
+    for (auto& q : in.p) {
+      const float v = q.x * dir.x + q.y * dir.y;
+      lo = std::min(lo, v), hi = std::max(hi, v);
+    }
+  };
+  float lx, hx, ly, hy;
+  extent(ax, lx, hx);
+  extent(ay, ly, hy);
+  if (hy - ly > hx - lx) std::swap(ax, ay), std::swap(lx, ly), std::swap(hx, hy);
+  const Vec2 mid = ay * ((ly + hy) * 0.5f);
+  for (int attempt = 0; attempt < 12; ++attempt) {
+    const float at = lx + (hx - lx) * rng.range(0.38f, 0.62f), tilt = rng.range(-0.16f, 0.16f);
+    const Vec2 o = ax * at + mid;
+    const Vec2 dir{ay.x * std::cos(tilt) - ay.y * std::sin(tilt), ay.x * std::sin(tilt) + ay.y * std::cos(tilt)};
+    struct Hit { size_t edge; Vec2 p; float s; };
+    std::vector<Hit> hits;
+    for (size_t i = 0; i < n; ++i) {
+      const Vec2 u = in.p[i] - o, v = in.p[(i + 1) % n] - o;
+      const float du = u.x * dir.y - u.y * dir.x, dv = v.x * dir.y - v.y * dir.x;
+      if ((du > 0) == (dv > 0)) continue;
+      const float t = du / (du - dv);
+      const Vec2 p = in.p[i] + (in.p[(i + 1) % n] - in.p[i]) * t;
+      const float len = dist(in.p[i], in.p[(i + 1) % n]);
+      if (t * len < 5.f || (1 - t) * len < 5.f) { hits.clear(); break; }  // too near a corner
+      hits.push_back({i, p, (p.x - o.x) * dir.x + (p.y - o.y) * dir.y});
+    }
+    if (hits.size() != 2) continue;
+    Hit h0 = hits[0], h1 = hits[1];
+    const float len = dist(h0.p, h1.p);
+    if (len < 14.f) continue;
+    Vec2 bend = (h0.p + h1.p) * 0.5f;
+    const float off = len > 38.f ? len * rng.range(-0.055f, 0.055f) : 0.f;
+    bend = bend + Vec2{-dir.y, dir.x} * off;
+    const bool bent = std::fabs(off) > 0.6f && inside(in.p, bend);
+    a = Poly{}, b = Poly{};
+    // a: h0 -> ... -> h1 -> back; b: h1 -> ... -> h0 -> back
+    auto walk = [&](const Hit& from, const Hit& to, Poly& out) {
+      out.p.push_back(from.p), out.half.push_back(in.half[from.edge]);
+      for (size_t i = (from.edge + 1) % n;; i = (i + 1) % n) {
+        out.p.push_back(in.p[i]), out.half.push_back(in.half[i]);
+        if (i == to.edge) break;
+      }
+      out.p.push_back(to.p), out.half.push_back(half);
+      if (bent) out.p.push_back(bend), out.half.push_back(half);
+    };
+    walk(h0, h1, a);
+    walk(h1, h0, b);
+    const float aa = std::fabs(area(a.p)), ab = std::fabs(area(b.p));
+    if (std::min(aa, ab) < 0.28f * (aa + ab)) continue;
+    return true;
+  }
+  return false;
+}
+
+void corners(const Plot& p, float width, float depth, Vec2 out[4]) {
+  const float fx = std::cos(p.rot), fy = std::sin(p.rot);
+  int k = 0;
+  for (int su = -1; su <= 1; su += 2)
+    for (int sv = -1; sv <= 1; sv += 2)
+      out[k++] = {p.pos.x - fy * su * width * 0.5f + fx * sv * depth * 0.5f, p.pos.y + fx * su * width * 0.5f + fy * sv * depth * 0.5f};
+}
+
+bool dryGround(const World& w, const Vec2& q) { return w.biomeAt(q.x, q.y) == B_Town && w.heightAt(q.x, q.y) > 0.5f; }
+
+}  // namespace
+
+void planStreets(World& w, Settlement& s, const std::vector<float>& gatesIn, Rng& rng) {
+  s.streets.clear(), s.lanes.clear(), s.blocks.clear(), s.frontages.clear(), s.square.clear(), s.trees.clear();
+  // --- main streets: towards the country roads, with more where the gaps are wide
+  std::vector<float> gates;
+  auto norm = [](float a) { a = std::fmod(a, kTau); return a < 0 ? a + kTau : a; };
+  for (float g : gatesIn) {
+    g = norm(g);
+    bool near = false;
+    for (float h : gates) near |= std::fabs(std::remainder(g - h, kTau)) < 0.62f;
+    if (!near) gates.push_back(g);
+  }
+  if (gates.empty()) gates.push_back(rng.range(0.f, kTau));
+  const size_t want = s.isCity ? 6 : 4;
+  std::sort(gates.begin(), gates.end());
+  while (gates.size() < want) {
+    size_t wide = 0;
+    float gap = 0;
+    for (size_t i = 0; i < gates.size(); ++i) {
+      const float g = i + 1 < gates.size() ? gates[i + 1] - gates[i] : gates[0] + kTau - gates[i];
+      if (g > gap) gap = g, wide = i;
+    }
+    gates.push_back(norm(gates[wide] + gap * rng.range(0.42f, 0.58f)));
+    std::sort(gates.begin(), gates.end());
+  }
+  const size_t K = gates.size();
+  const float R = s.radius, Rp = R * (s.isCity ? 0.17f : 0.20f);
+  // --- outline: houses straggle out along the roads and fall back between them
+  const float ph1 = rng.range(0.f, kTau), ph2 = rng.range(0.f, kTau);
+  auto rim = [&](float a) {
+    float r = 0.87f + 0.045f * std::sin(3.f * a + ph1) + 0.035f * std::sin(5.f * a + ph2);
+    for (float g : gates) {
+      const float d = std::remainder(a - g, kTau);
+      r += 0.13f * std::exp(-d * d * 34.f);
+    }
+    return std::min(r, 1.f) * R;
+  };
+  auto polar = [&](float a, float r) { return Vec2{s.plaza.x + std::cos(a) * r, s.plaza.y + std::sin(a) * r}; };
+  // the market square is a crooked oblong, a widening of the main street
+  const float sqA = gates[0] + rng.range(-0.3f, 0.3f), sqL = rng.range(1.2f, 1.38f), sqW = rng.range(0.8f, 0.9f);
+  auto squareEdge = [&](float a) {
+    const float c = std::fabs(std::cos(a - sqA)) / sqL, q = std::fabs(std::sin(a - sqA)) / sqW;
+    return Rp * std::min(1.f / std::max(c, q), 1.42f);
+  };
+  // main streets wander a little on their way out
+  std::vector<std::vector<Vec2>> ray(K);
+  for (size_t k = 0; k < K; ++k) {
+    const float r0 = squareEdge(gates[k]) * rng.range(0.96f, 1.04f), r1 = rim(gates[k]);
+    ray[k].push_back(polar(gates[k], r0));
+    const int bends = s.isCity ? 3 : 2;
+    for (int i = 1; i <= bends; ++i) ray[k].push_back(polar(gates[k] + rng.range(-0.075f, 0.075f), r0 + (r1 - r0) * (float)i / (float)(bends + 1)));
+    ray[k].push_back(polar(gates[k], r1));
+  }
+  std::vector<Poly> todo;
+  const float mainHalf = s.isCity ? 4.2f : 3.6f;
+  for (size_t k = 0; k < K; ++k) {
+    const size_t k2 = (k + 1) % K;
+    float g0 = gates[k], g1 = gates[k2];
+    if (g1 <= g0) g1 += kTau;
+    const Vec2 corner = polar((g0 + g1) * 0.5f, squareEdge((g0 + g1) * 0.5f) * rng.range(1.f, 1.08f));
+    s.square.push_back(ray[k][0]);
+    s.square.push_back(corner);
+    Poly q;
+    auto add = [&](const Vec2& p, float half) { q.p.push_back(p), q.half.push_back(half); };
+    for (size_t i = 0; i + 1 < ray[k].size(); ++i) add(ray[k][i], mainHalf);
+    add(ray[k].back(), 1.f);
+    const int steps = std::max(2, (int)((g1 - g0) / 0.24f));
+    for (int i = 1; i < steps; ++i) {
+      const float a = g0 + (g1 - g0) * (float)i / (float)steps;
+      add(polar(a, rim(a)), 1.f);
+    }
+    for (size_t i = ray[k2].size() - 1; i > 0; --i) add(ray[k2][i], mainHalf);
+    add(ray[k2][0], kSquareHalf);
+    add(corner, kSquareHalf);
+    todo.push_back(std::move(q));
+  }
+  // --- blocks: keep cutting until each is one or two plots deep
+  for (size_t guard = 0; !todo.empty() && guard < 4000; ++guard) {
+    Poly q = std::move(todo.back());
+    todo.pop_back();
+    const float A = std::fabs(area(q.p)), dc = dist(centroid(q.p), s.plaza) / R;
+    const float goal = (dc < 0.62f ? 2200.f : 2700.f) * rng.range(0.85f, 1.25f);
+    Poly a, b;
+    if (A > goal * 1.45f && cut(q, A > goal * 5.f ? 2.7f : 1.9f, rng, a, b)) {
+      todo.push_back(std::move(a));
+      todo.push_back(std::move(b));
+      continue;
+    }
+    TownBlock bl;
+    bl.p = q.p, bl.half = q.half;
+    if (area(bl.p) < 0) {  // interior always lies to the left of an edge
+      std::reverse(bl.p.begin(), bl.p.end());
+      std::vector<float> h(bl.half.size());
+      const size_t n = h.size();
+      for (size_t i = 0; i < n; ++i) h[i] = q.half[(2 * n - 2 - i) % n];
+      bl.half = h;
+    }
+    s.blocks.push_back(std::move(bl));
+  }
+  // --- street graph: node 0 is the middle of the square
+  std::vector<Vec2> pts;
+  auto vert = [&](const Vec2& p) {
+    for (size_t i = 0; i < pts.size(); ++i)
+      if (dist2(pts[i], p) < 0.36f) return (int)i;
+    pts.push_back(p);
+    return (int)pts.size() - 1;
+  };
+  for (auto& b : s.blocks)
+    for (auto& p : b.p) vert(p);
+  struct E { int a, b; float half; };
+  std::vector<E> edges;
+  for (auto& b : s.blocks)
+    for (size_t i = 0; i < b.p.size(); ++i) {
+      const Vec2 &u = b.p[i], &v = b.p[(i + 1) % b.p.size()];
+      std::vector<std::pair<float, int>> on;  // corners of the neighbouring blocks lie along this side
+      for (size_t k = 0; k < pts.size(); ++k) {
+        float t;
+        if (segDist(u, v, pts[k], &t) < 0.6f) on.push_back({t, (int)k});
+      }
+      std::sort(on.begin(), on.end());
+      for (size_t k = 0; k + 1 < on.size(); ++k) {
+        const int x = std::min(on[k].second, on[k + 1].second), y = std::max(on[k].second, on[k + 1].second);
+        if (x == y) continue;
+        bool known = false;
+        for (auto& e : edges)
+          if (e.a == x && e.b == y) known = true, e.half = std::max(e.half, b.half[i]);
+        if (!known) edges.push_back({x, y, b.half[i]});
+      }
+    }
+  auto wet = [&](const Vec2& a, const Vec2& b) {
+    const int n = std::max(2, (int)(dist(a, b) / 6.f));
+    for (int i = 0; i <= n; ++i) {
+      const Vec2 q = a + (b - a) * ((float)i / (float)n);
+      if (w.biomeAt(q.x, q.y) == B_Sea || w.heightAt(q.x, q.y) < 0.35f) return true;
+    }
+    return false;
+  };
+  std::vector<StreetNode> raw{{s.plaza, {}}};
+  for (auto& p : pts) raw.push_back({p, {}});
+  auto link = [&](int a, int b) {
+    if (std::find(raw[(size_t)a].adj.begin(), raw[(size_t)a].adj.end(), b) != raw[(size_t)a].adj.end()) return;
+    raw[(size_t)a].adj.push_back(b), raw[(size_t)b].adj.push_back(a);
+  };
+  for (auto& q : s.square) link(0, 1 + vert(q));
+  std::vector<StreetLane> lanes;
+  for (auto& e : edges) {
+    const Vec2 a = pts[(size_t)e.a], b = pts[(size_t)e.b];
+    if (wet(a, b)) continue;
+    // nodes every few paces, so that each door has one close by
+    const int n = std::max(1, (int)std::ceil(dist(a, b) / 14.f));
+    int prev = 1 + e.a;
+    for (int i = 1; i <= n; ++i) {
+      int cur = 1 + e.b;
+      if (i < n) {
+        cur = (int)raw.size();
+        raw.push_back({a + (b - a) * ((float)i / (float)n), {}});
+      }
+      link(prev, cur);
+      prev = cur;
+    }
+    lanes.push_back({a, b, e.half});
+  }
+  // keep only what can be reached from the square
+  std::vector<int> id(raw.size(), -1), queue{0};
+  id[0] = 0;
+  for (size_t i = 0; i < queue.size(); ++i)
+    for (int v : raw[(size_t)queue[i]].adj)
+      if (id[(size_t)v] < 0) id[(size_t)v] = (int)queue.size(), queue.push_back(v);
+  for (int o : queue) {
+    StreetNode sn{raw[(size_t)o].p, {}};
+    for (int v : raw[(size_t)o].adj) sn.adj.push_back(id[(size_t)v]);
+    s.streets.push_back(std::move(sn));
+  }
+  auto reachable = [&](const Vec2& p) {
+    for (size_t i = 0; i < pts.size(); ++i)
+      if (dist2(pts[i], p) < 0.4f) return id[i + 1] >= 0;
+    return false;
+  };
+  for (auto& l : lanes)
+    if (reachable(l.a)) s.lanes.push_back(l);
+  // --- frontages: every side of a block that a street runs along
+  for (size_t bi = 0; bi < s.blocks.size(); ++bi) {
+    const TownBlock& b = s.blocks[bi];
+    for (size_t i = 0; i < b.p.size(); ++i) {
+      const Vec2 u = b.p[i], v = b.p[(i + 1) % b.p.size()];
+      if (dist(u, v) < 7.f || wet(u, v) || !reachable(u) || !reachable(v)) continue;
+      Frontage f;
+      f.a = u, f.b = v, f.half = b.half[i], f.block = (int)bi;
+      f.dist = dist((u + v) * 0.5f, s.plaza);
+      f.square = b.half[i] == kSquareHalf;
+      s.frontages.push_back(f);
+    }
+  }
+  buildRoutes(s);
+}
+
+void buildRoutes(Settlement& s) {
+  const size_t n = s.streets.size();
+  s.hop.assign(n * n, 0xFFFF);
+  std::vector<float> d(n);
+  using Q = std::pair<float, int>;
+  for (size_t to = 0; to < n; ++to) {  // hop[from * n + to] = the next node on the way
+    std::fill(d.begin(), d.end(), 1e30f);
+    std::priority_queue<Q, std::vector<Q>, std::greater<Q>> q;
+    d[to] = 0;
+    s.hop[to * n + to] = (uint16_t)to;
+    q.push({0.f, (int)to});
+    while (!q.empty()) {
+      const auto [du, u] = q.top();
+      q.pop();
+      if (du > d[(size_t)u]) continue;
+      for (int v : s.streets[(size_t)u].adj) {
+        const float nd = du + dist(s.streets[(size_t)u].p, s.streets[(size_t)v].p);
+        if (nd < d[(size_t)v]) {
+          d[(size_t)v] = nd;
+          s.hop[(size_t)v * n + to] = (uint16_t)u;
+          q.push({nd, v});
+        }
+      }
+    }
+  }
+}
+
+bool plotOnFrontage(const World& w, const Settlement& s, const Frontage& f, float t, float width, float depth, Plot& out) {
+  const float len = dist(f.a, f.b);
+  if (t < 0.f || t + width > len) return false;
+  const Vec2 e = (f.b - f.a) * (1.f / len), n{-e.y, e.x};  // n points into the block
+  out.pos = f.a + e * (t + width * 0.5f) + n * (f.half + 0.5f + depth * 0.5f);
+  out.rot = std::atan2(-n.y, -n.x);
+  const TownBlock& b = s.blocks[(size_t)f.block];
+  Vec2 c[4];
+  corners(out, width, depth, c);
+  if (!dryGround(w, out.pos)) return false;
+  for (auto& q : c) {
+    if (!inside(b.p, q) || !dryGround(w, q)) return false;
+    for (size_t i = 0; i < b.p.size(); ++i)
+      if (segDist(b.p[i], b.p[(i + 1) % b.p.size()], q) < b.half[i] + 0.4f) return false;
+  }
+  // a corner of the block may still poke into the plot from the side
+  const float fx = std::cos(out.rot), fy = std::sin(out.rot);
+  for (auto& q : b.p) {
+    const float dx = q.x - out.pos.x, dy = q.y - out.pos.y;
+    if (std::fabs(dx * fx + dy * fy) < depth * 0.5f + 1.f && std::fabs(-dx * fy + dy * fx) < width * 0.5f + 1.f) return false;
+  }
+  return true;
+}
+
+bool clearOfStreets(const World& w, const Settlement& s, const Plot& p, float width, float depth) {
+  Vec2 c[5];
+  corners(p, width, depth, c);
+  c[4] = p.pos;
+  for (auto& q : c)
+    if (!dryGround(w, q)) return false;
+  if (inside(s.square, p.pos)) return false;
+  const float fx = std::cos(p.rot), fy = std::sin(p.rot);
+  for (auto& l : s.lanes) {
+    if (dist((l.a + l.b) * 0.5f, p.pos) > dist(l.a, l.b) * 0.5f + width + depth) continue;
+    const int n = std::max(1, (int)(dist(l.a, l.b) / 1.5f));
+    for (int i = 0; i <= n; ++i) {
+      const Vec2 q = l.a + (l.b - l.a) * ((float)i / (float)n) - p.pos;
+      if (std::fabs(q.x * fx + q.y * fy) < depth * 0.5f + l.half && std::fabs(-q.x * fy + q.y * fx) < width * 0.5f + l.half) return false;
+    }
+  }
+  return true;
+}
+
+bool rectsOverlap(const Building& a, const Building& b, float pad) {
+  const Vec2 d{b.x - a.x, b.y - a.y};
+  const float ra = 0.5f * std::sqrt(a.w * a.w + a.d * a.d), rb = 0.5f * std::sqrt(b.w * b.w + b.d * b.d);
+  if (d.x * d.x + d.y * d.y > (ra + rb + pad) * (ra + rb + pad)) return false;
+  const Vec2 af{std::cos(a.rot), std::sin(a.rot)}, bf{std::cos(b.rot), std::sin(b.rot)};
+  const Vec2 axes[4] = {af, {-af.y, af.x}, bf, {-bf.y, bf.x}};
+  auto reach = [](const Building& r, const Vec2& f, const Vec2& x) {
+    return 0.5f * (r.d * std::fabs(f.x * x.x + f.y * x.y) + r.w * std::fabs(-f.y * x.x + f.x * x.y));
+  };
+  for (auto& x : axes)
+    if (std::fabs(d.x * x.x + d.y * x.y) >= reach(a, af, x) + reach(b, bf, x) + pad) return false;
+  return true;
+}
+
+// ================================================================ rooms
+
+namespace {
+
+constexpr float kWall = 0.22f;  // inside face of the outer wall
+
+struct Furnisher {
+  Building& b;
+  Rng rng;
+
+  bool place(int room, uint8_t type, float u, float v, float w, float d) {
+    const Room& r = b.rooms[(size_t)room];
+    if (u - w * 0.5f < r.u0 + 0.02f || u + w * 0.5f > r.u1 - 0.02f || v - d * 0.5f < r.v0 + 0.02f || v + d * 0.5f > r.v1 - 0.02f) return false;
+    auto hits = [&](float cu, float cv, float hu, float hv) { return std::fabs(u - cu) < w * 0.5f + hu && std::fabs(v - cv) < d * 0.5f + hv; };
+    if (hits(0.f, b.d * 0.5f, doorHalf(b) + 0.15f, 1.3f)) return false;
+    for (auto& p : b.partitions) {
+      if (p.gap1 <= p.gap0) continue;
+      const float m = (p.gap0 + p.gap1) * 0.5f;
+      const bool alongU = p.v0 == p.v1;
+      if (hits(alongU ? m : p.u0, alongU ? p.v0 : m, alongU ? 0.6f : 0.95f, alongU ? 0.95f : 0.6f)) return false;
+    }
+    for (auto& f : b.furniture)
+      if (f.room == room && hits(f.u, f.v, f.w * 0.5f + 0.12f, f.d * 0.5f + 0.12f)) return false;
+    b.furniture.push_back({type, (uint8_t)room, u, v, w, d});
+    return true;
+  }
+  // against a wall; `len` runs along the wall, `dep` stands out from it
+  bool wall(int room, uint8_t type, float len, float dep) {
+    const Room r = b.rooms[(size_t)room];
+    const int first = (int)(rng.next() % 4u);
+    for (int k = 0; k < 4; ++k) {
+      const int side = (first + k) % 4;
+      const bool alongU = side < 2;
+      const float lo = (alongU ? r.u0 : r.v0) + len * 0.5f + 0.04f, hi = (alongU ? r.u1 : r.v1) - len * 0.5f - 0.04f;
+      if (hi < lo) continue;
+      for (int t = 0; t < 7; ++t) {
+        const float at = t == 0 ? lo : (t == 1 ? hi : lo + (hi - lo) * (float)(t - 1) / 6.f);
+        const float off = dep * 0.5f + 0.04f;
+        const bool ok = alongU ? place(room, type, at, side == 0 ? r.v0 + off : r.v1 - off, len, dep)
+                               : place(room, type, side == 2 ? r.u0 + off : r.u1 - off, at, dep, len);
+        if (ok) return true;
+      }
+    }
+    return false;
+  }
+  void table(int room, float w, float d) {
+    const Room& r = b.rooms[(size_t)room];
+    const float cu = (r.u0 + r.u1) * 0.5f, cv = (r.v0 + r.v1) * 0.5f;
+    if (!place(room, FU_table, cu, cv, w, d) && !place(room, FU_table, cu, cv - 0.6f, w, d)) wall(room, FU_table, std::min(w, 1.5f), 0.8f);
+  }
+  void grid(int room, uint8_t type, float w, float d, float stepU, float stepV, float v0, float v1) {
+    const Room& r = b.rooms[(size_t)room];
+    for (float v = v0; v <= v1; v += stepV)
+      for (float u = r.u0 + stepU * 0.5f; u <= r.u1 - w * 0.4f; u += stepU) place(room, type, u, v, w, d);
+  }
+
+  void furnish(int i) {
+    const Room r = b.rooms[(size_t)i];
+    const float W = r.u1 - r.u0, D = r.v1 - r.v0;
+    switch (r.type) {
+      case RM_hall:
+        wall(i, FU_hearth, 1.5f, 0.6f);
+        if (W > 9.f) grid(i, FU_table, 2.4f, 0.9f, 3.8f, 2.6f, r.v0 + 1.6f, r.v1 - 2.2f);
+        else table(i, std::min(1.8f, W * 0.4f), 0.85f);
+        wall(i, FU_bench, 1.4f, 0.4f);
+        wall(i, FU_chest, 0.9f, 0.5f);
+        break;
+      case RM_kitchen:
+        wall(i, FU_hearth, 1.4f, 0.6f);
+        wall(i, FU_table, 1.3f, 0.7f);
+        wall(i, FU_barrel, 0.6f, 0.6f);
+        wall(i, FU_shelf, 1.1f, 0.35f);
+        wall(i, FU_barrel, 0.6f, 0.6f);
+        break;
+      case RM_chamber:
+      case RM_dormitory:
+      case RM_ward: {
+        const int beds = r.type == RM_chamber ? (W * D > 11.f ? 3 : 2) : 8;
+        for (int k = 0; k < beds; ++k) {
+          // heads to the wall
+          bool ok = false;
+          for (int t = 0; t < 12 && !ok; ++t) {
+            const float u = r.u0 + 0.62f + (W - 1.24f) * (float)t / 11.f;
+            ok = place(i, FU_bed, u, r.v0 + 1.02f, 1.1f, 1.94f) || (D > 5.f && place(i, FU_bed, u, r.v1 - 1.02f, 1.1f, 1.94f));
+          }
+          if (!ok) break;
+        }
+        wall(i, FU_chest, 0.8f, 0.45f);
+      } break;
+      case RM_shop:
+        if (!place(i, FU_counter, (r.u0 + r.u1) * 0.5f + W * 0.22f, r.v1 - 1.5f, std::min(2.2f, W * 0.4f), 0.6f)) wall(i, FU_counter, 1.6f, 0.6f);
+        wall(i, FU_shelf, 1.6f, 0.4f);
+        wall(i, FU_shelf, 1.4f, 0.4f);
+        wall(i, FU_barrel, 0.6f, 0.6f);
+        break;
+      case RM_workroom:
+        if (b.spriteName == "forge" || b.spriteName == "grand_forge") wall(i, FU_hearth, 2.f, 0.8f);
+        wall(i, FU_workbench, 2.f, 0.75f);
+        wall(i, FU_workbench, 1.6f, 0.75f);
+        wall(i, FU_shelf, 1.4f, 0.4f);
+        wall(i, FU_barrel, 0.6f, 0.6f);
+        break;
+      case RM_store:
+        for (int k = 0; k < 5; ++k) wall(i, k & 1 ? FU_sack : FU_barrel, 0.65f, 0.65f);
+        wall(i, FU_shelf, 1.3f, 0.4f);
+        break;
+      case RM_office:
+      case RM_council:
+        if (r.type == RM_council) table(i, std::min(3.f, W * 0.5f), 1.1f);
+        else wall(i, FU_desk, 1.4f, 0.7f);
+        wall(i, FU_shelf, 1.3f, 0.35f);
+        wall(i, FU_chest, 0.9f, 0.5f);
+        break;
+      case RM_taproom:
+        wall(i, FU_counter, std::min(3.f, W * 0.4f), 0.7f);
+        wall(i, FU_hearth, 1.5f, 0.6f);
+        grid(i, FU_table, 1.3f, 0.9f, 2.8f, 2.4f, r.v0 + 1.8f, r.v1 - 1.9f);
+        wall(i, FU_barrel, 0.6f, 0.6f);
+        wall(i, FU_barrel, 0.6f, 0.6f);
+        break;
+      case RM_nave:
+        place(i, FU_altar, 0.f, r.v0 + 1.f, 2.2f, 0.9f);
+        for (float v = r.v0 + 3.4f; v < r.v1 - 1.8f; v += 1.5f)
+          for (int side = -1; side <= 1; side += 2) place(i, FU_bench, (float)side * (W * 0.25f + 0.3f), v, W * 0.36f, 0.42f);
+        break;
+      case RM_cell: wall(i, FU_bench, 1.5f, 0.55f); break;
+      default: break;
+    }
+  }
+};
+
+// Rooms somebody coming in at the front door can walk to between the furniture.
+std::vector<char> reachableRooms(const Building& b) {
+  const float st = 0.15f;
+  const int hu = (int)(b.w * 0.5f / st), hv = (int)(b.d * 0.5f / st), W = 2 * hu + 1, H = 2 * hv + 1;
+  std::vector<char> seen((size_t)(W * H), 0), reached(b.rooms.size(), 0);
+  std::vector<int> todo{(H - 1) * W + hu};
+  seen[(size_t)todo[0]] = 1;
+  while (!todo.empty()) {
+    const int c = todo.back(), cu = c % W, cv = c / W;
+    todo.pop_back();
+    const Vec2 l{(float)(cu - hu) * st, (float)(cv - hv) * st};
+    if (blockedInside(b, l, 0.3f)) continue;
+    for (size_t i = 0; i < b.rooms.size(); ++i)
+      if (l.x > b.rooms[i].u0 && l.x < b.rooms[i].u1 && l.y > b.rooms[i].v0 && l.y < b.rooms[i].v1) reached[i] = 1;
+    for (int k = 0; k < 4; ++k) {
+      const int nu = cu + (k == 0) - (k == 1), nv = cv + (k == 2) - (k == 3);
+      if (nu < 0 || nv < 0 || nu >= W || nv >= H || seen[(size_t)(nv * W + nu)]) continue;
+      seen[(size_t)(nv * W + nu)] = 1;
+      todo.push_back(nv * W + nu);
+    }
+  }
+  return reached;
+}
+
+// Take out whatever stands in the way until every room can be walked into.
+void clearTheWay(Building& b) {
+  for (;;) {
+    const std::vector<char> ok = reachableRooms(b);
+    if (std::find(ok.begin(), ok.end(), 0) == ok.end()) return;
+    // the culprit is in a room one can get to; the last thing put there is the least needed, beds go last
+    int out = -1;
+    for (int pass = 0; pass < 3 && out < 0; ++pass)
+      for (int i = (int)b.furniture.size() - 1; i >= 0 && out < 0; --i) {
+        const Furniture& f = b.furniture[(size_t)i];
+        if (pass == 2 || (ok[f.room] && (pass == 1 || f.type != FU_bed))) out = i;
+      }
+    if (out < 0) return;
+    b.furniture.erase(b.furniture.begin() + out);
+  }
+}
+
+std::vector<uint8_t> wantedRooms(const Building& b) {
+  const std::string& s = b.spriteName;
+  if (b.kind == BK_home) {
+    if (b.structureId == "tenement") return {RM_hall, RM_kitchen, RM_chamber, RM_chamber, RM_chamber, RM_chamber, RM_chamber};
+    if (b.structureId == "house_large") return {RM_shop, RM_hall, RM_kitchen, RM_chamber, RM_chamber, RM_store};
+    if (b.structureId == "house_medium") return {RM_workroom, RM_kitchen, RM_chamber, RM_chamber};
+    return {RM_hall, RM_kitchen, RM_chamber};
+  }
+  if (b.kind == BK_farmhouse) return {RM_hall, RM_kitchen, RM_store, RM_chamber};
+  if (b.structureId == "temple" || s == "temple") return {RM_nave, RM_office};
+  if (s == "tavern") return {RM_taproom, RM_kitchen, RM_office, RM_chamber, RM_chamber, RM_chamber};
+  if (s == "healer") return {RM_shop, RM_ward, RM_store};
+  if (s == "town_hall" || s == "courthouse") return {RM_hall, RM_council, RM_office, RM_office};
+  if (s == "barracks" || s == "citadel" || s == "fire_station") return {RM_hall, RM_dormitory, RM_kitchen, RM_store};
+  if (s == "watch_house" || s == "jail") return {RM_office, RM_cell, RM_cell, RM_store};
+  if (s == "granary") return {RM_store, RM_store};
+  if (b.kind == BK_guildhall) return {RM_hall, RM_council, RM_office, RM_store};
+  if (b.structureId == "lighthouse") return {};
+  return {RM_workroom, RM_store, RM_office};
+}
+
+bool enterable(const Building& b) {
+  static const char* kOpen[] = {"well", "cistern", "training_yard", "dock", "ship", "lighthouse"};
+  if (!b.solid || std::min(b.w, b.d) < 5.f || b.spriteName == "windmill") return false;
+  for (auto* o : kOpen)
+    if (b.structureId == o || b.spriteName == o) return false;
+  return true;
+}
+
+}  // namespace
+
+void finishBuilding(const World& w, Building& b) {
+  b.rooms.clear(), b.partitions.clear(), b.furniture.clear();
+  float lo = 1e30f, hi = -1e30f;
+  const float fx = std::cos(b.rot), fy = std::sin(b.rot);
+  for (int i = -2; i <= 2; ++i)
+    for (int j = -2; j <= 2; ++j) {
+      const float u = b.w * 0.25f * (float)i, v = b.d * 0.25f * (float)j;
+      const float h = w.surfaceAt(b.x - fy * u + fx * v, b.y + fx * u + fy * v);
+      lo = std::min(lo, h), hi = std::max(hi, h);
+    }
+  b.baseY = lo - 0.35f;
+  b.floorY = hi + 0.12f;
+  if (!enterable(b)) return;
+  std::vector<uint8_t> want = wantedRooms(b);
+  if (want.empty()) return;
+  Rng rng = Rng::fromSeed(hash64((uint64_t)b.id * 7919u + 13u), 77);
+  const float U = b.w * 0.5f - kWall, V = b.d * 0.5f - kWall;
+  // The front room takes the full width; the others lie behind it in rows, each entered from the row
+  // before. Houses of the period had no corridors: one walked through one room to reach the next.
+  const int perRow = std::max(1, (int)((2.f * U + 0.1f) / 2.5f));
+  const int behind = (int)want.size() - 1;
+  const float total = 2.f * V;
+  const bool grand = b.kind != BK_home && b.kind != BK_farmhouse;
+  int rows = (behind + perRow - 1) / perRow;
+  const float minFront = want[0] == RM_nave ? total * 0.7f : (grand ? std::max(3.2f, total * 0.42f) : 3.f);
+  rows = std::min(rows, (int)((total - minFront) / 2.35f));
+  if (rows <= 0) {
+    b.rooms.push_back({want[0], -U, -V, U, V});
+  } else {
+    const float back = std::min(rows * (grand ? 3.6f : 3.1f), total - minFront);
+    const float rowD = back / (float)rows;
+    float v1 = V, v0 = -V + back;
+    b.rooms.push_back({want[0], -U, v0, U, v1});
+    int next = 1, rowStart = 0, rowCount = 1;
+    for (int r = 0; r < rows; ++r) {
+      const int left = std::min((int)want.size(), 1 + rows * perRow) - next;
+      const int n = std::min(perRow, (left + (rows - r) - 1) / (rows - r));
+      if (n <= 0) break;
+      const float top = v0;
+      v0 = top - rowD;
+      const int start = (int)b.rooms.size();
+      float u = -U;
+      for (int k = 0; k < n; ++k) {
+        float u1 = k == n - 1 ? U : -U + 2.f * U * (float)(k + 1) / (float)n + rng.range(-0.12f, 0.12f);
+        b.rooms.push_back({want[(size_t)next++], u, v0, u1, top});
+        // door in the wall towards the previous row, opposite the room it shares most of that wall with
+        int parent = rowStart;
+        float best = -1;
+        for (int q = rowStart; q < rowStart + rowCount; ++q) {
+          const float ov = std::min(u1, b.rooms[(size_t)q].u1) - std::max(u, b.rooms[(size_t)q].u0);
+          if (ov > best) best = ov, parent = q;
+        }
+        const float a = std::max(u, b.rooms[(size_t)parent].u0) + 0.75f, z = std::min(u1, b.rooms[(size_t)parent].u1) - 0.75f;
+        const float m = z > a ? (rng.chance(0.5f) ? a + (z - a) * 0.15f : z - (z - a) * 0.15f) : (a + z) * 0.5f;
+        b.partitions.push_back({u, top, u1, top, m - 0.5f, m + 0.5f});
+        if (k < n - 1) b.partitions.push_back({u1, v0, u1, top, 0.f, 0.f});
+        u = u1;
+      }
+      rowStart = start, rowCount = n;
+    }
+  }
+  Furnisher f{b, rng};
+  for (int i = 0; i < (int)b.rooms.size(); ++i) f.furnish(i);
+  clearTheWay(b);
+}
+
+}  // namespace town

@@ -622,7 +622,7 @@ const Building* App::nearestGuildHall(float maxDist) const {
   float bd = maxDist;
   for (auto& b : sim_.world.buildings) {
     if (b.settlement != pl.settlement || b.kind != BK_guildhall || b.job < 0) continue;
-    float d = dist(pl.pos, {b.doorX, b.doorY});
+    float d = sim_.world.insideOf(pl.pos.x, pl.pos.y) == b.id ? 0.f : dist(pl.pos, {b.doorX, b.doorY});
     if (d < bd) {
       bd = d;
       best = &b;
@@ -692,11 +692,22 @@ void App::updateCamera() {
     camera_.target = {head.x + dir.x, head.y + dir.y, head.z + dir.z};
     camera_.fovy = 74.f;
   } else {
-    float d = 5.8f;
-    Vector3 pos{head.x - dir.x * d, head.y - dir.y * d + 1.0f, head.z - dir.z * d};
-    float th = sim_.world.heightAt(pos.x, pos.z);
-    if (pos.y < th + 0.8f) pos.y = th + 0.8f;
+    // the camera backs off until a wall is in the way
+    const World& w = sim_.world;
+    const int in = w.insideOf(pl.pos.x, pl.pos.y);
+    float d = 0.3f;
+    while (d < 5.8f && !w.blocked(head.x - dir.x * (d + 0.15f), head.z - dir.z * (d + 0.15f), 0.12f, false)) d += 0.15f;
+    cameraClose_ = d < 1.1f;
+    if (cameraClose_) d = 0.05f;
+    const float lift = std::min(1.0f, d * 0.17f);
+    Vector3 pos{head.x - dir.x * d, head.y - dir.y * d + lift, head.z - dir.z * d};
+    float th = w.groundAt(pos.x, pos.z);
+    if (pos.y < th + 0.5f) pos.y = th + 0.5f;
     if (pos.y < 0.9f) pos.y = 0.9f;
+    if (in >= 0) {
+      const Building& b = w.buildings[(size_t)in];
+      pos.y = std::min(pos.y, b.floorY + ceilingHeight(b) - 0.3f);
+    }
     camera_.position = pos;
     camera_.target = {head.x + dir.x * 3.f, head.y + dir.y * 3.f - 0.15f, head.z + dir.z * 3.f};
     camera_.fovy = 64.f;
@@ -725,8 +736,9 @@ void App::updatePlayer(float dt) {
   float rx = -fz, rz = fx;
   float dx = fx * f + rx * s, dz = fz * f + rz * s;
   float len = std::sqrt(dx * dx + dz * dz);
-  float groundH = w.heightAt(pl.pos.x, pl.pos.y);
+  float groundH = w.groundAt(pl.pos.x, pl.pos.y);
   float speed = sprint ? 9.2f : 4.8f;
+  if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
   if (len > 0.001f) {
     dx /= len;
@@ -737,25 +749,29 @@ void App::updatePlayer(float dt) {
     nz = clampf(nz, pad, ws);
     float nh = w.heightAt(nx, nz);
     if (nh > -1.0f) {  // cannot walk into deep water
-      if (w.buildingAt(nx, nz, 0.5f) < 0) {
+      const float kBody = 0.28f;
+      // someone already caught in a wall or a chair may always walk out of it
+      const bool stuck = w.blocked(pl.pos.x, pl.pos.y, kBody);
+      auto free = [&](float x, float z) { return stuck || !w.blocked(x, z, kBody); };
+      if (free(nx, nz)) {
         pl.pos.x = nx;
         pl.pos.y = nz;
-      } else if (w.buildingAt(nx, pl.pos.y, 0.5f) < 0) {
+      } else if (free(nx, pl.pos.y)) {
         pl.pos.x = nx;
-      } else if (w.buildingAt(pl.pos.x, nz, 0.5f) < 0) {
+      } else if (free(pl.pos.x, nz)) {
         pl.pos.y = nz;
       }
     }
   }
   // jump / gravity
-  groundH = w.heightAt(pl.pos.x, pl.pos.y);
+  groundH = w.groundAt(pl.pos.x, pl.pos.y);
   if (IsKeyPressed(KEY_SPACE) && pl.onGround) {
     pl.velY = 5.6f;
     pl.onGround = false;
   }
   pl.velY -= 16.f * dt;
   playerY_ += pl.velY * dt;
-  if (playerY_ <= groundH) {
+  if (playerY_ <= groundH || (pl.onGround && playerY_ - groundH < 0.6f)) {  // steps down do not count as falling
     playerY_ = groundH;
     pl.velY = 0;
     pl.onGround = true;
@@ -789,9 +805,14 @@ void App::updateGame(float dt) {
     else if (!showIntro_) setModal(Modal::Pause);
   }
   if (modal_ == Modal::Map && (IsKeyPressed(KEY_M) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
+  if (modal_ == Modal::Map && IsKeyPressed(KEY_T)) townPlan_ = !townPlan_;
   if (modal_ == Modal::Help && (IsKeyPressed(KEY_H) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
   if (modal_ == Modal::None && !showIntro_) {
-    if (IsKeyPressed(KEY_M)) setModal(Modal::Map);
+    if (IsKeyPressed(KEY_M)) {
+      const Settlement& s = sim_.world.settlements[(size_t)pl.settlement];
+      townPlan_ = dist(pl.pos, s.center) < s.radius * 1.15f;  // in town the plan of the town is the more useful one
+      setModal(Modal::Map);
+    }
     if (IsKeyPressed(KEY_H)) setModal(Modal::Help);
     if (IsKeyPressed(KEY_F1)) debug_ = !debug_;
     if (IsKeyPressed(KEY_F5)) sim_.requestReload();
@@ -853,7 +874,7 @@ void App::drawGame() {
   ClearBackground({0, 0, 0, 255});  // clears colour AND the depth buffer for the 3D pass
   renderer_.drawSky((int)W, (int)H, df, hour);
   BeginMode3D(camera_);
-  bool drawPlayer = sim_.player.thirdPerson && !showIntro_;
+  bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
   renderer_.drawWorld(camera_, sim_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   EndMode3D();
 
@@ -919,7 +940,7 @@ void App::drawIntro(ScreenSize screen) {
 
 void App::drawAgentCard(ScreenSize screen) {
   float d = 0;
-  const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 9.f, &d);
+  const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y));
   if (!a) return;
   float w = 440, h = 198;
   Rectangle r{16, screen.h - h - 144, w, h};
@@ -967,6 +988,7 @@ void App::drawHud() {
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"));
   }
+  if (modal_ == Modal::None) drawRoomPanel();
   // crosshair in first person
   if (!pl.thirdPerson && modal_ == Modal::None && !showIntro_) {
     DrawCircle((int)(W * 0.5f), (int)(H * 0.5f), 2.5f, {255, 255, 255, 170});
@@ -1208,6 +1230,101 @@ void App::drawGuildPanel(ScreenSize screen) {
   if (modal_ == Modal::None) return;
 }
 
+// Indoors: the rooms of the building and who is in each.
+void App::drawRoomPanel() {
+  const Player& pl = sim_.player;
+  int here = -1;
+  const int bi = sim_.world.insideOf(pl.pos.x, pl.pos.y, &here);
+  if (bi < 0) return;
+  const Building& b = sim_.world.buildings[(size_t)bi];
+  std::vector<std::vector<const Agent*>> in(b.rooms.size());
+  int total = 0;
+  for (auto& a : sim_.agents)
+    if (a.alive && a.locBuilding == bi && a.room >= 0 && a.room < (int)in.size()) in[(size_t)a.room].push_back(&a), ++total;
+  const size_t kShown = 3;
+  float h = 62;
+  for (auto& v : in) h += 25.f + 18.f * (float)(std::min(v.size(), kShown) + (v.size() > kShown ? 1 : 0));
+  Rectangle r{16, 118, 330, h};
+  if (r.y + r.height > (float)GetScreenHeight() - 350.f) r.x = (float)GetScreenWidth() - r.width - 16;  // keep clear of the cards on the left
+  ui::panel(r);
+  std::string title = b.name;
+  if (b.kind == BK_home) title = b.structureId == "tenement" ? "Tenement" : "The " + sim_.householdName(bi) + " household";
+  ui::label(title.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
+  ui::labelf(r.x + 14, r.y + 33, 15, ui::th.dim, "%d %s here", total, total == 1 ? "person" : "people");
+  float y = r.y + 58;
+  for (size_t i = 0; i < in.size(); ++i) {
+    ui::label((roomName(b, (int)i) + ((int)i == here ? "  (you are here)" : "")).c_str(), r.x + 14, y, 16, (int)i == here ? ui::th.accent2 : ui::th.text);
+    y += 20;
+    for (size_t k = 0; k < in[i].size() && k < kShown; ++k, y += 18) {
+      const Agent& a = *in[i][k];
+      ui::labelf(r.x + 28, y, 14, ui::th.dim, "%s, %s%s", a.name.c_str(), sim_.jobs.occ(a.occ).name.c_str(), a.activity == ACT_sleep ? " (asleep)" : "");
+    }
+    if (in[i].size() > kShown) ui::labelf(r.x + 28, y, 14, ui::th.faint, "and %d more", (int)(in[i].size() - kShown)), y += 18;
+    y += 5;
+  }
+}
+
+void App::drawTownPlan(Rectangle map) {
+  const World& w = sim_.world;
+  const Settlement& s = w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)];
+  const float span = s.radius * 2.12f, k = map.width / span;
+  auto at = [&](const Vec2& p) { return Vector2{map.x + (p.x - s.center.x + span * 0.5f) * k, map.y + (p.y - s.center.y + span * 0.5f) * k}; };
+  BeginScissorMode((int)map.x, (int)map.y, (int)map.width, (int)map.height);
+  DrawRectangleRec(map, Color{148, 164, 120, 255});
+  for (int y = w.toCell(s.center.y - span * 0.5f); y <= w.toCell(s.center.y + span * 0.5f); ++y)
+    for (int x = w.toCell(s.center.x - span * 0.5f); x <= w.toCell(s.center.x + span * 0.5f); ++x) {
+      const uint8_t b = w.biomeAtCell(x, y);
+      Color c{150, 166, 122, 255};
+      if (b == B_Sea || b == B_River) c = Color{96, 138, 170, 255};
+      else if (b == B_Beach) c = Color{206, 192, 150, 255};
+      else if (b == B_Farm) c = (x + y) & 1 ? Color{186, 174, 112, 255} : Color{164, 156, 104, 255};
+      else if (b == B_Forest) c = Color{104, 134, 88, 255};
+      else if (b == B_Road) c = Color{178, 164, 138, 255};
+      const Vector2 p = at({x * w.cell, y * w.cell});
+      DrawRectangleV(p, {w.cell * k + 1.f, w.cell * k + 1.f}, c);
+    }
+  for (auto& t : s.trees) DrawCircleV(at(t), 2.4f * k, Color{92, 126, 70, 255});
+  for (auto& l : s.lanes) {
+    DrawLineEx(at(l.a), at(l.b), l.half * 2.f * k, Color{206, 196, 176, 255});
+    DrawCircleV(at(l.a), l.half * k, Color{206, 196, 176, 255});
+    DrawCircleV(at(l.b), l.half * k, Color{206, 196, 176, 255});
+  }
+  for (size_t i = 0; i < s.square.size(); ++i) {
+    const Vector2 a = at(s.plaza), b = at(s.square[i]), c = at(s.square[(i + 1) % s.square.size()]);
+    DrawTriangle(a, b, c, Color{206, 196, 176, 255});
+    DrawTriangle(a, c, b, Color{206, 196, 176, 255});
+  }
+  const Building* hover = nullptr;
+  const Vector2 mouse = GetMousePosition();
+  for (auto& b : w.buildings) {
+    if (b.settlement != s.id || std::fabs(b.x - s.center.x) > span * 0.6f || std::fabs(b.y - s.center.y) > span * 0.6f) continue;
+    Color c{122, 84, 66, 255};
+    if (b.kind == BK_workplace) c = Color{168, 116, 60, 255};
+    else if (b.kind == BK_guildhall) c = Color{116, 82, 156, 255};
+    else if (b.kind == BK_public) c = Color{66, 88, 116, 255};
+    else if (b.kind == BK_stall) c = Color{196, 70, 54, 255};
+    const Vector2 p = at({b.x, b.y});
+    const Vec2 m = b.toLocal(s.center.x - span * 0.5f + (mouse.x - map.x) / k, s.center.y - span * 0.5f + (mouse.y - map.y) / k);
+    if (std::fabs(m.x) < b.w * 0.5f && std::fabs(m.y) < b.d * 0.5f) hover = &b, c = ui::th.accent;
+    DrawRectanglePro({p.x, p.y, b.w * k, b.d * k}, {b.w * k * 0.5f, b.d * k * 0.5f}, b.rot * RAD2DEG + 90.f, c);
+  }
+  EndScissorMode();
+  float lx = map.x;
+  auto key = [&](Color c, const char* text) {
+    DrawRectangleRec({lx, map.y + map.height + 32, 12, 12}, c);
+    ui::label(text, lx + 18, map.y + map.height + 29, 15, ui::th.dim);
+    lx += 34 + ui::textW(text, 15);
+  };
+  key({122, 84, 66, 255}, "homes");
+  key({168, 116, 60, 255}, "workshops");
+  key({116, 82, 156, 255}, "guild halls");
+  key({66, 88, 116, 255}, "public");
+  key({196, 70, 54, 255}, "stalls");
+  std::string what = "Point at a building to see what it is.";
+  if (hover) what = hover->kind == BK_home && hover->structureId != "tenement" ? "The " + sim_.householdName(hover->id) + " household" : hover->name;
+  ui::label(what.c_str(), map.x, map.y + map.height + 10, 16, hover ? ui::th.accent : ui::th.dim);
+}
+
 void App::drawMapOverlay(ScreenSize screen) {
   const float W = screen.w, H = screen.h;
   const World& w = sim_.world;
@@ -1215,8 +1332,27 @@ void App::drawMapOverlay(ScreenSize screen) {
   float side = std::min(W - 120, H - 150);
   Rectangle map{W * 0.5f - side * 0.5f, 72, side, side};
   ui::panel({map.x - 18, map.y - 62, side + 36, side + 124});
-  ui::label("Map of the island", map.x, map.y - 52, 24, ui::th.accent);
+  const Settlement* town = w.settlements.empty() ? nullptr : &w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)];
+  ui::label(townPlan_ && town ? town->name.c_str() : "Map of the island", map.x, map.y - 52, 24, ui::th.accent);
+  if (town && ui::button({map.x + side * 0.5f - 80, map.y - 52, 160, 30}, townPlan_ ? "Island map  [T]" : "Town plan  [T]")) townPlan_ = !townPlan_;
   ui::label("M or Esc to close", map.x + side - ui::textW("M or Esc to close", 16), map.y - 44, 16, ui::th.dim);
+  auto arrow = [&](Vector2 p) {
+    const float yaw = sim_.player.yaw;
+    Vector2 f{std::cos(yaw), std::sin(yaw)};
+    Vector2 r{-f.y, f.x};
+    const Vector2 tip{p.x + f.x * 12, p.y + f.y * 12}, a{p.x - f.x * 6 + r.x * 6, p.y - f.y * 6 + r.y * 6}, b{p.x - f.x * 6 - r.x * 6, p.y - f.y * 6 - r.y * 6};
+    DrawTriangle(tip, b, a, {255, 90, 80, 255});  // raylib draws counter-clockwise triangles only
+
+    DrawCircleLinesV(p, 12.f, {255, 90, 80, 200});
+  };
+  if (townPlan_ && town) {
+    drawTownPlan(map);
+    const float k = map.width / (town->radius * 2.12f);
+    const Vector2 p{map.x + (sim_.player.pos.x - town->center.x) * k + side * 0.5f, map.y + (sim_.player.pos.y - town->center.y) * k + side * 0.5f};
+    if (CheckCollisionPointRec(p, map)) arrow(p);
+    DrawRectangleLinesEx(map, 1.5f, ui::th.border);
+    return;
+  }
   Texture2D tex = renderer_.mapTex();
   if (tex.id) DrawTexturePro(tex, {0, 0, (float)tex.width, (float)tex.height}, map, {0, 0}, 0, WHITE);
   DrawRectangleLinesEx(map, 1.5f, ui::th.border);
@@ -1233,16 +1369,7 @@ void App::drawMapOverlay(ScreenSize screen) {
     ui::label(s.name.c_str(), p.x + 9, p.y - 9, 16, ui::th.text);
     ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population);
   }
-  // player arrow
-  {
-    Vector2 p = toMap(sim_.player.pos);
-    float yaw = sim_.player.yaw;
-    Vector2 f{std::cos(yaw), std::sin(yaw)};
-    Vector2 r{-f.y, f.x};
-    DrawTriangle({p.x + f.x * 12, p.y + f.y * 12}, {p.x - f.x * 6 + r.x * 6, p.y - f.y * 6 + r.y * 6}, {p.x - f.x * 6 - r.x * 6, p.y - f.y * 6 - r.y * 6},
-                 {255, 90, 80, 255});
-    DrawCircleLinesV(p, 12.f, {255, 90, 80, 200});
-  }
+  arrow(toMap(sim_.player.pos));
   ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; 6 settlements, forests, farms and rivers between them.",
              w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str(),
              ws / 1000.0);
@@ -1426,7 +1553,8 @@ void App::drawHelp(ScreenSize screen) {
   const char* text =
       "CONTROLS\n"
       "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
-      "  E  interact (guild hall door / market stall)   ·   R  eat a meal from your satchel   ·   M  map   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n\n"
+      "  E  interact (guild hall door / market stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
+      "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
       "  Programs live in assets/agents/*.xml and include shared fragments from assets/common/. Edit any XML file, save, and the\n"
@@ -1516,7 +1644,8 @@ void App::demoStep(float dt) {
   auto shot = [&](const char* name) { pendingShot_ = util::pathJoin(demoDir_, name); pendingShotT_ = 0.14f; TRACE("[trace] shot %s chunks=%d sprites=%d trees=%d buildings=%d npcs=%d cam=(%.1f,%.1f,%.1f)\n", name, renderer_.chunksDrawn, renderer_.spritesDrawn, renderer_.treesDrawn, renderer_.buildingsDrawn, renderer_.npcsDrawn, camera_.position.x, camera_.position.y, camera_.position.z); };
   auto teleport = [&](Vec2 p, float yaw, float pitch) {
     pl.pos = p;
-    playerY_ = w.heightAt(p.x, p.y);
+    playerY_ = w.groundAt(p.x, p.y);
+    pl.y = playerY_;
     pl.velY = 0;
     pl.yaw = yaw;
     pl.pitch = pitch;
@@ -1685,8 +1814,47 @@ void App::demoStep(float dt) {
   } else if (demoStep_ == 9 && demoReal_ > 0.5f) {
     speed_ = 1;
     modal_ = Modal::Map;
+    townPlan_ = false;
     shot("08_map.png");
-    demoStep_ = 10;
+    demoStep_ = 20;
+    demoReal_ = 0;
+  } else if (demoStep_ == 20 && demoReal_ > 0.8f) {
+    townPlan_ = true;
+    shot("14_town_plan.png");
+    demoStep_ = 21;
+    demoReal_ = 0;
+  } else if (demoStep_ >= 21 && demoStep_ <= 26 && demoReal_ > 0.8f) {
+    // a street of houses, then indoors: a home by day and by night, the tavern, a workshop, the church
+    modal_ = Modal::None;
+    static const char* kNames[] = {"15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png", "19_workshop_inside.png", "20_temple_inside.png"};
+    const int k = demoStep_ - 21;
+    sim_.setHour(k == 2 ? 23 : (k == 1 || k == 3 ? 19 : 10));
+    for (int i = 0; i < 45; ++i) sim_.tick();
+    const Settlement& s = w.settlements[(size_t)pl.settlement];
+    const Building* b = nullptr;
+    float best = 1e30f;
+    for (auto& c : w.buildings) {
+      if (c.settlement != s.id || c.rooms.empty()) continue;
+      const bool fits = k == 0 ? c.structureId == "house_medium" : (k <= 2 ? c.structureId == "house_medium" && c.rooms.size() >= 4 : (k == 3 ? c.structureId == "tavern" : (k == 4 ? c.spriteName == "forge" : c.structureId == "temple")));
+      const float d = std::fabs(dist({c.x, c.y}, s.center) - s.radius * 0.45f);
+      if (fits && d < best) best = d, b = &c;
+    }
+    if (b) {
+      if (k == 0) {
+        // on the cobbles, looking along the row of fronts
+        const Vec2 p = b->toWorld(-6.f, b->d * 0.5f + 2.4f), q = b->toWorld(20.f, b->d * 0.5f + 1.2f);
+        teleport(p, std::atan2(q.y - p.y, q.x - p.x), 0.05f);
+        pl.thirdPerson = false;
+      } else {
+        const Room& rm = b->rooms[k == 2 ? b->rooms.size() - 1 : 0];
+        const Vec2 p = k == 2 ? b->toWorld((rm.u0 + rm.u1) * 0.5f, rm.v1 - 0.35f) : b->toWorld(0.f, rm.v1 - 0.5f);
+        const Vec2 q = b->toWorld((rm.u0 + rm.u1) * 0.5f, rm.v0);
+        teleport(p, std::atan2(q.y - p.y, q.x - p.x), k == 2 ? -0.35f : -0.12f);
+        pl.thirdPerson = false;
+      }
+      shot(kNames[k]);
+    }
+    demoStep_ = k == 5 ? 10 : demoStep_ + 1;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
     modal_ = Modal::None;
@@ -1699,7 +1867,8 @@ void App::demoStep(float dt) {
     // raylib writes screenshots beside the executable's storage path: move them into the demo folder
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
-                          "13_jobs_board.png"}) {
+                          "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
+                          "19_workshop_inside.png", "20_temple_inside.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

@@ -965,7 +965,8 @@ void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
   }
   // walls
   bool front = name.size() > 6 && name.compare(name.size() - 6, 6, "_front") == 0;
-  std::string style = front ? name.substr(0, name.size() - 6) : name;
+  const bool plain = name.size() > 6 && name.compare(name.size() - 6, 6, "_plain") == 0;  // no windows: beams, doors, footings
+  std::string style = front || plain ? name.substr(0, name.size() - 6) : name;
   Color base = Cc(150, 144, 134), dark = Cc(112, 106, 98);
   int pattern = 1;  // 1 blocks, 2 bricks, 3 planks, 4 plaster+timber, 0 smooth
   if (style == "plaster") { base = Cc(214, 200, 170); dark = Cc(176, 160, 130); pattern = 4; }
@@ -1033,7 +1034,7 @@ void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
     R(24, 40, 18, 24, Cc(92, 62, 42));
     R(31, 40, 2, 24, Cc(66, 46, 32));
     R(38, 52, 2, 2, pal::gold);
-  } else {
+  } else if (!plain) {
     window(10, 12);
     window(40, 12);
     window(25, 38);
@@ -1045,7 +1046,7 @@ void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
 static const char* kFacadeTiles[32] = {
     "stone", "plaster", "timberframe", "brick", "whitewash", "wood", "darkstone", "arcane",
     "stone_front", "plaster_front", "timberframe_front", "brick_front", "whitewash_front", "wood_front", "darkstone_front", "arcane_front",
-    "shingle", "flat", "water", "sail", "flat", "flat", "flat", "flat",
+    "shingle", "flat", "water", "sail", "wood_plain", "stone_plain", "flat", "flat",
     "flat", "flat", "flat", "flat", "flat", "flat", "flat", "flat"};
 
 bool SpriteAtlas::buildFacades() {

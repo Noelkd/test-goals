@@ -60,6 +60,27 @@ struct RoadEdge {
 
 enum BuildingKind : uint8_t { BK_home = 0, BK_workplace, BK_guildhall, BK_public, BK_farmhouse, BK_stall };
 
+enum RoomType : uint8_t {
+  RM_hall = 0, RM_kitchen, RM_chamber, RM_shop, RM_workroom, RM_store, RM_office, RM_council,
+  RM_taproom, RM_nave, RM_ward, RM_dormitory, RM_cell, RM_COUNT
+};
+enum FurnitureType : uint8_t {
+  FU_bed = 0, FU_table, FU_bench, FU_chest, FU_hearth, FU_barrel, FU_shelf, FU_counter, FU_workbench, FU_sack, FU_desk, FU_altar
+};
+// The insides of a building are measured in its own frame: u along the front, v towards the street
+// (the front door is at u = 0, v = +d/2).
+struct Room {
+  uint8_t type = RM_hall;
+  float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+};
+struct Partition {  // a wall between rooms, with a doorway from gap0 to gap1 along it (none if equal)
+  float u0 = 0, v0 = 0, u1 = 0, v1 = 0, gap0 = 0, gap1 = 0;
+};
+struct Furniture {
+  uint8_t type = FU_table, room = 0;
+  float u = 0, v = 0, w = 1, d = 1;
+};
+
 struct Building {
   int id = 0;
   std::string spriteName;
@@ -76,11 +97,42 @@ struct Building {
   int doorNode = -1;           // settlement street-graph node
   int16_t stallRes = -1;       // resource sold here when kind == BK_stall
   float doorX = 0, doorY = 0;
+  float baseY = 0, floorY = 0;       // foot of the walls, level of the floor
+  std::vector<Room> rooms;           // empty when there is no inside; rooms[0] is behind the front door
+  std::vector<Partition> partitions;
+  std::vector<Furniture> furniture;
+
+  Vec2 toWorld(float u, float v) const { return {x - std::sin(rot) * u + std::cos(rot) * v, y + std::cos(rot) * u + std::sin(rot) * v}; }
+  Vec2 toLocal(float wx, float wy) const {  // returns {u, v}
+    const float dx = wx - x, dy = wy - y;
+    return {-dx * std::sin(rot) + dy * std::cos(rot), dx * std::cos(rot) + dy * std::sin(rot)};
+  }
 };
+inline float doorHalf(const Building& b) { return b.w < 8.f ? 0.7f : (b.w < 12.f ? 0.85f : 1.1f); }
+// Height of the ground-floor rooms; halls and churches are taller than houses.
+inline float ceilingHeight(const Building& b) { return b.kind == BK_home || b.kind == BK_farmhouse ? 2.55f : std::fmin(b.h * 0.8f, 3.6f); }
+std::string roomName(const Building& b, int room);
+// Does a body of this radius at (u, v) touch the walls, or the furniture, of a building with rooms?
+bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture = true);
 
 struct StreetNode {
   Vec2 p;
   std::vector<int> adj;
+};
+
+struct TownBlock {
+  std::vector<Vec2> p;      // corners; the inside lies to the left of each side
+  std::vector<float> half;  // half the width of the street along each side
+};
+struct StreetLane {
+  Vec2 a, b;
+  float half = 2;
+};
+struct Frontage {  // a side of a block where buildings can face the street
+  Vec2 a, b;
+  float half = 2, dist = 0;  // dist: from the square
+  int block = 0;
+  bool square = false;      // looks onto the market square
 };
 
 struct Settlement {
@@ -95,8 +147,15 @@ struct Settlement {
   std::vector<int> occCounts;      // residents per occupation
   std::vector<int> structureCount; // workplaces built per job
   std::vector<int> guildHall;      // building index per job, or -1
+  std::vector<int> taverns;        // building indices
   std::vector<int> marketStalls;   // building indices of the plaza market stalls
-  std::vector<StreetNode> streets;
+  std::vector<StreetNode> streets;  // walking graph; node 0 is the middle of the square
+  std::vector<uint16_t> hop;        // hop[from * n + to]: next node on the shortest way
+  std::vector<StreetLane> lanes;
+  std::vector<TownBlock> blocks;
+  std::vector<Frontage> frontages;
+  std::vector<Vec2> square;         // outline of the market square
+  std::vector<Vec2> trees;          // garden and churchyard trees
   Vec2 plaza, port, dock, spawn;
   std::vector<float> marketStock;  // per resource
   // Emergent market state, per resource. The price asked is def.price * priceMul.
@@ -137,6 +196,16 @@ struct World {
   }
   // Bilinear terrain height in metres at world position (metres).
   float heightAt(float wx, float wy) const;
+  // Height of the drawn ground (the triangles of the terrain mesh), and of what one stands on:
+  // the floor inside a building, the ground outside.
+  float surfaceAt(float wx, float wy) const;
+  float groundAt(float wx, float wy) const;
+  // The building whose rooms contain the point, or -1; the room is written to *room.
+  int insideOf(float wx, float wy, int* room = nullptr) const;
+  // Walls, furniture and closed buildings stop somebody of this radius from standing here.
+  bool blocked(float wx, float wy, float radius, bool furniture = true) const;
+  // A free place to stand in a room; the same key always gives the same place.
+  Vec2 roomSpot(const Building& b, int room, uint32_t key) const;
   // Analytic-ish slope 0..1 at cell.
   float slopeAt(int x, int y) const;
   Vec2 cellCenter(int x, int y) const { return {(x + 0.5f) * cell, (y + 0.5f) * cell}; }
@@ -179,7 +248,8 @@ struct WorldStats {
 };
 
 // Paints the S*S map (RGB, 3 bytes per cell) used for the terrain texture, minimap and previews.
-void paintMap(const World& w, std::vector<uint8_t>& rgb);
+// ground: the colours underfoot, for the 3D terrain; otherwise a map with squares and roofs drawn on it
+void paintMap(const World& w, std::vector<uint8_t>& rgb, bool ground = false);
 // Nearest-neighbour downscale to outW x outH.
 void downscaleRgb(const std::vector<uint8_t>& src, int sw, int sh, std::vector<uint8_t>& dst, int dw, int dh);
 // Writes a binary PPM (P6).

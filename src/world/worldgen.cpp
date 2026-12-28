@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "core/rng.h"
+#include "world/town.h"
 
 namespace {
 
@@ -73,11 +74,6 @@ std::string makeName(Rng& rng, const std::vector<std::string>& used, bool port, 
   return port ? "Port Havenfall" : "Eastmere";
 }
 
-struct Slot {
-  Vec2 pos;
-  float rot;
-};
-
 struct Spec {
   std::string structureId, sprite, name;
   float w, d, h;
@@ -87,6 +83,7 @@ struct Spec {
   bool solid = true;
   float doorOffset = 1.0f;
   int res = -1;  // wares sold, for market stalls
+  float gap = 0.15f;  // space kept free around it; town houses stand wall to wall
 };
 
 struct Gen {
@@ -369,7 +366,7 @@ struct Gen {
     s.center = w.cellCenter(c.x, c.y);
     s.plaza = s.center;
     s.population = pop;
-    s.radius = isCity ? clampf(120.f + pop * 0.036f, 130.f, 300.f) : clampf(92.f + pop * 0.038f, 108.f, 185.f);
+    s.radius = isCity ? clampf(12.f + 4.6f * std::sqrt((float)pop), 130.f, 620.f) : clampf(16.f + 4.6f * std::sqrt((float)pop), 96.f, 460.f);
     // average centre height (skip river cells)
     float hs = 0;
     int hn = 0;
@@ -826,16 +823,14 @@ struct Gen {
     lgOriginX = c.x - lgN * lgCell * 0.5f;
     lgOriginY = c.y - lgN * lgCell * 0.5f;
   }
-  bool localOverlap(const Vec2& pos, float r) const {
-    int gx0 = std::clamp((int)((pos.x - r - lgOriginX) / lgCell), 0, lgN - 1), gx1 = std::clamp((int)((pos.x + r - lgOriginX) / lgCell), 0, lgN - 1);
-    int gy0 = std::clamp((int)((pos.y - r - lgOriginY) / lgCell), 0, lgN - 1), gy1 = std::clamp((int)((pos.y + r - lgOriginY) / lgCell), 0, lgN - 1);
+  bool localOverlap(const Building& nb, float pad) const {
+    const float r = 0.5f * std::sqrt(nb.w * nb.w + nb.d * nb.d) + pad;
+    int gx0 = std::clamp((int)((nb.x - r - lgOriginX) / lgCell), 0, lgN - 1), gx1 = std::clamp((int)((nb.x + r - lgOriginX) / lgCell), 0, lgN - 1);
+    int gy0 = std::clamp((int)((nb.y - r - lgOriginY) / lgCell), 0, lgN - 1), gy1 = std::clamp((int)((nb.y + r - lgOriginY) / lgCell), 0, lgN - 1);
     for (int gy = gy0; gy <= gy1; ++gy)
       for (int gx = gx0; gx <= gx1; ++gx)
-        for (int bi : localGrid[(size_t)gy * lgN + gx]) {
-          const Building& b = w.buildings[(size_t)bi];
-          float br = 0.5f * std::sqrt(b.w * b.w + b.d * b.d);
-          if (dist({b.x, b.y}, pos) < br + r) return true;
-        }
+        for (int bi : localGrid[(size_t)gy * lgN + gx])
+          if (town::rectsOverlap(w.buildings[(size_t)bi], nb, pad)) return true;
     return false;
   }
   void localAdd(int bi) {
@@ -853,8 +848,6 @@ struct Gen {
     uint8_t b = w.biomeAt(pos.x, pos.y);
     if (b != requiredBiome) return -1;
     if (w.heightAt(pos.x, pos.y) < 0.4f) return -1;
-    float r = 0.5f * std::sqrt(sp.w * sp.w + sp.d * sp.d) + 0.4f;
-    if (checkOverlap && localOverlap(pos, r)) return -1;
     Building bd;
     bd.id = (int)w.buildings.size();
     bd.structureId = sp.structureId;
@@ -875,6 +868,7 @@ struct Gen {
     float ddx = std::cos(rot), ddy = std::sin(rot);
     bd.doorX = pos.x + ddx * (sp.d * 0.5f + sp.doorOffset);
     bd.doorY = pos.y + ddy * (sp.d * 0.5f + sp.doorOffset);
+    if (checkOverlap && localOverlap(bd, sp.gap)) return -1;
     w.buildings.push_back(bd);
     localAdd(bd.id);
     return bd.id;
@@ -894,68 +888,40 @@ struct Gen {
     return best;
   }
 
-  void buildStreets(Settlement& s, float baseAngle) {
-    int K = s.isCity ? 8 : 6;
-    static const float ringC[5] = {0.34f, 0.50f, 0.66f, 0.82f, 0.97f};
-    static const float ringT[3] = {0.46f, 0.68f, 0.90f};
-    std::vector<float> rings;
-    if (s.isCity) rings.assign(ringC, ringC + 5);
-    else rings.assign(ringT, ringT + 3);
-    s.streets.clear();
-    s.streets.push_back({s.plaza, {}});
-    int nr = (int)rings.size();
-    for (int ri = 0; ri < nr; ++ri) {
-      for (int k = 0; k < K; ++k) {
-        float ang = baseAngle + (float)k * 6.2831853f / (float)K;
-        float r = rings[(size_t)ri] * s.radius;
-        s.streets.push_back({{s.plaza.x + std::cos(ang) * r, s.plaza.y + std::sin(ang) * r}, {}});
+  // Where the country roads leave the town, as seen from the square.
+  std::vector<float> gatesOf(const Settlement& s) const {
+    std::vector<float> out;
+    for (auto& e : w.roads) {
+      if (e.a != s.id && e.b != s.id) continue;
+      for (size_t k = 0; k < e.pts.size(); ++k) {
+        const Vec2& q = e.a == s.id ? e.pts[k] : e.pts[e.pts.size() - 1 - k];
+        if (dist(q, s.center) < s.radius) continue;
+        out.push_back(std::atan2(q.y - s.center.y, q.x - s.center.x));
+        break;
       }
     }
-    auto node = [&](int ri, int k) { return 1 + ri * K + k; };
-    for (int ri = 0; ri < nr; ++ri)
-      for (int k = 0; k < K; ++k) {
-        int kn = (k + 1) % K;
-        int a = node(ri, k), b = node(ri, kn);
-        s.streets[(size_t)a].adj.push_back(b);
-        s.streets[(size_t)b].adj.push_back(a);
-        int down = ri == 0 ? 0 : node(ri - 1, k);
-        s.streets[(size_t)a].adj.push_back(down);
-        s.streets[(size_t)down].adj.push_back(a);
-      }
-    s.streets[0].adj.push_back(node(0, 0));
-    s.streets[(size_t)node(0, 0)].adj.push_back(0);
+    if (s.isPort) out.push_back(std::atan2(s.gateHint.y, s.gateHint.x));
+    return out;
   }
 
-  std::vector<Slot> makeSlots(const Settlement& s, float baseAngle, int K, float &Rp) {
-    std::vector<Slot> slots;
-    Rp = s.radius * 0.2f;
-    std::vector<float> rings;
-    if (s.isCity) rings = {0.36f, 0.54f, 0.72f, 0.90f, 1.0f};
-    else rings = {0.48f, 0.70f, 0.92f, 1.0f};
-    for (size_t ri = 0; ri < rings.size(); ++ri) {
-      float r = rings[ri] * s.radius;
-      float off = std::min(9.5f, r * 0.5f);
-      int cnt = std::max(6, (int)std::lround(2.f * 3.14159265f * r / 15.0f));
-      for (int i = 0; i < cnt; ++i) {
-        float ang = baseAngle + (float)i * 6.2831853f / (float)cnt + (ri % 2) * 0.06f;
-        Vec2 dir{std::cos(ang), std::sin(ang)};
-        if (r - off > Rp + 4.f) slots.push_back({{s.plaza.x + dir.x * (r - off), s.plaza.y + dir.y * (r - off)}, ang});          // faces outward to ring
-        if (r + off < s.radius * 0.99f) slots.push_back({{s.plaza.x + dir.x * (r + off), s.plaza.y + dir.y * (r + off)}, ang + 3.14159265f});  // faces inward
+  // Builds on the first frontage with room, trying them in the order given by `cost` (lower first).
+  template <class Cost>
+  int placeOnStreet(int sid, const Spec& sp, Cost cost) {
+    const Settlement& s = w.settlements[(size_t)sid];
+    std::vector<std::pair<float, int>> order;
+    for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({cost(s.frontages[i]), (int)i});
+    std::sort(order.begin(), order.end());
+    for (auto& o : order) {
+      const Frontage& f = s.frontages[(size_t)o.second];
+      const float len = dist(f.a, f.b);
+      town::Plot plot;
+      for (float t = 0.f; t + sp.w <= len; t += 1.2f) {
+        if (!town::plotOnFrontage(w, s, f, t, sp.w, sp.d, plot)) continue;
+        const int bi = tryPlace(sid, plot.pos, plot.rot, sp, B_Town, s.radius * 1.05f);
+        if (bi >= 0) return bi;
       }
     }
-    for (int k = 0; k < K; ++k) {
-      float ang = baseAngle + (float)k * 6.2831853f / (float)K;
-      Vec2 dir{std::cos(ang), std::sin(ang)};
-      Vec2 perp{-dir.y, dir.x};
-      for (float t = Rp + 16.f; t < s.radius * 0.96f; t += 15.0f)
-        for (int side = -1; side <= 1; side += 2) {
-          Vec2 p{s.plaza.x + dir.x * t + perp.x * side * 9.0f, s.plaza.y + dir.y * t + perp.y * side * 9.0f};
-          if (dist(p, s.plaza) < (t < Rp + 26.f ? Rp + 10.f : Rp + 2.f)) continue;
-          float rot = std::atan2(-perp.y * side, -perp.x * side);
-          slots.push_back({p, rot});
-        }
-    }
-    return slots;
+    return -1;
   }
 
   static constexpr int kHallMembers = 4;  // residents a guild needs before a town has a hall for it
@@ -967,36 +933,32 @@ struct Gen {
       Settlement& s = w.settlements[(size_t)sid];
       Rng r = Rng::fromSeed(p.seed, 1300 + sid * 17);
       float baseAngle = r.range(0.f, 6.2831853f);
-      buildStreets(s, baseAngle);
+      town::planStreets(w, s, gatesOf(s), r);
       localReset(s.center);
-      float Rp = s.radius * 0.2f;
-      const float northAng = -1.5707963f;  // world +y is south, so north is -y
+      const float Rp = s.radius * (s.isCity ? 0.17f : 0.20f);
+      auto bySquare = [&](const Vec2& near) {
+        return [near](const Frontage& f) { return dist((f.a + f.b) * 0.5f, near) + (f.square ? 0.f : 500.f); };
+      };
       // --- Town hall (also the government guild hall)
       int govJob = jobs.index("government");
       float thW = s.isCity ? 24.f : 17.f, thD = s.isCity ? 16.f : 12.f, thH = s.isCity ? 15.f : 11.f;
       {
-        Vec2 pos{s.center.x, s.center.y - (Rp + thD * 0.5f + 6.f)};
         Spec sp{"town_hall", "town_hall", "Town Hall", thW, thD, thH, govJob, BK_guildhall, 8, true};
-        int bi = tryPlace(sid, pos, 1.5707963f, sp, B_Town, s.radius * 1.1f);
+        int bi = placeOnStreet(sid, sp, bySquare({s.center.x, s.center.y - Rp}));  // on the north side of the square
         if (bi >= 0 && govJob >= 0) s.guildHall[(size_t)govJob] = bi;
         if (bi < 0) log.warn(s.name + ": could not place town hall");
       }
       // --- Landmarks east / west / south of the plaza
       {
         struct LM { const char* id; const char* sprite; const char* name; float w, d, h; float ang; };
-        LM lms[] = {{"temple", "temple", "Temple", 14.f, 20.f, 16.f, 0.04f},
+        LM lms[] = {{"temple", "temple", "Temple", 13.f, 21.f, 16.f, 0.04f},
                     {"tavern", "tavern", "Tavern", 16.f, 12.f, 9.f, 3.10f},
                     {"healer", "healer", "Healer's House", 10.f, 9.f, 8.f, 1.5707963f}};
         for (auto& lm : lms) {
-          float ang = baseAngle + lm.ang;
-          float rr = Rp + lm.d * 0.5f + 8.f;
-          Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+          const float ang = baseAngle + lm.ang;
           Spec sp{lm.id, lm.sprite, lm.name, lm.w, lm.d, lm.h, -1, BK_public, 0, true};
-          int bi = tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
-          if (bi < 0) {
-            pos = {s.center.x - std::cos(ang) * rr, s.center.y - std::sin(ang) * rr};
-            tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
-          }
+          if (placeOnStreet(sid, sp, bySquare({s.center.x + std::cos(ang) * Rp, s.center.y + std::sin(ang) * Rp})) < 0)
+            log.warn(s.name + ": no room for the " + lm.name);
         }
         // well in the plaza
         {
@@ -1044,36 +1006,40 @@ struct Gen {
         }
       }
       // --- Guild halls (every guild with members, the government's hall is the town hall)
-      int K = s.isCity ? 8 : 6;
-      std::vector<Slot> slots = makeSlots(s, baseAngle, K, Rp);
-      size_t slotIdx = 0;
-      auto nextSlot = [&]() -> const Slot* {
-        while (slotIdx < slots.size()) {
-          const Slot& sl = slots[slotIdx++];
-          if (dist(sl.pos, s.center) > s.radius * 0.99f) continue;
-          if (dist(sl.pos, s.center) < Rp + 6.f) continue;
-          return &sl;
+      // Halls stand on the square and the main streets; each trade's workshops keep together in a street of
+      // their own, the smelly and noisy ones well away from the middle.
+      auto byHall = [](const Frontage& f) { return f.dist - (f.half > 3.f ? 45.f : 0.f) - (f.square ? 30.f : 0.f); };
+      std::vector<Vec2> quarter((size_t)J, s.center);
+      for (int j = 0; j < J; ++j) {
+        static const char* kFoul[] = {"tanners", "butchers", "founders", "blacksmith", "necromancer", "chandlers"};
+        bool foul = false;
+        for (auto* n : kFoul) foul |= jobs.at(j).id == n;
+        const float ang = r.range(0.f, 6.2831853f), rr = s.radius * (foul ? r.range(0.62f, 0.78f) : r.range(0.25f, 0.5f));
+        quarter[(size_t)j] = {s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+      }
+      // An alehouse for every couple of hundred people, along the busier streets
+      {
+        static const char* kA[] = {"Golden", "Black", "White", "Merry", "Crooked", "Old", "Laughing", "Red", "Silver", "Sleeping", "Drunken", "Blue"};
+        static const char* kB[] = {"Lamb", "Boar", "Hart", "Anchor", "Plough", "Goose", "Friar", "Bell", "Bear", "Barrel", "Wheatsheaf", "Heron"};
+        const int more = s.population / 220;
+        const uint32_t base = (uint32_t)(r.next() % 144u);
+        auto name = [&](int k) {
+          const uint32_t n = (base + (uint32_t)k * 31u) % 144u;  // no two alike in one town
+          return std::string("The ") + kA[n % 12u] + " " + kB[n / 12u];
+        };
+        for (auto& b : w.buildings)
+          if (b.settlement == sid && b.structureId == "tavern") b.name = name(0), s.taverns.push_back(b.id);
+        for (int k = 1; k <= more; ++k) {
+          Spec sp{"tavern", "tavern", name(k), 10.5f, 11.f, 8.f, -1, BK_public, 0, true};
+          const float ang = r.range(0.f, 6.2831853f), rr = s.radius * std::sqrt(r.range(0.05f, 0.6f));
+          const Vec2 q{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+          const int bi = placeOnStreet(sid, sp, [q](const Frontage& f) { return dist((f.a + f.b) * 0.5f, q) - f.half * 12.f; });
+          if (bi >= 0) s.taverns.push_back(bi);
         }
-        return nullptr;
-      };
-      auto placeFromSlots = [&](const Spec& sp) -> bool {
-        for (int attempt = 0; attempt < 30; ++attempt) {
-          const Slot* sl = nextSlot();
-          if (!sl) break;
-          if (tryPlace(sid, sl->pos, sl->rot, sp, B_Town, s.radius * 1.0f) >= 0) return true;
-        }
-        // random fallback
-        for (int attempt = 0; attempt < 160; ++attempt) {
-          float ang = r.range(0.f, 6.2831853f);
-          float rr = std::sqrt(r.f()) * s.radius * 0.97f;
-          if (rr < Rp + 12.f) continue;
-          Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
-          // face the nearest street node
-          int ni = nearestStreetNode(s, pos.x, pos.y);
-          float rot = std::atan2(s.streets[(size_t)ni].p.y - pos.y, s.streets[(size_t)ni].p.x - pos.x);
-          if (tryPlace(sid, pos, rot, sp, B_Town, s.radius * 1.0f) >= 0) return true;
-        }
-        return false;
+      }
+      auto placeWorkshop = [&](const Spec& sp) {
+        const Vec2 q = quarter[(size_t)sp.job];
+        return placeOnStreet(sid, sp, [q](const Frontage& f) { return dist((f.a + f.b) * 0.5f, q); }) >= 0;
       };
       for (int j = 0; j < J; ++j) {
         if (s.jobCounts[(size_t)j] <= 0) continue;
@@ -1084,17 +1050,7 @@ struct Gen {
         if (!hall) continue;
         Spec sp{hall->id, job.guildHallSprite, job.guildName + " Hall", hall->width, hall->depth, hall->height, j, BK_guildhall, std::max(hall->capacity, 4), true};
         sp.doorOffset = 1.2f;
-        int placedBi = -1;
-        for (int t = 0; t < 40 && placedBi < 0; ++t) {
-          float ang = baseAngle + 0.35f + (float)t * 6.2831853f / 40.f;
-          // skip the north sector reserved for the town hall
-          float da = std::fabs(std::remainder(ang - northAng, 6.2831853f));
-          if (da < 0.42f) continue;
-          float rr = Rp + sp.d * 0.5f + (s.isCity ? 17.f : 11.f) + (t / 20) * 9.f;
-          Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
-          placedBi = tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
-        }
-        if (placedBi < 0 && placeFromSlots(sp)) placedBi = (int)w.buildings.size() - 1;
+        const int placedBi = placeOnStreet(sid, sp, byHall);
         if (placedBi >= 0) s.guildHall[(size_t)j] = placedBi;
         else log.warn(util::fmt("%s: no room for guild hall %s", s.name.c_str(), job.guildName.c_str()));
       }
@@ -1148,35 +1104,67 @@ struct Gen {
       }
       int workFailed = 0;
       for (auto& sp : workSpecs)
-        if (!placeFromSlots(sp)) ++workFailed;
+        if (!placeWorkshop(sp)) ++workFailed;
       if (workFailed) log.warn(util::fmt("%s: %d workplaces did not fit", s.name.c_str(), workFailed));
 
       // --- Guild improvements (first tier) go in before homes: the markets and keeps need the best plots
       for (auto& sp : extraSpecs)
-        if (!placeFromSlots(sp)) log.warn(util::fmt("%s: %s did not fit", s.name.c_str(), sp.name.c_str()));
+        if (!placeWorkshop(sp)) log.warn(util::fmt("%s: %s did not fit", s.name.c_str(), sp.name.c_str()));
 
       // --- Homes
-      int homes = (int)std::ceil(s.population / 5.2f);
-      int homeFailed = 0;
-      for (int h = 0; h < homes; ++h) {
-        float u = r.f();
+      // Terraces fill the streets from the middle outwards; further out the houses stand apart among gardens.
+      const int homes = (int)std::ceil(s.population / 5.f);
+      int built = 0;
+      auto house = [&](float u) {
         Spec sp;
         sp.kind = BK_home;
         sp.name = "Home";
         sp.capacity = 5;
-        if (s.isCity && u < 0.16f) {
-          sp.structureId = "tenement"; sp.sprite = "tenement"; sp.w = 15; sp.d = 11; sp.h = 12; sp.capacity = 8;
-        } else if (u < 0.50f) {
-          sp.structureId = "house_small"; sp.sprite = "house_small"; sp.w = 9; sp.d = 8; sp.h = 7;
-        } else if (u < 0.82f) {
-          sp.structureId = "house_medium"; sp.sprite = "house_medium"; sp.w = 11; sp.d = 9; sp.h = 9;
-        } else {
-          sp.structureId = "house_large"; sp.sprite = "house_large"; sp.w = 13; sp.d = 10; sp.h = 10; sp.capacity = 6;
+        sp.doorOffset = 0.8f;
+        auto set = [&](const char* id, float hw, float hd, float hh) { sp.structureId = sp.sprite = id, sp.w = hw, sp.d = hd, sp.h = hh; };
+        if (u < 0.44f) set("house_small", r.range(5.6f, 6.4f), r.range(8.4f, 9.4f), r.range(5.4f, 6.6f));
+        else if (u < 0.80f) set("house_medium", r.range(6.4f, 7.4f), r.range(9.4f, 10.8f), r.range(6.6f, 8.2f));
+        else if (u < 0.94f || !s.isCity) set("house_large", r.range(7.8f, 8.8f), r.range(10.6f, 12.f), r.range(7.6f, 9.2f)), sp.capacity = 6;
+        else set("tenement", r.range(9.4f, 10.6f), r.range(11.f, 12.4f), r.range(9.f, 10.5f)), sp.capacity = 8;
+        return sp;
+      };
+      std::vector<std::pair<float, int>> order;
+      for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({s.frontages[i].dist * r.range(0.9f, 1.1f), (int)i});
+      std::sort(order.begin(), order.end());
+      for (int pass = 0; pass < 2 && built < homes; ++pass)  // the second pass fills the gaps with small houses
+        for (auto& o : order) {
+          if (built >= homes) break;
+          const Frontage& f = s.frontages[(size_t)o.second];
+          const float len = dist(f.a, f.b);
+          const bool suburb = f.dist > s.radius * 0.6f;
+          town::Plot plot;
+          for (float t = r.range(0.f, 1.f); t < len && built < homes;) {
+            // the rich live by the square
+            const Spec sp = house(pass ? 0.f : clampf(r.f() + 0.22f - 0.4f * f.dist / s.radius, 0.f, 0.999f));
+            if (town::plotOnFrontage(w, s, f, t, sp.w, sp.d, plot) && tryPlace(sid, plot.pos, plot.rot, sp, B_Town, s.radius * 1.05f) >= 0) {
+              ++built;
+              t += sp.w + (pass ? 0.2f : (suburb ? r.range(1.2f, 5.f) : (r.chance(0.12f) ? 2.2f : 0.2f)));
+            } else {
+              t += 0.8f;
+            }
+          }
         }
-        sp.doorOffset = 0.9f;
-        if (!placeFromSlots(sp)) ++homeFailed;
+      if (built < homes) log.warn(util::fmt("%s: %d homes did not fit", s.name.c_str(), homes - built));
+
+      // --- Trees in the yards and gardens behind the houses
+      for (auto& b : s.blocks) {
+        Vec2 lo = b.p[0], hi = b.p[0], mid;
+        for (auto& q : b.p) lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)}, hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)}, mid = mid + q * (1.f / (float)b.p.size());
+        const bool suburb = dist(mid, s.center) > s.radius * 0.55f;
+        const int tries = (int)((hi.x - lo.x) * (hi.y - lo.y) / (suburb ? 150.f : 600.f));
+        for (int k = 0; k < tries; ++k) {
+          const town::Plot q{{r.range(lo.x, hi.x), r.range(lo.y, hi.y)}, 0.f};
+          if (dist(q.pos, s.center) > s.radius || !town::clearOfStreets(w, s, q, 2.5f, 2.5f)) continue;
+          Building probe;
+          probe.x = q.pos.x, probe.y = q.pos.y, probe.w = probe.d = 2.f;
+          if (!localOverlap(probe, 0.8f)) s.trees.push_back(q.pos);
+        }
       }
-      if (homeFailed) log.warn(util::fmt("%s: %d homes did not fit", s.name.c_str(), homeFailed));
 
       // --- Farmhouses in the settlement's farm belt
       if (farmJob >= 0 && s.jobCounts[(size_t)farmJob] > 0) {
@@ -1195,6 +1183,7 @@ struct Gen {
           int need = (hands + cap - 1) / cap;
           Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, farmJob, BK_farmhouse, cap, true};
           sp.doorOffset = 1.5f;
+          sp.gap = 6.f;
           // gather farm cells owned by this settlement, pseudo-shuffled
           struct FC { uint32_t key; int x, y; };
           std::vector<FC> cells;
@@ -1254,16 +1243,17 @@ struct Gen {
         {
           Spec sp{"lighthouse", "lighthouse", "Lighthouse", 8.f, 8.f, 24.f, -1, BK_public, 0, true};
           Vec2 perp{-dir.y, dir.x};
-          for (float side = 1; side >= -1; side -= 2) {
-            Vec2 q{s.port.x - dir.x * 10.f + perp.x * side * 20.f, s.port.y - dir.y * 10.f + perp.y * side * 20.f};
+          bool up = false;
+          for (int k = 0; k < 24 && !up; ++k) {  // either side of the dock, further out until there is room
+            const float side = k & 1 ? -1.f : 1.f, out = 20.f + 5.f * (float)(k / 2);
+            Vec2 q{s.port.x - dir.x * 10.f + perp.x * side * out, s.port.y - dir.y * 10.f + perp.y * side * out};
             uint8_t bb = w.biomeAt(q.x, q.y);
-            if (bb == B_Beach || bb == B_Grass || bb == B_Town) {
-              if (tryPlace(sid, q, std::atan2(dir.y, dir.x), sp, bb, 1e9f, false) >= 0) break;
-            }
+            if (bb == B_Beach || bb == B_Grass || bb == B_Town) up = tryPlace(sid, q, std::atan2(dir.y, dir.x), sp, bb, 1e9f) >= 0;
           }
         }
       }
     }
+    pool.parallelFor(w.buildings.size(), 64, [&](size_t i, int) { town::finishBuilding(w, w.buildings[i]); });
     // global spatial index
     w.buildings.shrink_to_fit();
     w.buildSpatialIndex();

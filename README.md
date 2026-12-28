@@ -9,6 +9,8 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
 - 355 trades in 42 guilds (`assets/jobs/*.xml`), including every occupation listed by the [Medieval Londoners](https://medievallondoners.ace.fordham.edu/occupations/) project, plus an underworld (`assets/jobs/underworld/*.xml`): thieves, assassins, bandits, pirates, smugglers, swindlers and brothels
+- Towns laid out like medieval ones: crooked lanes around a market square, narrow houses wall to wall with jettied upper floors, yards and trees behind them, craft quarters, and alehouses on the busier streets
+- Every house, tavern, workshop and hall has furnished ground-floor rooms you can walk into. Villagers use them: they work at the bench, eat in the hall, drink in the taproom and sleep in their own beds. Indoors, a panel lists the rooms and who is in each. Upper floors are for show only
 - 141 raw materials, goods, tools and services. Nothing is scripted to sell: things wear out, villagers and makers ask for more, prices follow shortage and plenty, goods travel between towns, and people change trades
 - Cottage and outdoor trades (spinning, weaving, sewing, fishing, felling, portering...) need only their tool; workshops are for the trades that really had one
 - Food and goods are stocked at world gen; after that the island feeds itself. Market stalls ring every plaza (one per food plus trade goods); bought food fills your satchel, bought goods go in your pack
@@ -19,7 +21,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 ## Controls
 
-`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` interact (guild hall door / market stall) · `B` jobs board (in a guild hall) · `R` eat a meal · `M` map · `H` help · `Esc` menu
+`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` interact (guild hall door / market stall) · `B` jobs board (in a guild hall) · `R` eat a meal · `M` map (`T` switches between island and town plan) · `H` help · `Esc` menu
 
 ## Build
 

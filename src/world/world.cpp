@@ -97,6 +97,109 @@ float World::heightAt(float wx, float wy) const {
   return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
 }
 
+float World::surfaceAt(float wx, float wy) const {
+  const float gx = wx / cell, gy = wy / cell;
+  const int x = (int)std::floor(gx), y = (int)std::floor(gy);
+  const float fx = gx - (float)x, fy = gy - (float)y;
+  auto corner = [&](int i, int j) { return 0.25f * (hClamp(i - 1, j - 1) + hClamp(i, j - 1) + hClamp(i - 1, j) + hClamp(i, j)); };
+  const float b = corner(x + 1, y), c = corner(x, y + 1);
+  if (fx + fy <= 1.f) {
+    const float a = corner(x, y);
+    return a + (b - a) * fx + (c - a) * fy;
+  }
+  const float d = corner(x + 1, y + 1);
+  return d + (c - d) * (1.f - fx) + (b - d) * (1.f - fy);
+}
+
+int World::insideOf(float wx, float wy, int* room) const {
+  const int bi = buildingAt(wx, wy, 0.f);
+  if (bi < 0 || buildings[(size_t)bi].rooms.empty()) return -1;
+  if (room) {
+    const Building& b = buildings[(size_t)bi];
+    const Vec2 l = b.toLocal(wx, wy);
+    float bd = 1e30f;
+    for (size_t i = 0; i < b.rooms.size(); ++i) {  // on a threshold: the nearer room
+      const Room& r = b.rooms[i];
+      const float du = std::max({r.u0 - l.x, l.x - r.u1, 0.f}), dv = std::max({r.v0 - l.y, l.y - r.v1, 0.f});
+      if (du + dv < bd) bd = du + dv, *room = (int)i;
+    }
+  }
+  return bi;
+}
+
+float World::groundAt(float wx, float wy) const {
+  const int bi = insideOf(wx, wy);
+  return bi >= 0 ? buildings[(size_t)bi].floorY : surfaceAt(wx, wy);
+}
+
+bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture) {
+  const float hu = b.w * 0.5f, hv = b.d * 0.5f, au = std::fabs(l.x), in = 0.2f + radius;  // the walls have some thickness
+  if (au > hu - in || l.y < -hv + in) return true;
+  if (l.y > hv - in && au > doorHalf(b) - radius) return true;
+  for (auto& p : b.partitions) {
+    const bool alongU = p.v0 == p.v1;
+    const float along = alongU ? l.x : l.y, off = std::fabs(alongU ? l.y - p.v0 : l.x - p.u0);
+    if (off > radius + 0.08f || along < (alongU ? p.u0 : p.v0) - radius || along > (alongU ? p.u1 : p.v1) + radius) continue;
+    if (along > p.gap0 + radius && along < p.gap1 - radius) continue;
+    return true;
+  }
+  if (furniture)
+    for (auto& f : b.furniture)
+      if (std::fabs(l.x - f.u) < f.w * 0.5f + radius * 0.5f && std::fabs(l.y - f.v) < f.d * 0.5f + radius * 0.5f) return true;
+  return false;
+}
+
+bool World::blocked(float wx, float wy, float radius, bool furniture) const {
+  if (bgW <= 0) return false;
+  const int gx = std::clamp((int)std::floor(wx / (cell * bgBucket)), 0, bgW - 1);
+  const int gy = std::clamp((int)std::floor(wy / (cell * bgBucket)), 0, bgW - 1);
+  for (int bi : bgrid[(size_t)gy * bgW + gx]) {
+    const Building& b = buildings[(size_t)bi];
+    if (!b.solid) continue;
+    const float reach = 0.5f * std::sqrt(b.w * b.w + b.d * b.d) + radius;
+    if (dist2({b.x, b.y}, {wx, wy}) > reach * reach) continue;
+    const Vec2 l = b.toLocal(wx, wy);
+    const float hu = b.w * 0.5f, hv = b.d * 0.5f, au = std::fabs(l.x), av = std::fabs(l.y);
+    if (au > hu + radius || av > hv + radius) continue;
+    if (b.rooms.empty()) return true;
+    if (blockedInside(b, l, radius, furniture)) return true;
+  }
+  return false;
+}
+
+Vec2 World::roomSpot(const Building& b, int room, uint32_t key) const {
+  const Room& r = b.rooms[(size_t)std::clamp(room, 0, (int)b.rooms.size() - 1)];
+  const float m = 0.4f;
+  Vec2 best{(r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f};
+  for (int t = 0; t < 14; ++t) {
+    const float u = r.u0 + m + (r.u1 - r.u0 - 2 * m) * hashFloat((int)key, t, 9101), v = r.v0 + m + (r.v1 - r.v0 - 2 * m) * hashFloat((int)key, t, 9102);
+    bool free = true;
+    for (auto& f : b.furniture)
+      if (std::fabs(u - f.u) < f.w * 0.5f + 0.25f && std::fabs(v - f.v) < f.d * 0.5f + 0.25f) { free = false; break; }
+    if (free) { best = {u, v}; break; }
+  }
+  return b.toWorld(best.x, best.y);
+}
+
+std::string roomName(const Building& b, int room) {
+  static const char* kNames[RM_COUNT] = {"Hall", "Kitchen", "Bedchamber", "Shop", "Workshop", "Store room", "Office", "Council chamber",
+                                         "Taproom", "Nave", "Ward", "Dormitory", "Cell"};
+  if (room < 0 || room >= (int)b.rooms.size()) return "";
+  const uint8_t t = b.rooms[(size_t)room].type;
+  std::string n = kNames[t];
+  if (b.kind == BK_home && t == RM_workroom) n = "Workroom";
+  if (b.kind == BK_guildhall && t == RM_hall) n = "Great hall";
+  if (b.spriteName == "temple" && t == RM_office) n = "Vestry";
+  if (b.spriteName == "tavern" && t == RM_chamber) n = "Guest room";
+  if (b.spriteName == "healer" && t == RM_shop) n = "Dispensary";
+  if ((b.spriteName == "watch_house" || b.spriteName == "jail") && t == RM_office) n = "Guardroom";
+  int same = 0, nth = 0;
+  for (int i = 0; i < (int)b.rooms.size(); ++i)
+    if (b.rooms[(size_t)i].type == t) nth += i <= room, ++same;
+  if (same > 1) n += " " + std::to_string(nth);
+  return n;
+}
+
 float World::slopeAt(int x, int y) const {
   float dx = (hClamp(x + 1, y) - hClamp(x - 1, y)) / (2 * cell);
   float dy = (hClamp(x, y + 1) - hClamp(x, y - 1)) / (2 * cell);
@@ -235,7 +338,7 @@ inline Col mix(Col a, Col b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.
 inline Col shade(Col c, float f) { return {c.r * f, c.g * f, c.b * f}; }
 }  // namespace
 
-void paintMap(const World& w, std::vector<uint8_t>& rgb) {
+void paintMap(const World& w, std::vector<uint8_t>& rgb, bool ground) {
   const int S = w.S;
   rgb.assign((size_t)S * S * 3, 0);
   const uint32_t seed = w.params.seed;
@@ -290,6 +393,7 @@ void paintMap(const World& w, std::vector<uint8_t>& rgb) {
         case B_Town: {
           Col t1{146, 132, 116}, t2{124, 112, 100};
           c = mix(t1, t2, n1 > 0.5f ? 0.8f : 0.2f);
+          if (ground) c = mix({118, 142, 82}, {142, 128, 98}, 0.25f + 0.5f * n2);  // yards: grass and trodden earth
           c = shade(c, 0.9f + 0.2f * n2);
         } break;
         case B_Rock: c = shade({132, 128, 122}, 0.88f + 0.22f * n1); break;
@@ -318,6 +422,8 @@ void paintMap(const World& w, std::vector<uint8_t>& rgb) {
         rgb[i * 3 + 2] = 84;
       }
     }
+
+  if (ground) return;
 
   // Plaza discs + building roofs
   auto put = [&](int x, int y, Col c) {

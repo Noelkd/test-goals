@@ -3,7 +3,7 @@
 Read this first, then `docs/CODE_REVIEW.md`, then the skill reference
 `raylib-cpp-3d → references/test-goals-project.md`.
 
-Latest work: 355 trades in 42 guilds, tools, wants, prices, trade between towns and changing trades (§5a). Full suite green
+Latest work: medieval street layout and buildings with rooms (§5b), on branch `feature/medieval-towns`. Before that: 355 trades in 42 guilds, tools, wants, prices, trade between towns and changing trades (§5a). Full suite green
 (`./build/test_goals_tests.exe assets`, about two minutes at 16 threads); 120-day headless runs on seeds 20260214 and 777 stay stable.
 Both the 30-day default and `TEST_GOALS_DAYS=10 … economy_sustainability` pass; all 17 review
 findings F1–F17 are resolved (see §9 and `docs/CODE_REVIEW.md` §8).
@@ -42,7 +42,7 @@ launches it from a desktop shortcut.
 cd /c/Users/noel/test-goals && cmake --build build -j 16
 cmake --build build -j 16 --target test_goals        # game only
 
-# tests: 17 groups; pass a substring filter as second argument
+# tests (several minutes for all); pass a substring filter as second argument
 ./build/test_goals_tests.exe assets                 # ~55 s (economy 30-day test dominates)
 TEST_GOALS_DAYS=10 ./build/test_goals_tests.exe assets economy_sustainability   # fast variant
 ./build/test_goals_tests.exe assets player_guild_progression
@@ -51,7 +51,7 @@ TEST_GOALS_DAYS=10 ./build/test_goals_tests.exe assets economy_sustainability   
 ./build/test_goals_sim.exe --size 640 --quiet
 ./build/test_goals_sim.exe --seed 20260214 --days 3
 
-# scripted screenshot tour (10 PNGs + trace) — the main visual QA tool
+# scripted screenshot tour (20 PNGs + trace) — the main visual QA tool
 TEST_GOALS_TRACE=1 ./build/test_goals.exe --demo "C:/Users/noel/test-goals/out/demo" --seed 20260214
 
 # manual play
@@ -134,6 +134,26 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Sprites are generated per occupation (`occ_<id>`, `NpcLook`): guild colour, dress from a hash of the id, tool drawn by `drawTool`.
 * See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
 * Adding or removing trades or resources needs a restart; changing their numbers hot-reloads.
+
+### 5b. Streets and rooms
+
+* `src/world/town.*`: `planStreets` makes the lanes, blocks, frontages, square and walking graph (node 0 = the middle of
+  the square); `Settlement::hop[from * n + to]` is the next node on the shortest way. `finishBuilding` sets the floor
+  height, rooms, partitions and furniture, and `clearTheWay` removes furniture until every room can be walked into.
+* Buildings are placed on frontages by `placeOnStreet` in worldgen. Building frame: u along the front, v towards the
+  street, front door at (0, +d/2); use `toWorld` / `toLocal`.
+* `World::groundAt` is what one stands on (floor indoors, ground outside), `blocked` is collision, `insideOf` finds the
+  building and room.
+* `Agent::room` (-1 = outdoors) and `lying` are set by `Sim::placeIndoors`. People appear in rooms; they do not walk
+  between them, because one tick is a minute. Only ground floors exist inside; upper floors are drawn, not enterable.
+* Sleep lasts until daybreak. It used to be dropped and adopted again every minute once somebody was rested, which sent
+  half the town back and forth all night. That was also when people shopped, so the `shop` goal (percept `errand`) now
+  sends them to market after work.
+* Farmers react to the trend of the food stores as well as their level. Stores still swing slowly between about 33 and 41
+  days over 200 days; the version before this did the same.
+* Renderer: `streets_` (paving), `zones_` (outsides, split below 65k vertices), `near_` (insides within 36 m and shut doors
+  beyond, rebuilt every 4 m). `DrawMesh` unbinds the shader: enable it again before setting a uniform.
+* `paintMap(w, rgb, true)` colours the 3D ground; without `ground` it is the island map with roofs on it.
 
 ## 6. Renderer facts worth knowing
 

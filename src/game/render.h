@@ -54,9 +54,14 @@ class WorldRenderer {
     int count = 0;
   };
   std::vector<ZoneMesh> zones_;
+  std::vector<ZoneMesh> streets_;   // paving of the lanes and squares (in `wall`)
+  std::vector<Mesh> near_;          // insides of the buildings around the camera, and shut doors further off
+  Vector3 nearAt_{1e9f, 0, 0};      // camera position near_ was built for
+  void buildStreets();
+  void buildNear(const Vector3& cam);
   Mesh spriteMesh_{};
-  Material spriteMat_{}, wallMat_{}, roofMat_{};
-  Texture2D roofTex_{};
+  Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{};
+  Texture2D roofTex_{}, paveTex_{};
   static constexpr int kMaxSpriteQuads = 12000;  // 48 000 verts, still under the 16-bit index limit
   const char* terrainVS_ = nullptr;
   const char* terrainFS_ = nullptr;
@@ -65,7 +70,7 @@ class WorldRenderer {
   std::vector<Chunk> chunks_;
   std::vector<uint8_t> mapRgb_;
   int mapSize_ = 0;
-  Texture2D mapTex_{}, detailTex_{};
+  Texture2D mapTex_{}, groundTex_{}, detailTex_{};
   Mesh waterMesh_{};
   Shader terrainShader_{}, waterShader_{}, spriteShader_{};
   Material terrainMat_{}, waterMat_{};

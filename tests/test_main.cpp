@@ -16,6 +16,7 @@
 #include "core/xml.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
+#include "world/town.h"
 
 static int gChecks = 0, gFails = 0;
 static const char* gTest = "";
@@ -1367,6 +1368,142 @@ TEST(building_footprint) {
   }
   CHECK(solid > 0);
   CHECK_EQ(blocked, 0);
+}
+
+// ------------------------------------------------------------------ streets and rooms
+TEST(town_layout) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  int overlaps = 0, inStreet = 0, badDoor = 0, unreachable = 0, homes = 0;
+  std::vector<int> near;
+  for (auto& b : w.buildings) {
+    if (!b.solid || b.settlement < 0) continue;
+    if (b.kind == BK_home) ++homes;
+    near.clear();
+    w.buildingsNear(b.x, b.y, 40.f, near);
+    for (int o : near)
+      if (o > b.id && w.buildings[(size_t)o].solid && town::rectsOverlap(b, w.buildings[(size_t)o], 0.f)) {
+        ++overlaps;
+        std::printf("    [overlap] %s / %s\n", b.structureId.c_str(), w.buildings[(size_t)o].structureId.c_str());
+      }
+  }
+  CHECK(homes > 200);
+  CHECK_EQ(overlaps, 0);
+  for (auto& s : w.settlements) {
+    const size_t n = s.streets.size();
+    CHECK(n > 10);
+    CHECK_EQ(s.hop.size(), n * n);
+    CHECK(s.square.size() >= 4);
+    CHECK(!s.taverns.empty());
+    // the middle of every street is free to walk
+    for (auto& l : s.lanes) {
+      const Vec2 m = (l.a + l.b) * 0.5f;
+      if (w.blocked(m.x, m.y, 0.3f)) ++inStreet;
+    }
+    // following the signposts leads from any corner to the square
+    for (size_t i = 0; i < n; ++i) {
+      size_t at = i, steps = 0;
+      while (at != 0 && steps++ <= n) at = s.hop[at * n];
+      if (at != 0) ++unreachable;
+    }
+  }
+  CHECK_EQ(inStreet, 0);
+  CHECK_EQ(unreachable, 0);
+  for (auto& b : w.buildings)
+    if (!b.rooms.empty() && w.blocked(b.doorX, b.doorY, 0.28f, false)) ++badDoor;
+  CHECK_EQ(badDoor, 0);
+}
+
+TEST(every_room_can_be_walked_into) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  int shut = 0, checked = 0, homes = 0, single = 0;
+  for (auto& b : w.buildings) {
+    if (b.kind == BK_home) {
+      ++homes;
+      if (b.rooms.size() < 2) ++single;
+      CHECK(!b.rooms.empty());
+    }
+    if (b.rooms.empty() || (b.kind == BK_home && b.id % 4)) continue;  // a quarter of the homes is plenty
+    ++checked;
+    // walk in from the step with the player's own body, in 15 cm paces
+    const float st = 0.15f;
+    const int hu = (int)(b.w * 0.5f / st), hv = (int)(b.d * 0.5f / st) + 3, W = 2 * hu + 1, H = 2 * hv + 1;
+    std::vector<char> seen((size_t)(W * H), 0), reached(b.rooms.size(), 0);
+    std::vector<int> todo{(2 * hv) * W + hu};
+    seen[(size_t)todo[0]] = 1;
+    while (!todo.empty()) {
+      const int c = todo.back();
+      todo.pop_back();
+      const int cu = c % W, cv = c / W;
+      const float u = (float)(cu - hu) * st, v = (float)(cv - hv) * st;
+      const Vec2 p = b.toWorld(u, v);
+      if (w.blocked(p.x, p.y, 0.28f)) continue;
+      int room = -1;
+      if (w.insideOf(p.x, p.y, &room) == b.id && room >= 0) reached[(size_t)room] = 1;
+      for (int k = 0; k < 4; ++k) {
+        const int nu = cu + (k == 0) - (k == 1), nv = cv + (k == 2) - (k == 3);
+        if (nu < 0 || nv < 0 || nu >= W || nv >= H || seen[(size_t)(nv * W + nu)]) continue;
+        seen[(size_t)(nv * W + nu)] = 1;
+        todo.push_back(nv * W + nu);
+      }
+    }
+    for (size_t r = 0; r < reached.size(); ++r)
+      if (!reached[r]) {
+        if (++shut <= 8) std::printf("    [shut] %s %.1fx%.1f room %d %s\n", b.structureId.c_str(), b.w, b.d, (int)r, roomName(b, (int)r).c_str());
+      }
+  }
+  std::printf("    [rooms] %d buildings walked, %d of %d homes have one room\n", checked, single, homes);
+  CHECK(checked > 100);
+  CHECK_EQ(shut, 0);
+  CHECK(single * 2 < homes);
+}
+
+TEST(villagers_use_their_rooms) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  auto check = [&](int hour, int& inBed, int& atWork) {
+    while (sim.hour() != hour) sim.advance(10);  // let the day take its course
+    int noBed = 0, away = 0, last = -1;
+    for (auto& a : sim.agents) if (a.alive && a.activity == ACT_sleep && !a.lying) ++noBed, away += a.locBuilding != a.homeB, last = a.homeB;
+    if (noBed) std::printf("    [%d h] %d asleep without a bed, %d of them away from home; e.g. %s\n", hour, noBed, away, last < 0 ? "-" : w.buildings[(size_t)last].structureId.c_str());
+    int wrongRoom = 0, elsewhere = 0, notBed = 0;
+    inBed = atWork = 0;
+    for (auto& a : sim.agents) {
+      if (!a.alive || a.room < 0) {
+        CHECK(!a.lying);
+        continue;
+      }
+      const Building& b = w.buildings[(size_t)a.locBuilding];
+      if (a.room >= (int)b.rooms.size()) {
+        ++wrongRoom;
+        continue;
+      }
+      const Vec2 l = b.toLocal(a.x, a.y);
+      const Room& r = b.rooms[(size_t)a.room];
+      if (l.x < r.u0 - 0.1f || l.x > r.u1 + 0.1f || l.y < r.v0 - 0.1f || l.y > r.v1 + 0.1f) ++elsewhere;
+      if (a.lying) {
+        ++inBed;
+        bool bed = false;
+        for (auto& f : b.furniture) bed |= f.type == FU_bed && f.room == a.room;
+        if (!bed) ++notBed;
+      }
+      if (a.activity == ACT_work && a.locBuilding == a.workB) ++atWork;
+    }
+    CHECK_EQ(wrongRoom, 0);
+    CHECK_EQ(elsewhere, 0);
+    CHECK_EQ(notBed, 0);
+  };
+  int bed = 0, work = 0;
+  check(1, bed, work);
+  std::printf("    [night] %d of %d in bed\n", bed, (int)sim.agents.size());
+  CHECK(bed * 10 > (int)sim.agents.size() * 8);  // the night is for sleeping
+  check(10, bed, work);
+  std::printf("    [day] %d at work indoors\n", work);
+  CHECK(work > 100);
 }
 
 // ------------------------------------------------------------------ other towns

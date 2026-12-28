@@ -85,6 +85,10 @@ class App {
   void drawAgentCard(ScreenSize screen);
   void drawGuildPanel(ScreenSize screen);
   void drawMapOverlay(ScreenSize screen);
+  void drawTownPlan(Rectangle map);
+  void drawRoomPanel();
+  bool townPlan_ = false;    // the map shows the plan of this town instead of the island
+  bool cameraClose_ = false; // third-person camera pushed up against the player
   void drawPauseMenu(ScreenSize screen);
   void drawHelp(ScreenSize screen);
   void drawMarketPanel(ScreenSize screen);

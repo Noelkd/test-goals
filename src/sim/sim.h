@@ -62,6 +62,9 @@ struct Agent {
   float x = 0, y = 0, yaw = 0;
   uint8_t loc = LOC_home;
   int locBuilding = -1;
+  int8_t room = -1;         // room of locBuilding they are in; -1 = outdoors
+  bool lying = false;       // in bed
+  uint8_t homeSlot = 0;     // nth resident of the home; decides the bed
   // movement
   std::vector<Vec2> path;
   int pathIdx = 0;
@@ -183,7 +186,10 @@ class Sim {
   std::vector<SimEvent> events() const;
   void logEvent(int level, const std::string& text);
   int aliveCount() const { return aliveCount_; }
-  const Agent* nearestAgent(float x, float y, float maxDist, float* distOut = nullptr) const;
+  const std::string& householdName(int homeB) const;
+  // building: only people in the rooms of that building, or with -1 only people outdoors
+  static constexpr int kAnywhere = -2;
+  const Agent* nearestAgent(float x, float y, float maxDist, float* distOut = nullptr, int building = kAnywhere) const;
   int workersOf(int settlement, int job) const;
   float priceOf(int settlement, int res) const;  // coins asked for one unit there today
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
@@ -299,6 +305,9 @@ class Sim {
 
   // movement
   bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
+  int roomFor(const Agent& a, const Building& b) const;
+  int bedOf(const Agent& a, const Building& b) const;  // index into b.furniture, or -1
+  void placeIndoors(Agent& a);
   const Building* publicBuilding(int sid, const std::string& structureId) const;
   Vec2 locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const;
   bool startMove(Agent& a, uint8_t loc, int buildingIdx);
@@ -310,7 +319,7 @@ class Sim {
   enum PAtom : uint8_t {
     PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,
     PA_at_temple, PA_at_well, PA_is_night, PA_is_shift, PA_is_winter, PA_is_weekend, PA_has_work,
-    PA_travelling, PA_COUNT
+    PA_travelling, PA_errand, PA_COUNT
   };
   uint16_t pa_[PA_COUNT] = {};
   uint16_t gSleep_ = 0, gRest_ = 0, gEat_ = 0, gBuyFood_ = 0, gDrink_ = 0, gHeal_ = 0, gWarmUp_ = 0,

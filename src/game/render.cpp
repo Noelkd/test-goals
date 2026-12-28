@@ -149,6 +149,7 @@ struct Billboard {
   float w, h;
   int sprite;
   unsigned char r, g, b;
+  float crop = 1.f;  // share of the sprite shown, from the top
 };
 
 }  // namespace
@@ -278,6 +279,28 @@ bool WorldRenderer::buildSpriteMesh() {
   SetTextureWrap(roofTex_, TEXTURE_WRAP_REPEAT);
   UnloadImage(rimg);
 
+  // cobbles for the streets
+  Image pimg = GenImageColor(128, 128, Color{112, 104, 94, 255});
+  for (int row = 0; row < 8; ++row)
+    for (int k = 0; k < 8; ++k) {
+      const int x = k * 16 + ((row & 1) ? 8 : 0), y = row * 16, sh = 132 + (int)(hashFloat(k, row, 61) * 44);
+      const Color c{(unsigned char)(sh + 6), (unsigned char)sh, (unsigned char)(sh - 12), 255};
+      const int wd = 12 + (int)(hashFloat(k, row, 62) * 3), ht = 12 + (int)(hashFloat(k, row, 63) * 3);
+      for (int yy = 0; yy < ht; ++yy)
+        for (int xx = 0; xx < wd; ++xx) {
+          if ((xx == 0 || xx == wd - 1) && (yy < 2 || yy > ht - 3)) continue;
+          ImageDrawPixel(&pimg, (x + xx + 1) % 128, (y + yy + 1) % 128, c);
+        }
+    }
+  ImageMipmaps(&pimg);
+  paveTex_ = LoadTextureFromImage(pimg);
+  SetTextureFilter(paveTex_, TEXTURE_FILTER_TRILINEAR);
+  SetTextureWrap(paveTex_, TEXTURE_WRAP_REPEAT);
+  UnloadImage(pimg);
+  paveMat_ = LoadMaterialDefault();
+  paveMat_.shader = spriteShader_;
+  paveMat_.maps[MATERIAL_MAP_DIFFUSE].texture = paveTex_;
+
   spriteMat_ = LoadMaterialDefault();
   spriteMat_.shader = spriteShader_;
   spriteMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_->tex;
@@ -314,6 +337,8 @@ void WorldRenderer::unload() {
   waterMesh_ = {};
   if (mapTex_.id) UnloadTexture(mapTex_);
   mapTex_ = {};
+  if (groundTex_.id) UnloadTexture(groundTex_);
+  groundTex_ = {};
   if (detailTex_.id) UnloadTexture(detailTex_);
   detailTex_ = {};
   if (terrainShader_.id) UnloadShader(terrainShader_);
@@ -323,6 +348,14 @@ void WorldRenderer::unload() {
     if (z.roof.vboId) UnloadMesh(z.roof);
   }
   zones_.clear();
+  for (auto& z : streets_)
+    if (z.wall.vboId) UnloadMesh(z.wall);
+  streets_.clear();
+  for (auto& m : near_)
+    if (m.vboId) UnloadMesh(m);
+  near_.clear();
+  if (paveTex_.id) UnloadTexture(paveTex_);
+  paveTex_ = {};
   if (spriteMesh_.vboId) UnloadMesh(spriteMesh_);
   spriteMesh_ = {};
   if (roofTex_.id) UnloadTexture(roofTex_);
@@ -336,6 +369,7 @@ void WorldRenderer::unload() {
   if (spriteMat_.maps) dropMat(spriteMat_);
   if (wallMat_.maps) dropMat(wallMat_);
   if (roofMat_.maps) dropMat(roofMat_);
+  if (paveMat_.maps) dropMat(paveMat_);
   if (spriteShader_.id) UnloadShader(spriteShader_);
   ready_ = false;
 }
@@ -395,23 +429,32 @@ void WorldRenderer::buildMapTexture() {
   if (!world_) return;
   const World& w = *world_;
   const int S = w.S;
+  auto hillshade = [&](std::vector<uint8_t>& rgb) {
+    const float sx = -0.52f, sy = 0.74f, sz = -0.42f;
+    for (int y = 0; y < S; ++y)
+      for (int x = 0; x < S; ++x) {
+        size_t i = (size_t)y * S + x;
+        if (w.biome[i] == B_Sea) continue;
+        float hl = w.hClamp(x - 1, y), hr = w.hClamp(x + 1, y), hu = w.hClamp(x, y - 1), hd = w.hClamp(x, y + 1);
+        float nx = (hl - hr) / (2 * w.cell), nz = (hu - hd) / (2 * w.cell), ny = 1.0f;
+        float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+        nx /= len;
+        ny /= len;
+        nz /= len;
+        float s = nx * sx + ny * sy + nz * sz;
+        float f = clampf(0.80f + 0.55f * s, 0.56f, 1.20f);
+        for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = (uint8_t)std::min(255.f, rgb[i * 3 + k] * f);
+      }
+  };
   std::vector<uint8_t> rgb;
+  paintMap(w, rgb, true);
+  hillshade(rgb);
+  if (groundTex_.id) UnloadTexture(groundTex_);
+  groundTex_ = LoadTextureFromImage(Image{rgb.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8});
+  SetTextureFilter(groundTex_, TEXTURE_FILTER_BILINEAR);
+  SetTextureWrap(groundTex_, TEXTURE_WRAP_CLAMP);
   paintMap(w, rgb);
-  const float sx = -0.52f, sy = 0.74f, sz = -0.42f;
-  for (int y = 0; y < S; ++y)
-    for (int x = 0; x < S; ++x) {
-      size_t i = (size_t)y * S + x;
-      if (w.biome[i] == B_Sea) continue;
-      float hl = w.hClamp(x - 1, y), hr = w.hClamp(x + 1, y), hu = w.hClamp(x, y - 1), hd = w.hClamp(x, y + 1);
-      float nx = (hl - hr) / (2 * w.cell), nz = (hu - hd) / (2 * w.cell), ny = 1.0f;
-      float len = std::sqrt(nx * nx + ny * ny + nz * nz);
-      nx /= len;
-      ny /= len;
-      nz /= len;
-      float s = nx * sx + ny * sy + nz * sz;
-      float f = clampf(0.80f + 0.55f * s, 0.56f, 1.20f);
-      for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = (uint8_t)std::min(255.f, rgb[i * 3 + k] * f);
-    }
+  hillshade(rgb);
   adoptPreview(rgb, S);
 }
 
@@ -541,6 +584,7 @@ struct MB {
     col.push_back(c.r); col.push_back(c.g); col.push_back(c.b); col.push_back(255);
     return (int)(v.size() / 3) - 1;
   }
+  bool full() const { return v.size() / 3 > 58000; }  // the indices are 16 bit
   void quadIdx(int a, int b, int c, int d) {
     idx.push_back((unsigned short)a); idx.push_back((unsigned short)b); idx.push_back((unsigned short)c);
     idx.push_back((unsigned short)a); idx.push_back((unsigned short)c); idx.push_back((unsigned short)d);
@@ -647,7 +691,7 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   const float hw = b.w * 0.5f, hd = b.d * 0.5f;
   const float y0 = ground;
   const Rectangle tSide = A->tileUv(sp.side), tFront = A->tileUv(sp.front);
-  const Rectangle tWood = A->tileUv("wood"), tStone = A->tileUv("stone"), tWater = A->tileUv("water"), tSail = A->tileUv("sail"), tFlat = A->tileUv("flat");
+  const Rectangle tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain"), tWater = A->tileUv("water"), tSail = A->tileUv("sail"), tFlat = A->tileUv("flat");
   const Color white{255, 255, 255, 255};
   auto P = [&](float u, float y, float v) { return Vector3{b.x + px * u + fx * v, y, b.y + pz * u + fz * v}; };
   auto boxSides = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c) {
@@ -749,36 +793,58 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
 
   // ---- generic block: four walls + roof
   const float H = b.h * sp.tall;
-  const float topY = y0 + H;
+  const bool open = !b.rooms.empty();
+  const float yF = open ? b.floorY - 0.02f : y0;  // the walls stand on a stone footing level with the floor
+  const float topY = yF + H;
   const bool isForge = b.spriteName == "forge" || b.spriteName == "grand_forge" || b.spriteName == "engine_house";
   const bool isOpenShop = b.spriteName == "workshop" || b.spriteName == "sawmill";  // timber yard workshops stand open-fronted
   const bool isStore = b.spriteName == "granary";
-  if (isOpenShop) {
-    // dark recessed interior, corner posts and a front bench instead of a solid facade
-    wm.quad(P(-hw + 0.4f, y0, hd - 3.0f), P(hw - 0.4f, y0, hd - 3.0f), P(hw - 0.4f, topY - 0.3f, hd - 3.0f), P(-hw + 0.4f, topY - 0.3f, hd - 3.0f), tWood, Color{96, 78, 62, 255});
-    boxSides(-hw, -hw + 0.5f, hd - 3.0f, hd, y0, topY, tSide, white);
-    boxSides(hw - 0.5f, hw, hd - 3.0f, hd, y0, topY, tSide, white);
-    boxTop(-hw, hw, hd - 3.0f, hd, topY - 0.15f, tWood, Color{110, 88, 66, 255});
-    // front beam over the opening
-    boxSides(-hw, hw, hd - 0.35f, hd, topY - 0.55f, topY, tWood, white);
-    // bench along one side
-    boxSides(-hw + 0.8f, hw - 3.6f, hd - 1.0f, hd - 0.25f, y0, y0 + 1.05f, tWood, white);
+  // The upper floors of the better houses jut out over the street.
+  const bool house = b.kind == BK_home;
+  const float jetty = open && house && b.spriteName != "house_small" ? 0.45f : 0.f;
+  const float hdF = hd + jetty;
+  if (open) {
+    boxSides(-hw, hw, -hd, hd, b.baseY, yF, tStone, Color{150, 146, 140, 255});
+    const float dw = doorHalf(b), dTop = yF + 2.15f, yM = yF + std::min(std::max(2.7f, ceilingHeight(b) + 0.1f), H * 0.62f);
+    auto part = [&](float u0, float u1, float s0, float s1, float ya, float yb, float t0, float t1, float v) {
+      const Rectangle t{tFront.x + tFront.width * s0, tFront.y + tFront.height * t0, tFront.width * (s1 - s0), tFront.height * (t1 - t0)};
+      wm.quad(P(u0, ya, v), P(u1, ya, v), P(u1, yb, v), P(u0, yb, v), t, white);
+    };
+    part(-hw, -dw, 0.f, 0.34f, yF, yM, 0.56f, 1.f, hd);
+    part(dw, hw, 0.69f, 1.f, yF, yM, 0.56f, 1.f, hd);
+    wm.quad(P(-dw, dTop, hd), P(dw, dTop, hd), P(dw, yM, hd), P(-dw, yM, hd), tWood, Color{170, 150, 130, 255});
+    part(-hw, hw, 0.f, 1.f, yM, topY, 0.f, 0.56f, hdF);
+    if (jetty > 0.f) {
+      wm.quad(P(-hw, yM, hd), P(hw, yM, hd), P(hw, yM, hdF), P(-hw, yM, hdF), tWood, Color{120, 96, 74, 255});
+      for (int side = -1; side <= 1; side += 2) wm.quad(P(side * hw, yM, hd), P(side * hw, yM, hdF), P(side * hw, topY, hdF), P(side * hw, topY, hd), tSide, white);
+      for (float bu = -hw + 0.3f; bu < hw; bu += 1.1f) boxSides(bu - 0.09f, bu + 0.09f, hd, hdF + 0.06f, yM - 0.2f, yM, tWood, Color{120, 96, 74, 255});
+    }
+    // door frame and step
+    for (int side = -1; side <= 1; side += 2) boxSides(side * (dw + 0.08f) - 0.08f, side * (dw + 0.08f) + 0.08f, hd - 0.05f, hd + 0.07f, yF, dTop + 0.14f, tWood, Color{110, 84, 62, 255});
+    boxSides(-dw - 0.16f, dw + 0.16f, hd - 0.05f, hd + 0.07f, dTop, dTop + 0.16f, tWood, Color{110, 84, 62, 255});
+    boxSides(-dw - 0.2f, dw + 0.2f, hd, hd + 0.55f, b.baseY, yF - 0.12f, tStone, white);
+    boxTop(-dw - 0.2f, dw + 0.2f, hd, hd + 0.55f, yF - 0.12f, tStone, white);
   } else {
-    wm.quad(P(-hw, y0, hd), P(hw, y0, hd), P(hw, topY, hd), P(-hw, topY, hd), tFront, white);
+    wm.quad(P(-hw, yF, hd), P(hw, yF, hd), P(hw, topY, hd), P(-hw, topY, hd), tFront, white);
   }
-  wm.quad(P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, topY, -hd), P(hw, topY, -hd), tSide, white);
-  wm.quad(P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, topY, hd), P(-hw, topY, -hd), tSide, white);
-  wm.quad(P(hw, y0, hd), P(hw, y0, -hd), P(hw, topY, -hd), P(hw, topY, hd), tSide, white);
-  const float o = 0.45f;
+  wm.quad(P(hw, yF, -hd), P(-hw, yF, -hd), P(-hw, topY, -hd), P(hw, topY, -hd), tSide, white);
+  wm.quad(P(-hw, yF, -hd), P(-hw, yF, hd), P(-hw, topY, hd), P(-hw, topY, -hd), tSide, white);
+  wm.quad(P(hw, yF, hd), P(hw, yF, -hd), P(hw, topY, -hd), P(hw, topY, hd), tSide, white);
+  const float o = 0.45f, ou = house ? 0.02f : o;  // terraced roofs meet edge to edge
   if (sp.roofType == 0) {  // gable roof, ridge along the width
     const float rh = std::min(hw, hd) * 1.1f * sp.roofH + 1.2f;
-    const float ridgeY = topY + rh;
+    const float ridgeY = topY + rh, mv = jetty * 0.5f;
     const float slope = std::sqrt((hd + o) * (hd + o) + rh * rh);
-    const float ru = (2.f * (hw + o)) / 2.6f, rv = slope / 2.6f;
-    rm.quad(P(-hw - o, topY, hd + o), P(hw + o, topY, hd + o), P(hw + o, ridgeY, 0), P(-hw - o, ridgeY, 0), {0, 0, 1, 1}, sp.roof, ru, rv);
-    rm.quad(P(hw + o, topY, -hd - o), P(-hw - o, topY, -hd - o), P(-hw - o, ridgeY, 0), P(hw + o, ridgeY, 0), {0, 0, 1, 1}, sp.roof, ru, rv);
-    wm.tri(P(-hw, topY, hd), P(-hw, topY, -hd), P(-hw, ridgeY, 0), tSide, white);
-    wm.tri(P(hw, topY, -hd), P(hw, topY, hd), P(hw, ridgeY, 0), tSide, white);
+    const float ru = (2.f * (hw + ou)) / 2.6f, rv = slope / 2.6f;
+    rm.quad(P(-hw - ou, topY, hdF + o), P(hw + ou, topY, hdF + o), P(hw + ou, ridgeY, mv), P(-hw - ou, ridgeY, mv), {0, 0, 1, 1}, sp.roof, ru, rv);
+    rm.quad(P(hw + ou, topY, -hd - o), P(-hw - ou, topY, -hd - o), P(-hw - ou, ridgeY, mv), P(hw + ou, ridgeY, mv), {0, 0, 1, 1}, sp.roof, ru, rv);
+    wm.tri(P(-hw, topY, hdF), P(-hw, topY, -hd), P(-hw, ridgeY, mv), tSide, white);
+    wm.tri(P(hw, topY, -hd), P(hw, topY, hdF), P(hw, ridgeY, mv), tSide, white);
+    if (house) {
+      const float cu = (b.id & 1 ? 1.f : -1.f) * (hw - 0.8f), cv = -hd * 0.35f;
+      boxSides(cu - 0.35f, cu + 0.35f, cv - 0.35f, cv + 0.35f, topY, ridgeY + 0.9f, tStone, Color{150, 140, 130, 255});
+      boxTop(cu - 0.35f, cu + 0.35f, cv - 0.35f, cv + 0.35f, ridgeY + 0.9f, tFlat, Color{40, 36, 34, 255});
+    }
   } else if (sp.roofType == 1) {  // pyramid / spire roof
     const float rh = std::min(hw, hd) * sp.roofH * 1.7f + 1.6f;
     Vector3 apex = P(0, topY + rh, 0);
@@ -804,37 +870,31 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     const float cu = -hw * 0.58f, cv = -hd * 0.55f, cTop = topY + rhG + 3.2f;
     boxSides(cu - 0.95f, cu + 0.95f, cv - 0.95f, cv + 0.95f, y0, cTop, tStone, Color{112, 104, 98, 255});
     boxSides(cu - 1.15f, cu + 1.15f, cv - 1.15f, cv + 1.15f, cTop, cTop + 0.55f, tStone, Color{70, 64, 62, 255});
-    const float fv = hd + 0.07f, fu = hw * 0.12f;
-    wm.quad(P(fu - 1.75f, y0, fv), P(fu + 1.75f, y0, fv), P(fu + 1.75f, y0 + 2.9f, fv), P(fu - 1.75f, y0 + 2.9f, fv), tStone, Color{46, 42, 42, 255});
-    wm.quad(P(fu - 1.2f, y0 + 0.15f, fv + 0.03f), P(fu + 1.2f, y0 + 0.15f, fv + 0.03f), P(fu + 1.2f, y0 + 2.3f, fv + 0.03f), P(fu - 1.2f, y0 + 2.3f, fv + 0.03f), tFlat, Color{232, 104, 34, 255});
-    wm.quad(P(fu - 0.75f, y0 + 0.25f, fv + 0.05f), P(fu + 0.75f, y0 + 0.25f, fv + 0.05f), P(fu + 0.75f, y0 + 1.55f, fv + 0.05f), P(fu - 0.75f, y0 + 1.55f, fv + 0.05f), tFlat, Color{255, 214, 110, 255});
-    boxTop(fu - 2.2f, fu + 2.2f, hd + 0.3f, hd + 3.4f, gy + 0.06f, tFlat, Color{214, 128, 60, 255});  // hearth light on the cobbles
-    const float au = hw * 0.55f, av = hd + 2.9f;
-    boxSides(au - 0.45f, au + 0.45f, av - 0.45f, av + 0.45f, y0, y0 + 0.75f, tWood, Color{130, 100, 72, 255});
-    boxSides(au - 0.75f, au + 0.75f, av - 0.28f, av + 0.28f, y0 + 0.75f, y0 + 1.1f, tFlat, Color{84, 88, 98, 255});
-    boxSides(au - 0.95f, au + 0.5f, av - 0.2f, av + 0.2f, y0 + 1.1f, y0 + 1.36f, tFlat, Color{108, 112, 122, 255});
-    // coal heap and a crate
-    boxSides(-hw - 1.6f, -hw - 0.5f, hd + 0.6f, hd + 1.7f, y0, y0 + 0.8f, tFlat, Color{52, 50, 54, 255});
+    const float au = hw * 0.62f, av = hd + 0.75f;
+    boxSides(au - 0.4f, au + 0.4f, av - 0.35f, av + 0.35f, gy, y0 + 0.95f, tWood, Color{130, 100, 72, 255});
+    boxSides(au - 0.7f, au + 0.7f, av - 0.24f, av + 0.24f, y0 + 0.95f, y0 + 1.3f, tFlat, Color{84, 88, 98, 255});
+    boxTop(au - 0.7f, au + 0.7f, av - 0.24f, av + 0.24f, y0 + 1.3f, tFlat, Color{116, 120, 130, 255});
+    boxSides(-hw + 0.3f, -hw + 1.5f, hd + 0.05f, hd + 0.9f, gy, y0 + 0.9f, tFlat, Color{52, 50, 54, 255});  // coal
+    boxTop(-hw + 0.3f, -hw + 1.5f, hd + 0.05f, hd + 0.9f, y0 + 0.9f, tFlat, Color{60, 58, 62, 255});
   }
   if (isOpenShop) {
-    // trestle bench with work in progress in front of the opening; logs for the sawmill
-    const float bu = hw * 0.25f, bv = hd + 1.2f;
-    boxSides(bu - 2.0f, bu + 2.0f, bv - 0.35f, bv + 0.35f, y0 + 0.9f, y0 + 1.08f, tWood, Color{196, 158, 106, 255});
-    boxSides(bu - 1.8f, bu - 1.55f, bv - 0.28f, bv + 0.28f, y0, y0 + 0.9f, tWood, Color{120, 92, 66, 255});
-    boxSides(bu + 1.55f, bu + 1.8f, bv - 0.28f, bv + 0.28f, y0, y0 + 0.9f, tWood, Color{120, 92, 66, 255});
-    boxTop(bu - 2.6f, bu + 2.6f, hd + 0.4f, hd + 3.0f, gy + 0.05f, tFlat, Color{222, 196, 150, 255});  // sawdust
+    // a trestle against the wall, and timber beside it
+    const float bu = hw * 0.62f, bv = hd + 0.5f;
+    boxSides(bu - 1.1f, bu + 1.1f, bv - 0.32f, bv + 0.32f, y0 + 1.2f, y0 + 1.32f, tWood, Color{196, 158, 106, 255});
+    boxTop(bu - 1.1f, bu + 1.1f, bv - 0.32f, bv + 0.32f, y0 + 1.32f, tWood, Color{210, 172, 120, 255});
+    for (int side = -1; side <= 1; side += 2) boxSides(bu + side * 0.9f - 0.1f, bu + side * 0.9f + 0.1f, bv - 0.25f, bv + 0.25f, gy, y0 + 1.2f, tWood, Color{120, 92, 66, 255});
     for (int k = 0; k < 3; ++k) {
-      const float lu = -hw - 2.4f, lv = hd - 0.4f + (float)(k % 2) * 0.75f, ly = y0 + (float)(k / 2) * 0.72f;
-      boxSides(lu, lu + 1.6f, lv, lv + 0.68f, ly, ly + 0.68f, tWood, Color{156, 120, 82, 255});
+      const float lv = hd + 0.05f + (float)(k % 2) * 0.42f, ly = y0 + 0.2f + (float)(k / 2) * 0.4f;
+      boxSides(-hw + 0.3f, -hw + 2.1f, lv, lv + 0.4f, ly, ly + 0.4f, tWood, Color{156, 120, 82, 255});
+      boxTop(-hw + 0.3f, -hw + 2.1f, lv, lv + 0.4f, ly + 0.4f, tWood, Color{170, 134, 94, 255});
     }
   }
   if (isStore) {
-    // loading platform, sacks and a hoist beam
-    boxSides(-hw - 0.6f, hw + 0.6f, hd, hd + 2.0f, y0, y0 + 0.55f, tWood, Color{150, 122, 90, 255});
-    boxTop(-hw - 0.6f, hw + 0.6f, hd, hd + 2.0f, y0 + 0.55f, tWood, Color{170, 140, 104, 255});
-    for (int k = 0; k < 4; ++k) {
-      const float su = -hw + 0.8f + (float)k * 1.1f, sv = hd + 0.5f + (float)(k & 1) * 0.8f;
-      boxSides(su, su + 0.75f, sv, sv + 0.7f, y0 + 0.55f, y0 + 1.3f, tFlat, Color{214, 198, 160, 255});
+    // sacks by the wall and a hoist beam
+    for (int k = 0; k < 3; ++k) {
+      const float su = -hw + 0.4f + (float)k * 0.9f;
+      boxSides(su, su + 0.75f, hd + 0.05f, hd + 0.7f, gy, y0 + 1.f, tFlat, Color{214, 198, 160, 255});
+      boxTop(su, su + 0.75f, hd + 0.05f, hd + 0.7f, y0 + 1.f, tFlat, Color{224, 208, 170, 255});
     }
     boxSides(hw - 0.5f, hw - 0.2f, hd - 0.2f, hd + 2.2f, topY - 0.3f, topY, tWood, Color{120, 94, 68, 255});
     boxSides(hw - 0.45f, hw - 0.25f, hd + 2.0f, hd + 2.2f, y0 + 2.2f, topY - 0.3f, tFlat, Color{96, 82, 64, 255});
@@ -844,11 +904,9 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     static const Color kJobCol[11] = {{214, 196, 128, 255}, {176, 70, 58, 255}, {84, 110, 170, 255}, {204, 110, 62, 255}, {130, 160, 92, 255},
                                       {168, 140, 110, 255}, {164, 128, 86, 255}, {120, 104, 190, 255}, {96, 110, 96, 255}, {86, 142, 124, 255}, {196, 134, 78, 255}};
     const Color jc = kJobCol[((b.job % 11) + 11) % 11];
-    const float su = hw + 0.9f, sv = hd + 0.9f, sTop = y0 + 3.5f;
-    boxSides(su - 0.14f, su + 0.14f, sv - 0.14f, sv + 0.14f, y0, sTop, tWood, Color{120, 92, 66, 255});
-    boxSides(su - 1.15f, su + 0.14f, sv - 0.09f, sv + 0.09f, sTop - 0.2f, sTop, tWood, Color{120, 92, 66, 255});
-    wm.quad(P(su - 1.1f, sTop - 1.02f, sv + 0.02f), P(su - 0.1f, sTop - 1.02f, sv + 0.02f), P(su - 0.1f, sTop - 0.3f, sv + 0.02f), P(su - 1.1f, sTop - 0.3f, sv + 0.02f), tFlat, jc);
-    wm.quad(P(su - 1.1f, sTop - 1.02f, sv - 0.02f), P(su - 0.1f, sTop - 1.02f, sv - 0.02f), P(su - 0.1f, sTop - 0.3f, sv - 0.02f), P(su - 1.1f, sTop - 0.3f, sv - 0.02f), tFlat, jc);
+    const float su = doorHalf(b) + 0.55f, sTop = yF + 3.1f;
+    boxSides(su - 0.06f, su + 0.06f, hd, hd + 1.15f, sTop - 0.1f, sTop, tWood, Color{120, 92, 66, 255});
+    boxSides(su - 0.04f, su + 0.04f, hd + 0.25f, hd + 1.1f, sTop - 0.85f, sTop - 0.12f, tFlat, jc);
   }
 }
 
@@ -863,29 +921,288 @@ bool WorldRenderer::buildBuildings() {
   if (!world_ || !atlas_) return false;
   const World& w = *world_;
   const int nS = (int)w.settlements.size();
-  std::vector<MB> wallMB((size_t)nS), roofMB((size_t)nS);
+  std::vector<std::vector<const Building*>> byTown((size_t)nS);
+  for (const Building& b : w.buildings)
+    if (b.settlement >= 0 && b.settlement < nS) byTown[(size_t)b.settlement].push_back(&b);
   for (int s = 0; s < nS; ++s) {
-    wallMB[(size_t)s].atlas = atlas_;
-    roofMB[(size_t)s].atlas = atlas_;
-  }
-  for (const Building& b : w.buildings) {
-    if (b.settlement < 0 || b.settlement >= nS) continue;
-    float ground = w.heightAt(b.x, b.y) - 0.35f;
-    addBuilding(wallMB[(size_t)b.settlement], roofMB[(size_t)b.settlement], w, b, ground);
-  }
-  for (int s = 0; s < nS; ++s) {
-    ZoneMesh z;
-    z.wall = wallMB[(size_t)s].toMesh();
-    z.roof = roofMB[(size_t)s].toMesh();
+    MB wall, roof;
+    int count = 0;
     const Settlement& st = w.settlements[(size_t)s];
-    z.cx = st.center.x;
-    z.cz = st.center.y;
-    z.radius = st.radius * 6.0f + 260.f;
-    for (const Building& b : w.buildings)
-      if (b.settlement == s) ++z.count;
-    zones_.push_back(z);
+    auto flush = [&] {
+      ZoneMesh z;
+      z.wall = wall.toMesh();
+      z.roof = roof.toMesh();
+      z.cx = st.center.x;
+      z.cz = st.center.y;
+      z.radius = st.radius * 6.0f + 260.f;
+      z.count = count;
+      zones_.push_back(z);
+      wall = MB{}, roof = MB{}, count = 0;
+      wall.atlas = roof.atlas = atlas_;
+    };
+    wall.atlas = roof.atlas = atlas_;
+    for (const Building* b : byTown[(size_t)s]) {
+      addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f);
+      ++count;
+      if (wall.full() || roof.full()) flush();
+    }
+    if (count) flush();
   }
+  buildStreets();
+  nearAt_ = {1e9f, 0, 0};
   return true;
+}
+
+// Cobbled lanes and squares, laid on the drawn ground.
+void WorldRenderer::buildStreets() {
+  for (auto& z : streets_)
+    if (z.wall.vboId) UnloadMesh(z.wall);
+  streets_.clear();
+  const World& w = *world_;
+  for (auto& s : w.settlements) {
+    MB m;
+    ZoneMesh z;
+    z.cx = s.center.x, z.cz = s.center.y, z.radius = s.radius * 1.2f;
+    auto vert = [&](float x, float y, Color c) { return m.vert(x, w.surfaceAt(x, y) + 0.07f, y, x / 4.f, y / 4.f, c); };
+    auto flush = [&] {
+      z.wall = m.toMesh();
+      streets_.push_back(z);
+      m = MB{};
+    };
+    const Color mid{226, 220, 208, 255}, edge{176, 166, 148, 255};
+    for (auto& l : s.lanes) {
+      const float len = dist(l.a, l.b);
+      const Vec2 d = (l.b - l.a) * (1.f / std::max(0.01f, len)), n{-d.y, d.x};
+      const int k = std::max(1, (int)std::ceil(len / 4.f));
+      int prev[3] = {0, 0, 0};
+      for (int i = 0; i <= k; ++i) {
+        const Vec2 c = l.a + d * (len * (float)i / (float)k);
+        const int cur[3] = {vert(c.x - n.x * l.half, c.y - n.y * l.half, edge), vert(c.x, c.y, mid), vert(c.x + n.x * l.half, c.y + n.y * l.half, edge)};
+        if (i > 0)
+          for (int q = 0; q < 2; ++q) m.quadIdx(prev[q], prev[q + 1], cur[q + 1], cur[q]);
+        std::copy(cur, cur + 3, prev);
+      }
+      for (const Vec2& c : {l.a, l.b}) {  // round off corners and junctions
+        const int o = vert(c.x, c.y, mid);
+        int last = -1;
+        for (int i = 0; i <= 10; ++i) {
+          const float a = (float)i * 0.6283185f;
+          const int v = vert(c.x + std::cos(a) * l.half, c.y + std::sin(a) * l.half, edge);
+          if (last >= 0) m.idx.push_back((unsigned short)o), m.idx.push_back((unsigned short)last), m.idx.push_back((unsigned short)v);
+          last = v;
+        }
+      }
+      if (m.full()) flush();
+    }
+    const size_t n = s.square.size();
+    const int rings = 10;
+    for (size_t i = 0; i < n; ++i) {
+      const Vec2 a = s.square[i] - s.plaza, b = s.square[(i + 1) % n] - s.plaza;
+      const int cols = std::max(1, (int)(dist(a, b) / 6.f));
+      for (int q = 0; q < rings; ++q)
+        for (int c = 0; c < cols; ++c) {
+          auto at = [&](int qq, int cc) {
+            const Vec2 e = s.plaza + (a + (b - a) * ((float)cc / (float)cols)) * ((float)qq / (float)rings);
+            return vert(e.x, e.y, mid);
+          };
+          const int v0 = at(q, c), v1 = at(q, c + 1), v2 = at(q + 1, c + 1), v3 = at(q + 1, c);
+          m.quadIdx(v0, v1, v2, v3);
+        }
+      if (m.full()) flush();
+    }
+    if (!m.idx.empty()) flush();
+  }
+}
+
+namespace {
+
+// Floors, plaster, partitions and furniture of one building.
+void addInterior(MB& m, const Building& b) {
+  const SpriteAtlas* A = m.atlas;
+  const Rectangle tFlat = A->tileUv("flat"), tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain");
+  const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, y0 = b.floorY, y1 = y0 + ceilingHeight(b), dw = doorHalf(b);
+  const bool stone = b.kind == BK_guildhall || b.spriteName == "temple" || b.spriteName == "forge" || b.spriteName == "grand_forge" || b.spriteName == "jail";
+  auto P = [&](float u, float y, float v) {
+    const Vec2 q = b.toWorld(u, v);
+    return Vector3{q.x, y, q.y};
+  };
+  auto shade = [](Color c, float f) { return Color{(unsigned char)std::min(255.f, c.r * f), (unsigned char)std::min(255.f, c.g * f), (unsigned char)std::min(255.f, c.b * f), 255}; };
+  auto box = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c, bool top = true) {
+    m.quad(P(u0, ya, v1), P(u1, ya, v1), P(u1, yb, v1), P(u0, yb, v1), t, c);
+    m.quad(P(u1, ya, v0), P(u0, ya, v0), P(u0, yb, v0), P(u1, yb, v0), t, c);
+    m.quad(P(u0, ya, v0), P(u0, ya, v1), P(u0, yb, v1), P(u0, yb, v0), t, shade(c, 0.86f));
+    m.quad(P(u1, ya, v1), P(u1, ya, v0), P(u1, yb, v0), P(u1, yb, v1), t, shade(c, 0.86f));
+    if (top) m.quad(P(u0, yb, v1), P(u1, yb, v1), P(u1, yb, v0), P(u0, yb, v0), t, shade(c, 1.12f));
+  };
+  auto wallU = [&](float u0, float u1, float v, float ya, float yb, Color c) { m.quad(P(u0, ya, v), P(u1, ya, v), P(u1, yb, v), P(u0, yb, v), tFlat, c); };
+  auto wallV = [&](float v0, float v1, float u, float ya, float yb, Color c) { m.quad(P(u, ya, v0), P(u, ya, v1), P(u, yb, v1), P(u, yb, v0), tFlat, c); };
+  const Color plaster = stone ? Color{176, 170, 160, 255} : Color{222, 208, 180, 255}, beam{104, 80, 60, 255};
+
+  // floor and ceiling in boards or flags of about two metres
+  const int nu = std::max(1, (int)(hw)), nv = std::max(1, (int)(hd));
+  for (int i = 0; i < nu; ++i)
+    for (int j = 0; j < nv; ++j) {
+      const float u0 = -hw + 2 * hw * i / nu, u1 = -hw + 2 * hw * (i + 1) / nu, v0 = -hd + 2 * hd * j / nv, v1 = -hd + 2 * hd * (j + 1) / nv;
+      m.quad(P(u0, y0, v1), P(u1, y0, v1), P(u1, y0, v0), P(u0, y0, v0), stone ? tStone : tWood, stone ? Color{200, 196, 190, 255} : Color{214, 190, 160, 255});
+    }
+  m.quad(P(-hw, y1, hd), P(hw, y1, hd), P(hw, y1, -hd), P(-hw, y1, -hd), tFlat, Color{150, 126, 98, 255});
+  for (float v = -hd + 0.8f; v < hd; v += 1.5f) box(-hw, hw, v - 0.09f, v + 0.09f, y1 - 0.17f, y1, tFlat, beam, false);
+  // outer walls from inside
+  wallU(-hw, hw, -hd, y0, y1, shade(plaster, 0.94f));
+  wallV(-hd, hd, -hw, y0, y1, shade(plaster, 0.88f));
+  wallV(-hd, hd, hw, y0, y1, shade(plaster, 0.88f));
+  wallU(-hw, -dw, hd, y0, y1, plaster);
+  wallU(dw, hw, hd, y0, y1, plaster);
+  wallU(-dw, dw, hd, y0 + 2.15f, y1, plaster);
+  m.quad(P(-dw, y0, hd + 0.25f), P(dw, y0, hd + 0.25f), P(dw, y0, hd), P(-dw, y0, hd), tStone, Color{170, 160, 150, 255});  // threshold
+  for (int side = -1; side <= 1; side += 2) {
+    wallV(hd, hd + 0.2f, side * dw, y0, y0 + 2.15f, beam);
+    const float wu = side * (dw + hw) * 0.5f, ww = std::min(0.45f, (hw - dw) * 0.3f);  // window by the door
+    wallU(wu - ww - 0.08f, wu + ww + 0.08f, hd - 0.015f, y0 + 0.97f, y0 + 1.93f, beam);
+    wallU(wu - ww, wu + ww, hd - 0.03f, y0 + 1.05f, y0 + 1.85f, Color{236, 232, 206, 255});
+    wallU(wu - 0.03f, wu + 0.03f, hd - 0.04f, y0 + 1.05f, y0 + 1.85f, beam);
+  }
+  box(-dw - 0.05f, -dw + 0.01f, hd - 2.f * dw, hd, y0 + 0.02f, y0 + 2.1f, tWood, Color{190, 150, 112, 255});  // the door, standing open
+  // walls between the rooms
+  for (auto& p : b.partitions) {
+    const bool alongU = p.v0 == p.v1;
+    const float a = alongU ? p.u0 : p.v0, z = alongU ? p.u1 : p.v1, at = alongU ? p.v0 : p.u0;
+    auto piece = [&](float s0, float s1, float ya, float yb, Color c, float half) {
+      if (s1 - s0 < 0.01f) return;
+      if (alongU) box(s0, s1, at - half, at + half, ya, yb, tFlat, c, false);
+      else box(at - half, at + half, s0, s1, ya, yb, tFlat, c, false);
+    };
+    const Color c = shade(plaster, 0.97f);
+    if (p.gap1 <= p.gap0) {
+      piece(a, z, y0, y1, c, 0.07f);
+      continue;
+    }
+    piece(a, p.gap0, y0, y1, c, 0.07f);
+    piece(p.gap1, z, y0, y1, c, 0.07f);
+    piece(p.gap0, p.gap1, y0 + 2.05f, y1, c, 0.07f);
+    piece(p.gap0 - 0.09f, p.gap0, y0, y0 + 2.12f, beam, 0.1f);
+    piece(p.gap1, p.gap1 + 0.09f, y0, y0 + 2.12f, beam, 0.1f);
+    piece(p.gap0 - 0.09f, p.gap1 + 0.09f, y0 + 2.05f, y0 + 2.16f, beam, 0.1f);
+  }
+  const Color oak{150, 112, 78, 255}, pale{186, 148, 104, 255};
+  int k = 0;
+  for (auto& f : b.furniture) {
+    ++k;
+    const float u0 = f.u - f.w * 0.5f, u1 = f.u + f.w * 0.5f, v0 = f.v - f.d * 0.5f, v1 = f.v + f.d * 0.5f;
+    auto legs = [&](float h) {
+      for (int i = 0; i < 4; ++i) {
+        const float cu = i & 1 ? u1 - 0.07f : u0 + 0.07f, cv = i & 2 ? v1 - 0.07f : v0 + 0.07f;
+        box(cu - 0.05f, cu + 0.05f, cv - 0.05f, cv + 0.05f, y0, y0 + h, tFlat, oak, false);
+      }
+    };
+    switch (f.type) {
+      case FU_bed: {
+        const Room& r = b.rooms[f.room];
+        const bool back = f.v < (r.v0 + r.v1) * 0.5f;  // head to the nearer wall
+        static const Color kCover[5] = {{150, 70, 62, 255}, {84, 104, 134, 255}, {108, 124, 78, 255}, {158, 124, 74, 255}, {120, 88, 118, 255}};
+        box(u0, u1, v0, v1, y0, y0 + 0.36f, tFlat, oak);
+        const float hv0 = back ? v0 + 0.05f : v1 - 0.45f, cv0 = back ? v0 + 0.55f : v0 + 0.04f;
+        box(u0 + 0.05f, u1 - 0.05f, hv0, hv0 + 0.4f, y0 + 0.36f, y0 + 0.5f, tFlat, Color{232, 224, 204, 255});
+        box(u0 + 0.02f, u1 - 0.02f, cv0, cv0 + f.d - 0.59f, y0 + 0.36f, y0 + 0.56f, tFlat, kCover[(b.id + k) % 5]);
+        box(u0, u1, back ? v0 : v1 - 0.05f, back ? v0 + 0.05f : v1, y0, y0 + 0.85f, tFlat, oak);
+      } break;
+      case FU_table:
+        legs(0.72f);
+        box(u0, u1, v0, v1, y0 + 0.72f, y0 + 0.79f, tFlat, pale);
+        box(f.u - 0.3f, f.u - 0.08f, f.v - 0.1f, f.v + 0.12f, y0 + 0.79f, y0 + 0.84f, tFlat, Color{198, 170, 128, 255});
+        box(f.u + 0.15f, f.u + 0.25f, f.v - 0.05f, f.v + 0.05f, y0 + 0.79f, y0 + 0.95f, tFlat, Color{120, 110, 100, 255});
+        break;
+      case FU_bench:
+        legs(0.42f);
+        box(u0, u1, v0, v1, y0 + 0.42f, y0 + 0.48f, tFlat, oak);
+        break;
+      case FU_chest:
+        box(u0, u1, v0, v1, y0, y0 + 0.52f, tFlat, oak);
+        box(u0 - 0.01f, u1 + 0.01f, v0 - 0.01f, v1 + 0.01f, y0 + 0.32f, y0 + 0.36f, tFlat, Color{84, 84, 90, 255});
+        break;
+      case FU_hearth: {
+        box(u0, u1, v0, v1, y0, y0 + 0.3f, tStone, Color{170, 160, 150, 255});
+        const float iu = f.w > f.d ? 0.3f : 0.12f, iv = f.w > f.d ? 0.12f : 0.3f;
+        box(u0 + iu, u1 - iu, v0 + iv, v1 - iv, y0 + 0.3f, y0 + 0.5f, tFlat, Color{255, 140, 50, 255});
+        box(u0 + iu * 1.7f, u1 - iu * 1.7f, v0 + iv * 1.4f, v1 - iv * 1.4f, y0 + 0.5f, y0 + 0.68f, tFlat, Color{255, 214, 110, 255});
+        box(u0, u1, v0, v1, y0 + 1.5f, y1, tStone, Color{150, 142, 134, 255}, false);  // hood
+      } break;
+      case FU_barrel:
+        box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v1 - 0.04f, y0, y0 + 0.85f, tWood, Color{220, 180, 140, 255});
+        box(u0 + 0.02f, u1 - 0.02f, v0 + 0.02f, v1 - 0.02f, y0 + 0.2f, y0 + 0.26f, tFlat, Color{90, 90, 96, 255}, false);
+        box(u0 + 0.02f, u1 - 0.02f, v0 + 0.02f, v1 - 0.02f, y0 + 0.6f, y0 + 0.66f, tFlat, Color{90, 90, 96, 255}, false);
+        break;
+      case FU_sack: box(u0 + 0.06f, u1 - 0.06f, v0 + 0.06f, v1 - 0.06f, y0, y0 + 0.62f, tFlat, Color{206, 188, 148, 255}); break;
+      case FU_shelf: {
+        static const Color kWare[5] = {{176, 84, 66, 255}, {104, 132, 96, 255}, {196, 164, 96, 255}, {106, 120, 150, 255}, {214, 200, 172, 255}};
+        for (int s = 0; s < 4; ++s) box(u0, u1, v0, v1, y0 + 0.12f + 0.5f * s, y0 + 0.16f + 0.5f * s, tFlat, oak);
+        const bool alongU = f.w > f.d;
+        const int n = (int)((alongU ? f.w : f.d) / 0.28f);
+        for (int s = 0; s < 3; ++s)
+          for (int q = 0; q < n; ++q) {
+            if (hashFloat(b.id * 13 + k, s * 17 + q, 404) < 0.35f) continue;
+            const float c = (alongU ? u0 : v0) + 0.16f + 0.28f * q, h = 0.16f + 0.16f * hashFloat(b.id + k, s * 5 + q, 405);
+            const float cu = alongU ? c : f.u, cv = alongU ? f.v : c;
+            box(cu - 0.09f, cu + 0.09f, cv - 0.09f, cv + 0.09f, y0 + 0.16f + 0.5f * s, y0 + 0.16f + 0.5f * s + h, tFlat, kWare[(q + s + k) % 5]);
+          }
+      } break;
+      case FU_counter:
+        box(u0, u1, v0, v1, y0, y0 + 0.95f, tWood, Color{216, 178, 138, 255});
+        box(u0 - 0.04f, u1 + 0.04f, v0 - 0.04f, v1 + 0.04f, y0 + 0.95f, y0 + 1.01f, tFlat, pale);
+        break;
+      case FU_workbench:
+        legs(0.8f);
+        box(u0, u1, v0, v1, y0 + 0.8f, y0 + 0.92f, tFlat, pale);
+        box(f.u - 0.35f, f.u - 0.05f, f.v - 0.06f, f.v + 0.04f, y0 + 0.92f, y0 + 0.98f, tFlat, Color{96, 100, 110, 255});
+        box(f.u + 0.1f, f.u + 0.34f, f.v - 0.12f, f.v + 0.12f, y0 + 0.92f, y0 + 1.1f, tFlat, Color{170, 116, 78, 255});
+        break;
+      case FU_desk:
+        legs(0.74f);
+        box(u0, u1, v0, v1, y0 + 0.74f, y0 + 0.8f, tFlat, oak);
+        box(f.u - 0.2f, f.u + 0.1f, f.v - 0.14f, f.v + 0.14f, y0 + 0.8f, y0 + 0.83f, tFlat, Color{238, 230, 208, 255});
+        break;
+      case FU_altar:
+        box(u0, u1, v0, v1, y0, y0 + 1.f, tStone, Color{255, 255, 255, 255});
+        box(u0 - 0.03f, u1 + 0.03f, v0 - 0.03f, v1 + 0.03f, y0 + 1.f, y0 + 1.04f, tFlat, Color{236, 230, 216, 255});
+        for (int side = -1; side <= 1; side += 2) box(f.u + side * 0.7f - 0.04f, f.u + side * 0.7f + 0.04f, f.v - 0.04f, f.v + 0.04f, y0 + 1.04f, y0 + 1.4f, tFlat, Color{250, 226, 150, 255});
+        break;
+      default: break;
+    }
+  }
+}
+
+}  // namespace
+
+void WorldRenderer::buildNear(const Vector3& cam) {
+  const float dx = cam.x - nearAt_.x, dz = cam.z - nearAt_.z;
+  if (dx * dx + dz * dz < 16.f) return;
+  nearAt_ = cam;
+  for (auto& m : near_)
+    if (m.vboId) UnloadMesh(m);
+  near_.clear();
+  std::vector<int> ids;
+  world_->buildingsNear(cam.x, cam.z, 420.f, ids);
+  MB m;
+  m.atlas = atlas_;
+  const Rectangle tWood = atlas_->tileUv("wood_plain");
+  for (int bi : ids) {
+    const Building& b = world_->buildings[(size_t)bi];
+    if (b.rooms.empty()) continue;
+    const float d = dist({b.x, b.y}, {cam.x, cam.z});
+    if (d < 36.f) {
+      addInterior(m, b);
+    } else {  // too far to see in: the door is shut
+      const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
+      const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
+      m.quad({p.x, y, p.y}, {q.x, y, q.y}, {q.x, y + 2.16f, q.y}, {p.x, y + 2.16f, p.y}, tWood, Color{190, 150, 112, 255});
+    }
+    if (m.full()) {
+      near_.push_back(m.toMesh());
+      m = MB{};
+      m.atlas = atlas_;
+    }
+  }
+  if (!m.idx.empty()) near_.push_back(m.toMesh());
 }
 
 void WorldRenderer::rebuildBuildings() { buildBuildings(); }
@@ -906,6 +1223,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
   float light[3];
   lightFor(dayFactor, sim.hour() + sim.minuteOfHour() / 60.f, light);
   float camPos[3] = {cam.position.x, cam.position.y, cam.position.z};
+  // indoors, fire and candles keep the dark away
+  float inLight[3] = {light[0], light[1], light[2]};
+  if (w.insideOf(cam.position.x, cam.position.z) >= 0) {
+    static const float kFire[3] = {0.86f, 0.70f, 0.50f};
+    for (int i = 0; i < 3; ++i) inLight[i] = std::max(light[i], kFire[i]);
+  }
 
   Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
   Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
@@ -923,7 +1246,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     setU(tFogRange_, tr, SHADER_UNIFORM_VEC2);
     setU(tLight_, light, SHADER_UNIFORM_VEC3);
     setU(tCam_, camPos, SHADER_UNIFORM_VEC3);
-    terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = mapTex_;
+    terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
     terrainMat_.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
     rlEnableDepthMask();
     for (auto& ch : chunks_) {
@@ -978,6 +1301,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     b.r = (unsigned char)rr;
     b.g = (unsigned char)gg;
     b.b = (unsigned char)bl;
+    b.crop = 1.f;
     bb.push_back(b);
     return true;
   };
@@ -1029,6 +1353,18 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       }
   }
 
+  // garden trees in the towns
+  for (auto& s : w.settlements) {
+    if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius || idxOak_ < 0) continue;
+    for (auto& t : s.trees) {
+      const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
+      const int sp = r < 0.6f ? idxOak_ : (r < 0.8f && idxBirch_ >= 0 ? idxBirch_ : (idxBush_ >= 0 ? idxBush_ : idxOak_));
+      const float hgt = sp == idxBush_ ? 2.f : 4.6f + 3.f * r;
+      const int sh = 225 + (int)(30 * r);
+      if (lamp(w.surfaceAt(t.x, t.y) - 0.15f, hgt, hgt * atlas_->info(sp).aspect, sp, t.x, t.y, sh, sh, sh, tune.treeRadius, 0.3f)) ++treesDrawn;
+    }
+  }
+
   // NPCs
   {
     for (auto& a : sim.agents) {
@@ -1036,7 +1372,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       float dx = a.x - camx, dz = a.y - camz;
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
-      if (a.activity == ACT_sleep) continue;
+      if (a.activity == ACT_sleep && !a.lying) continue;
+      const bool indoors = a.room >= 0 && a.locBuilding >= 0;
+      if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
       if (a.occ >= npcSprite_.size()) continue;
       int sp = npcSprite_[a.occ];
       if (sp < 0) continue;
@@ -1051,7 +1389,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       static const float tints[6] = {1.0f, 0.92f, 1.06f, 0.86f, 1.0f, 0.96f};
       float am = tints[a.spriteSet % 6];
       int rr = (int)(255 * std::min(1.f, am + 0.02f)), gg = std::min(255, (int)(246 * am)), bl = std::min(255, (int)(236 * am));
-      float ground = w.heightAt(a.x, a.y) - 0.02f;
+      float ground = indoors ? w.buildings[(size_t)a.locBuilding].floorY : w.groundAt(a.x, a.y) - 0.02f;
+      if (a.lying) {  // tucked in: only the head shows above the covers
+        const float crop = 0.24f;
+        if (lamp(ground + 0.46f, hgt * crop, hgt * si.aspect, sp, a.x, a.y, rr, gg, bl, 60.f, 0.6f)) bb.back().crop = crop, ++npcsDrawn;
+        continue;
+      }
       if (lamp(ground + bob, hgt, hgt * si.aspect, sp, a.x, a.y, rr, gg, bl, tune.npcRadius + 10.f, 0.6f)) ++npcsDrawn;
       // speech bubble while chatting; both speakers of a conversation share one colour
       if (idxBubble_ >= 0 && a.chatUntil > sim.minute() && a.chatWith != 0) {
@@ -1084,7 +1427,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
   if (drawPlayerSprite && idxPlayer_ >= 0) {
     const SpriteInfo& si = atlas_->info(idxPlayer_);
     float hgt = 1.86f;
-    lamp(w.heightAt(playerPos.x, playerPos.y) - 0.02f, hgt, hgt * si.aspect, idxPlayer_, playerPos.x, playerPos.y, 255, 255, 255, 30.f, 0.f);
+    lamp(sim.player.y - 0.02f, hgt, hgt * si.aspect, idxPlayer_, playerPos.x, playerPos.y, 255, 255, 255, 30.f, 0.f);
   }
 
   // smoke drifting from forge and engine-house chimneys
@@ -1111,7 +1454,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     }
   }
 
-  // ---- 3D buildings: one wall mesh + one roof mesh per settlement
+  // ---- 3D buildings: wall and roof meshes per settlement
   {
     float br[2] = {tune.buildingRadius * 0.55f, tune.terrainFar};
     rlEnableShader(spriteShader_.id);
@@ -1122,6 +1465,16 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     setU(sCam_, camPos, SHADER_UNIFORM_VEC3);
     rlEnableDepthTest();
     rlEnableDepthMask();
+    buildNear(cam.position);
+    for (auto& z : streets_) {
+      const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius * 0.7f + z.radius;
+      if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
+    }
+    rlEnableShader(spriteShader_.id);  // DrawMesh leaves no shader bound
+    setU(sLight_, inLight, SHADER_UNIFORM_VEC3);
+    for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
+    rlEnableShader(spriteShader_.id);
+    setU(sLight_, light, SHADER_UNIFORM_VEC3);
     for (auto& z : zones_) {
       float dx = z.cx - camx, dz = z.cz - camz;
       float lim = tune.buildingRadius + z.radius;
@@ -1150,7 +1503,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
         const Billboard& b = bb[(size_t)i];
         const SpriteInfo& si = atlas_->info(b.sprite);
         const float u0 = si.uv.x / aw, u1 = (si.uv.x + si.uv.width) / aw;
-        const float v0 = si.uv.y / ah, v1 = (si.uv.y + si.uv.height) / ah;
+        const float v0 = si.uv.y / ah, v1 = (si.uv.y + si.uv.height * b.crop) / ah;
         const float hw = b.w * 0.5f, rx = right.x * hw, rz = right.z * hw;
         const float y0 = b.y, y1 = b.y + b.h;
         float* p = &v[(size_t)i * 12];
@@ -1176,7 +1529,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       setU(sFogCol_, fog3, SHADER_UNIFORM_VEC3);
       float sr[2] = {tune.npcRadius * 1.15f, tune.npcRadius * 2.6f};
       setU(sFogRange_, sr, SHADER_UNIFORM_VEC2);
-      setU(sLight_, light, SHADER_UNIFORM_VEC3);
+      setU(sLight_, inLight, SHADER_UNIFORM_VEC3);
       setU(sCam_, camPos, SHADER_UNIFORM_VEC3);
       DrawMesh(spriteMesh_, spriteMat_, MatrixIdentity());
       rlDisableShader();
