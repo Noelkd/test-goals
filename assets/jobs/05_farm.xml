@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="farm" name="Farmer" colour="#8fbf5a" share="0.4252" wage="6" civic="true"
+<job id="farm" name="Farmer" colour="#8fbf5a" share="0.4252" wage="6" civic="true" steady="true" leave-months="oct-nov"
      description="Grows grain and vegetables, fishes the coast and rivers, and raises livestock in the farm belt.">
   <guild id="growers_union" name="Growers' Union" join-fee="4" commission-item="grain" commission-qty="3" commission-standing="6"
          hall-sprite="guild_hall">
@@ -11,21 +11,74 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="farmhouse" name="Farmhouse" sprite="farmhouse" width="11" depth="8" height="7" capacity="4" cost-coin="35" cost-wood="10" min-rank="0"/>
+    <structure id="farmhouse" name="Farmstead" sprite="farmhouse" width="17" depth="10" height="8" capacity="12" cost-coin="35" cost-wood="10" min-rank="0"/>
     <structure id="mill" name="Mill" sprite="windmill" width="9" depth="9" height="16" capacity="2" cost-coin="85" cost-wood="22" min-rank="0"/>
     <structure id="granary" name="Granary" sprite="granary" width="13" depth="9" height="10" capacity="2" cost-coin="150" cost-wood="26" cost-planks="8" min-rank="1"/>
     <structure id="grange" name="Grange Hall" sprite="granary" width="15" depth="10" height="12" capacity="2" cost-coin="230" cost-wood="30" cost-planks="12" min-rank="2"/>
     <structure id="guild_hall" name="Growers' Hall" sprite="guild_hall" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="18" guild-hall="true" min-rank="3"/>
   </structures>
+  <!--
+    The farming year. It has 12 months of 10 days and begins in March; see docs/PROFESSIONS.md for what the attributes mean.
+    Farms keep three arable fields that take turns: fallow, winter corn (sown in autumn, reaped in August) and spring corn
+    (sown in spring, reaped in September). Corn is carried into the barn in the sheaf and threshed all through the year,
+    which is what brings grain to the market. The farmer's days add up to about two thirds of the year; mending, ditching
+    and carting fill the rest.
+  -->
   <occupations>
-    <occupation id="farmer" name="Farmer" at="workshop" headcount="296.291" tool="tools" outputs="grain:2.1"/>
-    <occupation id="vegetable_grower" name="Vegetable Grower" at="workshop" headcount="47.884" tool="tools" outputs="vegetables:2"/>
-    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:4.5,vegetables:1.88"/>
-    <occupation id="livestock_farmer" name="Livestock Farmer" at="workshop" headcount="17.523" tool="tools" outputs="meat:1.5"/>
-    <occupation id="shepherd" name="Shepherd" at="workshop" headcount="0.935" tool="knives" outputs="wool:4.5"/>
-    <occupation id="flax_grower" name="Flax Grower" at="workshop" headcount="2.522" tool="tools" outputs="flax:2.25,hemp:2.25"/>
+    <occupation id="farmer" name="Farmer" at="workshop" headcount="296.291" tool="tools" outputs="grain:2.1">
+      <task id="thresh"        name="threshing corn in the barn" step="thresh" tool="flail" outputs="grain:7.8"/>
+      <task id="reap_winter"   name="reaping the winter corn" on="winter_corn" step="reap" months="aug-sep" days="9" rush="true" hours="6-18" tool="sickle"/>
+      <task id="reap_spring"   name="reaping the spring corn" on="spring_corn" step="reap" months="sep-oct" days="8" rush="true" hours="6-18" tool="sickle"/>
+      <task id="sow_spring"    name="sowing the spring corn"  on="spring_corn" step="sow"  months="mar-apr" days="5" yield="118" tool="seed basket"/>
+      <task id="sow_winter"    name="sowing the winter corn"  on="fallow"      step="sow"  months="oct-nov" days="5" yield="145" tool="seed basket"/>
+      <task id="plough_fallow" name="ploughing the fallow"    on="fallow"      step="plough" months="apr-jul,sep" days="9" tool="hoe"/>
+      <task id="plough_winter" name="ploughing the stubble under" on="winter_corn" step="plough" months="nov-feb" days="8" tool="hoe"/>
+      <task id="weed_winter"   name="weeding the winter corn" on="winter_corn" step="weed" months="may-jul" days="5" tool="hoe"/>
+      <task id="weed_spring"   name="weeding the spring corn" on="spring_corn" step="weed" months="jun-aug" days="5" tool="hoe"/>
+      <task id="hay"           name="making hay"              on="meadow"      months="jun-jul" outputs="" tool="rake"/>
+      <task id="muck"          name="carting dung to the fallow" on="fallow"   months="feb-may,aug-sep" outputs="" tool="rake"/>
+      <task id="ditch"         name="clearing the ditches"    on="fallow"      months="oct-mar" outputs="" tool="hoe"/>
+      <task id="mend"          name="mending tools and hurdles" months="nov-mar" outputs="" tool="tools"/>
+    </occupation>
+    <occupation id="vegetable_grower" name="Vegetable Grower" at="workshop" headcount="47.884" tool="tools" outputs="vegetables:2">
+      <task id="dig"   name="digging over the vegetable beds" on="garden" months="nov-mar" tool="hoe"/>
+      <task id="plant" name="planting out cabbages and leeks" on="garden" months="mar-may" tool="seed basket"/>
+      <task id="weed"  name="weeding the vegetable beds" on="garden" months="may-sep" tool="hoe"/>
+      <task id="pick"  name="pulling vegetables for the market" on="garden" months="jul-dec" tool="baskets"/>
+      <task id="store" name="sorting roots and beans in the store" months="nov-apr" tool="baskets"/>
+    </occupation>
+    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:4.5,vegetables:1.88">
+      <task id="prune" name="pruning the fruit trees" on="garden" months="dec-mar" tool="knives"/>
+      <task id="tend"  name="tending the orchard beds" on="garden" months="mar-aug" tool="hoe"/>
+      <task id="pick"  name="picking fruit" on="garden" months="jul-oct" tool="baskets"/>
+      <task id="store" name="laying fruit up for the winter" months="oct-feb" tool="baskets"/>
+    </occupation>
+    <occupation id="livestock_farmer" name="Livestock Farmer" at="workshop" headcount="17.523" tool="tools" outputs="meat:1.5">
+      <task id="graze"  name="minding the cattle on the meadow" on="meadow" months="mar-may,aug-nov" tool="staff"/>
+      <task id="stubble" name="turning the beasts out on the stubble" on="spring_corn" months="oct-nov" tool="staff"/>
+      <task id="hay"    name="making hay for the winter" on="meadow" months="jun-jul" tool="rake"/>
+      <task id="feed"   name="feeding the beasts in the byre" months="nov-mar" tool="rake"/>
+      <task id="salt"   name="slaughtering and salting for the winter" months="nov-dec" tool="knives"/>
+    </occupation>
+    <occupation id="shepherd" name="Shepherd" at="workshop" headcount="0.935" tool="knives" outputs="wool:4.5">
+      <task id="lamb"  name="seeing to the lambs" on="meadow" months="mar-apr" tool="staff"/>
+      <task id="shear" name="shearing the sheep" on="meadow" months="jun-jul" tool="knives"/>
+      <task id="fold"  name="folding the sheep on the fallow" on="fallow" months="may,aug-oct" tool="staff"/>
+      <task id="shed"  name="feeding the sheep and sorting fleeces" months="nov-feb" tool="rake"/>
+    </occupation>
+    <occupation id="flax_grower" name="Flax Grower" at="workshop" headcount="2.522" tool="tools" outputs="flax:2.25,hemp:2.25">
+      <task id="sow"   name="sowing flax and hemp" on="garden" months="mar-may" tool="seed basket"/>
+      <task id="weed"  name="weeding the flax" on="garden" months="may-jul" tool="hoe"/>
+      <task id="pull"  name="pulling the flax" on="garden" months="jul-sep" tool="sickle"/>
+      <task id="break" name="breaking and combing flax" months="sep-mar" tool="flail"/>
+    </occupation>
     <occupation id="dairymaid" name="Dairymaid" at="home" headcount="1.338" tool="cauldron" inputs="hay:6" outputs="milk:15"/>
-    <occupation id="haymaker" name="Haymaker" at="workshop" headcount="5.289" tool="tools" outputs="hay:9"/>
+    <occupation id="haymaker" name="Haymaker" at="workshop" headcount="5.289" tool="tools" outputs="hay:9">
+      <task id="mow"    name="mowing the meadow" on="meadow" months="jun-jul" hours="6-16" tool="scythe"/>
+      <task id="turn"   name="turning and cocking the hay" on="meadow" months="jun-aug" tool="rake"/>
+      <task id="mend"   name="hedging the meadow" on="meadow" months="sep-may" tool="axe"/>
+      <task id="cart"   name="cutting hay from the stack" months="sep-may" tool="rake"/>
+    </occupation>
     <occupation id="osier_cutter" name="Osier Cutter" at="water" headcount="0.485" tool="knives" outputs="osiers:9"/>
     <occupation id="beekeeper" name="Beekeeper" at="home" headcount="1.833" tool="tools" outputs="wax:1.8"/>
   </occupations>
