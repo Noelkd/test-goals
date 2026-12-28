@@ -181,8 +181,12 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `WorldRenderer::animate` keeps a `Motion` per person on screen: walking speed, stride and facing come from how far they moved
   since the last frame, and poses are blended. Positions, facing and beds come from the `Crowd` bodies;
   what the agent does is only shown once `Body::arrived`. A step of over 3 m in a frame (20 m for walkers) counts as a teleport.
-* `foliage.*`: trees, bushes, rocks, grass and corn, instanced, in a near and a far version (85 m). `add` once per plant and frame,
-  then `upload`. Forest cells hold 5-6 trees within `tune.treeRadius`; `tufts_` is replanted every 4 m walked.
+* Draw distances are all in `RenderTuning` (`render.h`); `treeRadius`, `buildingRadius` and `terrainFar` belong with the fog, which
+  hides their edge. Smaller limits live with their code: `FoliageRenderer::kNear` and the 60 m / 160 m in `FigureRenderer::add`.
+* `foliage.*`: trees, bushes, rocks, grass and corn, instanced, in a near and a far version (200 m). `add` once per plant and frame,
+  then `upload`. `WorldRenderer` plants them in square patches (`trees_`, `tufts_`) that are made once, kept while near and skipped
+  when out of view; `rebuildBuildings` clears them. Each tuft of grass has its own reach (40 m to `grassRadius`), so grass thins
+  out instead of ending at a line.
 * Buildings have no normals: the wall shader takes the normal of the drawn face from screen derivatives. Window panes are painted
   with alpha 153, which the shader turns into dark glass by day and lamplight by night.
 * `loadTiledTexture` makes mipmaps that do not mix neighbouring atlas tiles; use it for every atlas.
