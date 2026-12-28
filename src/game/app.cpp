@@ -136,6 +136,7 @@ void App::init() {
     std::exit(1);
   }
   renderer_.setLooks(looks);
+  initSound();
   params_ = WorldParams{};
   std::string def = util::pathJoin(opt_.assets, "params/default.xml");
   if (util::fileExists(def)) params_.load(def);
@@ -158,6 +159,7 @@ void App::shutdown() {
     gen_.reset();
   }
   sim_.stopWatcher();
+  closeSound();
   renderer_.unload();
   atlas_.unload();
   if (IsWindowReady()) CloseWindow();
@@ -179,6 +181,7 @@ void App::update() {
   if (gen_) TRACE("[trace] still have gen after poll\n");
   if (scene_ == Scene::Editor) updateEditor(dt_);
   else updateGame(dt_);
+  updateSound(dt_);
   // expire toasts
   double now = GetTime();
   toasts_.erase(std::remove_if(toasts_.begin(), toasts_.end(), [&](const Toast& t) { return now - t.t0 > 5.0; }), toasts_.end());
@@ -579,6 +582,7 @@ void App::enterGame() {
   birds_.reset(sim_);
   renderer_.perches.clear();
   combat_.setBeasts(&wild_);
+  soundscape_.reset();
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
   crowd_.reset(sim_);
@@ -1434,7 +1438,7 @@ void App::drawMapOverlay(ScreenSize screen) {
 void App::drawPauseMenu(ScreenSize screen) {
   const float W = screen.w, H = screen.h;
   ui::dim({0, 0, W, H}, 0.5f);
-  float w = 420, h = 388;
+  float w = 420, h = 448;
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
   ui::panelTitle(p, "Paused");
   float x = p.x + 28, y = p.y + 56, bw = w - 56;
@@ -1450,7 +1454,9 @@ void App::drawPauseMenu(ScreenSize screen) {
     params_.save(util::pathJoin(opt_.assets, "params/current.xml"));
     toast("Saved params/current.xml", 0);
   }
-  y += 54;
+  y += 50;
+  drawVolume({x, y, bw, 48});
+  y += 64;
   if (ui::button({x, y, bw, 40}, "Quit to desktop")) { TRACE("[trace] pause Quit clicked\n"); quit_ = true; }
 }
 

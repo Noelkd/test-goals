@@ -1,12 +1,14 @@
 #pragma once
 // Application: world-generator editor (with live progress) + game client (player, HUD, guild UI).
 #include <atomic>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "audio/soundscape.h"
 #include "combat/skirmish.h"
 #include "game/render.h"
 #include "game/sprites.h"
@@ -144,6 +146,19 @@ class App {
   Vec2 lurkAt_;
   float lurkDist_ = -1;
   double lastLurkScan_ = -1;
+
+  // sound (sound_view.cpp)
+  void initSound();
+  void closeSound();
+  void updateSound(float dt);
+  void drawVolume(Rectangle r);  // the slider in the pause menu
+  std::string soundFile() const;
+  std::future<std::shared_ptr<const audio::Bank>> soundBank_;  // being computed
+  audio::Mixer mixer_;
+  audio::Soundscape soundscape_;
+  AudioStream soundOut_{};
+  float volume_ = 80;  // percent
+  bool volumeChanged_ = false;
 
   // state
   AppOptions opt_;

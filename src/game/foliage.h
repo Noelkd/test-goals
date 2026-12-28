@@ -27,7 +27,7 @@ class FoliageRenderer {
 
  private:
   static constexpr int kVariants = 3;
-  static constexpr float kNear = 85.f;  // full detail within this distance
+  static constexpr float kNear = 200.f;  // full detail within this distance
   struct Instance { float x, y, z, scale, c, s, tint, sway; };
   struct Shape {
     Mesh mesh{};

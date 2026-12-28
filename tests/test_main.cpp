@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/soundscape.h"
 #include "combat/skirmish.h"
 #include "core/rng.h"
 #include "core/thread_pool.h"
@@ -2832,6 +2833,212 @@ TEST(wild_birds) {
   for (int i = 0; i < 30 * 3; ++i) birds.update(s.sim, s.crowd, {}, dt);
   for (const Bird& b : birds.birds())
     if (b.id == id) CHECK(dist(b.pos, pl.pos) > 8.f);
+}
+
+// ------------------------------------------------------------------ sound
+static std::shared_ptr<const audio::Bank> testBank() {
+  static auto b = std::make_shared<const audio::Bank>(audio::makeBank());
+  return b;
+}
+
+TEST(sounds_are_clean) {
+  using namespace audio;
+  const auto bank = testBank();
+  for (int id = 0; id < SND_COUNT; ++id) {
+    CHECK(!bank->clips[(size_t)id].empty());
+    for (const Samples& s : bank->clips[(size_t)id]) {
+      CHECK(s.size() > 2000);
+      float peak = 0, jump = 0;
+      double e = 0, mean = 0;
+      for (size_t i = 0; i < s.size(); ++i) {
+        peak = std::max(peak, std::fabs(s[i])), e += (double)s[i] * s[i], mean += s[i];
+        if (i) jump = std::max(jump, std::fabs(s[i] - s[i - 1]));
+      }
+      const bool fine = std::isfinite(e) && peak <= 0.96f && peak > 0.05f && std::fabs(mean / (double)s.size()) < 0.02;
+      if (!fine) std::printf("    %s: peak %.3f mean %.4f\n", soundName((uint8_t)id), peak, mean / (double)s.size());
+      CHECK(fine);
+      if (id < SND_BEDS) CHECK(std::fabs(s.back() - s.front()) <= jump);  // no click where the circle closes
+      else CHECK(std::fabs(s.front()) < 0.01f && std::fabs(s.back()) < 0.01f);
+    }
+  }
+  const Bank again = makeBank();
+  CHECK(again.clips[SND_clang] == bank->clips[SND_clang]);
+}
+
+TEST(mixer_places_sounds) {
+  using namespace audio;
+  struct Heard { double l = 0, r = 0; float peak = 0; };
+  auto hear = [&](const Shot& shot, float yaw, float volume = 1, int copies = 1) {
+    Mixer m;
+    m.setBank(testBank());
+    m.setVolume(volume);
+    m.setListener({100, 100}, yaw);
+    std::vector<float> out(2 * 4410);
+    m.render(out.data(), 4410);  // the volume glides up from nothing
+    for (int i = 0; i < copies; ++i) m.play(shot);
+    Heard h;
+    for (int k = 0; k < 10; ++k) {
+      m.render(out.data(), 4410);
+      for (size_t i = 0; i < out.size(); i += 2) {
+        h.l += out[i] * out[i], h.r += out[i + 1] * out[i + 1];
+        h.peak = std::max({h.peak, std::fabs(out[i]), std::fabs(out[i + 1])});
+      }
+    }
+    return h;
+  };
+  Shot s{SND_clang, {100, 110}, 0.8f, 3, 80};
+  s.take = 0;
+  // looking along +x, +y is on the right (as the D key steps); turned round it is on the left
+  Heard a = hear(s, 0), b = hear(s, 3.14159f);
+  CHECK(a.r > 3 * a.l);
+  CHECK(b.l > 3 * b.r);
+  Shot far = s, wall = s, gone = s;
+  far.at.y = 140, wall.muffle = 0.8f, gone.at.y = 181;
+  CHECK(hear(far, 0).r < 0.3 * a.r);
+  CHECK(hear(wall, 0).r < 0.5 * a.r);
+  CHECK(hear(gone, 0).peak < 1e-4f);
+  CHECK(hear(s, 0, 0).peak < 1e-6f);
+  // a great many at once are held back instead of breaking up
+  const Heard all = hear({SND_clang, {100, 101}, 1, 3, 80}, 0, 1, 60);
+  CHECK(all.peak <= 1.f && all.peak > 0.7f);
+  // and without any sounds there is silence, not a crash
+  Mixer empty;
+  empty.play(s);
+  std::vector<float> out(512, 1.f);
+  empty.render(out.data(), 256);
+  CHECK(out[0] == 0.f && out[511] == 0.f);
+}
+
+TEST(soundscape_follows_place_and_hour) {
+  using namespace audio;
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Crowd crowd;
+  combat::Skirmish sk;
+  sk.reset(sim);
+  Mixer mix;
+  mix.setBank(testBank());
+  Soundscape scape;
+  Player& pl = sim.player;
+  std::vector<float> out(2 * 735);
+  auto stay = [&](Vec2 at, int hour, float seconds) {
+    while (sim.hour() != hour) sim.tick();
+    pl.pos = at;
+    sim.updatePlayerSettlement();
+    crowd.reset(sim);
+    for (int i = 0; i < (int)(seconds * 60.f); ++i) {
+      if (i % 60 == 59) sim.tick();
+      crowd.update(sim, 1.f / 60.f);
+      scape.update(mix, sim, crowd, sk, 1.f / 60.f, 1);
+      mix.render(out.data(), 735);
+    }
+  };
+  // the deepest wood, away from the sea
+  const World& w = sim.world;
+  Vec2 woods, shore;
+  float top = -9, topSea = -9;
+  for (int y = 10; y < w.S - 10; y += 4)
+    for (int x = 10; x < w.S - 10; x += 4) {
+      const Vec2 p = w.cellCenter(x, y);
+      if (w.isWaterCell(x, y)) continue;
+      const Surroundings s = lookAround(w, p);
+      CHECK(s.sea >= 0 && s.sea <= 1 && s.river >= 0 && s.river <= 1 && s.woods >= 0 && s.woods <= 1 && s.town >= 0 && s.town <= 1);
+      if (s.woods - s.sea - s.town > top) top = s.woods - s.sea - s.town, woods = p;
+      if (s.sea - s.town > topSea) topSea = s.sea - s.town, shore = p;
+    }
+  CHECK(top > 0.7f);
+  CHECK(topSea > 0.7f);
+  const Settlement& town = w.settlements[(size_t)w.portIndex];
+
+  stay(woods, 10, 5);
+  const float leaves = mix.bedGain(SND_leaves);
+  CHECK(leaves > 0.1f);
+  CHECK(mix.bedGain(SND_sea) < 0.1f);
+  CHECK(mix.bedGain(SND_crickets) < 0.01f);
+  stay(woods, 23, 5);
+  CHECK(mix.bedGain(SND_crickets) > 0.1f);
+  stay(shore, 12, 5);
+  CHECK(mix.bedGain(SND_sea) > 0.4f);
+
+  // the square is busy by day and still at night; the bell rings when the clock passes the hour, not when it is set
+  const int rung = mix.played(SND_bell);
+  stay(town.plaza, 13, 20);
+  const float noon = mix.bedGain(SND_murmur);
+  CHECK(mix.played(SND_voice) > 0);
+  stay(town.plaza, 2, 5);
+  CHECK(mix.bedGain(SND_murmur) < 0.5f * noon);
+  CHECK_EQ(mix.played(SND_bell), rung);
+  stay(town.plaza, 11, 1);
+  while (sim.hour() != 12 || sim.minuteOfHour() < 2) sim.tick(), scape.update(mix, sim, crowd, sk, 1.f / 60.f, 1);
+  CHECK_EQ(mix.played(SND_bell), rung + 3);
+
+  // indoors the wind is shut out, and the hearth is heard
+  const Building* t = w.findPublic(town.id, "tavern");
+  CHECK(t != nullptr);
+  if (!t) return;
+  const float outside = mix.bedGain(SND_wind);
+  Vec2 seat{t->x, t->y};
+  for (const Furniture& f : t->furniture)
+    if (f.type == FU_hearth) seat = t->toWorld(f.u, f.v);
+  stay(seat, 20, 5);
+  CHECK(mix.bedGain(SND_fire) > 0.3f);
+  CHECK(mix.bedGain(SND_wind) < outside);
+}
+
+TEST(blows_are_heard) {
+  using namespace audio;
+  using namespace combat;
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(19);
+  sim.advance(100);
+  Crowd crowd;
+  crowd.reset(sim);
+  Skirmish sk;
+  sk.reset(sim);
+  const int o = sk.lurkingOutlaw(sim, crowd, 1e9f);
+  CHECK(o >= 0);
+  if (o < 0) return;
+  Player& pl = sim.player;
+  pl.goods[(size_t)sim.econ.index("weapons")] = 1;
+  Mixer mix;
+  mix.setBank(testBank());
+  Soundscape scape;
+  std::vector<float> out(2 * 1470);
+  // one exchange: the player strikes or guards, the other does the opposite. True once a blow has met somebody.
+  auto exchange = [&](uint8_t mine, uint8_t theirs, bool guarded) {
+    sk.reset(sim);
+    scape.reset();
+    pl.health = 100, pl.weapon = mine, pl.weaponDrawn = true;
+    pl.pos = {sim.agents[(size_t)o].x + 1.4f, sim.agents[(size_t)o].y};
+    pl.yaw = 3.14159f;
+    crowd.reset(sim);
+    for (int i = 0; i < 60; ++i) {
+      PlayerInput in;
+      in.dir = DIR_over;
+      in.attackPressed = i == 1;
+      Combatant* c = sk.engage(sim, crowd, o, kPlayer);
+      if (!c) return false;
+      c->f.weapon = theirs, c->f.health = 100, c->think = 9;
+      c->f.pos = {pl.pos.x - 1.4f, pl.pos.y}, c->f.yaw = 0;
+      if (c->f.phase != PH_stagger) c->f.phase = guarded ? PH_block : PH_idle, c->f.dir = blockFor(DIR_over);
+      sk.update(sim, crowd, in, 1.f / 30.f);
+      scape.update(mix, sim, crowd, sk, 1.f / 30.f, 1);
+      mix.render(out.data(), 1470);
+    }
+    return true;
+  };
+  CHECK(exchange(WP_sword, WP_sword, true));
+  CHECK(mix.played(SND_swishHeavy) >= 1);
+  CHECK(mix.played(SND_clang) >= 1);
+  CHECK_EQ(mix.played(SND_cut) + mix.played(SND_knock) + mix.played(SND_thump), 0);
+  CHECK(exchange(WP_sword, WP_cudgel, true));
+  CHECK(mix.played(SND_knock) >= 1);
+  CHECK(exchange(WP_sword, WP_cudgel, false));
+  CHECK(mix.played(SND_cut) >= 1);
+  CHECK(exchange(WP_cudgel, WP_cudgel, false));
+  CHECK(mix.played(SND_thump) >= 1);
+  sk.endAll(sim, crowd);
 }
 
 int main(int argc, char** argv) {

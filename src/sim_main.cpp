@@ -9,6 +9,7 @@
 
 #include <filesystem>
 
+#include "audio/recordings.h"
 #include "core/util.h"
 #include "sim/sim.h"
 
@@ -26,6 +27,7 @@ static void usage() {
       "  --jobs           print the loaded job/guild/structure table and exit\n"
       "  --day-by-day     print one row per simulated day\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
+      "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
       "  --strict         exit 2 unless the run is healthy (no deaths, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
 }
@@ -34,7 +36,7 @@ int main(int argc, char** argv) {
   uint32_t seed = 20260214;
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
-  std::string outDir, assets, paramsFile, paramsOut;
+  std::string outDir, soundDir, assets, paramsFile, paramsOut;
   bool printJobs = false, market = false, strict = false, quiet = false, dayByDay = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -45,6 +47,7 @@ int main(int argc, char** argv) {
     else if (a == "--threads") threads = std::atoi(next().c_str());
     else if (a == "--out") outDir = next();
     else if (a == "--assets") assets = next();
+    else if (a == "--sounds") soundDir = next();
     else if (a == "--params") paramsFile = next();
     else if (a == "--params-out") paramsOut = next();
     else if (a == "--jobs") printJobs = true;
@@ -142,6 +145,11 @@ int main(int argc, char** argv) {
     writePpm(util::pathJoin(outDir, "map_small.ppm"), small, 544, 544);
     p.save(util::pathJoin(outDir, "params.xml"));
     std::printf("Wrote %s/map.ppm (%dx%d)\n", outDir.c_str(), sim.world.S, sim.world.S);
+  }
+  if (!soundDir.empty()) {
+    const bool ok = audio::writeRecordings(sim, soundDir);
+    if (!ok) std::fprintf(stderr, "cannot write to %s\n", soundDir.c_str());
+    return ok ? 0 : 1;
   }
   int alive0 = sim.aliveCount();
   std::printf("Generated world seed=%u size=%d in %.0f ms (%.2f s): %d agents, %d buildings, %d settlements, food stock %.0f days\n",

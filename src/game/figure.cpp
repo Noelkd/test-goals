@@ -976,9 +976,9 @@ Vector3 FigureRenderer::add(const Person& p) {
   const int hair = player ? 0 : (int)((h >> 4) & 3), age = (int)((h >> 8) % 4);
   const int face = player ? 3 : (woman ? 4 + std::min(age, 2) : (age == 3 ? 7 : age));
   Queued q;
-  q.body = bodyFor(o, woman, hair, face, p.distance > 38.f);
-  q.tool = p.toolInHand && o.tool >= 0 && p.distance < 90.f ? &tools_[(size_t)o.tool] : nullptr;
-  q.visible = p.visible, q.indoors = p.indoors;
+  q.body = bodyFor(o, woman, hair, face, p.distance > 60.f);
+  q.tool = p.toolInHand && o.tool >= 0 && p.distance < 160.f ? &tools_[(size_t)o.tool] : nullptr;
+  q.visible = p.visible, q.indoors = p.indoors, q.distance = p.distance;
   static const Vector3 kSkin[5] = {rgb(226, 178, 146), rgb(210, 160, 126), rgb(190, 138, 104), rgb(158, 108, 78), rgb(112, 76, 56)};
   static const Vector3 kHair[7] = {rgb(92, 62, 40), rgb(54, 42, 36), rgb(136, 92, 52), rgb(178, 142, 86), rgb(142, 138, 134), rgb(120, 58, 36), rgb(38, 34, 34)};
   static const int kSkinPick[10] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4};
@@ -1014,10 +1014,11 @@ Vector3 FigureRenderer::add(const Person& p) {
   return Vector3Add(xform(q.bones[FB_handR], kGrip), cam_);
 }
 
-void FigureRenderer::drawList(LitShader& sh, bool shadow) {
+void FigureRenderer::drawList(LitShader& sh, int cascade) {
+  const bool shadow = cascade >= 0;
   mat_.shader = sh.sh;
   for (const Queued& q : people_) {
-    if (!shadow && !q.visible) continue;
+    if (shadow ? q.distance > ShadowMaps::radius(cascade) * 1.5f + 10.f : !q.visible) continue;
     rlEnableShader(sh.sh.id);  // DrawMesh leaves no shader bound
     rlSetUniformMatrices(bonesLoc_[shadow ? 1 : 0], q.bones, FB_COUNT);
     if (!shadow) {
@@ -1032,7 +1033,7 @@ void FigureRenderer::drawList(LitShader& sh, bool shadow) {
 
 void FigureRenderer::drawShadow(const SceneLight& s, int cascade) {
   depth_.use(s, cascade);
-  drawList(depth_, true);
+  drawList(depth_, cascade);
 }
 
 void FigureRenderer::draw(const SceneLight& s, bool camInside) {
@@ -1041,5 +1042,5 @@ void FigureRenderer::draw(const SceneLight& s, bool camInside) {
   Vector3 pal[S_COUNT] = {};
   for (int i = 8; i < S_COUNT; ++i) pal[i] = kFixed[i - 8];
   rlSetUniform(palLoc_, pal, SHADER_UNIFORM_VEC3, S_COUNT);
-  drawList(lit_, false);
+  drawList(lit_);
 }

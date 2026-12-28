@@ -181,6 +181,11 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `src/game/beast.*` sculpts one mesh per species and sex and poses 17 bones; `src/game/wild_view.cpp` connects them to the
   App. `test_goals --wild bear` starts near one.
 
+* Villagers are prey too (test `wild_hunters_go_for_villagers`). `Animal::prey` is the player or an agent; `Skirmish::engage`
+  draws the victim into the fight with a target of `kBeast - tag`. Townsfolk flee, the watch and outlaws fight. Boar knock
+  down, wolves and bears kill, and the den then leaves villagers alone for 5 minutes. Hardly anybody comes near a den, so
+  `Wildlife::raid` sends a family out (300 m at most, 150 s apart) after somebody in the open: about 2 to 5 attacks in ten
+  real minutes beside hunters, none elsewhere.
 * Birds (`src/wild/birds.*`, `src/game/bird.*`, test `wild_birds`) live in places of 80 m by the same idea: songbirds, crows,
   gulls on the shore, owls awake at night, hens with a rooster at the farmhouses. They sit on the plants that were really
   drawn: `drawWorld` lists the tops in `WorldRenderer::perches`. `Birds::takeCalls()` gives every call with its bird, kind
@@ -198,8 +203,12 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `WorldRenderer::animate` keeps a `Motion` per person on screen: walking speed, stride and facing come from how far they moved
   since the last frame, and poses are blended. Positions, facing and beds come from the `Crowd` bodies;
   what the agent does is only shown once `Body::arrived`. A step of over 3 m in a frame (20 m for walkers) counts as a teleport.
-* `foliage.*`: trees, bushes, rocks, grass and corn, instanced, in a near and a far version (85 m). `add` once per plant and frame,
-  then `upload`. Forest cells hold 5-6 trees within `tune.treeRadius`; `tufts_` is replanted every 4 m walked.
+* Draw distances are all in `RenderTuning` (`render.h`); `treeRadius`, `buildingRadius` and `terrainFar` belong with the fog, which
+  hides their edge. Smaller limits live with their code: `FoliageRenderer::kNear` and the 60 m / 160 m in `FigureRenderer::add`.
+* `foliage.*`: trees, bushes, rocks, grass and corn, instanced, in a near and a far version (200 m). `add` once per plant and frame,
+  then `upload`. `WorldRenderer` plants them in square patches (`trees_`, `tufts_`) that are made once, kept while near and skipped
+  when out of view; `rebuildBuildings` clears them. Each tuft of grass has its own reach (40 m to `grassRadius`), so grass thins
+  out instead of ending at a line.
 * Buildings have no normals: the wall shader takes the normal of the drawn face from screen derivatives. Window panes are painted
   with alpha 153, which the shader turns into dark glass by day and lamplight by night.
 * `loadTiledTexture` makes mipmaps that do not mix neighbouring atlas tiles; use it for every atlas.

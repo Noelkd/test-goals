@@ -64,13 +64,21 @@ class Beasts {
   virtual ~Beasts() = default;
   virtual void step(Sim& sim, Crowd& crowd, Skirmish& fight, Fighter& player, float dt, std::vector<Event>& out) = 0;
   // The player's swing between two moments: true when it struck a creature closer than `within`.
-  virtual bool struck(Sim& sim, Fighter& player, float t0, float t1, float within, std::vector<Event>& out) = 0;
+  virtual bool struck(Sim& sim, Skirmish& fight, Fighter& player, float t0, float t1, float within, std::vector<Event>& out) = 0;
   // A villager's swing between two moments at the animal they fight, or another that is after them.
-  virtual void struckBy(Sim& sim, int agent, Fighter& villager, int beast, float t0, float t1, std::vector<Event>& out) = 0;
+  virtual void struckBy(Sim& sim, Skirmish& fight, int agent, Fighter& villager, int beast, float t0, float t1, std::vector<Event>& out) = 0;
   virtual const Fighter* fighter(int beast) const = 0;  // nullptr once it is dead or gone
   virtual int hunterOf(int agent, Vec2 at) const = 0;   // the nearest animal after this villager, or kNobody
   virtual int threats() const = 0;  // how many are after the player
   virtual void calm() = 0;          // the player is beaten: they lose interest
+};
+
+struct Clash {                // a blow that met somebody, for whoever wants to show or sound it
+  Vec2 at;
+  uint8_t weapon = WP_fists, guard = WP_fists;  // of the attacker and of the one who was struck at
+  Outcome outcome = OUT_hit;
+  bool felled = false;
+  int victim = kNobody;       // agent index, kPlayer, or kNobody for an animal
 };
 
 class Skirmish {
@@ -91,12 +99,14 @@ class Skirmish {
   const Combatant* find(int agent) const;
   // For the animals: somebody who is in the fight (nullptr if not), and what becomes of them when they are beaten.
   Fighter* villager(int agent);
+  void clash(const Fighter& from, const Fighter& to, int victim, const Blow& b);
   void mauled(Sim& sim, int agent, const std::string& by, bool killed);
   int threats() const;      // people and animals fighting the player right now
   float playerSpeed() const;  // share of the walking speed left while fighting
   // Nearest outlaw lying in wait outside the towns, or -1.
   int lurkingOutlaw(const Sim& sim, const Crowd& crowd, float maxDist, Vec2* at = nullptr) const;
   std::vector<Event> takeEvents();
+  std::vector<Clash> takeClashes();
 
   Combatant* engage(Sim& sim, Crowd& crowd, int agent, int target);  // draws a villager into the fight
 
@@ -127,6 +137,7 @@ class Skirmish {
   std::vector<Combatant> them_;
   std::vector<Fallen> fallen_;
   std::vector<Event> events_;
+  std::vector<Clash> clashes_;
   std::unordered_map<int, float> truce_;  // agent -> seconds before they will pick a fight again
   Rng rng_;
   float scan_ = 0;

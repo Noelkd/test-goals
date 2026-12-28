@@ -83,10 +83,10 @@ class Wildlife : public combat::Beasts {
 
   // combat::Beasts
   void step(Sim& sim, Crowd& crowd, combat::Skirmish& fight, combat::Fighter& player, float dt, std::vector<combat::Event>& out) override;
-  void struckBy(Sim& sim, int agent, combat::Fighter& villager, int beast, float t0, float t1, std::vector<combat::Event>& out) override;
+  void struckBy(Sim& sim, combat::Skirmish& fight, int agent, combat::Fighter& villager, int beast, float t0, float t1, std::vector<combat::Event>& out) override;
   const combat::Fighter* fighter(int beast) const override;
   int hunterOf(int agent, Vec2 at) const override;
-  bool struck(Sim& sim, combat::Fighter& player, float t0, float t1, float within, std::vector<combat::Event>& out) override;
+  bool struck(Sim& sim, combat::Skirmish& fight, combat::Fighter& player, float t0, float t1, float within, std::vector<combat::Event>& out) override;
   int threats() const override;
   void calm() override;
 

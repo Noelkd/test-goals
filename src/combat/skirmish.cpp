@@ -117,6 +117,17 @@ std::vector<Event> Skirmish::takeEvents() {
   return e;
 }
 
+std::vector<Clash> Skirmish::takeClashes() {
+  std::vector<Clash> c;
+  c.swap(clashes_);
+  return c;
+}
+
+void Skirmish::clash(const Fighter& from, const Fighter& to, int victim, const Blow& b) {
+  if (clashes_.size() >= 32) clashes_.erase(clashes_.begin());  // nobody is listening
+  clashes_.push_back({from.pos + (to.pos - from.pos) * 0.6f, from.weapon, to.weapon, b.outcome, b.felled, victim});
+}
+
 // ============================================================ the player's weapon
 
 bool Skirmish::owns(const Sim& sim, uint8_t id) {
@@ -142,6 +153,7 @@ void Skirmish::drawWeapon(Sim& sim, bool drawn) {
 // ============================================================ joining and leaving
 
 void Skirmish::reset(Sim& sim) {
+  clashes_.clear();
   for (auto& a : sim.agents) a.inCombat = false;
   them_.clear();
   fallen_.clear();
@@ -459,7 +471,7 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
     const Vec2 p = c ? c->f.pos : b.pos;
     if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p)) bd = dist(p, me_.pos), hit = b.agent;
   }
-  if (beasts_ && beasts_->struck(sim, me_, t0, t1, bd, events_)) return;
+  if (beasts_ && beasts_->struck(sim, *this, me_, t0, t1, bd, events_)) return;
   if (hit == kNobody) return;
   const Combatant* before = find(hit);
   const bool wasEnemy = before && before->target == kPlayer && !before->fleeing;
@@ -467,6 +479,7 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
   if (!c) return;
   const bool blunt = weapon(me_.weapon).blunt;
   const Blow b = strike(me_, c->f, rng_.f());
+  clash(me_, c->f, hit, b);
   say(b.outcome == OUT_blocked ? Event::Blocked : Event::Hit);
   if (b.felled) {
     felled(sim, *c, kPlayer, blunt);
@@ -482,13 +495,14 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
 
 void Skirmish::npcSwing(Sim& sim, Combatant& c, float t0, float t1) {
   if (c.target <= kBeast) {
-    if (beasts_) beasts_->struckBy(sim, c.agent, c.f, c.target, t0, t1, events_);
+    if (beasts_) beasts_->struckBy(sim, *this, c.agent, c.f, c.target, t0, t1, events_);
     return;
   }
   Fighter* foe = fighterOf(c.target);
   if (!foe || foe->phase == PH_down || !sweeps(c.f, t0, t1, foe->pos) || !clearLine(sim.world, c.f.pos, foe->pos)) return;
   const bool blunt = weapon(c.f.weapon).blunt;
   const Blow b = strike(c.f, *foe, rng_.f());
+  clash(c.f, *foe, c.target, b);
   if (c.target == kPlayer) {
     say(b.outcome == OUT_blocked ? Event::Blocked : Event::Hurt);
     if (b.felled) downedBy_ = c.side;

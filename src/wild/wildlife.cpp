@@ -536,6 +536,7 @@ void Wildlife::bite(Scene& s, Animal& a, float t0, float t1) {
   Fighter* prey = a.prey == kPlayer ? (safe_ ? nullptr : &s.player) : s.fight.villager(a.prey);
   if (!prey || prey->phase == PH_down || !sweeps(a.f, t0, t1, prey->pos) || !clearLine(s.sim.world, a.f.pos, prey->pos)) return;
   const Blow b = strike(a.f, *prey, rng_.f());
+  s.fight.clash(a.f, *prey, a.prey, b);
   if (a.prey != kPlayer) {
     if (!b.felled) return;
     // a boar tosses people aside and has done; wolves and bears kill
@@ -558,25 +559,29 @@ bool Wildlife::sweptBy(const World& w, const Animal& a, const Fighter& by, float
   return hit;
 }
 
-bool Wildlife::struck(Sim& sim, Fighter& me, float t0, float t1, float within, std::vector<Event>& out) {
+bool Wildlife::struck(Sim& sim, Skirmish& fight, Fighter& me, float t0, float t1, float within, std::vector<Event>& out) {
   Animal* hit = nullptr;
   for (Animal& a : animals_)
     if (a.mood != MD_dead && dist(a.f.pos, me.pos) <= 5.f && sweptBy(sim.world, a, me, t0, t1, &within)) hit = &a;
   if (!hit) return false;
   const Blow b = strike(me, hit->f, rng_.f());
+  fight.clash(me, hit->f, kNobody, b);
   out.push_back({Event::Hit, ""});
   wounded(sim, *hit, b.felled, kPlayer, me.pos, out);
   return true;
 }
 
-void Wildlife::struckBy(Sim& sim, int agent, Fighter& villager, int beast, float t0, float t1, std::vector<Event>& out) {
+void Wildlife::struckBy(Sim& sim, Skirmish& fight, int agent, Fighter& villager, int beast, float t0, float t1, std::vector<Event>& out) {
   Animal* hit = nullptr;
   float within = 1e9f;
   for (Animal& a : animals_) {
     const bool foe = a.tag == kBeast - beast || (a.mood == MD_hunt && a.prey == agent);
     if (foe && a.mood != MD_dead && sweptBy(sim.world, a, villager, t0, t1, &within)) hit = &a;
   }
-  if (hit) wounded(sim, *hit, strike(villager, hit->f, rng_.f()).felled, agent, villager.pos, out);
+  if (!hit) return;
+  const Blow b = strike(villager, hit->f, rng_.f());
+  fight.clash(villager, hit->f, kNobody, b);
+  wounded(sim, *hit, b.felled, agent, villager.pos, out);
 }
 
 void Wildlife::wounded(Sim& sim, Animal& a, bool felled, int by, Vec2 from, std::vector<Event>& out) {
