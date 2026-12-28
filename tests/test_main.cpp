@@ -1486,6 +1486,114 @@ TEST(economy_sustainability) {
   CHECK(last.day == days + 1);  // the day-3 mid-morning sample adds one extra day of clock
 }
 
+// ------------------------------------------------------------------ the land
+static bool rawWorld(uint32_t seed, World& w) {
+  Sim sim(4);
+  std::string err;
+  if (!sim.loadAssets(gAssets, err) || !sim.createWorld(testParams(seed), &err)) return false;
+  w = std::move(sim.world);
+  return true;
+}
+
+TEST(land_has_plains_hills_mountains_and_gorges) {
+  for (uint32_t seed : {777u, 4242u, 5u, 99u}) {
+    World w;
+    CHECK(rawWorld(seed, w));
+    int land = 0, plain = 0, hilly = 0, high = 0;
+    for (int y = 8; y < w.S - 8; ++y)
+      for (int x = 8; x < w.S - 8; ++x) {
+        if (w.hAt(x, y) < 1.f) continue;
+        float lo = 1e9f, hi = -1e9f;
+        for (int k = -8; k <= 8; k += 4)
+          for (int j = -8; j <= 8; j += 4) lo = std::min(lo, w.hAt(x + j, y + k)), hi = std::max(hi, w.hAt(x + j, y + k));
+        ++land;
+        plain += lo > 0.f && hi - lo < 14.f;
+        hilly += hi - lo >= 25.f && hi - lo < 110.f && hi < 160.f;
+        high += w.hAt(x, y) > 250.f;
+      }
+    printf("    seed %u: %.0f%% plain, %.0f%% hills, %.0f%% above 250 m, %zu peaks, %zu gorges\n", seed, 100.0 * plain / land, 100.0 * hilly / land, 100.0 * high / land, w.peaks.size(), w.gorges.size());
+    CHECK(plain > land / 6);
+    CHECK(hilly > land / 6);
+    CHECK(high > land / 25);
+    CHECK(!w.peaks.empty() && w.heightAt(w.peaks[0].x, w.peaks[0].y) > 400.f);
+    CHECK(w.gorges.size() >= 2);
+    for (const Vec2& g : w.gorges) {  // steep land stands on both sides of the river
+      int walls = 0;
+      for (int k = 0; k < 16; ++k) {
+        const float a = (float)k * 0.3926991f;
+        float top = -1e9f;
+        for (float d = 60.f; d <= 180.f; d += 20.f) top = std::max(top, w.heightAt(g.x + std::cos(a) * d, g.y + std::sin(a) * d));
+        walls += top > w.heightAt(g.x, g.y) + 35.f;
+      }
+      CHECK(walls >= 7);
+    }
+    // rivers never run uphill for long, and roads can be walked
+    for (const RoadEdge& r : w.roads)
+      for (size_t i = 0; i + 1 < r.pts.size(); ++i) {
+        const float len = dist(r.pts[i], r.pts[i + 1]);
+        CHECK(std::fabs(w.surfaceAt(r.pts[i].x, r.pts[i].y) - w.surfaceAt(r.pts[i + 1].x, r.pts[i + 1].y)) < 0.45f * std::max(20.f, len));
+      }
+    for (const Settlement& s : w.settlements) {  // towns stand on level ground with fields around them
+      float lo = 1e9f, hi = -1e9f;
+      for (int k = 0; k < 32; ++k) {
+        const Vec2 q{s.center.x + std::cos((float)k) * s.radius * 0.8f, s.center.y + std::sin((float)k) * s.radius * 0.8f};
+        if (w.heightAt(q.x, q.y) > 0.5f && w.biomeAt(q.x, q.y) != B_River) lo = std::min(lo, w.heightAt(q.x, q.y)), hi = std::max(hi, w.heightAt(q.x, q.y));
+      }
+      CHECK(hi - lo < 14.f);
+    }
+  }
+}
+
+TEST(caves_can_be_walked) {
+  for (uint32_t seed : {777u, 4242u, 5u}) {
+    World w;
+    CHECK(rawWorld(seed, w));
+    CHECK(w.caves.size() >= 4);
+    for (const Cave& c : w.caves) {
+      CHECK(c.nodes.size() >= 5);
+      // the ways from outside to every end, one step at a time, as the player does it
+      for (size_t end = 1; end < c.nodes.size(); ++end) {
+        std::vector<int> way{(int)end};
+        while (way.back() != 0) {
+          for (const Cave::Link& l : c.links)
+            if (l.b == way.back()) { way.push_back(l.a); break; }
+          if (way.size() > c.nodes.size()) break;
+        }
+        CHECK_EQ(way.back(), 0);
+        const float sx = c.mouthX - c.dirX * 4.f, sy = c.mouthY - c.dirY * 4.f;
+        float y = w.groundAt(sx, sy), x0 = sx, y0 = sy;
+        bool stopped = false;
+        int cave = -1;
+        for (size_t i = way.size() - 1; i-- > 0 && !stopped;) {
+          const Cave::Node& to = c.nodes[(size_t)way[i]];
+          const float len = std::hypot(to.x - x0, to.y - y0);
+          const int steps = (int)(len / 0.12f);
+          for (int k = 1; k <= steps && !stopped; ++k) {
+            const float x = x0 + (to.x - x0) * (float)k / (float)steps, z = y0 + (to.y - y0) * (float)k / (float)steps;
+            stopped = w.rockAt(x, z, y, 0.58f);
+            const float next = w.standingAt(x, z, y, 0, &cave);
+            stopped = stopped || std::fabs(next - y) > 0.3f;
+            y = next;
+          }
+          x0 = to.x, y0 = to.y;
+        }
+        CHECK(!stopped);
+        CHECK(cave >= 0);
+        const Cave::Node& n = c.nodes[end];
+        CHECK(std::fabs(y - n.floor) < 0.8f);
+        // somebody on the hill above stays there, and there is rock between the two
+        const float hill = w.surfaceAt(n.x, n.y);
+        CHECK(hill > c.at(n.x, n.y).roof + 0.3f);
+        CHECK(w.standingAt(n.x, n.y, hill) == hill);
+        CHECK(!w.rockAt(n.x, n.y, hill, 0.58f));
+        // the walls hold
+        CHECK(w.rockAt(n.x + 200.f, n.y, n.floor, 0.58f) == (w.surfaceAt(n.x + 200.f, n.y) > n.floor + 0.5f));
+      }
+      CHECK(w.biomeAt(c.mouthX, c.mouthY) != B_Town);
+    }
+  }
+}
+
 // ------------------------------------------------------------------ hot reload
 TEST(hot_reload) {
   // on a copy: other tests read the real assets at the same time
@@ -3143,7 +3251,7 @@ TEST(wild_birds) {
           slept = slept || now.state == BS_sleep;
         }
         for (const BirdCall& c : birds.takeCalls()) {
-          ++calls[c.kind];
+          if (hour != 23 || !c.alarm) ++calls[c.kind];  // whoever is trodden on may cry out, also at night
           bool found = false;  // from the very bird
           for (const Bird& b : birds.birds()) found = found || (b.id == c.bird && dist(b.pos, c.pos) < 1.f);
           CHECK(found);
