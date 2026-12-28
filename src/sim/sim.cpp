@@ -17,6 +17,7 @@ struct RuleSet {
   Economy econ;
   Jobs jobs;
   Maslow maslow;
+  Dialogue dialogue;
   std::vector<std::shared_ptr<const goal::Program>> progs;
 };
 
@@ -115,6 +116,7 @@ void Sim::rebuildWatched(bool record) {
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "jobs/underworld"), ".xml")) addFile(f);
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "agents"), ".xml")) addFile(f);
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "common"), ".xml")) addFile(f);
+  for (auto& f : util::listDir(util::pathJoin(assetsDir_, "dialogue"), ".xml")) addFile(f);
   if (record) {
     watched_ = now;
     return;
@@ -156,6 +158,9 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.econ.load(assetsDir_, err)) return false;
   if (!rs.jobs.load(assetsDir_, rs.econ, err)) return false;
   if (!rs.maslow.load(assetsDir_, err)) return false;
+  std::vector<std::string> warnings;
+  if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
+  for (auto& w : warnings) log.warn(w);
   const int J = rs.jobs.count();
   // agent programs
   std::string adir = util::pathJoin(assetsDir_, "agents");
@@ -236,6 +241,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   econ = rs->econ;
   jobs = rs->jobs;
   maslow = rs->maslow;
+  dialogue = rs->dialogue;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
@@ -277,6 +283,7 @@ bool Sim::applyReload(std::string* err) {
   econ = rs->econ;
   jobs = rs->jobs;
   maslow = rs->maslow;
+  dialogue = rs->dialogue;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();

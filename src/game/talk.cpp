@@ -1,0 +1,152 @@
+// Talking to villagers: the conversation panel, its camera, the mark over the villager, and the errand line on the HUD and the map.
+#include <algorithm>
+#include <cmath>
+
+#include "game/app.h"
+#include "game/ui.h"
+
+bool App::startTalk() {
+  const Agent* a = sim_.villagerInFront();
+  if (!a || !sim_.startTalk(a->id, talk_)) return false;
+  Player& pl = sim_.player;
+  pl.yaw = std::atan2(a->y - pl.pos.y, a->x - pl.pos.x);
+  pl.pitch = 0;
+  updateCamera();
+  // through the player's own eyes, tilted down so that the villager shows above the panel
+  cameraClose_ = true;
+  camera_.position = {pl.pos.x, playerY_ + 1.62f, pl.pos.y};
+  camera_.target = {a->x, sim_.world.groundAt(a->x, a->y) + 0.8f, a->y};
+  camera_.fovy = 60.f;
+  setModal(Modal::Talk);
+  return true;
+}
+
+void App::leaveTalk() {
+  sim_.endTalk(talk_);
+  if (modal_ == Modal::Talk) modal_ = Modal::None;
+}
+
+void App::updateTalk() {
+  for (int k = 0; k < 9; ++k)
+    if (IsKeyPressed(KEY_ONE + k) || IsKeyPressed(KEY_KP_1 + k)) {
+      sim_.talkChoose(talk_, (size_t)k);
+      break;
+    }
+  if (!talk_.open || IsKeyPressed(KEY_E)) leaveTalk();
+}
+
+void App::drawTalkPanel(ScreenSize screen) {
+  if (!talk_.open || talk_.agent >= sim_.agents.size()) return;
+  const Agent& a = sim_.agents[talk_.agent];
+  const JobDef& jd = sim_.jobs.at(a.job);
+  const float w = std::min(1040.f, screen.w - 32), h = 364;
+  const Rectangle p{(screen.w - w) * 0.5f, screen.h - h - 16, w, h};
+  ui::panelTitle(p, a.name.c_str());
+  const std::string who = util::fmt("%s  ·  %s, %s", sim_.jobs.occ(a.occ).name.c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
+  ui::label(who.c_str(), p.x + 32 + ui::textW(a.name.c_str(), 20), p.y + 13, 16, ui::th.dim);
+  const std::string purse = util::fmt("%d coins", (int)sim_.player.coin);
+  ui::label(purse.c_str(), p.x + w - 20 - ui::textW(purse.c_str(), 17), p.y + 12, 17, ui::th.accent);
+
+  // what has been said, the newest at the bottom
+  const float topicsW = 372;
+  const Rectangle log{p.x + 20, p.y + 50, w - topicsW - 56, h - 64};
+  const float size = 18, gap = 1.25f;
+  float y = log.y + log.height;
+  for (size_t i = talk_.log.size(); i-- > 0;) {
+    const Conversation::Said& s = talk_.log[i];
+    const std::string text = s.player ? "You:  " + s.text : s.text;
+    const float th = ui::wrapHeight(text.c_str(), log.width, size, gap);
+    y -= th + (s.player ? 4.f : 12.f);
+    if (y < log.y - 4.f) break;
+    const bool latest = i + 1 == talk_.log.size();
+    ui::wrapText(text.c_str(), {log.x, y, log.width, th}, size, s.player ? ui::th.accent2 : (latest ? ui::th.text : ui::th.dim), gap);
+  }
+
+  // what can be said
+  const float x = p.x + w - topicsW - 16;
+  DrawLineEx({x - 12, p.y + 50}, {x - 12, p.y + h - 14}, 1.f, ui::th.border);
+  const float rowH = std::min(36.f, (h - 60) / (float)std::max<size_t>(1, talk_.options.size()));
+  int chosen = -1;
+  for (size_t i = 0; i < talk_.options.size(); ++i) {
+    const TalkOption& o = talk_.options[i];
+    const std::string text = i < 9 ? util::fmt("%d.  %s", (int)i + 1, o.text.c_str()) : o.text;
+    const bool primary = o.act == TalkAct::Deliver || o.act == TalkAct::Accept;
+    if (ui::button({x, p.y + 50 + (float)i * rowH, topicsW, rowH - 4}, text.c_str(), o.enabled, primary)) chosen = (int)i;
+  }
+  if (chosen >= 0) sim_.talkChoose(talk_, (size_t)chosen);
+  if (!talk_.open) leaveTalk();
+}
+
+// An arrow over the head of whoever E would talk to, or is being talked to: squares get crowded.
+void App::drawTalkMark() {
+  const Agent* a = modal_ == Modal::Talk ? (talk_.agent < sim_.agents.size() ? &sim_.agents[talk_.agent] : nullptr)
+                                         : (modal_ == Modal::None && !showIntro_ ? sim_.villagerInFront() : nullptr);
+  if (!a) return;
+  const Vector2 p = GetWorldToScreen({a->x, sim_.world.groundAt(a->x, a->y) + 2.05f, a->y}, camera_);
+  const float y = std::max(p.y, 30.f);
+  DrawTriangle({p.x - 13, y - 21}, {p.x, y + 4}, {p.x + 13, y - 21}, {18, 22, 32, 225});
+  DrawTriangle({p.x - 9, y - 18}, {p.x, y}, {p.x + 9, y - 18}, ui::th.accent);
+}
+
+void App::drawErrandLine() {
+  const Errand& e = sim_.player.errand;
+  if (e.kind == Errand::None || e.target >= sim_.agents.size()) return;
+  const Agent& to = sim_.agents[e.target];
+  const Vec2 d = Vec2{to.x, to.y} - sim_.player.pos;
+  const float m = std::sqrt(d.x * d.x + d.y * d.y);
+  static const char* kWay[] = {"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"};
+  const int way = ((int)std::lround(std::atan2(d.y, d.x) / (PI / 4.f)) + 8) % 8;
+  std::string where = m < 4.f ? std::string("right here") : util::fmt("%.0f m %s", m, kWay[way]);
+  if (to.room >= 0 && to.locBuilding >= 0) {
+    const Building& b = sim_.world.buildings[(size_t)to.locBuilding];
+    where += b.kind == BK_home && b.structureId != "tenement" ? ", in the " + sim_.householdName(b.id) + " house" : ", inside: " + b.name;
+  }
+  if (to.activity == ACT_sleep) where += ", asleep";
+  const std::string what = sim_.errandText();
+  const std::string how = util::fmt("%s  ·  %.0f coins  ·  %d h left", where.c_str(), e.reward, std::max(0, (e.due - sim_.minute()) / 60));
+  DrawRectangleRounded({12, 111, std::max(ui::textW(what.c_str(), 17), ui::textW(how.c_str(), 15)) + 18, 45}, 0.2f, 6, {18, 22, 32, 205});
+  ui::label(what.c_str(), 20, 114, 17, ui::th.accent2);
+  ui::label(how.c_str(), 20, 135, 15, ui::th.dim);
+}
+
+void App::drawErrandMark(Rectangle map, Vec2 origin, float scale) {
+  const Errand& e = sim_.player.errand;
+  if (e.kind == Errand::None || e.target >= sim_.agents.size()) return;
+  const Agent& to = sim_.agents[e.target];
+  const Vector2 p{map.x + (to.x - origin.x) * scale, map.y + (to.y - origin.y) * scale};
+  if (!CheckCollisionPointRec(p, map)) return;
+  DrawCircleV(p, 6.f, ui::th.accent2);
+  DrawCircleLinesV(p, 10.f, ui::th.accent2);
+  const float tw = ui::textW(to.name.c_str(), 16);
+  DrawRectangleRounded({p.x + 14, p.y - 11, tw + 12, 22}, 0.3f, 6, {18, 22, 32, 225});
+  ui::label(to.name.c_str(), p.x + 20, p.y - 9, 16, ui::th.text);
+}
+
+// The scripted tour: walk up to somebody on the square and ask them a few things.
+bool App::demoTalk() {
+  Player& pl = sim_.player;
+  sim_.setHour(12);
+  for (int i = 0; i < 20; ++i) sim_.tick();
+  for (const Agent& a : sim_.agents) {
+    if (!a.alive || a.settlement != pl.settlement || a.room >= 0 || a.activity == ACT_sleep || a.travelPhase != 0) continue;
+    if (sim_.errandFrom(a).kind == Errand::None) continue;
+    for (int k = 0; k < 8; ++k) {
+      const float ang = (float)k * PI / 4.f;
+      const Vec2 p{a.x + std::cos(ang) * 2.2f, a.y + std::sin(ang) * 2.2f};
+      if (sim_.world.blocked(p.x, p.y, 0.6f) || sim_.world.insideOf(p.x, p.y) >= 0) continue;
+      pl.pos = p;
+      pl.yaw = ang + PI;
+      pl.thirdPerson = true;
+      playerY_ = pl.y = sim_.world.groundAt(p.x, p.y);
+      if (sim_.villagerInFront() != &a || !startTalk()) continue;
+      for (TalkAct act : {TalkAct::Work, TalkAct::Rumour, TalkAct::AskErrand, TalkAct::Accept})
+        for (size_t i = 0; i < talk_.options.size(); ++i)
+          if (talk_.options[i].act == act) {
+            sim_.talkChoose(talk_, i);
+            break;
+          }
+      return true;
+    }
+  }
+  return false;
+}

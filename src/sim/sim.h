@@ -13,6 +13,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/dialogue.h"
 #include "sim/economy.h"
 #include "sim/goal.h"
 #include "sim/jobs.h"
@@ -143,6 +144,9 @@ struct Player {
   // jobs board: one active posting at a time
   int activeJob = -1;
   std::string activePosting;
+  // people: whom the player has talked to (by agent id), and the favour promised to one of them
+  std::unordered_map<uint32_t, Acquaintance> known;
+  Errand errand;
 };
 
 struct RuleSet;
@@ -231,6 +235,17 @@ class Sim {
   const BoardPosting* activePosting() const;  // nullptr when no posting is held
   int playerStructureRank(int job, const std::string& structureId) const;
 
+  // ---- talking to villagers (dialogue.cpp)
+  const Agent* villagerInFront() const;  // somebody awake within reach whom the player is facing, or nullptr
+  bool startTalk(uint32_t agent, Conversation& c);  // the villager stops and turns to the player
+  void talkChoose(Conversation& c, size_t option);
+  void endTalk(Conversation& c);
+  const Acquaintance& acquaintance(uint32_t agent) const;
+  Errand errandFrom(const Agent& a) const;     // the favour this villager would ask today; kind None if nothing
+  bool errandReady(uint32_t agent) const;      // the player has what this villager is waiting for
+  std::string errandText() const;              // "Bring 1 candles to ..."; empty without an errand
+  bool errandLapsed(std::string* msg);         // ends an errand that is overdue or whose villager has died
+
   // ---- data
   World world;
   WorldStats worldStats;
@@ -238,6 +253,7 @@ class Sim {
   Economy econ;
   Jobs jobs;
   Maslow maslow;
+  Dialogue dialogue;
   std::vector<Agent> agents;
   util::Log log;
 
@@ -302,6 +318,14 @@ class Sim {
   void changeTrades();
   void die(Agent& a, ThreadDelta& td);
   bool tryPromoteNPC(Agent& a, ThreadDelta& td);
+
+  // conversation
+  TalkTags talkTags(const Agent& a) const;
+  TalkVars talkVars(const Agent& a) const;
+  std::string talkLine(Conversation& c, const std::string& section, const TalkVars& extra = {}, const TalkTags& also = {}) const;
+  std::string rumour(Conversation& c) const;
+  void talkOptions(Conversation& c) const;
+  void dropErrand();
 
   // movement
   bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;

@@ -155,6 +155,17 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   beyond, rebuilt every 4 m). `DrawMesh` unbinds the shader: enable it again before setting a uniform.
 * `paintMap(w, rgb, true)` colours the 3D ground; without `ground` it is the island map with roofs on it.
 
+### 5c. Conversations
+
+* `assets/dialogue/villagers.xml`: every line, by section, with the conditions it needs (listed at the top of the file).
+  Hot-reloads. `Dialogue::load` rejects unknown sections, conditions and placeholders, naming the line; unknown guilds are logged.
+* `src/sim/dialogue.cpp`: `Sim::startTalk` / `talkChoose` / `endTalk` run a `Conversation` without any graphics, so tests can
+  hold one. `talkTags` collects the facts lines may ask for; `rumour` tells only things that are true at that moment.
+* The villager is held by `chatUntil` / `chatYaw`, as in a street chat, and the world is paused while the panel is open.
+* `Player::errand` is the one favour in hand. Its reward leaves the giver's purse on agreement and goes back if it lapses.
+* The tuning (reach, discount, rewards, days allowed) is a set of first guesses: constants in `dialogue.cpp`, `errandFrom`.
+* `src/game/talk.cpp`: panel, camera, mark over the villager, errand line and map mark. Demo shot `21_talk`.
+
 ## 6. Renderer facts worth knowing
 
 * `matVP = MatrixMultiply(matView, matProj)` (raymath order; the projection×view experiment was wrong).

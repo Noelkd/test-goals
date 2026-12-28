@@ -34,7 +34,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk };
 
   struct GenJob {
     std::thread thread;
@@ -79,7 +79,18 @@ class App {
   void updateGame(float dt);
   void updatePlayer(float dt);
   void updateCamera();
-  void interact();
+  void interact();       // the villager in front of the player, or else the place
+  bool interactPlace();  // guild hall or market stall
+  // talking to villagers (talk.cpp)
+  bool startTalk();
+  void leaveTalk();
+  void updateTalk();
+  void drawTalkPanel(ScreenSize screen);
+  void drawTalkMark();
+  void drawErrandLine();
+  void drawErrandMark(Rectangle map, Vec2 origin, float scale);  // origin: world position of the map's corner
+  bool demoTalk();
+  Conversation talk_;
   void drawGame();
   void drawHud();
   void drawAgentCard(ScreenSize screen);
