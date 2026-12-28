@@ -3987,12 +3987,16 @@ TEST(myth_the_curse_and_the_family) {
   MythScene s;
   CHECK(s.start());
   s.until(12);
-  const Families& f = s.sim.families;
+  Families& f = s.sim.families;
   int wolf = -1, mate = -1;
-  for (size_t i = 0; i < s.realm.beings().size() && mate < 0; ++i) {
+  const size_t beings = s.realm.beings().size();
+  for (size_t k = 0; k < beings * 2 && mate < 0; ++k) {
+    const size_t i = k % beings;
     const Being& b = s.realm.beings()[i];
     if (b.agent < 0 || !b.alive()) continue;
     CHECK_EQ(b.person, s.sim.agents[(size_t)b.agent].person);
+    // there are only a few of them: when nobody is free to marry, somebody is widowed
+    if (const PersonId spouse = f.spouseOf(b.person); k >= beings && spouse) f.die(spouse, DC_illness, s.sim.minute() / 1440);
     for (auto& a : s.sim.agents)
       if (mate < 0 && a.settlement != s.sim.agents[(size_t)b.agent].settlement && !a.spell && f.canWed(a.person, b.person)) wolf = (int)i, mate = (int)a.id;
   }
