@@ -248,7 +248,7 @@ Color tilePixel(int tile, int x, int y) {
 
 // ---------------------------------------------------------------- the body
 
-enum Hat { H_bare = 0, H_cap, H_straw, H_hood, H_coif, H_kettle, H_helm, H_point, H_brim, H_kerchief, H_COUNT };
+enum Hat { H_bare = 0, H_cap, H_straw, H_hood, H_coif, H_kettle, H_helm, H_point, H_brim, H_kerchief, H_crown, H_COUNT };
 enum Hair { R_short = 0, R_long, R_bald, R_bun };
 
 struct BodySpec {
@@ -375,6 +375,18 @@ void buildHead(Builder& B, const BodySpec& s) {
       B.box({0.103f, 1.645f, -0.009f}, {0.114f, 1.735f, 0.009f}, FB_head, S_steel, T_plain);
       B.loft({{{-0.006f, 1.53f, 0}, 0.098f, 0.092f}, {{0, 1.64f, 0}, 0.108f, 0.088f}, {{0, 1.71f, 0}, 0.112f, 0.090f}}, sides, FB_head, S_steel, T_mail, [](V&, float, int) {}, {1, 0, 0}, {0, 0, 1}, 2.f, 1.05f, 2 * PI - 1.05f);
       break;
+    case H_crown: {
+      const Ring k = skullAt(1.735f);
+      auto band = [&](float y0, float y1, float out, int slot) {
+        B.loft({{{k.c.x, y0, 0}, k.ra + out, k.rb + out}, {{k.c.x, y1, 0}, k.ra + out + 0.006f, k.rb + out + 0.006f}, {{k.c.x, y1, 0}, k.ra + out - 0.010f, k.rb + out - 0.010f}}, sides, FB_head, slot, T_plain);
+      };
+      band(1.722f, 1.752f, 0.018f, S_hat);
+      if (!s.far)
+        for (int i = 0; i < 8; ++i) {
+          const float a = (float)i * PI / 4.f, x = k.c.x + (k.ra + 0.020f) * std::cos(a), z = (k.rb + 0.020f) * std::sin(a);
+          B.rod({x, 1.745f, z}, {x * 1.04f, i & 1 ? 1.775f : 1.795f, z * 1.04f}, 0.013f, 0.003f, FB_head, S_hat, T_plain, 5, 1.f);
+        }
+    } break;
     case H_point:
       brim(1.738f, 0.110f, 0.012f, S_hat, T_cloth);
       B.loft({{{-0.004f, 1.735f, 0}, 0.106f, 0.086f}, {{-0.008f, 1.84f, 0}, 0.074f, 0.062f}, {{-0.030f, 1.94f, 0.01f}, 0.042f, 0.038f}, {{-0.085f, 2.02f, 0.02f}, 0.012f, 0.012f}}, sides, FB_head, S_hat, T_cloth, 2.f, false, true);
@@ -1008,6 +1020,13 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "explorer") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(76, 116, 100), o.hatCol = rgb(98, 82, 56);
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
     if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
+    if (l.guild == "nobility") {
+      o.apron = false, o.boots = true, o.hat = H_bare, tool = "", o.trim = rgb(206, 170, 92);
+      if (l.id == "lord") o.body = 1, o.cape = true, o.hat = H_crown, o.hatCol = rgb(232, 190, 84);
+      else if (l.id == "noble") o.body = 0, o.cape = true, o.hat = H_cap, o.hatCol = rgb(70, 48, 58);
+      else if (l.id == "house_knight") o.body = 2, o.sword = o.pauldrons = o.cape = true, o.hat = H_helm;
+      else o.body = 1, o.hat = H_cap, o.hatCol = rgb(52, 46, 48);
+    }
     auto has = [&](const char* w) { return l.id.find(w) != std::string::npos; };
     if (has("woman") || has("wife") || has("nun") || has("nurse") || has("maid") || has("ress") || has("ster_f") || l.guild == "brothels") o.sex = 1;
     else if (has("man") || has("monk") || has("friar") || has("priest") || has("father")) o.sex = 0;
@@ -1017,6 +1036,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (tool == "tools" || tool == "knives") o.work = FigureAct::Hammer;
     else if (tool == "weapons") o.work = FigureAct::Drill;
     else if (tool == "staff" || tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "horses" || tool == "rope") o.work = FigureAct::Talk;
+    else if (l.guild == "nobility") o.work = l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk;
     else if (tool.empty()) o.work = FigureAct::Stir;
     else o.work = FigureAct::Fine;
     if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff" || tool == "lamp pole") o.carry = 1;
@@ -1047,7 +1067,7 @@ const Mesh* FigureRenderer::bodyFor(const Outfit& o, bool woman, int hair, int f
   return &it->second;
 }
 
-FigureRenderer::Dress FigureRenderer::dress(int look, uint32_t seed) const {
+FigureRenderer::Dress FigureRenderer::dress(int look, uint32_t seed, uint32_t livery) const {
   const Outfit& o = outfit(look);
   const uint64_t h = hash64(seed * 2654435761ull + 17);
   const bool player = look < 0;
@@ -1063,7 +1083,7 @@ FigureRenderer::Dress FigureRenderer::dress(int look, uint32_t seed) const {
   d.pal[S_skin] = player ? kSkin[1] : kSkin[sk];
   d.pal[S_hair] = player ? kHair[0] : ((d.face == 2 || d.face == 6) && (h >> 30 & 1) ? kHair[4] : kHair[sk >= 3 ? 6 : (h >> 20) % 7]);
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
-  d.pal[S_cloth] = Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
+  d.pal[S_cloth] = livery ? Vector3Scale(rgb((livery >> 16) & 255, (livery >> 8) & 255, livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
   d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
   d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * (0.95f + 0.10f * (float)((h >> 40) & 63) / 63.f);
   return d;
@@ -1072,7 +1092,7 @@ FigureRenderer::Dress FigureRenderer::dress(int look, uint32_t seed) const {
 void FigureRenderer::addPlain(const Person& p, float stride) {
   if (!p.visible) return;
   const Outfit& o = outfit(p.look);
-  const Dress d = dress(p.look, p.seed);
+  const Dress d = dress(p.look, p.seed, p.livery);
   const bool gown = d.woman || o.body == 1;
   const Vector3 at = Vector3Subtract(p.pos, cam_);
   auto col = [](const Vector3& v) {
@@ -1085,7 +1105,7 @@ void FigureRenderer::addPlain(const Person& p, float stride) {
 
 Vector3 FigureRenderer::add(const Person& p) {
   const Outfit& o = outfit(p.look);
-  const Dress d = dress(p.look, p.seed);
+  const Dress d = dress(p.look, p.seed, p.livery);
   Queued q;
   q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
   const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? o.tool : -1);

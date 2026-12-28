@@ -89,6 +89,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
     j.populationShare = std::strtof(root.attr("share", "0").c_str(), nullptr);
     j.civic = root.attr("civic", "false") == "true";
     j.appointed = root.attr("appointed", "false") == "true";
+    j.closed = root.attr("closed", "false") == "true";
     j.underworld = root.attr("underworld", "false") == "true";
     j.agentProgram = root.attr("agent");
     if (occsOf.count(j.id)) {
@@ -205,6 +206,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
         o.loot = std::strtof(od->attr("loot", "0").c_str(), nullptr);
         o.share = std::max(0.f, std::strtof(od->attr("headcount", "1").c_str(), nullptr));
+        o.perTown = std::max(0, std::atoi(od->attr("per-town", "0").c_str()));
+        o.perCity = std::max(0, std::atoi(od->attr("per-city", "0").c_str()));
         for (auto& k : util::split(od->attr("aka"), ','))
           if (!util::trim(k).empty()) o.aka.push_back(util::trim(k));
         heads += o.share;

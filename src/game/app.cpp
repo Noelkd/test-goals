@@ -64,6 +64,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--seed") { opt_.seed = (uint32_t)std::strtoul(next().c_str(), nullptr, 10); opt_.hasSeed = true; }
     else if (a == "--play") opt_.autoGenerate = true;
     else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
+    else if (a == "--manor") opt_.autoGenerate = opt_.manor = true;
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
     else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
     else if (a == "--hour") opt_.hour = std::atoi(next().c_str());
@@ -80,6 +81,7 @@ int App::run(int argc, char** argv) {
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
+          "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --at PLACE      like --play, but start at hills, plain, mountain, summit, gorge, cave or chamber (in a cave),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --shot FILE takes a picture there and exits\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
@@ -613,7 +615,9 @@ void App::enterGame() {
   updateCamera();
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
+  else if (opt_.manor && !demo_) startAtManor();
   else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
+  newsSeen_ = sim_.minute();
   lastBuildingCount_ = sim_.world.buildings.size();
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
@@ -643,20 +647,7 @@ std::string App::seasonName() const {
   return s[sim_.season() & 3];
 }
 
-const Building* App::nearestGuildHall(float maxDist) const {
-  const Player& pl = sim_.player;
-  const Building* best = nullptr;
-  float bd = maxDist;
-  for (auto& b : sim_.world.buildings) {
-    if (b.settlement != pl.settlement || b.kind != BK_guildhall || b.job < 0) continue;
-    float d = sim_.world.insideOf(pl.pos.x, pl.pos.y) == b.id ? 0.f : dist(pl.pos, {b.doorX, b.doorY});
-    if (d < bd) {
-      bd = d;
-      best = &b;
-    }
-  }
-  return best;
-}
+const Building* App::nearestGuildHall(float maxDist) const { return sim_.hallNearPlayer(maxDist); }
 
 void App::setModal(Modal m) {
   modal_ = m;
@@ -698,6 +689,11 @@ void App::interact() {
 
 bool App::interactPlace() {
   int job = sim_.guildHallNearPlayer(12.f);
+  if (job >= 0 && sim_.jobs.at(job).closed) {
+    courtSeat_ = sim_.player.settlement;
+    setModal(Modal::Court);
+    return true;
+  }
   if (job >= 0) {
     guildJob_ = job;
     guildMsg_.clear();
@@ -937,7 +933,10 @@ void App::updateGame(float dt) {
     updateTalk();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
+  } else if (modal_ == Modal::Court) {
+    if (IsKeyPressed(KEY_E)) closeModal();
   }
+  updateNews();
   std::string lapsed;
   if (sim_.errandLapsed(&lapsed)) toast(lapsed, 1);
   // simulate: 1 real second = 1 sim minute at 1x
@@ -990,6 +989,7 @@ void App::drawGame() {
   if (modal_ == Modal::Market) drawMarketPanel({W, H});
   if (modal_ == Modal::Board) drawBoardPanel({W, H});
   if (modal_ == Modal::Talk) drawTalkPanel({W, H});
+  if (modal_ == Modal::Court) drawCourtPanel({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -1046,7 +1046,7 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
   const Occupation& oc = sim_.jobs.occ(a->occ);
-  ui::label(a->name.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
+  ui::label(sim_.nobility.styled(sim_, *a).c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
   ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", oc.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
@@ -1054,6 +1054,7 @@ void App::drawAgentCard(ScreenSize screen) {
   float bx = r.x + 14, by = r.y + 106;
   char buf[64];
   std::string how = std::string("Works ") + (jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at));
+  if (jd.closed) how = "Works at the manor";
   if (oc.tool >= 0) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
@@ -1082,10 +1083,12 @@ void App::drawHud() {
       ui::labelf(140, 68, 16, hc, "·  hunger %d%%  ·  meals %d%s", (int)pl.hunger, pl.meals, pl.meals > 0 ? "  [R]" : "");
     }
     float sp = dist(pl.pos, s.center);
+    const int lord = sim_.nobility.rulerOf(s.id);
     if (sp > s.radius * 1.2f)
       ui::labelf(20, 90, 16, ui::th.dim, "%.0f m from %s", sp, s.name.c_str());
     else
-      ui::labelf(20, 90, 16, ui::th.dim, "%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"));
+      ui::labelf(20, 90, 16, ui::th.dim, "%s%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"),
+                 lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
   }
   drawErrandLine();
   if (modal_ == Modal::None) drawRoomPanel();
@@ -1166,8 +1169,9 @@ void App::drawHud() {
     const Building* hall = nearestGuildHall(12.f);
     const Body* who = sim_.villagerInFront(crowd_);
     std::string prompt;
-    if (who) prompt = "[E]  Talk to " + sim_.agents[(size_t)who->agent].name;
-    if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
+    if (who) prompt = "[E]  Talk to " + sim_.nobility.styled(sim_, sim_.agents[(size_t)who->agent]);
+    if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who ? "     [F]" : "[E]", hall->name.c_str());
+    else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if (who && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
     if (!prompt.empty()) {
       float tw = ui::textW(prompt.c_str(), 20) + 40;
@@ -1492,6 +1496,11 @@ void App::drawMapOverlay(ScreenSize screen) {
     DrawCircleLinesV(p, s.isCity ? 8.f : 6.f, {20, 20, 26, 220});
     ui::label(s.name.c_str(), p.x + 9, p.y - 9, 16, ui::th.text);
     ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population);
+    if (s.id < (int)sim_.nobility.seats.size()) {
+      const Nobility::House& h = sim_.nobility.houses[(size_t)sim_.nobility.seats[(size_t)s.id].house];
+      DrawRectangle((int)p.x + 9, (int)p.y + 25, 9, 11, Color{(unsigned char)(h.colour >> 16), (unsigned char)(h.colour >> 8), (unsigned char)h.colour, 255});
+      ui::labelf(p.x + 23, p.y + 23, 13, ui::th.dim, "House %s", h.name.c_str());
+    }
   }
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
@@ -1684,6 +1693,7 @@ void App::drawHelp(ScreenSize screen) {
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
+      "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
@@ -1694,7 +1704,7 @@ void App::drawHelp(ScreenSize screen) {
       "  safety (security), belonging, esteem (rank/standing/skill), self-actualisation (purpose). Only the lowest level with a\n"
       "  need in deficit contributes goals; those goals are adopted into the agent's GOAL goal base. Higher goals wait their turn.\n\n"
       "JOBS, GUILDS AND STRUCTURES (assets/jobs/*.xml)\n"
-      "  Some 350 trades in 42 guilds, from spinsters and fullers to notaries and lute-players - and an underworld of thieves,\n"
+      "  Some 350 trades in 43 guilds, from spinsters and fullers to notaries and lute-players - and an underworld of thieves,\n"
       "  bandits, pirates and worse. Each guild has ranks and the structures that gate promotion. At a\n"
       "  guild hall door press [E]: join, deliver commissions for standing, work shifts for coin and skill, request promotion,\n"
       "  commission structures - a Grand Forge, Chancery or Observatory unlocks the next rank for you and for every NPC. Every\n"

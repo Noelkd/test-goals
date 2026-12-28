@@ -1069,7 +1069,7 @@ TEST(jobs_board) {
   const JobDef& jd = sim.jobs.at(smith);
   // every guild posts at least one job, and every posting asks for a trade ware (not food)
   for (int j = 0; j < sim.jobs.count(); ++j) {
-    CHECK(!sim.jobs.at(j).board.empty());
+    CHECK(sim.jobs.at(j).closed || !sim.jobs.at(j).board.empty());  // nobody works for a closed guild
     for (auto& p : sim.jobs.at(j).board) {
       CHECK(p.res >= 0 && p.res < sim.econ.count());
       CHECK(!sim.econ.def(p.res).food);
@@ -1484,6 +1484,181 @@ TEST(economy_sustainability) {
   CHECK(sim.promotionsTotal() > 10);                 // guild ladders are climbing
   // the first day should show a working commute (agents move away from home)
   CHECK(last.day == days + 1);  // the day-3 mid-morning sample adds one extra day of clock
+}
+
+// ------------------------------------------------------------------ the noble houses
+TEST(nobles_rule_every_town) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Nobility& nob = sim.nobility;
+  CHECK_EQ(nob.seats.size(), sim.world.settlements.size());
+  std::set<std::string> names;
+  for (size_t i = 0; i < nob.seats.size(); ++i) {
+    const int ruler = nob.rulerOf((int)i);
+    CHECK(ruler >= 0);
+    CHECK(nob.houses[i].manor >= 0);
+    if (ruler < 0 || nob.houses[i].manor < 0) continue;
+    const Agent& lord = sim.agents[(size_t)ruler];
+    CHECK_EQ((int)lord.settlement, (int)i);
+    CHECK_EQ(lord.homeB, nob.houses[i].manor);
+    CHECK(nob.isNoble(lord));
+    CHECK_EQ(nob.seatOf(ruler), (int)i);
+    const std::string title = nob.title(sim, lord);
+    if (sim.world.settlements[i].isCity) CHECK(title == "King" || title == "Queen");
+    else CHECK(title == "Baron" || title == "Baroness");
+    names.insert(nob.houses[i].name);
+    int household = 0;
+    for (auto& a : sim.agents) household += a.homeB == nob.houses[i].manor;
+    CHECK(household >= 7);
+  }
+  CHECK_EQ(names.size(), nob.seats.size());
+  // nobody joins a noble house at its door
+  const Building& manor = sim.world.buildings[(size_t)nob.houses[(size_t)sim.player.settlement].manor];
+  sim.player.pos = {manor.doorX, manor.doorY};
+  std::string msg;
+  CHECK_EQ(sim.guildHallNearPlayer(5.f), sim.jobs.index("nobility"));
+  CHECK(!sim.playerJoinGuild(sim.jobs.index("nobility"), &msg));
+}
+
+TEST(lords_do_their_duties) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(7);
+  int court = 0, market = 0, train = 0;
+  const int gov = sim.jobs.index("government");
+  sim.advance(3 * 60);  // 10:00
+  for (size_t i = 0; i < sim.nobility.seats.size(); ++i) {
+    const Agent& a = sim.agents[(size_t)sim.nobility.rulerOf((int)i)];
+    court += a.loc == LOC_work && a.locBuilding == sim.world.settlements[i].guildHall[(size_t)gov];
+    CHECK(sim.nobility.seats[i].courtHeld);
+  }
+  sim.advance(150);  // 12:30
+  for (size_t i = 0; i < sim.nobility.seats.size(); ++i) {
+    const Agent& a = sim.agents[(size_t)sim.nobility.rulerOf((int)i)];
+    if (a.loc != LOC_work || a.room >= 0 || dist({a.x, a.y}, sim.world.settlements[i].plaza) > 20.f) continue;
+    ++market;
+    for (auto& k : sim.agents)
+      if (k.settlement == i && sim.jobs.occ(k.occ).id == "house_knight" && dist({k.x, k.y}, {a.x, a.y}) < 12.f) ++train;
+  }
+  std::printf("    %d of %d lords in court, %d at the market with %d knights\n", court, (int)sim.nobility.seats.size(), market, train);
+  CHECK(court >= (int)sim.nobility.seats.size() - 1);
+  CHECK(market >= (int)sim.nobility.seats.size() - 1);
+  CHECK(train >= market);
+  sim.advance(12 * 60);  // in bed at the manor
+  for (size_t i = 0; i < sim.nobility.seats.size(); ++i) CHECK_EQ(sim.agents[(size_t)sim.nobility.rulerOf((int)i)].locBuilding, sim.nobility.houses[i].manor);
+}
+
+TEST(taxes_move_coin_and_tempers) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Nobility& nob = sim.nobility;
+  auto purses = [&] {
+    double sum = 0;
+    for (auto& a : sim.agents) sum += a.coin;
+    for (auto& s : sim.world.settlements) sum += s.treasury + s.marketCoin;
+    for (auto& s : nob.seats) sum += s.coffer;
+    return sum;
+  };
+  for (auto& a : sim.agents) a.coin = 200.f;
+  Agent* pauper = nullptr;
+  for (auto& a : sim.agents)
+    if (a.settlement == 0 && a.job != sim.jobs.index("nobility")) pauper = &a;
+  CHECK(pauper != nullptr);
+  if (!pauper) return;
+  pauper->coin = 10.f;
+  const double before = purses();
+  nob.night(sim);
+  CHECK(std::fabs(purses() - before) < 1.0);  // coin changes hands, none is made or lost
+  CHECK(pauper->coin >= 10.f);                // too poor to be taxed
+  for (auto& s : nob.seats) CHECK(s.taxed > 0);
+  // a heavy hand makes people riot, a light one makes them loyal
+  auto weeks = [&](float tax, int nights) {
+    for (int n = 0; n < nights; ++n) {
+      nob.seats[0].tax = tax;
+      nob.seats[0].courtHeld = true;
+      nob.night(sim);
+    }
+  };
+  weeks(0.01f, 40);
+  CHECK(nob.seats[0].loyalty > 66.f);
+  nob.news.clear();
+  weeks(0.08f, 60);
+  bool riot = false;
+  for (auto& n : nob.news) riot |= n.seat == 0 && n.text.find("rioted") != std::string::npos;
+  std::printf("    loyalty %.0f after a heavy tax\n", nob.seats[0].loyalty);
+  CHECK(riot);
+}
+
+TEST(a_dead_lord_is_followed) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Nobility& nob = sim.nobility;
+  const int old = nob.rulerOf(1);
+  sim.killAgent(sim.agents[(size_t)old]);
+  sim.tick();
+  const int next = nob.rulerOf(1);
+  CHECK(next >= 0 && next != old);
+  if (next < 0) return;
+  CHECK_EQ(sim.jobs.occ(sim.agents[(size_t)next].occ).id, std::string("lord"));
+  CHECK_EQ((int)nob.news.size(), 1);
+  // when nobody of the house is left the seat is free, and the town lives on without a court
+  for (auto& a : sim.agents)
+    if (a.settlement == 1 && nob.isNoble(a)) sim.killAgent(a);
+  sim.tick();
+  CHECK_EQ(nob.rulerOf(1), -1);
+  sim.advance(2 * 1440);
+  CHECK(!nob.seats[1].courtHeld);
+  CHECK_EQ(nob.rulerOf(1), -1);
+  int living = 0;
+  for (auto& a : sim.agents) living += a.alive && a.settlement == 1;
+  int counted = 0;
+  for (int n : sim.world.settlements[1].occCounts) counted += n;
+  CHECK(living <= counted);
+}
+
+TEST(asking_a_lord) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Nobility& nob = sim.nobility;
+  const int seat = sim.player.settlement, ruler = nob.rulerOf(seat);
+  CHECK(ruler >= 0);
+  if (ruler < 0) return;
+  sim.setHour(9);
+  sim.advance(30);
+  const Agent& lord = sim.agents[(size_t)ruler];
+  standBefore(sim, lord);
+  sim.player.settlement = seat;
+  Conversation c;
+  CHECK(sim.startTalk(bodyFor(lord), c));
+  CHECK(!choose(sim, c, TalkAct::Ruler));
+  CHECK(choose(sim, c, TalkAct::Petition));
+  // a friend of the house is heard, but not twice on one day
+  sim.player.coin = 1000;
+  for (int i = 0; i < 20; ++i) CHECK(choose(sim, c, TalkAct::Gift));
+  CHECK_EQ((int)sim.player.coin, 500);
+  CHECK(nob.seats[(size_t)seat].favour >= 99.f);
+  nob.seats[(size_t)seat].loyalty = 30.f;
+  nob.seats[(size_t)seat].tax = 0.05f;
+  CHECK(choose(sim, c, TalkAct::AskTax));
+  CHECK(nob.seats[(size_t)seat].tax < 0.04f);
+  CHECK(choose(sim, c, TalkAct::AskTax));
+  CHECK(nob.seats[(size_t)seat].tax > 0.03f);
+  for (auto& s : c.log) CHECK(plainLine(s.text));
+  CHECK(choose(sim, c, TalkAct::Back));
+  CHECK(choose(sim, c, TalkAct::Farewell));
+  // and everybody else can say who rules
+  for (const Agent& a : sim.agents) {
+    if (a.settlement != seat || !a.alive || nob.houseOf(a) >= 0 || a.activity == ACT_sleep) continue;
+    standBefore(sim, a);
+    sim.player.settlement = seat;
+    Conversation t;
+    CHECK(sim.startTalk(bodyFor(a), t));
+    CHECK(choose(sim, t, TalkAct::Ruler));
+    CHECK(plainLine(t.log.back().text));
+    CHECK(t.options.size() <= 9);  // each has a number key
+    sim.endTalk(t);
+    break;
+  }
 }
 
 // ------------------------------------------------------------------ the land
@@ -2436,7 +2611,8 @@ TEST(ranks_follow_the_buildings) {
       const auto& ranks = sim.jobs.at(a.job).guild.ranks;
       a.standing = a.skill = 1000.f;
       const size_t next = (size_t)a.rank + 1;
-      const bool want = next < ranks.size() && (ranks[next].requiresStructure.empty() || sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0);
+      // nobody rises through a closed guild: its people are appointed
+      const bool want = !sim.jobs.at(a.job).closed && next < ranks.size() && (ranks[next].requiresStructure.empty() || sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0);
       n += sim.canAdvanceNPC(a) != want;
     }
     return n;
@@ -2446,7 +2622,7 @@ TEST(ranks_follow_the_buildings) {
   for (auto& a : sim.agents) {
     const auto& ranks = sim.jobs.at(a.job).guild.ranks;
     const size_t next = (size_t)a.rank + 1;
-    if (next >= ranks.size() || ranks[next].requiresStructure.empty()) continue;
+    if (sim.jobs.at(a.job).closed || next >= ranks.size() || ranks[next].requiresStructure.empty()) continue;
     if (sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0) continue;
     Building b = sim.world.buildings[0];
     b.id = (int)sim.world.buildings.size();

@@ -27,6 +27,7 @@ struct AppOptions {
   bool autoGenerate = false;  // generate and play immediately
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
+  bool manor = false;         // ... or before the manor of the town
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
   std::string shot;           // take a picture there, write it to this file and exit
@@ -45,7 +46,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Court };
 
   struct GenJob {
     std::thread thread;
@@ -104,6 +105,11 @@ class App {
   Conversation talk_;
   void drawGame();
   void drawHud();
+  void drawCourtPanel(ScreenSize screen);  // the noble house of the town (court_view.cpp)
+  void updateNews();                       // tells the player what the lord has done
+  void startAtManor();
+  int courtSeat_ = -1;
+  int32_t newsSeen_ = 0;                   // sim minute of the last news shown
   void drawAgentCard(ScreenSize screen);
   void drawGuildPanel(ScreenSize screen);
   void drawMapOverlay(ScreenSize screen);
