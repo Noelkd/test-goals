@@ -704,7 +704,7 @@ bool SpriteAtlas::build() {
     Rng rng = Rng::fromSeed(hash64(i * 7919 + 13), 3);
     drawSprite(names_[i], a, rng);
     int col = (int)(i % cols), row = (int)(i / cols);
-    ImageDraw(&atlas, a.im, {0, 0, (float)slotW, (float)slotH}, {(float)col * slotW, (float)row * slotH}, WHITE);
+    ImageDraw(&atlas, a.im, {0, 0, (float)slotW, (float)slotH}, {(float)col * slotW, (float)row * slotH, (float)slotW, (float)slotH}, WHITE);
     Rectangle bb = GetImageAlphaBorder(a.im, 2.0f);
     if (bb.width < 1 || bb.height < 1) bb = {0, 0, (float)slotW, (float)slotH};
     SpriteInfo si;
