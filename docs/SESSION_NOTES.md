@@ -159,8 +159,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Sleep lasts until daybreak. It used to be dropped and adopted again every minute once somebody was rested, which sent
   half the town back and forth all night. That was also when people shopped, so the `shop` goal (percept `errand`) now
   sends them to market after work.
-* Farmers react to the trend of the food stores as well as their level. Stores still swing slowly between about 33 and 41
-  days over 200 days; the version before this did the same.
+* Farmers react to the trend of the food stores as well as their level. Stores still swing slowly between about 32 and 41
+  days, with a first crest after 30 to 40 days and the bottom near day 130 (seed 4242); the version before this did the same.
 * Renderer: `streets_` (paving), `zones_` (outsides, split below 65k vertices), `near_` (insides within 36 m and shut doors
   beyond, rebuilt every 4 m). `DrawMesh` unbinds the shader: enable it again before setting a uniform.
 * Upper rooms, and the people and lamps in them, are drawn only for a camera in the building or within about 9 m of it
