@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -975,6 +976,284 @@ TEST(jobs_board) {
   CHECK(sim.playerAbandonJob(&msg));
   CHECK(sim.player.activeJob == -1 && sim.player.activePosting.empty());
   CHECK(!sim.playerAbandonJob(&msg));
+}
+
+// ------------------------------------------------------------------ talking to villagers
+static int optionOf(const Conversation& c, TalkAct act) {
+  for (size_t i = 0; i < c.options.size(); ++i)
+    if (c.options[i].act == act) return (int)i;
+  return -1;
+}
+static bool choose(Sim& sim, Conversation& c, TalkAct act) {
+  const int i = optionOf(c, act);
+  if (i < 0 || !c.options[(size_t)i].enabled) return false;
+  sim.talkChoose(c, (size_t)i);
+  return true;
+}
+// Puts the player two metres from a villager, looking at them.
+static void standBefore(Sim& sim, const Agent& a) {
+  sim.player.pos = {a.x + 2.f, a.y};
+  sim.player.yaw = 3.14159265f;
+  sim.player.settlement = a.settlement;
+}
+// The villager as seen standing exactly where the simulation has them.
+static Body bodyFor(const Agent& a) {
+  Body b;
+  b.agent = (int)a.id;
+  b.pos = {a.x, a.y};
+  b.building = a.room >= 0 ? a.locBuilding : -1;
+  b.lying = a.activity == ACT_sleep;
+  return b;
+}
+static bool plainLine(const std::string& s) { return !s.empty() && s.find('{') == std::string::npos && s.find("  ") == std::string::npos; }
+
+TEST(dialogue_rules) {
+  Sim sim(2);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  if (!err.empty()) std::printf("    err: %s\n", err.c_str());
+  // pressing needs win over small talk, and a line is not repeated while there are others
+  std::set<std::string> used;
+  for (uint64_t seed = 0; seed < 20; ++seed) {
+    const std::string l = sim.dialogue.pick("needs", {"need:thirst"}, "farm", seed);
+    CHECK(l.find("Parched") == 0);
+  }
+  const std::string first = sim.dialogue.pick("rumour_none", {}, "farm", 1, &used);
+  CHECK(first != sim.dialogue.pick("rumour_none", {}, "farm", 1, &used));
+  CHECK(!sim.dialogue.pick("rumour_none", {}, "farm", 1, &used).empty());  // all said: starts over
+  CHECK_EQ(Dialogue::fill("{a}, he said. {a} {b}", {{"a", "well"}, {"b", "x"}}), "Well, he said. Well x");
+
+  // mistakes in the file are reported with the line, not shown to the player
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / "test_goals_dialogue";
+  std::string good;
+  CHECK(util::readTextFile(util::pathJoin(gAssets, "dialogue/villagers.xml"), good));
+  fs::create_directories(dir / "dialogue");
+  std::vector<std::string> warnings;
+  auto loads = [&](const std::string& from, const std::string& to) {
+    std::string text = good;
+    const size_t at = text.find(from);
+    CHECK(at != std::string::npos);
+    if (at != std::string::npos) text.replace(at, from.size(), to);
+    CHECK(util::writeTextFile((dir / "dialogue/villagers.xml").string(), text));
+    Dialogue d;
+    err.clear();
+    warnings.clear();
+    return d.load(dir.string(), sim.jobs, err, &warnings);
+  };
+  CHECK(loads("Good day to you.", "Good day.") && warnings.empty());
+  CHECK(!loads("Good day to you.", "Good day {ware}.") && err.find("{ware}") != std::string::npos);
+  CHECK(!loads("Good day to you.", "Good day {name.") && !err.empty());
+  CHECK(!loads("if=\"stranger\"", "if=\"strange\"") && err.find("strange") != std::string::npos);
+  CHECK(loads("job=\"police\"", "job=\"polise\"") && warnings.size() == 1 && warnings[0].find("polise") != std::string::npos);
+  CHECK(!loads("section id=\"greeting\"", "section id=\"greetings\"") && err.find("greetings") != std::string::npos);
+  CHECK(!loads("<line if=\"makes\">I am {a_trade}. I turn", "<line>I am {a_trade}. I turn") && err.find("makes") != std::string::npos);
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST(villager_conversation) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.advance(60);
+  // everybody has something to say on every topic, whatever their trade
+  std::set<int> trades;
+  int talks = 0;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.activity == ACT_sleep || !trades.insert(a.occ).second) continue;
+    standBefore(sim, a);
+    Conversation c;
+    CHECK(sim.startTalk(bodyFor(a), c));
+    for (TalkAct act : {TalkAct::Work, TalkAct::Needs, TalkAct::Town, TalkAct::Rumour, TalkAct::Rumour, TalkAct::Rumour, TalkAct::Rumour}) CHECK(choose(sim, c, act));
+    for (auto& s : c.log) {
+      CHECK(plainLine(s.text));
+      if (!plainLine(s.text)) std::printf("    '%s'\n", s.text.c_str());
+    }
+    CHECK_EQ(c.log.size(), (size_t)15);
+    CHECK(choose(sim, c, TalkAct::Farewell));
+    CHECK(!c.open);
+    CHECK_EQ(sim.acquaintance(a.id).talks, 1);
+    ++talks;
+  }
+  CHECK(talks > 200);
+
+  // a walker stops and faces the player while they talk, and walks on afterwards
+  sim.setHour(7);
+  sim.advance(50);
+  const Agent* walker = nullptr;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.moving && a.travelPhase == 0 && a.chatUntil <= sim.minute() && a.path.size() > 4 && a.pathIdx + 3 < (int)a.path.size()) walker = &a;
+  CHECK(walker != nullptr);
+  if (!walker) return;
+  standBefore(sim, *walker);
+  const Vec2 at{walker->x, walker->y};
+  Conversation c;
+  CHECK(sim.startTalk(bodyFor(*walker), c));
+  sim.tick();
+  CHECK(dist(at, {walker->x, walker->y}) < 0.01f);
+  CHECK(std::fabs(std::cos(walker->yaw) - 1.f) < 1e-3f);  // the player stands towards +x
+  sim.endTalk(c);
+  sim.advance(5);
+  CHECK(dist(at, {walker->x, walker->y}) > 1.f);
+  // out of reach, or looking away
+  sim.player.pos = {walker->x + 30.f, walker->y};
+  CHECK(!sim.startTalk(bodyFor(*walker), c));
+  Agent& w = sim.agents[walker->id];
+  w.x = sim.world.settlements[w.settlement].plaza.x, w.y = sim.world.settlements[w.settlement].plaza.y, w.room = -1;
+  standBefore(sim, w);
+  Crowd crowd;
+  crowd.reset(sim);
+  const Body* seen = sim.villagerInFront(crowd);
+  CHECK(seen != nullptr);
+  if (seen) {  // whoever is seen there turns to the player while the game is paused
+    const int id = seen->agent;
+    CHECK(sim.startTalk(*seen, c));
+    crowd.update(sim, 0.f);
+    seen = crowd.bodyOf(id);
+    CHECK(seen != nullptr);
+    if (seen) CHECK(std::cos(seen->yaw - std::atan2(sim.player.pos.y - seen->pos.y, sim.player.pos.x - seen->pos.x)) > 0.99f);
+    sim.endTalk(c);
+  }
+  sim.player.yaw = 0;
+  seen = sim.villagerInFront(crowd);
+  CHECK(!seen || seen->agent != (int)w.id);
+  // nobody talks in their sleep
+  w.activity = ACT_sleep;
+  CHECK(!sim.startTalk(bodyFor(w), c));
+}
+
+TEST(villager_trade) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int smith = sim.jobs.occIndex("blacksmith"), iron = sim.econ.index("iron"), tools = sim.econ.index("tools");
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (x.occ == smith) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  Settlement& s = sim.world.settlements[a->settlement];
+  a->activity = ACT_idle;
+  standBefore(sim, *a);
+  Conversation c;
+  CHECK(sim.startTalk(bodyFor(*a), c));
+  s.marketStock[(size_t)tools] = 5;
+  sim.player.coin = 100;
+  a->coin = 50;
+  CHECK(choose(sim, c, TalkAct::Trade));
+  CHECK(choose(sim, c, TalkAct::Buy));
+  const double paid = 100 - sim.player.coin;
+  CHECK(paid > 0 && paid < sim.priceOf(s.id, tools));  // cheaper than the stall
+  CHECK(std::fabs(a->coin - 50 - paid) < 1e-3);        // and the coins change hands
+  CHECK_EQ(sim.player.goods[(size_t)tools], 1);
+  CHECK(std::fabs(s.marketStock[(size_t)tools] - 4.f) < 1e-4f);
+  auto sellIron = [&] {
+    for (size_t i = 0; i < c.options.size(); ++i)
+      if (c.options[i].act == TalkAct::Sell && c.options[i].res == iron) return sim.talkChoose(c, i);
+  };
+  const size_t said = c.log.size();
+  sellIron();
+  CHECK_EQ(c.log.size(), said);  // none in the pack: the option is off
+  sim.player.goods[(size_t)iron] = 1;
+  CHECK(choose(sim, c, TalkAct::Back));
+  CHECK(choose(sim, c, TalkAct::Trade));
+  const double before = sim.player.coin + a->coin;
+  const float stock = s.marketStock[(size_t)iron];
+  sellIron();
+  CHECK_EQ(sim.player.goods[(size_t)iron], 0);
+  CHECK(std::fabs(sim.player.coin + a->coin - before) < 1e-3);
+  CHECK(std::fabs(s.marketStock[(size_t)iron] - stock - 1.f) < 1e-3f);
+}
+
+TEST(villager_errands) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int occ = sim.jobs.occIndex("blacksmith"), tools = sim.econ.index("tools");
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (x.occ == occ) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  sim.world.settlements[a->settlement].marketStock[(size_t)tools] = 20;
+  a->activity = ACT_idle;
+  a->hunger = 10;
+  a->toolWear = 1.f;
+  a->coin = 100;
+  standBefore(sim, *a);
+  Conversation c;
+  auto talk = [&](uint32_t id) {
+    sim.endTalk(c);
+    sim.agents[id].activity = ACT_idle;
+    standBefore(sim, sim.agents[id]);
+    CHECK(sim.startTalk(bodyFor(sim.agents[id]), c));
+  };
+  // a worn-out tool: agree, change one's mind, get no second offer that day
+  talk(a->id);
+  CHECK(choose(sim, c, TalkAct::AskErrand));
+  CHECK(choose(sim, c, TalkAct::Accept));
+  CHECK_EQ((int)sim.player.errand.kind, (int)Errand::Ware);
+  CHECK_EQ(sim.player.errand.res, tools);
+  const float reward = sim.player.errand.reward;
+  CHECK(reward > sim.priceOf(a->settlement, tools));  // worth the player's while
+  CHECK(std::fabs(a->coin - (100 - reward)) < 1e-3f);
+  CHECK(optionOf(c, TalkAct::Deliver) < 0);  // nothing to hand over yet
+  CHECK(optionOf(c, TalkAct::AskErrand) < 0);  // one favour at a time
+  CHECK(choose(sim, c, TalkAct::Abandon));
+  CHECK(std::fabs(a->coin - 100) < 1e-3f);
+  CHECK((int)sim.errandFrom(*a).kind == (int)Errand::None);
+  // the next day it can be done
+  sim.player.known[a->id].lastErrandDay = -1;
+  talk(a->id);
+  CHECK(choose(sim, c, TalkAct::AskErrand));
+  CHECK(choose(sim, c, TalkAct::Accept));
+  sim.player.goods[(size_t)tools] = 1;
+  const double purse = sim.player.coin;
+  talk(a->id);
+  CHECK(choose(sim, c, TalkAct::Deliver));
+  CHECK(std::fabs(sim.player.coin - purse - reward) < 1e-3);
+  CHECK_EQ(sim.player.goods[(size_t)tools], 0);
+  CHECK(a->toolWear == 0.f);
+  CHECK_EQ(sim.acquaintance(a->id).favours, 1);
+  CHECK((int)sim.player.errand.kind == (int)Errand::None);
+  // a meal for somebody hungry
+  sim.player.known[a->id].lastErrandDay = -1;
+  a->hunger = 80;
+  talk(a->id);
+  CHECK(choose(sim, c, TalkAct::AskErrand));
+  CHECK(choose(sim, c, TalkAct::Accept));
+  CHECK_EQ((int)sim.player.errand.kind, (int)Errand::Meal);
+  sim.player.meals = 1;
+  talk(a->id);
+  CHECK(choose(sim, c, TalkAct::Deliver));
+  CHECK(sim.player.meals == 0 && a->hunger < 40.f);
+  // word for a friend, who pays on the giver's behalf
+  Agent* g = nullptr;
+  for (Agent& x : sim.agents) {
+    x.coin = std::max(x.coin, 20.f);
+    if (!g && x.activity != ACT_sleep && sim.errandFrom(x).kind == Errand::Message) g = &x;
+  }
+  CHECK(g != nullptr);
+  if (!g) return;
+  talk(g->id);
+  CHECK(choose(sim, c, TalkAct::AskErrand));
+  CHECK(choose(sim, c, TalkAct::Accept));
+  const uint32_t to = sim.player.errand.target;
+  CHECK(to != g->id && !sim.errandText().empty());
+  CHECK(!sim.errandReady(g->id));
+  talk(to);
+  CHECK(choose(sim, c, TalkAct::Deliver));
+  CHECK_EQ(sim.acquaintance(g->id).favours, 1);
+  // nobody waits for ever, and the coins go back
+  sim.player.known[a->id].lastErrandDay = -1;
+  a->hunger = 80;
+  a->coin = 100;
+  talk(a->id);
+  CHECK(choose(sim, c, TalkAct::AskErrand));
+  CHECK(choose(sim, c, TalkAct::Accept));
+  std::string msg;
+  CHECK(!sim.errandLapsed(&msg));
+  sim.player.errand.due = sim.minute() - 1;
+  CHECK(sim.errandLapsed(&msg) && !msg.empty());
+  CHECK(std::fabs(a->coin - 100) < 1e-3f);
 }
 
 // ------------------------------------------------------------------ simulation / economy
@@ -1973,6 +2252,13 @@ TEST(combat_on_the_island) {
   const float ax = sim.agents[(size_t)o].x;
   for (int i = 0; i < 5; ++i) sim.tick(), crowd.update(sim, 1.f);
   CHECK(sim.agents[(size_t)o].x == ax);
+  if (const Body* b = crowd.bodyOf(o)) {  // and there is no talking to somebody who swings a sword
+    const Player was = pl;
+    pl.pos = {b->pos.x + 1.5f, b->pos.y};
+    pl.yaw = 3.14159f;
+    CHECK(sim.villagerInFront(crowd) != b);
+    pl = was;
+  }
   CHECK(crowd.bodyOf(o) && crowd.bodyOf(o)->held && dist(crowd.bodyOf(o)->pos, at) < 0.01f);
 
   // ---- standing still loses: robbed, not killed, and brought to town

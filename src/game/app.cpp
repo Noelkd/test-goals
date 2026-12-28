@@ -647,6 +647,7 @@ void App::setModal(Modal m) {
 }
 
 void App::closeModal() {
+  if (modal_ == Modal::Talk) leaveTalk();
   if (modal_ == Modal::Pause) {
     modal_ = Modal::None;
     return;
@@ -671,22 +672,27 @@ int App::stallNearPlayer() {
 }
 
 void App::interact() {
+  if (startTalk() || interactPlace()) return;
+  toast("Nobody to talk to here. Walk up to a villager, a guild hall door or a market stall.", 0);
+}
+
+bool App::interactPlace() {
   int job = sim_.guildHallNearPlayer(12.f);
   if (job >= 0) {
     guildJob_ = job;
     guildMsg_.clear();
     guildMsgLevel_ = 0;
     setModal(Modal::Guild);
-    return;
+    return true;
   }
   int stall = stallNearPlayer();
   if (stall >= 0) {
     marketStall_ = stall;
     marketMsg_.clear();
     setModal(Modal::Market);
-    return;
+    return true;
   }
-  toast("Nothing to interact with here. Guild halls and market stalls have doors facing the street.", 0);
+  return false;
 }
 
 void App::updateCamera() {
@@ -810,6 +816,7 @@ void App::updateGame(float dt) {
     lastBuildingCount_ = sim_.world.buildings.size();
     renderer_.rebuildBuildings();
   }
+  const bool intro = showIntro_;  // the key that closes it does nothing else
   if (showIntro_) {
     introT_ += dt;
     if (introT_ > 16.f || IsKeyPressed(KEY_E) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ESCAPE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -823,7 +830,7 @@ void App::updateGame(float dt) {
   if (modal_ == Modal::Map && (IsKeyPressed(KEY_M) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
   if (modal_ == Modal::Map && IsKeyPressed(KEY_T)) townPlan_ = !townPlan_;
   if (modal_ == Modal::Help && (IsKeyPressed(KEY_H) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
-  if (modal_ == Modal::None && !showIntro_) {
+  if (modal_ == Modal::None && !intro) {
     if (IsKeyPressed(KEY_M)) {
       const Settlement& s = sim_.world.settlements[(size_t)pl.settlement];
       townPlan_ = dist(pl.pos, s.center) < s.radius * 1.15f;  // in town the plan of the town is the more useful one
@@ -837,6 +844,7 @@ void App::updateGame(float dt) {
       toast(pl.thirdPerson ? "Third-person view" : "First-person view", 0);
     }
     if (IsKeyPressed(KEY_E)) interact();
+    if (IsKeyPressed(KEY_F)) interactPlace();
     if (IsKeyPressed(KEY_R)) {
       std::string m;
       sim_.playerEat(&m);
@@ -854,8 +862,10 @@ void App::updateGame(float dt) {
       while (i < 5 && sp[i] != speed_) ++i;
       speed_ = sp[std::min(5, i + 1)];
     }
-    updatePlayer(dt);
-    updateCombat(dt);
+    if (modal_ != Modal::Talk) {  // a conversation has set the camera
+      updatePlayer(dt);
+      updateCombat(dt);
+    }
   } else if (modal_ == Modal::Board) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_B)) setModal(Modal::Guild);
   } else if (modal_ == Modal::Guild) {
@@ -866,9 +876,13 @@ void App::updateGame(float dt) {
       boardMsgLevel_ = 0;
       setModal(Modal::Board);
     }
+  } else if (modal_ == Modal::Talk) {
+    updateTalk();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   }
+  std::string lapsed;
+  if (sim_.errandLapsed(&lapsed)) toast(lapsed, 1);
   // simulate: 1 real second = 1 sim minute at 1x
   if (modal_ == Modal::None && !generating()) {
     simAccum_ += dt * (float)speed_;
@@ -904,6 +918,7 @@ void App::drawGame() {
     DrawRectangle(0, 0, (int)W, (int)H, {8, 12, 34, a});
   }
 
+  drawTalkMark();
   drawHud();
 
   if (showIntro_) drawIntro({W, H});
@@ -913,6 +928,7 @@ void App::drawGame() {
   if (modal_ == Modal::Help) drawHelp({W, H});
   if (modal_ == Modal::Market) drawMarketPanel({W, H});
   if (modal_ == Modal::Board) drawBoardPanel({W, H});
+  if (modal_ == Modal::Talk) drawTalkPanel({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -1009,6 +1025,7 @@ void App::drawHud() {
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"));
   }
+  drawErrandLine();
   if (modal_ == Modal::None) drawRoomPanel();
   // crosshair in first person
   if (!pl.thirdPerson && modal_ == Modal::None && !showIntro_) {
@@ -1027,6 +1044,8 @@ void App::drawHud() {
     }
     ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
   }
+
+  if (modal_ == Modal::Talk) return;  // the conversation takes up the bottom of the screen
 
   // bottom-left: player / guild panel
   {
@@ -1083,14 +1102,18 @@ void App::drawHud() {
   // interaction prompt at the bottom centre
   if (modal_ == Modal::None && !showIntro_) {
     const Building* hall = nearestGuildHall(12.f);
-    if (hall) {
-      const JobDef& jd = sim_.jobs.at(hall->job);
-      float tw = ui::textW((jd.guildName + " Hall").c_str(), 20) + 120;
+    const Body* who = sim_.villagerInFront(crowd_);
+    std::string prompt;
+    if (who) prompt = "[E]  Talk to " + sim_.agents[(size_t)who->agent].name;
+    if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
+    else if (who && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
+    if (!prompt.empty()) {
+      float tw = ui::textW(prompt.c_str(), 20) + 40;
       Rectangle r{W * 0.5f - tw * 0.5f, H - 96, tw, 38};
       DrawRectangleRounded(r, 0.35f, 6, {18, 22, 32, 225});
-      ui::labelIn(util::fmt("[E]  Enter the %s Hall", jd.guildName.c_str()).c_str(), r, 20, ui::th.accent, 1);
+      ui::labelIn(prompt.c_str(), r, 20, ui::th.accent, 1);
     } else {
-      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E interact / market · R eat · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
+      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E talk / guild hall / market · R eat · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
                   {220, 226, 240, 190}, 1);
     }
   }
@@ -1266,7 +1289,7 @@ void App::drawRoomPanel() {
   const size_t kShown = 3;
   float h = 62;
   for (auto& v : in) h += 25.f + 18.f * (float)(std::min(v.size(), kShown) + (v.size() > kShown ? 1 : 0));
-  Rectangle r{16, 118, 330, h};
+  Rectangle r{16, pl.errand.kind != Errand::None ? 162.f : 118.f, 330, h};  // below the errand line
   if (r.y + r.height > (float)GetScreenHeight() - 350.f) r.x = (float)GetScreenWidth() - r.width - 16;  // keep clear of the cards on the left
   ui::panel(r);
   std::string title = b.name;
@@ -1371,6 +1394,7 @@ void App::drawMapOverlay(ScreenSize screen) {
     drawTownPlan(map);
     const float k = map.width / (town->radius * 2.12f);
     const Vector2 p{map.x + (sim_.player.pos.x - town->center.x) * k + side * 0.5f, map.y + (sim_.player.pos.y - town->center.y) * k + side * 0.5f};
+    drawErrandMark(map, {town->center.x - side * 0.5f / k, town->center.y - side * 0.5f / k}, k);
     if (CheckCollisionPointRec(p, map)) arrow(p);
     DrawRectangleLinesEx(map, 1.5f, ui::th.border);
     return;
@@ -1391,6 +1415,7 @@ void App::drawMapOverlay(ScreenSize screen) {
     ui::label(s.name.c_str(), p.x + 9, p.y - 9, 16, ui::th.text);
     ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population);
   }
+  drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
   ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; 6 settlements, forests, farms and rivers between them.",
              w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str(),
@@ -1575,7 +1600,7 @@ void App::drawHelp(ScreenSize screen) {
   const char* text =
       "CONTROLS\n"
       "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
-      "  E  interact (guild hall door / market stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
+      "  E  talk to the villager in front of you, or use a guild hall door / market stall (F: always the hall or stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them.\n\n"
@@ -1880,9 +1905,15 @@ void App::demoStep(float dt) {
       }
       shot(kNames[k]);
     }
-    demoStep_ = k == 5 ? 10 : demoStep_ + 1;
+    demoStep_ = k == 5 ? 27 : demoStep_ + 1;
+    demoReal_ = 0;
+  } else if (demoStep_ == 27 && demoReal_ > 0.8f) {
+    // a conversation in the street
+    if (demoTalk()) shot("21_talk.png");
+    demoStep_ = 10;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
+    leaveTalk();
     modal_ = Modal::None;
     scene_ = Scene::Editor;   // editor shows the preview of the island already generated
     shot("09_editor_after_play.png");
@@ -1894,7 +1925,7 @@ void App::demoStep(float dt) {
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
                           "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
-                          "19_workshop_inside.png", "20_temple_inside.png"}) {
+                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

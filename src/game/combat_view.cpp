@@ -184,10 +184,12 @@ void App::drawCombat3D(bool playerVisible) {
 
 void App::drawCombatHud(ScreenSize screen) {
   const Player& pl = sim_.player;
-  // under the place, time and purse
-  ui::bar({20, 114, 220, 18}, pl.health / 100.f, pl.health > 50.f ? ui::th.good : (pl.health > 25.f ? ui::th.warn : ui::th.bad), "health",
+  if (modal_ == Modal::Talk) return;
+  // under the place, time, purse and errand
+  float y = pl.errand.kind == Errand::None ? 114.f : 164.f;
+  ui::bar({20, y, 220, 18}, pl.health / 100.f, pl.health > 50.f ? ui::th.good : (pl.health > 25.f ? ui::th.warn : ui::th.bad), "health",
           util::fmt("%.0f", pl.health).c_str());
-  float y = 138;
+  y += 24;
   ui::labelf(20, y, 16, pl.weaponDrawn ? ui::th.accent : ui::th.dim, "%s%s  ·  [Q] %s  ·  [X] change", weapon(pl.weapon).name,
              sim_.econ.index("armour") >= 0 && pl.goods[(size_t)sim_.econ.index("armour")] > 0 ? " and armour" : "", pl.weaponDrawn ? "put away" : "draw");
   y += 22;

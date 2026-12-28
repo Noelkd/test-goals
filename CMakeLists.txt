@@ -21,6 +21,7 @@ add_library(goalsim STATIC
   src/sim/jobs.cpp
   src/sim/needs.cpp
   src/sim/economy.cpp
+  src/sim/dialogue.cpp
   src/world/world.cpp
   src/world/worldgen.cpp
   src/world/town.cpp
@@ -69,6 +70,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/main.cpp
     src/game/app.cpp
     src/game/combat_view.cpp
+    src/game/talk.cpp
     src/game/render.cpp
     src/game/sprites.cpp
     src/game/ui.cpp
