@@ -11,17 +11,21 @@ bool App::startTalk() {
   const Vec2 at = b->pos;
   const float ground = sim_.world.groundAt(at.x, at.y, b->floor);
   crowd_.update(sim_, 0.f);  // they turn to the player although the game is paused; b may be gone after this
+  lookAtSpeaker(at, ground, 1.8f);
+  setModal(Modal::Talk);
+  return true;
+}
+
+// Through the player's own eyes, tilted down so that whoever is speaking shows above the panel.
+void App::lookAtSpeaker(Vec2 at, float ground, float height) {
   Player& pl = sim_.player;
   pl.yaw = std::atan2(at.y - pl.pos.y, at.x - pl.pos.x);
   pl.pitch = 0;
   updateCamera();
-  // through the player's own eyes, tilted down so that the villager shows above the panel
   cameraClose_ = true;
   camera_.position = {pl.pos.x, playerY_ + 1.62f, pl.pos.y};
-  camera_.target = {at.x, ground + 0.8f, at.y};
+  camera_.target = {at.x, ground + height * 0.44f, at.y};
   camera_.fovy = 60.f;
-  setModal(Modal::Talk);
-  return true;
 }
 
 void App::leaveTalk() {
@@ -30,6 +34,8 @@ void App::leaveTalk() {
 }
 
 void App::updateTalk() {
+  if (tree_) return updateTree();
+  if (IsKeyPressed(KEY_T)) return openTree(sim_.agents[talk_.agent].person);
   for (int k = 0; k < 9; ++k)
     if (IsKeyPressed(KEY_ONE + k) || IsKeyPressed(KEY_KP_1 + k)) {
       sim_.talkChoose(talk_, (size_t)k);
@@ -42,43 +48,53 @@ void App::drawTalkPanel(ScreenSize screen) {
   if (!talk_.open || talk_.agent >= sim_.agents.size()) return;
   const Agent& a = sim_.agents[talk_.agent];
   const JobDef& jd = sim_.jobs.at(a.job);
+  const std::string who = util::fmt("%s  ·  %s, %s", sim_.jobs.occ(a.occ).name.c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
+  std::vector<TalkLine> log;
+  for (const Conversation::Said& s : talk_.log) log.push_back({s.player, s.text});
+  std::vector<TalkChoice> choices;
+  for (const TalkOption& o : talk_.options) choices.push_back({o.text, o.enabled, o.act == TalkAct::Deliver || o.act == TalkAct::Accept});
+  const int chosen = talkPanel(screen, sim_.nobility.styled(sim_, a), who, log, choices, a.person);
+  if (chosen >= 0) sim_.talkChoose(talk_, (size_t)chosen);
+  if (!talk_.open) leaveTalk();
+}
+
+int App::talkPanel(ScreenSize screen, const std::string& name, const std::string& who, const std::vector<TalkLine>& lines, const std::vector<TalkChoice>& choices, PersonId person) {
   const float w = std::min(1040.f, screen.w - 32), h = 364;
   const Rectangle p{(screen.w - w) * 0.5f, screen.h - h - 16, w, h};
-  const std::string name = sim_.nobility.styled(sim_, a);
   ui::panelTitle(p, name.c_str());
-  const std::string who = util::fmt("%s  ·  %s, %s", sim_.jobs.occ(a.occ).name.c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
   ui::label(who.c_str(), p.x + 32 + ui::textW(name.c_str(), 20), p.y + 13, 16, ui::th.dim);
+  if (person) ui::label(familyLine(person).c_str(), p.x + 20, p.y + 48, 15, ui::th.dim);
   const std::string purse = util::fmt("%d coins", (int)sim_.player.coin);
   ui::label(purse.c_str(), p.x + w - 20 - ui::textW(purse.c_str(), 17), p.y + 12, 17, ui::th.accent);
 
   // what has been said, the newest at the bottom
   const float topicsW = 372;
-  const Rectangle log{p.x + 20, p.y + 50, w - topicsW - 56, h - 64};
+  const float above = person ? 76.f : 50.f;
+  const Rectangle log{p.x + 20, p.y + above, w - topicsW - 56, h - above - 14};
   const float size = 18, gap = 1.25f;
   float y = log.y + log.height;
-  for (size_t i = talk_.log.size(); i-- > 0;) {
-    const Conversation::Said& s = talk_.log[i];
+  for (size_t i = lines.size(); i-- > 0;) {
+    const TalkLine& s = lines[i];
     const std::string text = s.player ? "You:  " + s.text : s.text;
     const float th = ui::wrapHeight(text.c_str(), log.width, size, gap);
     y -= th + (s.player ? 4.f : 12.f);
     if (y < log.y - 4.f) break;
-    const bool latest = i + 1 == talk_.log.size();
+    const bool latest = i + 1 == lines.size();
     ui::wrapText(text.c_str(), {log.x, y, log.width, th}, size, s.player ? ui::th.accent2 : (latest ? ui::th.text : ui::th.dim), gap);
   }
 
   // what can be said
   const float x = p.x + w - topicsW - 16;
   DrawLineEx({x - 12, p.y + 50}, {x - 12, p.y + h - 14}, 1.f, ui::th.border);
-  const float rowH = std::min(36.f, (h - 60) / (float)std::max<size_t>(1, talk_.options.size()));
+  const float rowH = std::min(36.f, (h - 60) / (float)std::max<size_t>(1, choices.size()));
   int chosen = -1;
-  for (size_t i = 0; i < talk_.options.size(); ++i) {
-    const TalkOption& o = talk_.options[i];
+  for (size_t i = 0; i < choices.size(); ++i) {
+    const TalkChoice& o = choices[i];
     const std::string text = i < 9 ? util::fmt("%d.  %s", (int)i + 1, o.text.c_str()) : o.text;
-    const bool primary = o.act == TalkAct::Deliver || o.act == TalkAct::Accept;
-    if (ui::button({x, p.y + 50 + (float)i * rowH, topicsW, rowH - 4}, text.c_str(), o.enabled, primary)) chosen = (int)i;
+    if (ui::button({x, p.y + 50 + (float)i * rowH, topicsW, rowH - 4}, text.c_str(), o.enabled, o.primary)) chosen = (int)i;
   }
-  if (chosen >= 0) sim_.talkChoose(talk_, (size_t)chosen);
-  if (!talk_.open) leaveTalk();
+  if (person && ui::button({p.x + w - topicsW - 160, p.y + 44, 124, 26}, "T  Family tree", true, false) && !tree_) openTree(person);
+  return tree_ ? -1 : chosen;
 }
 
 // An arrow over the head of whoever E would talk to, or is being talked to: squares get crowded.

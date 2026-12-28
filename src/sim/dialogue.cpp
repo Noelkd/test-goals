@@ -22,12 +22,19 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"work", {"makes", "price", "tool"}},
       {"needs", {}},
       {"town", {"days"}},
+      {"family", {"age", "spouse", "spouse_trade"}},
+      {"family_children", {"children"}},
+      {"family_parents", {"parents"}},
+      {"rumour_wedding", {"groom", "bride"}},
+      {"rumour_birth", {"mother", "father", "child"}},
+      {"rumour_death", {"dead", "years", "cause"}},
       {"ruler", {"lord", "house", "tax"}},
       {"rumour_shortage", {"ware", "price"}},
       {"rumour_bargain", {"ware", "price", "other_town", "other_price"}},
       {"rumour_neighbour", {"other", "other_trade", "other_place"}},
       {"rumour_food", {"days"}},
       {"rumour_order", {}},
+      {"rumour_beasts", {"tiding"}},
       {"rumour_ruler", {"news"}},
       {"rumour_none", {}},
       {"trade_open", {}},
@@ -64,6 +71,7 @@ bool knownTag(const std::string& t) {
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless",
       "other:hunger", "other:health", "other:tool",
+      "married", "widowed", "single", "vowed", "parent", "young", "old", "one_child", "mother", "father", "orphan",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:other"};
@@ -139,6 +147,9 @@ bool Dialogue::load(const std::string& assetsDir, const Jobs& jobs, std::string&
             bad = "{" + v + "} means nothing in section '" + id + "'";
           // not everybody makes something or owns a tool, so those lines have to ask first
           const std::string need = id != "work" ? "" : (v == "tool" ? "tool" : (v == "makes" || v == "price" ? "makes" : ""));
+          if (id == "family" && (v == "spouse" || v == "spouse_trade") &&
+              std::none_of(l.when.begin(), l.when.end(), [](const auto& w) { return w.second && (w.first == "married" || (w.first == "widowed")); }))
+            bad = "{" + v + "} needs if=\"married\" or if=\"widowed\"";
           if (!need.empty() && std::find(l.when.begin(), l.when.end(), std::make_pair(need, true)) == l.when.end())
             bad = "{" + v + "} needs if=\"" + need + "\"";
         });
@@ -287,6 +298,18 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");
   if (a.rank >= 2) t.insert("master");
+  const Person& self = families.person(a.person);
+  t.insert(families.spouseOf(self.id) ? "married" : (self.spouse ? "widowed" : "single"));
+  if (self.celibate) t.insert("vowed");
+  const float age = families.age(self.id);
+  if (age < 25.f) t.insert("young");
+  if (age >= 60.f) t.insert("old");
+  const auto kids = families.childrenOf(self.id);
+  if (!kids.empty()) t.insert("parent");
+  if (kids.size() == 1) t.insert("one_child");
+  if (families.person(self.mother).alive()) t.insert("mother");
+  if (families.person(self.father).alive()) t.insert("father");
+  if (!t.count("mother") && !t.count("father")) t.insert("orphan");
   const float days = foodDays(a.settlement);
   if (days < 15.f) t.insert("food:low");
   if (days > 35.f) t.insert("food:high");
@@ -352,6 +375,35 @@ std::string Sim::talkLine(Conversation& c, const std::string& section, const Tal
   return Dialogue::fill(dialogue.pick(section, tags, jobs.at(a.job).id, seed, &c.used), vars);
 }
 
+// What they say about their own: husband or wife, children, parents.
+std::string Sim::familyTalk(Conversation& c) const {
+  const Person& p = families.person(agents[c.agent].person);
+  auto list = [&](const std::vector<PersonId>& ids, bool ages) {
+    std::string s;
+    for (size_t i = 0; i < ids.size(); ++i) {
+      if (i) s += i + 1 == ids.size() ? " and " : ", ";
+      const int years = (int)families.age(ids[i]);
+      s += families.person(ids[i]).first;
+      if (ages) s += years < 1 ? ", who is not a year old" : util::fmt(", who is %d", years);
+      if (ages && i + 2 < ids.size()) s += ";";
+    }
+    return s;
+  };
+  TalkVars v = {{"age", util::fmt("%d", (int)families.age(p.id))}};
+  if (const Person& s = families.person(p.spouse); s.id) {
+    v["spouse"] = s.first;
+    v["spouse_trade"] = s.trade >= 0 ? withArticle(util::lower(jobs.occ(s.trade).name)) : "still without a trade";
+  }
+  std::string out = talkLine(c, "family", v);
+  const auto kids = families.childrenOf(p.id);
+  if (!kids.empty()) out += " " + talkLine(c, "family_children", {{"children", list(kids, kids.size() <= 3)}});
+  std::vector<PersonId> parents;
+  for (PersonId q : {p.mother, p.father})
+    if (families.person(q).alive()) parents.push_back(q);
+  if (parents.empty() ? families.age(p.id) < 45.f : kids.size() < 3) out += " " + talkLine(c, "family_parents", {{"parents", list(parents, false)}});
+  return out;
+}
+
 // Everything a rumour says is true at the moment it is told.
 std::string Sim::rumour(Conversation& c) const {
   const Agent& a = agents[c.agent];
@@ -389,6 +441,18 @@ std::string Sim::rumour(Conversation& c) const {
     facts.push_back({"rumour_neighbour", {{"other", o.name}, {"other_trade", util::lower(oo.name)}, {"other_place", placeOf(jobs.at(o.job), oo)}}, {why}});
     ++told;
   }
+  int weddings = 0, births = 0, deaths = 0;  // family news of the last days, the latest first
+  for (size_t i = families.recentNews().size(); i-- > 0;) {
+    const FamilyNews& news = families.recentNews()[i];
+    const Person &w = families.person(news.who), &o = families.person(news.other);
+    if (news.town != s.id || news.who == a.person || news.other == a.person || news.day < day() - 4) continue;
+    if (news.kind == FamilyNews::Wedding && !weddings++)
+      facts.push_back({"rumour_wedding", {{"groom", w.name()}, {"bride", o.first + " " + o.maiden}}, {}});
+    if (news.kind == FamilyNews::Birth && w.alive() && !births++)
+      facts.push_back({"rumour_birth", {{"mother", o.name()}, {"father", families.person(w.father).first}, {"child", w.first}}, {}});
+    if (news.kind == FamilyNews::Death && families.age(news.who) >= families.rules.grown && !deaths++)
+      facts.push_back({"rumour_death", {{"dead", w.name()}, {"years", util::fmt("%d", (int)families.age(news.who))}, {"cause", deathCauseText(w.cause)}}, {}});
+  }
   for (size_t i = nobility.news.size(); i-- > 0;) {  // the latest doings of the lord of the town
     const Nobility::News& w = nobility.news[i];
     if (minute_ - w.minute > kFreshNews * kMinutesPerDay) break;
@@ -398,6 +462,11 @@ std::string Sim::rumour(Conversation& c) const {
   }
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});
+  // the last few things told of beasts and other folks go round before anything else
+  const size_t T = tidings.size();
+  for (size_t i = 0; i < std::min<size_t>(2, T); ++i)
+    facts.insert(facts.begin() + (std::ptrdiff_t)(hash2((int)a.id, (int)i, (uint64_t)day()) % (facts.size() + 1)),
+                 {"rumour_beasts", {{"tiding", tidings[T - 1 - (hash2((int)a.id, day(), 77u) + i) % std::min<size_t>(6, T)]}}, {}});
   if (c.rumours >= std::min(kRumoursPerTalk, (int)facts.size())) return talkLine(c, "rumour_none");
   const Fact& f = facts[(hash2((int)a.id, day(), 919u) + (uint64_t)c.rumours) % facts.size()];
   ++c.rumours;
@@ -565,6 +634,7 @@ void Sim::talkOptions(Conversation& c) const {
                                                     : "I have brought the " + (e.kind == Errand::Meal ? std::string("meal") : util::lower(econ.def(e.res).name)) + " you asked for");
   add(TalkAct::Work, "What do you do?");
   add(TalkAct::Needs, "How are you faring?");
+  add(TalkAct::Family, "Tell me about your family");
   add(TalkAct::Town, "Tell me about " + s.name);
   if (nobility.seatOf((int)a.id) >= 0) add(TalkAct::Petition, "I have something to ask of you");
   else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
@@ -587,6 +657,7 @@ void Sim::talkChoose(Conversation& c, size_t option) {
   switch (o.act) {
     case TalkAct::Work: say(talkLine(c, "work")); break;
     case TalkAct::Needs: say(talkLine(c, "needs")); break;
+    case TalkAct::Family: say(familyTalk(c)); break;
     case TalkAct::Town: say(talkLine(c, "town")); break;
     case TalkAct::Rumour: say(rumour(c)); break;
     case TalkAct::Ruler: say(talkLine(c, "ruler")); break;

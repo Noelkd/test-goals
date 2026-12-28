@@ -6,8 +6,10 @@
   and then include this file.
 -->
 <program>
-  <!-- Nobody lies down starving next to a full larder -->
-  <line>if G(eat) and not G(work) and at_home and P(ge(hunger, 90)) and P(ge(larder, 1)) then a(eat)</line>
+  <!-- However tired: nobody lies down starving next to a larder with a meal in it, and a nearly bare one is filled before the market is dark -->
+  <line>if G(eat) and not G(work) and at_home and P(ge(hunger, 90)) and P(ge(larder, 0.45)) then a(eat)</line>
+  <line>if G(buy_food) and not G(work) and P(lt(larder, 1)) and P(not is_night) and P(at(market)) then a(buy(food))</line>
+  <line>if G(buy_food) and not G(work) and P(lt(larder, 1)) and P(not is_night) and not P(at(market)) then a(go(market))</line>
 
   <!-- Sleep / rest / warmth -->
   <line>if G(sleep) and at_home then a(sleep)</line>

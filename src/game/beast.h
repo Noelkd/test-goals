@@ -53,7 +53,7 @@ class BeastRenderer {
   struct Memory { BeastPose pose; float slope = 0; bool fresh = true, seen = false; };
   void drawList(LitShader& sh, bool shadow);
 
-  Mesh meshes_[wild::SP_COUNT][2] = {};
+  Mesh meshes_[wild::SP_ALL][2] = {};
   Texture2D tex_{};
   Material mat_{};
   LitShader lit_, depth_;

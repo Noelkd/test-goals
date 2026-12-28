@@ -23,17 +23,23 @@ add_library(goalsim STATIC
   src/sim/economy.cpp
   src/sim/farming.cpp
   src/sim/dialogue.cpp
+  src/sim/diplomacy.cpp
   src/world/world.cpp
   src/world/worldgen.cpp
   src/world/town.cpp
   src/world/landforms.cpp
   src/world/caves.cpp
   src/sim/sim.cpp
+  src/sim/family.cpp
+  src/sim/bloodlines.cpp
   src/sim/nobility.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
   src/wild/wildlife.cpp
   src/wild/birds.cpp
+  src/myth/realm.cpp
+  src/myth/bodies.cpp
+  src/myth/parley.cpp
   src/sim/crowd.cpp
   src/audio/sounds.cpp
   src/audio/mixer.cpp
@@ -93,6 +99,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/app.cpp
     src/game/combat_view.cpp
     src/game/talk.cpp
+    src/game/family_view.cpp
     src/game/court_view.cpp
     src/game/sound_view.cpp
     src/game/render.cpp
@@ -101,8 +108,10 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/figure.cpp
     src/game/foliage.cpp
     src/game/beast.cpp
+    src/game/creature.cpp
     src/game/bird.cpp
     src/game/wild_view.cpp
+    src/game/myth_view.cpp
     src/game/places.cpp
     src/game/cave_view.cpp
     src/game/lamps.cpp

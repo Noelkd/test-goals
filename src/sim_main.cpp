@@ -11,6 +11,7 @@
 
 #include "audio/recordings.h"
 #include "core/util.h"
+#include "myth/realm.h"
 #include "sim/sim.h"
 
 static void usage() {
@@ -26,10 +27,11 @@ static void usage() {
       "  --threads N      worker threads (default: hardware concurrency)\n"
       "  --jobs           print the loaded job/guild/structure table and exit\n"
       "  --day-by-day     print one row per simulated day\n"
+      "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --farms          every ten days, print what the farmers do and how their corn stands\n"
       "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
-      "  --strict         exit 2 unless the run is healthy (no deaths, food >= 5 days, food surplus)\n"
+      "  --strict         exit 2 unless the run is healthy (steady population, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
 }
 
@@ -60,7 +62,7 @@ int main(int argc, char** argv) {
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
   std::string outDir, soundDir, assets, paramsFile, paramsOut;
-  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false;
+  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -79,6 +81,7 @@ int main(int argc, char** argv) {
     else if (a == "--strict") strict = true;
     else if (a == "--quiet") quiet = true;
     else if (a == "--day-by-day") dayByDay = true;
+    else if (a == "--no-myth") noMyth = true;
     else if (a == "--help" || a == "-h") { usage(); return 0; }
     else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); usage(); return 1; }
   }
@@ -188,15 +191,21 @@ int main(int argc, char** argv) {
     std::printf("Initial food: %.0f food-units for %ld people = %.1f days\n", fu, pop, pop ? fu / (double)pop : 0.0);
   }
 
+  myth::Realm realm;
+  if (!noMyth) realm.reset(sim);
   if (days > 0) {
     double ts = util::nowSeconds();
-    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order\n");
+    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order | kids | born | died | wed | came | left\n");
     for (int d = 0; d < days; ++d) {
-      sim.advance(1440);
+      for (int i = 0; i < 1440; ++i) {
+        sim.tick();
+        if (!noMyth) realm.live(sim);
+      }
       const DayStats& s = sim.lastStats();
       if (dayByDay || (d + 1) % 5 == 0 || d == days - 1)
-        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f\n", s.day, s.population, s.foodDays,
-                    s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order);
+        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f | %4d | %4d | %4d | %3d | %4d | %4d\n", s.day, s.population, s.foodDays,
+                    s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order,
+                    s.children, s.births, s.deaths, s.weddings, s.arrivals, s.departures);
       if (farms && (d % 10 == 0 || d == days - 1)) printFarms(sim);
     }
     double simSec = util::nowSeconds() - ts;
@@ -209,6 +218,24 @@ int main(int argc, char** argv) {
       double fu = 0;
       for (int f : sim.econ.foods()) fu += (double)st.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
       std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, st.safety);
+    }
+    if (!noMyth) {
+      const myth::Tally& t = realm.tally();
+      std::printf("Other folks and beasts:");
+      for (int r = 0; r < myth::RC_COUNT; ++r) {
+        int alive = 0, all = 0, bands = 0;
+        for (auto& b : realm.beings()) all += b.race == r, alive += b.race == r && b.alive();
+        for (auto& b : realm.bands()) bands += b.race == r;
+        std::printf(" %s %d/%d in %d;", myth::breed((uint8_t)r).plural, alive, all, bands);
+      }
+      std::printf("\n  %d caravans to towns, %d between camps, wares and food for %.0f coins; %d raids, %d thefts, %.0f food and %.0f coins taken\n", t.caravans, t.campTrades,
+                  t.waresSold, t.raids, t.thefts, t.foodStolen, t.coinStolen);
+      std::printf("  villagers: %d hurt, %d killed, %d healed; %d of the others fell; %d foresters sent out of groves\n", t.villagersHurt, t.villagersKilled,
+                  t.healed, t.fallen, t.woodcuttersMoved);
+      for (uint8_t a = 0; a < FK_COUNT; ++a)
+        for (uint8_t b = (uint8_t)(a + 1); b < FK_COUNT; ++b)
+          std::printf("  %s and %s: %s for %d days, grudge %.0f, %d wars so far\n", folkName(a), folkName(b), sim.diplomacy.atWar(a, b) ? "war" : "peace", (sim.minute() - sim.diplomacy.since(a, b)) / 1440,
+                      sim.diplomacy.grudge(a, b), sim.diplomacy.wars(a, b));
     }
     if (!sim.nobility.seats.empty()) {
       std::printf("\n%-14s %-28s %5s %8s %9s %9s  greed mercy valour\n", "house", "ruler", "tax", "loyalty", "coffer", "taxed/d");
@@ -240,7 +267,7 @@ int main(int argc, char** argv) {
       }
       std::printf("\nlast day: %d changed trade, %.0f coins of goods sold, %.0f coins of goods hauled\n", s.tradeChanges, s.goodsSold, s.hauled);
     }
-    bool healthy = s.population == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
+    bool healthy = s.population >= alive0 * 0.97 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
     std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");
     if (strict && !healthy) return 2;
   }

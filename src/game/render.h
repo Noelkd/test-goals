@@ -9,6 +9,7 @@
 #include "game/beast.h"
 #include "game/bird.h"
 #include "game/cave_view.h"
+#include "game/creature.h"
 #include "game/figure.h"
 #include "game/foliage.h"
 #include "game/lamps.h"
@@ -68,6 +69,10 @@ class WorldRenderer {
 
   BeastRenderer beasts;  // wild animals; whoever owns them adds them before drawWorld
   BirdRenderer birds;     // likewise
+  CreatureRenderer creatures;  // goblins and their like, with their camps; likewise
+  std::vector<Vec2> camps;     // no trees or boulders within kCampRoom of these; set before the first drawWorld
+  static constexpr float kCampRoom = 16.f;
+  std::vector<Vector3> fires;  // open fires, set before drawWorld
   std::vector<wild::Perch> perches;  // tops of the trees and bushes around the camera, from the last drawWorld
 
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;

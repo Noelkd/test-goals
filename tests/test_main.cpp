@@ -18,6 +18,7 @@
 #include "core/thread_pool.h"
 #include "core/util.h"
 #include "core/xml.h"
+#include "myth/realm.h"
 #include "sim/crowd.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
@@ -1449,7 +1450,7 @@ TEST(economy_sustainability) {
     for (int f : sim.econ.foods()) foodEnd += (double)s.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
   printf("    [sim] %d days in %.2f s (%.3f ms/tick, %d threads); mid-morning: %d/%d agents at work (of %d)\n", days, sec, sim.avgMsPerTick(),
          sim.pool.size(), midWork, midWorkGoals, alive0);
-  CHECK_EQ(last.population, alive0);                 // nobody starved or froze
+  CHECK(last.population > alive0 * 97 / 100 && last.population <= alive0);  // the dead are replaced
   CHECK(last.foodDays >= 10.0f);                     // food stock still healthy
   CHECK(foodEnd >= food0 * 0.80);                    // stock did not collapse
   // The economy is judged on the stock trend and a multi-day average, not on one noisy day:
@@ -1483,6 +1484,133 @@ TEST(economy_sustainability) {
   CHECK(sim.promotionsTotal() > 10);                 // guild ladders are climbing
   // the first day should show a working commute (agents move away from home)
   CHECK(last.day == days + 1);  // the day-3 mid-morning sample adds one extra day of clock
+}
+
+// ------------------------------------------------------------------ families
+TEST(family_model) {
+  FamilyRules rules;
+  std::string err;
+  CHECK(rules.load(gAssets, err));
+  Families f, g;
+  f.rules = g.rules = rules;
+  const std::vector<int> towns = {1200, 400, 300};
+  f.found(5, towns), g.found(5, towns);
+  int births = 0, deaths = 0, weddings = 0;
+  for (int day = 1; day <= 1200; ++day) {  // 300 years
+    f.newDay(day), f.pass(0.25f, day);
+    if (day <= 40) g.newDay(day), g.pass(0.25f, day);
+    if (day == 40) CHECK(f.count() == g.count() && f.living(0) == g.living(0));  // the same seed, the same history
+    for (auto& n : f.news()) births += n.kind == FamilyNews::Birth, deaths += n.kind == FamilyNews::Death, weddings += n.kind == FamilyNews::Wedding;
+    if (day % 300) continue;
+    for (size_t t = 0; t < towns.size(); ++t) {
+      int grown = 0;
+      for (PersonId id : f.living((int)t)) grown += f.grown(id);
+      std::printf("    day %4d town %zu: %d grown, %d wanted, %zu souls\n", day, t, grown, towns[t], f.living((int)t).size());
+      CHECK(grown > towns[t] * 85 / 100 && grown < towns[t] * 115 / 100);
+    }
+  }
+  CHECK(births > 5000 && deaths > 5000 && weddings > 2000);
+  for (auto& p : f.all()) {
+    if (p.id == kNoPerson) continue;
+    if (p.mother) {
+      const Person &m = f.person(p.mother), &d = f.person(p.father);
+      CHECK(m.woman && !d.woman && p.born - m.born >= rules.marryWomen - 1.f && p.born - m.born <= rules.fertile + 1.f);
+      CHECK(std::count(m.children.begin(), m.children.end(), p.id) == 1 && std::count(d.children.begin(), d.children.end(), p.id) == 1);
+      CHECK(p.maiden == d.surname && p.skin >= std::min(m.skin, d.skin) - 0.21f && p.skin <= std::max(m.skin, d.skin) + 0.21f);
+    }
+    if (const PersonId s = f.spouseOf(p.id); s && p.alive()) CHECK(f.person(s).spouse == p.id && !f.related(p.id, s) && f.person(s).surname == p.surname);
+    if (const PersonId h = f.heirOf(p.id)) CHECK(h != p.id && f.person(h).alive());
+    if (const auto kids = f.childrenOf(p.id); !kids.empty() && f.person(p.children[0]).alive()) CHECK_EQ(f.heirOf(p.id), kids[0]);
+  }
+}
+
+// Every villager is somebody, and everybody of age is a villager or waiting to be one.
+static void checkFamilies(const Sim& sim) {
+  int wrong = 0, noHome = 0, orphansAlone = 0;
+  std::vector<int> byOcc(sim.world.settlements.size() * (size_t)sim.jobs.occCount(), 0);
+  for (auto& a : sim.agents) {
+    ++byOcc[(size_t)a.settlement * (size_t)sim.jobs.occCount() + a.occ];
+    if (!a.alive) continue;
+    const Person& p = sim.families.person(a.person);
+    if (!p.alive() || p.agent != (int)a.id || p.town != a.settlement || p.home != a.homeB || p.name() != a.name || p.trade != a.occ || !sim.families.grown(p.id)) ++wrong;
+    if (sim.jobs.occ(a.occ).sex >= 0 && (sim.jobs.occ(a.occ).sex == 1) != p.woman) ++wrong;
+  }
+  CHECK_EQ(wrong, 0);
+  for (auto& s : sim.world.settlements) {
+    for (int o = 0; o < sim.jobs.occCount(); ++o) CHECK_EQ(byOcc[(size_t)s.id * (size_t)sim.jobs.occCount() + (size_t)o], s.occCounts[(size_t)o]);
+    for (PersonId id : sim.families.living(s.id)) {
+      const Person& p = sim.families.person(id);
+      if (p.home < 0 || sim.world.buildings[(size_t)p.home].settlement != s.id) ++noHome;
+      if (p.agent >= 0 || sim.families.grown(id)) continue;
+      const auto& in = sim.families.atHome(p.home);
+      if (std::none_of(in.begin(), in.end(), [&](PersonId o) { return sim.families.grown(o); })) ++orphansAlone;
+    }
+  }
+  CHECK_EQ(noHome, 0);
+  CHECK(orphansAlone <= 3);
+}
+
+TEST(families_and_villagers) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p = testParams(21);
+  p.cityPopulation = 700, p.townPopulationMin = 250, p.townPopulationMax = 300, p.townCount = 2;
+  CHECK(sim.createWorld(p, &err));
+  checkFamilies(sim);
+  const size_t slots = sim.agents.size();
+  // couples live together, and share a bed
+  int couples = 0, apart = 0;
+  for (auto& a : sim.agents) {
+    const PersonId s = sim.families.spouseOf(a.person);
+    if (!s) continue;
+    ++couples;
+    apart += sim.families.person(s).home != a.homeB;
+  }
+  CHECK(couples > (int)slots / 2);
+  CHECK_EQ(apart, 0);
+  // a rich man dies: his widow has a third, his children share the rest
+  Agent* rich = nullptr;
+  for (auto& a : sim.agents)
+    if (!rich && sim.families.spouseOf(a.person) && sim.families.childrenOf(a.person).size() == 2) rich = &a;
+  CHECK(rich != nullptr);
+  if (!rich) return;
+  const PersonId dead = rich->person, widow = sim.families.spouseOf(dead);
+  const int widowSlot = sim.families.person(widow).agent, deadSlot = (int)rich->id;
+  CHECK(widowSlot >= 0);
+  sim.advance(1440 - sim.minute() % 1440 - 1);
+  if (rich->alive && widowSlot >= 0 && sim.agents[(size_t)widowSlot].alive) {
+    rich->coin = 3000;
+    const float had = sim.agents[(size_t)widowSlot].coin;
+    sim.killAgent(*rich);
+    sim.advance(1);
+    CHECK(!sim.families.person(dead).alive() && sim.families.person(dead).cause == DC_violence);
+    if (sim.agents[(size_t)widowSlot].alive) CHECK(sim.agents[(size_t)widowSlot].coin > (had + 980.f) * (1.f - sim.nobility.rules.taxMax));  // the lord taxes savings the same night
+  }
+  // somebody marries into another town and gets a place there
+  PersonId groom = kNoPerson, bride = kNoPerson;
+  for (auto& a : sim.agents) {
+    if (!a.alive || sim.families.spouseOf(a.person)) continue;
+    if (a.settlement == 0 && !groom && sim.families.age(a.person) < 30.f && !sim.families.person(a.person).woman && !sim.families.person(a.person).celibate) groom = a.person;
+    if (a.settlement == 1 && !bride && groom && sim.families.age(a.person) < 30.f && sim.families.canWed(groom, a.person)) bride = a.person;
+  }
+  CHECK(sim.wed(groom, bride));
+  CHECK(!sim.wed(groom, bride));
+  CHECK_EQ(sim.families.person(bride).town, 0);
+  sim.families.rules.daysPerYear = 0.5f;  // fast, so that a week sees many come and go
+  for (int d = 0; d < 7; ++d) {
+    sim.advance(1440);
+    checkFamilies(sim);
+  }
+  CHECK(sim.families.person(bride).agent >= 0 || !sim.families.person(bride).alive());
+  CHECK(sim.agents[(size_t)deadSlot].alive || sim.agents[(size_t)deadSlot].person != dead);
+  CHECK_EQ(sim.agents.size(), slots);
+  int born = 0, died = 0, replaced = 0;
+  for (auto& d : sim.history()) born += d.births, died += d.deaths;
+  for (auto& a : sim.agents) replaced += a.alive && sim.families.age(a.person) < 14.f + 14.f;
+  std::printf("    %d born, %d died in 14 years; %d of %zu alive\n", born, died, sim.aliveCount(), slots);
+  CHECK(born > 100 && died > 100 && replaced > 100);
+  CHECK(sim.aliveCount() > (int)slots * 92 / 100);
 }
 
 // ------------------------------------------------------------------ the noble houses
@@ -1850,6 +1978,17 @@ TEST(farmers_work_their_fields) {
   int fed = 0;
   for (auto& a : sim.agents) fed += a.occ == farmer && a.afield && a.loc == LOC_work && a.hunger < 40.f && a.larder < 4.f;
   CHECK(fed > out * 9 / 10);
+  // worn out and starving at home after work: supper comes before bed, even from a nearly bare larder
+  sim.advance(6 * 60);
+  std::vector<uint32_t> tired;
+  for (auto& a : sim.agents)
+    if (a.alive && a.occ == farmer && a.loc == LOC_home && !a.moving && tired.size() < 40)
+      a.larder = 0.7f, a.hunger = 97.f, a.fatigue = 85.f, a.coin = 300.f, a.busyUntil = 0, tired.push_back(a.id);
+  CHECK(tired.size() > 10);
+  sim.advance(20);
+  int supper = 0;
+  for (uint32_t i : tired) supper += sim.agents[i].hunger < 60.f;
+  CHECK_EQ(supper, (int)tired.size());
   // and they are still farmers, and still paid, a week later
   sim.advance(7 * 1440);
   int still = 0;
@@ -3507,6 +3646,390 @@ TEST(wild_hunters_go_for_villagers) {
   }
   CHECK(s.sk.threats() > 0);
   CHECK_EQ(s.sim.player.bounty, 0.f);
+}
+
+// ---------------------------------------------------------------- the other peoples and beasts (src/myth)
+
+TEST(diplomacy_wars_come_and_go) {
+  Diplomacy d;
+  d.reset(5);
+  CHECK(d.atWar(FK_human, FK_goblin) && d.atWar(FK_goblin, FK_human) && !d.mayTrade(FK_human, FK_goblin));
+  CHECK(d.atWar(FK_dwarf, FK_orc));
+  CHECK(!d.atWar(FK_human, FK_dwarf) && d.mayTrade(FK_human, FK_dwarf));
+  CHECK(!d.atWar(FK_human, FK_human) && !d.atWar(FK_human, FK_none));
+  for (int day = 1; day <= 20; ++day) d.passDay(day * 1440);
+  for (uint8_t a = 0; a < FK_COUNT; ++a)
+    for (uint8_t b = 0; b < FK_COUNT; ++b) CHECK(!d.atWar(a, b));  // no war goes on for ever
+  CHECK(!d.takeTidings().empty());
+  CHECK(d.takeTidings().empty());
+  // wrongs bring war, and the war ends by itself
+  const float before = d.grudge(FK_human, FK_orc);
+  d.wrong({20 * 1440, FK_orc, FK_human, 0, 0, "Orcs burned a barn."}, 10.f);
+  CHECK(d.grudge(FK_human, FK_orc) > before + 9.f && !d.atWar(FK_human, FK_orc));
+  for (int i = 0; i < 9; ++i) d.wrong({20 * 1440, FK_orc, FK_human, 0, 0, "Orcs burned a barn."}, 10.f);
+  CHECK(d.atWar(FK_human, FK_orc));
+  int lasted = 0;
+  while (d.atWar(FK_human, FK_orc) && lasted < 40) d.passDay((20 + ++lasted) * 1440);
+  CHECK(lasted >= 6 && lasted <= 12);
+  // trade helps, but an old enmity is never quite forgotten
+  for (int i = 0; i < 100; ++i) d.soothe(FK_human, FK_orc, 5.f);
+  CHECK(d.grudge(FK_human, FK_orc) > 10.f && d.grudge(FK_human, FK_orc) < 40.f);
+  // wars of the humans are for their rulers to declare when there are any
+  d.humansDecide = true;
+  for (int i = 0; i < 20; ++i) d.wrong({40 * 1440, FK_orc, FK_human, 0, 0, "Orcs burned a barn."}, 10.f);
+  CHECK(!d.atWar(FK_human, FK_orc));
+  d.declareWar(FK_human, FK_orc, 40 * 1440, "enough is enough");
+  CHECK(d.atWar(FK_human, FK_orc));
+  for (int day = 41; day < 90; ++day) d.passDay(day * 1440);
+  CHECK(d.atWar(FK_human, FK_orc));
+  d.makePeace(FK_human, FK_orc, 90 * 1440);
+  CHECK(!d.atWar(FK_human, FK_orc));
+}
+
+struct MythScene {
+  Sim sim{4};
+  Crowd crowd;
+  combat::Skirmish sk;
+  myth::Realm realm;
+
+  bool start(bool small = true) {
+    std::string err;
+    WorldParams p = testParams(777);
+    if (small) p.cityPopulation = 300, p.townPopulationMin = 100, p.townPopulationMax = 150;
+    if (!sim.loadAssets(gAssets, err) || !realm.loadLines(gAssets, &err) || !sim.createWorld(p, &err)) {
+      std::printf("  %s\n", err.c_str());
+      return false;
+    }
+    realm.reset(sim);
+    sk.reset(sim);
+    sk.setBeasts(&realm);
+    return true;
+  }
+  void days(float n) {
+    for (int i = 0; i < (int)(n * 1440); ++i) sim.tick(), realm.live(sim);
+  }
+  int band(int race) const {
+    for (size_t i = 0; i < realm.bands().size(); ++i)
+      if (realm.bands()[i].race == race) return (int)i;
+    return -1;
+  }
+  void until(int hour) {
+    while (sim.minute() % 1440 != hour * 60) sim.tick(), realm.live(sim);
+  }
+  // The player stands this far from the first of a band, looking at them.
+  const myth::Being& visit(int band, float away) {
+    const myth::Being& b = realm.beings()[(size_t)realm.bands()[(size_t)band].first];
+    for (int k = 0; k < 32; ++k) {
+      const float a = 0.2f * (float)k;
+      const Vec2 at{b.f.pos.x + std::cos(a) * away, b.f.pos.y + std::sin(a) * away};
+      if (sim.world.blocked(at.x, at.y, 0.5f) || realm.inTent(at, 0.4f) || sim.world.heightAt(at.x, at.y) < 0.6f) continue;
+      sim.player.pos = at;
+      break;
+    }
+    crowd.reset(sim);
+    look(b);
+    return b;
+  }
+  void look(const myth::Being& b) { sim.player.yaw = std::atan2(b.f.pos.y - sim.player.pos.y, b.f.pos.x - sim.player.pos.x); }
+  void run(float seconds) {
+    for (float t = 0; t < seconds; t += 1.f / 30.f) sk.update(sim, crowd, combat::PlayerInput{}, 1.f / 30.f);
+  }
+  void pick(myth::Parley& p, myth::Say act) {
+    for (size_t i = 0; i < p.choices.size(); ++i)
+      if (p.choices[i].act == act && p.choices[i].enabled) return realm.choose(sim, p, i);
+    std::printf("  no such choice: %d\n", (int)act);
+    CHECK(false);
+  }
+  static bool offers(const myth::Parley& p, myth::Say act) {
+    for (auto& c : p.choices)
+      if (c.act == act && c.enabled) return true;
+    return false;
+  }
+};
+
+TEST(myth_folks_have_homes) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  std::vector<int> bands(RC_COUNT, 0);
+  for (const Band& b : s.realm.bands()) {
+    ++bands[b.race];
+    CHECK(b.count > 0);
+    CHECK(s.sim.world.heightAt(b.home.x, b.home.y) > 0.f);
+    if (b.race == RC_werewolf || b.race == RC_vampire) continue;  // they live in town
+    CHECK(!b.name.empty());
+    for (const Settlement& t : s.sim.world.settlements) CHECK(dist(t.center, b.home) > t.radius);
+  }
+  for (int r = 0; r < RC_COUNT; ++r) CHECK(bands[(size_t)r] > 0);
+  for (const Being& b : s.realm.beings()) {
+    CHECK(!b.name.empty() && b.alive());
+    CHECK_EQ(b.agent >= 0, b.race == RC_werewolf || b.race == RC_vampire);
+  }
+  // the same island has the same folks
+  MythScene again;
+  CHECK(again.start());
+  CHECK_EQ(again.realm.beings().size(), s.realm.beings().size());
+  for (size_t i = 0; i < s.realm.beings().size(); ++i) CHECK_EQ(again.realm.beings()[i].name, s.realm.beings()[i].name);
+}
+
+TEST(myth_trade_only_in_peace) {
+  using namespace myth;
+  // humansDecide: these wars last as long as the test wants
+  for (bool war : {true, false}) {
+    MythScene s;
+    CHECK(s.start());
+    Diplomacy& d = s.sim.diplomacy;
+    d.humansDecide = true;
+    for (uint8_t f : {FK_dwarf, FK_goblin, FK_orc}) war ? d.declareWar(FK_human, f, 0, "") : d.makePeace(FK_human, f, 0);
+    int toTown = 0, robbers = 0;
+    for (int i = 0; i < 12 * 1440; ++i) {
+      s.sim.tick(), s.realm.live(s.sim);
+      for (const Band& b : s.realm.bands()) {
+        toTown += b.party.kind == Party::Caravan && b.party.town >= 0;
+        robbers += b.party.kind == Party::Raid && b.party.town >= 0;
+      }
+    }
+    const Tally& t = s.realm.tally();
+    std::printf("  %s: %d caravans to towns, %d raids, %d thefts, %.0f coins of trade\n", war ? "war" : "peace", t.caravans, t.raids, t.thefts, t.waresSold);
+    if (war) {
+      CHECK_EQ(toTown, 0);
+      CHECK_EQ(t.caravans, 0);
+      CHECK(robbers > 0 && t.raids > 0);
+    } else {
+      CHECK(t.caravans >= 5);
+      CHECK(t.waresSold > 0);
+      CHECK_EQ(robbers, 0);
+    }
+  }
+}
+
+TEST(myth_player_trades_with_dwarves) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  s.days(1.f);
+  s.until(12);
+  const int hold = s.band(RC_dwarf);
+  CHECK(hold >= 0);
+  if (hold < 0) return;
+  Player& pl = s.sim.player;
+  pl.coin = 500;
+  const Being& b = s.visit(hold, 1.8f);
+  CHECK(!s.realm.hostile(s.sim, b));
+  s.run(0.1f);
+  s.look(b);
+  const int who = s.realm.inFront(s.sim);
+  CHECK(who >= 0);
+  Parley p;
+  CHECK(s.realm.startParley(s.sim, who, p));
+  CHECK(!p.log.empty());
+  s.pick(p, Say::Who);
+  s.pick(p, Say::Trade);
+  CHECK(p.trading);
+  int owned = 0, after = 0;
+  for (int g : pl.goods) owned += g;
+  s.pick(p, Say::Buy);
+  for (int g : pl.goods) after += g;
+  CHECK_EQ(after, owned + 1);
+  CHECK(pl.coin < 500);
+  s.pick(p, Say::Back);
+  s.pick(p, Say::Farewell);
+  CHECK(!p.open);
+  // in war they have nothing to sell
+  s.sim.diplomacy.declareWar(FK_human, FK_dwarf, s.sim.minute(), "");
+  if (s.realm.startParley(s.sim, who, p)) CHECK(!s.offers(p, Say::Trade));
+}
+
+TEST(myth_goblins_halt_the_player) {
+  using namespace myth;
+  auto meet = [](MythScene& s) -> const Being* {
+    if (!s.start()) return nullptr;
+    s.until(12);
+    s.sim.player.coin = 500;
+    const int camp = s.band(RC_goblin);
+    if (camp < 0) return nullptr;
+    const Being& b = s.visit(camp, 7.f);
+    s.run(1.f);
+    return &b;
+  };
+  {  // who pays is left in peace
+    MythScene s;
+    const Being* b = meet(s);
+    CHECK(b != nullptr);
+    if (!b) return;
+    const Band& band = s.realm.bands()[(size_t)b->band];
+    CHECK(band.halt > 0.f);
+    CHECK_EQ(s.sk.threats(), 0);  // first they talk
+    int who = -1;
+    for (int i = band.first; i < band.first + band.count && who < 0; ++i)
+      if (dist(s.realm.beings()[(size_t)i].f.pos, s.sim.player.pos) < 9.f) who = i;
+    CHECK(who >= 0);
+    Parley p;
+    CHECK(s.realm.startParley(s.sim, who, p));
+    s.pick(p, Say::Toll);
+    CHECK(s.sim.player.coin < 500);
+    CHECK(!s.offers(p, Say::Trade));  // it is war
+    s.realm.endParley(p);
+    const float health = s.sim.player.health;
+    s.run(20.f);
+    CHECK_EQ(s.sk.threats(), 0);
+    CHECK(s.sim.player.health >= health);
+  }
+  {  // who does not answer has to fight, and is robbed but lives
+    MythScene s;
+    const Being* b = meet(s);
+    CHECK(b != nullptr);
+    if (!b) return;
+    bool attacked = false, robbed = false;
+    for (int i = 0; i < 120 * 30 && !robbed; ++i) {
+      s.run(1.f / 30.f);
+      attacked = attacked || s.sk.threats() > 0;
+      robbed = s.sim.player.coin < 500;
+    }
+    CHECK(attacked && robbed);
+    CHECK(s.sim.player.health > 0.f);
+  }
+}
+
+TEST(myth_folks_at_war_fight) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  s.until(21);  // goblins sleep through the day
+  CHECK(s.sim.diplomacy.atWar(FK_human, FK_goblin));
+  const int camp = s.band(RC_goblin);
+  CHECK(camp >= 0);
+  if (camp < 0) return;
+  const Being& b = s.visit(camp, 60.f);
+  // somebody from town comes too close: the watch stand and fight, the others run
+  const Vec2 out = (s.sim.player.pos - b.f.pos) * (1.f / dist(s.sim.player.pos, b.f.pos));
+  auto send = [&](bool law) {
+    for (size_t i = 0; i < s.sim.agents.size(); ++i) {
+      Agent& a = s.sim.agents[i];
+      const std::string& job = s.sim.jobs.at(a.job).id;
+      if (!a.alive || a.spell != Agent::Free || job == "bandits" || (job == "police" || job == "army") != law) continue;
+      a.x = b.f.pos.x + out.x * 8.f, a.y = b.f.pos.y + out.y * 8.f;
+      a.loc = LOC_none, a.locBuilding = -1, a.room = -1, a.moving = false, a.travelPhase = 0, a.activity = ACT_idle, a.health = 100;
+      s.crowd.reset(s.sim);
+      return (int)i;
+    }
+    return -1;
+  };
+  for (bool law : {false, true}) {
+    const int who = send(law);
+    CHECK(who >= 0);
+    if (who < 0) return;
+    const Agent& a = s.sim.agents[(size_t)who];
+    bool hunted = false, fled = false, blood = false;
+    for (int i = 0; i < 60 * 30 && !(hunted && blood); ++i) {  // some may still be sore from the round before
+      s.run(1.f / 30.f);
+      const combat::Combatant* c = s.sk.find(who);
+      fled = fled || (c && c->fleeing);
+      blood = !a.alive || a.health < 99.f;
+      for (const Being& x : s.realm.beings()) hunted = hunted || x.target == who, blood = blood || (x.band == camp && x.f.health < 90.f);
+      if (!law && fled && i > 10 * 30) break;
+    }
+    CHECK(hunted);
+    CHECK(law ? blood : fled || blood);
+  }
+}
+
+TEST(myth_unicorns_heal_the_gentle) {
+  using namespace myth;
+  for (bool sword : {false, true}) {
+    MythScene s;
+    CHECK(s.start());
+    s.until(12);
+    const int glade = s.band(RC_unicorn);
+    CHECK(glade >= 0);
+    if (glade < 0) return;
+    s.sim.player.health = 40.f;
+    s.sim.player.weaponDrawn = sword;
+    const Being& b = s.visit(glade, 3.f);
+    s.run(6.f);
+    CHECK(sword ? s.sim.player.health < 50.f : s.sim.player.health > 60.f);
+    if (sword) CHECK(dist(b.f.pos, s.sim.player.pos) > 6.f);
+  }
+}
+
+TEST(myth_the_moon_and_the_dark) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  std::set<int> wolves, vampires;
+  bool wolfByDay = false, wolfOffMoon = false, vampireByDay = false, away = true;
+  const size_t total = s.sim.agents.size();
+  for (int i = 0; i < 9 * 1440; ++i) {
+    s.sim.tick(), s.realm.live(s.sim);
+    const int m = s.sim.minute(), hour = m / 60 % 24;
+    const bool day = hour >= 6 && hour < 20;
+    for (const Being& b : s.realm.beings()) {
+      if (b.agent < 0 || !b.present || !b.alive()) continue;
+      away = away && (s.sim.agents[(size_t)b.agent].spell == Agent::Away || !s.sim.agents[(size_t)b.agent].alive);
+      if (b.race == RC_werewolf) {
+        wolves.insert(b.agent);
+        wolfByDay = wolfByDay || day;
+        wolfOffMoon = wolfOffMoon || !Realm::fullMoon((m - 6 * 60) / 1440);
+      } else {
+        vampires.insert(b.agent);
+        vampireByDay = vampireByDay || day;
+      }
+    }
+  }
+  CHECK(!wolves.empty() && !vampires.empty());
+  CHECK(!wolfByDay && !wolfOffMoon && !vampireByDay && away);
+  CHECK_EQ(s.sim.agents.size(), total);
+}
+
+// The curse belongs to a person, not to their place in the town.
+TEST(myth_the_curse_and_the_family) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  s.until(12);
+  const Families& f = s.sim.families;
+  int wolf = -1, mate = -1;
+  for (size_t i = 0; i < s.realm.beings().size() && mate < 0; ++i) {
+    const Being& b = s.realm.beings()[i];
+    if (b.agent < 0 || !b.alive()) continue;
+    CHECK_EQ(b.person, s.sim.agents[(size_t)b.agent].person);
+    for (auto& a : s.sim.agents)
+      if (mate < 0 && a.settlement != s.sim.agents[(size_t)b.agent].settlement && !a.spell && f.canWed(a.person, b.person)) wolf = (int)i, mate = (int)a.id;
+  }
+  CHECK(wolf >= 0 && mate >= 0);
+  if (mate < 0) return;
+  const Being& b = s.realm.beings()[(size_t)wolf];
+  const int place = b.agent;
+  const PersonId who = b.person;
+  CHECK(s.sim.wed(s.sim.agents[(size_t)mate].person, who));  // moves to another town, and somebody else gets the old place
+  s.days(4.f);
+  CHECK(b.person == who && (b.alive() || !f.person(who).alive()));
+  if (f.person(who).alive()) CHECK(b.agent == f.person(who).agent && b.agent != place);
+  CHECK(s.sim.agents[(size_t)place].spell == Agent::Free);
+  int cursed = 0;
+  for (const Being& o : s.realm.beings()) cursed += o.alive() && o.agent == place;
+  CHECK_EQ(cursed, 0);
+}
+
+TEST(myth_villagers_and_woods_survive) {
+  using namespace myth;
+  MythScene s, quiet;
+  CHECK(s.start() && quiet.start());
+  const int people = s.sim.aliveCount();
+  std::thread other([&] { for (int i = 0; i < 25 * 1440; ++i) quiet.sim.tick(); });
+  s.days(25.f);
+  other.join();
+  const Tally& t = s.realm.tally();
+  const int wood = s.sim.econ.index("wood");
+  double with = 0, without = 0;
+  for (auto& x : s.sim.world.settlements) with += x.marketStock[(size_t)wood];
+  for (auto& x : quiet.sim.world.settlements) without += x.marketStock[(size_t)wood];
+  std::printf("  %d of %d villagers, %d killed; food for %.0f days; wood %.0f, without them %.0f\n", s.sim.aliveCount(), people, t.villagersKilled,
+              s.sim.lastStats().foodDays, with, without);
+  CHECK(s.sim.aliveCount() > people * 97 / 100);  // the places of the dead go to the next generation
+  CHECK(t.villagersKilled < people / 20);
+  CHECK(with > without * 0.8);
+  CHECK(s.sim.lastStats().foodDays > 20.0);
 }
 
 TEST(wild_birds) {

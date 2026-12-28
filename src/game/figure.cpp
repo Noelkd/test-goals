@@ -1056,7 +1056,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
   outfits_.clear();
   Outfit pl;  // the player: a traveller with a cloak and a sword
   pl.cloth = rgb(62, 96, 112), pl.legs = rgb(84, 70, 56), pl.hatCol = rgb(70, 54, 42), pl.accent = rgb(206, 168, 92), pl.trim = rgb(150, 124, 80);
-  pl.cape = pl.sword = pl.boots = true, pl.tool = -1, pl.sex = 0;
+  pl.cape = pl.sword = pl.boots = true, pl.tool = -1;
   outfits_.push_back(pl);
   static const Vector3 kLegs[6] = {rgb(84, 74, 64), rgb(104, 88, 64), rgb(66, 62, 70), rgb(96, 68, 52), rgb(70, 80, 66), rgb(112, 98, 80)};
   static const Vector3 kHats[7] = {rgb(196, 180, 150), rgb(112, 78, 50), rgb(66, 58, 54), rgb(138, 62, 52), rgb(74, 92, 116), rgb(92, 108, 70), rgb(176, 148, 96)};
@@ -1091,16 +1091,6 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "explorer") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(76, 116, 100), o.hatCol = rgb(98, 82, 56);
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
     if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
-    if (l.guild == "nobility") {
-      o.apron = false, o.boots = true, o.hat = H_bare, tool = "", o.trim = rgb(206, 170, 92);
-      if (l.id == "lord") o.body = 1, o.cape = true, o.hat = H_crown, o.hatCol = rgb(232, 190, 84);
-      else if (l.id == "noble") o.body = 0, o.cape = true, o.hat = H_cap, o.hatCol = rgb(70, 48, 58);
-      else if (l.id == "house_knight") o.body = 2, o.sword = o.pauldrons = o.cape = true, o.hat = H_helm;
-      else o.body = 1, o.hat = H_cap, o.hatCol = rgb(52, 46, 48);
-    }
-    auto has = [&](const char* w) { return l.id.find(w) != std::string::npos; };
-    if (has("woman") || has("wife") || has("nun") || has("nurse") || has("maid") || has("ress") || has("ster_f") || l.guild == "brothels") o.sex = 1;
-    else if (has("man") || has("monk") || has("friar") || has("priest") || has("father")) o.sex = 0;
     o.tool = toolIndex(tool);
     o.work = l.guild == "nobility" && tool.empty() ? (l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk) : toolUse(tool);
     if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff" || tool == "lamp pole") o.carry = 1;
@@ -1131,32 +1121,33 @@ const Mesh* FigureRenderer::bodyFor(const Outfit& o, bool woman, int hair, int f
   return &it->second;
 }
 
-FigureRenderer::Dress FigureRenderer::dress(int look, uint32_t seed, uint32_t livery) const {
-  const Outfit& o = outfit(look);
-  const uint64_t h = hash64(seed * 2654435761ull + 17);
-  const bool player = look < 0;
+FigureRenderer::Dress FigureRenderer::dress(const Person& p) const {
+  const Outfit& o = outfit(p.look);
+  const uint64_t h = hash64(p.seed * 2654435761ull + 17);
+  const bool player = p.look < 0;
   Dress d;
-  d.woman = o.sex >= 0 ? o.sex == 1 : (h & 1) != 0;
-  const int age = (int)((h >> 8) % 4);
+  d.woman = !player && p.woman;
+  const int age = p.age < 30.f ? 0 : (p.age < 50.f ? 1 : 2);
   d.hair = player ? 0 : (int)((h >> 4) & 3);
-  d.face = player ? 3 : (d.woman ? 4 + std::min(age, 2) : (age == 3 ? 7 : age));
+  if (d.hair == 3 && p.age < 35.f) d.hair = 0;  // no bald boys
+  d.face = player ? 3 : (d.woman ? 4 + age : (age == 1 && (h >> 8 & 1) ? 7 : age));
   static const Vector3 kSkin[5] = {rgb(226, 178, 146), rgb(210, 160, 126), rgb(190, 138, 104), rgb(158, 108, 78), rgb(112, 76, 56)};
-  static const Vector3 kHair[7] = {rgb(92, 62, 40), rgb(54, 42, 36), rgb(136, 92, 52), rgb(178, 142, 86), rgb(142, 138, 134), rgb(120, 58, 36), rgb(38, 34, 34)};
-  static const int kSkinPick[10] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4};
-  const int sk = kSkinPick[(h >> 12) % 10];
-  d.pal[S_skin] = player ? kSkin[1] : kSkin[sk];
-  d.pal[S_hair] = player ? kHair[0] : ((d.face == 2 || d.face == 6) && (h >> 30 & 1) ? kHair[4] : kHair[sk >= 3 ? 6 : (h >> 20) % 7]);
+  static const Vector3 kHair[6] = {rgb(38, 34, 34), rgb(54, 42, 36), rgb(92, 62, 40), rgb(120, 58, 36), rgb(136, 92, 52), rgb(178, 142, 86)};
+  const float tone = std::clamp(p.skin, 0.f, 3.999f);
+  const float grey = std::clamp((p.age - 42.f - (float)((h >> 20) % 10)) / 14.f, 0.f, 1.f);
+  d.pal[S_skin] = player ? kSkin[1] : Vector3Lerp(kSkin[(int)tone], kSkin[(int)tone + 1], tone - std::floor(tone));
+  d.pal[S_hair] = player ? kHair[2] : Vector3Lerp(kHair[std::clamp(p.hair, 0, 5)], rgb(142, 138, 134), grey);
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
-  d.pal[S_cloth] = livery ? Vector3Scale(rgb((livery >> 16) & 255, (livery >> 8) & 255, livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
+  d.pal[S_cloth] = p.livery ? Vector3Scale(rgb((p.livery >> 16) & 255, (p.livery >> 8) & 255, p.livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
   d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
-  d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * (0.95f + 0.10f * (float)((h >> 40) & 63) / 63.f);
+  d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * p.build;
   return d;
 }
 
 void FigureRenderer::addPlain(const Person& p, float stride) {
   if (!p.visible) return;
   const Outfit& o = outfit(p.look);
-  const Dress d = dress(p.look, p.seed, p.livery);
+  const Dress d = dress(p);
   const bool gown = d.woman || o.body == 1;
   const Vector3 at = Vector3Subtract(p.pos, cam_);
   auto col = [](const Vector3& v) {
@@ -1169,7 +1160,7 @@ void FigureRenderer::addPlain(const Person& p, float stride) {
 
 Vector3 FigureRenderer::add(const Person& p) {
   const Outfit& o = outfit(p.look);
-  const Dress d = dress(p.look, p.seed, p.livery);
+  const Dress d = dress(p);
   Queued q;
   q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
   const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? (p.tool >= 0 ? p.tool : o.tool) : -1);

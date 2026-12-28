@@ -66,6 +66,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
     else if (a == "--manor") opt_.autoGenerate = opt_.manor = true;
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
+    else if (a == "--myth") { opt_.autoGenerate = true; opt_.myth = next(); }
     else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
     else if (a == "--hour") opt_.hour = std::atoi(next().c_str());
     else if (a == "--day") opt_.dayOfYear = std::atoi(next().c_str());
@@ -82,6 +83,7 @@ int App::run(int argc, char** argv) {
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
+          "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --at PLACE      like --play, but start at hills, plain, farm, mountain, summit, gorge, cave or chamber (in a cave),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
@@ -139,6 +141,10 @@ void App::init() {
     if (g.colour.size() == 7) rgb = (unsigned)std::strtoul(g.colour.c_str() + 1, nullptr, 16);
     looks.push_back({o.id, g.id, Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255},
                      o.tool >= 0 ? sim_.econ.def(o.tool).id : std::string(), o.at == AT_water || o.at == AT_forest || o.at == AT_street});
+  }
+  if (!realm_.loadLines(opt_.assets, &err)) {
+    std::fprintf(stderr, "failed to load the lines of the goblins and their like:\n  %s\n", err.c_str());
+    std::exit(1);
   }
   if (!atlas_.build()) {
     std::fprintf(stderr, "sprite atlas failed\n");
@@ -594,7 +600,12 @@ void App::enterGame() {
   wild_.reset(sim_);
   birds_.reset(sim_);
   renderer_.perches.clear();
-  combat_.setBeasts(&wild_);
+  realm_.reset(sim_);
+  renderer_.camps.clear();
+  for (const myth::Band& b : realm_.bands())
+    if (!b.tents.empty()) renderer_.camps.push_back(b.home);
+  parley_ = {};
+  combat_.setBeasts(&wild_, &realm_);
   soundscape_.reset();
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
@@ -617,6 +628,7 @@ void App::enterGame() {
   updateCamera();
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
+  else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (opt_.manor && !demo_) startAtManor();
   else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
   newsSeen_ = sim_.minute();
@@ -661,6 +673,7 @@ void App::setModal(Modal m) {
 
 void App::closeModal() {
   if (modal_ == Modal::Talk) leaveTalk();
+  if (modal_ == Modal::Parley) realm_.endParley(parley_);
   if (modal_ == Modal::Pause) {
     modal_ = Modal::None;
     return;
@@ -685,7 +698,7 @@ int App::stallNearPlayer() {
 }
 
 void App::interact() {
-  if (sim_.player.cave < 0 && (startTalk() || interactPlace())) return;
+  if (sim_.player.cave < 0 && (startParley() || startTalk() || interactPlace())) return;
   toast("Nobody to talk to here. Walk up to a villager, a guild hall door or a market stall.", 0);
 }
 
@@ -809,7 +822,7 @@ void App::updatePlayer(float dt) {
       const float kBody = 0.28f;
       // someone already caught in a wall or a chair may always walk out of it
       auto blocked = [&](float x, float z) {
-        if (w.blocked(x, z, kBody, true, pl.floor)) return true;
+        if (w.blocked(x, z, kBody, true, pl.floor) || realm_.inTent({x, z}, kBody)) return true;
         if (w.rockAt(x, z, playerY_, kBody + 0.3f)) return true;
         if (pl.settlement < 0) return false;
         const std::vector<StreetLantern>& posts = w.settlements[(size_t)pl.settlement].lanterns;
@@ -878,7 +891,7 @@ void App::updateGame(float dt) {
       showIntro_ = false;
     }
   }
-  if (IsKeyPressed(KEY_ESCAPE)) {
+  if (IsKeyPressed(KEY_ESCAPE) && !tree_) {
     if (modal_ != Modal::None) closeModal();
     else if (!showIntro_) setModal(Modal::Pause);
   }
@@ -892,6 +905,11 @@ void App::updateGame(float dt) {
       setModal(Modal::Map);
     }
     if (IsKeyPressed(KEY_H)) setModal(Modal::Help);
+    if (IsKeyPressed(KEY_T))
+      if (const Body* b = crowd_.nearest(pl.pos, 9.f, nullptr, sim_.world.insideOf(pl.pos.x, pl.pos.y), pl.floor)) {
+        setModal(Modal::Family);
+        openTree(sim_.agents[(size_t)b->agent].person);
+      }
     if (IsKeyPressed(KEY_F1)) debug_ = !debug_;
     if (IsKeyPressed(KEY_F5)) sim_.requestReload();
     if (IsKeyPressed(KEY_V)) {
@@ -917,7 +935,7 @@ void App::updateGame(float dt) {
       while (i < 5 && sp[i] != speed_) ++i;
       speed_ = sp[std::min(5, i + 1)];
     }
-    if (modal_ != Modal::Talk) {  // a conversation has set the camera
+    if (modal_ != Modal::Talk && modal_ != Modal::Parley) {  // a conversation has set the camera
       updatePlayer(dt);
       updateCombat(dt);
     }
@@ -933,6 +951,10 @@ void App::updateGame(float dt) {
     }
   } else if (modal_ == Modal::Talk) {
     updateTalk();
+  } else if (modal_ == Modal::Family) {
+    updateTree();
+  } else if (modal_ == Modal::Parley) {
+    updateParley();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   } else if (modal_ == Modal::Court) {
@@ -941,16 +963,19 @@ void App::updateGame(float dt) {
   updateNews();
   std::string lapsed;
   if (sim_.errandLapsed(&lapsed)) toast(lapsed, 1);
+  familyToasts();
   // simulate: 1 real second = 1 sim minute at 1x
   if (modal_ == Modal::None && !generating()) {
     simAccum_ += dt * (float)speed_;
     int steps = 0;
     while (simAccum_ >= 1.f && steps < 150) {
       sim_.tick();
+      realm_.live(sim_);
       simAccum_ -= 1.f;
       ++steps;
     }
     if (simAccum_ > 8.f) simAccum_ = 0;
+    for (const std::string& news : realm_.takeNews()) toast(news, 1);
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
     if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
   }
@@ -969,6 +994,7 @@ void App::drawGame() {
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
   poseFighters();
   drawWildlife();
+  drawMyth();
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
   EndMode3D();
@@ -991,6 +1017,8 @@ void App::drawGame() {
   if (modal_ == Modal::Market) drawMarketPanel({W, H});
   if (modal_ == Modal::Board) drawBoardPanel({W, H});
   if (modal_ == Modal::Talk) drawTalkPanel({W, H});
+  if (tree_) drawFamilyTree({W, H});
+  if (modal_ == Modal::Parley) drawParley({W, H});
   if (modal_ == Modal::Court) drawCourtPanel({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
@@ -1043,7 +1071,7 @@ void App::drawAgentCard(ScreenSize screen) {
   const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y), sim_.player.floor);
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (!a || !a->alive) return;
-  float w = 440, h = 198;
+  float w = 440, h = 218;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
@@ -1053,7 +1081,8 @@ void App::drawAgentCard(ScreenSize screen) {
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
   // needs bars (two columns)
-  float bx = r.x + 14, by = r.y + 106;
+  float bx = r.x + 14, by = r.y + 126;
+  ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
   std::string how = sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
   if (jd.closed) how = "Works at the manor";
@@ -1112,7 +1141,7 @@ void App::drawHud() {
     ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
   }
 
-  if (modal_ == Modal::Talk) return;  // the conversation takes up the bottom of the screen
+  if (modal_ == Modal::Talk || modal_ == Modal::Parley) return;  // the conversation takes up the bottom of the screen
 
   // bottom-left: player / guild panel
   {
@@ -1169,8 +1198,13 @@ void App::drawHud() {
   // interaction prompt at the bottom centre
   if (modal_ == Modal::None && !showIntro_) {
     const Building* hall = nearestGuildHall(12.f);
-    const Body* who = sim_.villagerInFront(crowd_);
+    const int other = realm_.inFront(sim_);
+    const Body* who = other < 0 ? sim_.villagerInFront(crowd_) : nullptr;
     std::string prompt;
+    if (other >= 0) {
+      const myth::Being& b = realm_.beings()[(size_t)other];
+      prompt = b.race == myth::RC_unicorn ? "[E]  Hold out your hand to " + b.name : (realm_.bands()[(size_t)b.band].halt >= 0.f ? "[E]  Answer the " : "[E]  Talk to the ") + std::string(myth::breed(b.race).name);
+    }
     if (who) prompt = "[E]  Talk to " + sim_.nobility.styled(sim_, sim_.agents[(size_t)who->agent]);
     if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who ? "     [F]" : "[E]", hall->name.c_str());
     else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
@@ -1185,7 +1219,7 @@ void App::drawHud() {
                   {220, 226, 240, 190}, 1);
     }
   }
-  if (combat_.fighters().empty()) drawAgentCard({W, H});
+  if (!drawBeingCard({W, H}) && combat_.fighters().empty()) drawAgentCard({W, H});
   drawCombatHud({W, H});
 }
 
@@ -1363,6 +1397,11 @@ void App::drawRoomPanel() {
   float h = roomsElsewhere ? 87.f : 62.f;
   for (size_t i = 0; i < in.size(); ++i)
     if (b.rooms[i].floor == pl.floor) h += 25.f + 18.f * (float)(std::min(in[i].size(), kShown) + (in[i].size() > kShown ? 1 : 0));
+  std::string kids;  // too young to be about on their own
+  for (PersonId id : sim_.families.atHome(bi))
+    if (!sim_.families.grown(id)) kids += (kids.empty() ? "Children: " : ", ") + util::fmt("%s (%d)", sim_.families.person(id).first.c_str(), (int)sim_.families.age(id));
+  const float kidsH = kids.empty() ? 0.f : ui::wrapHeight(kids.c_str(), 302, 15) + 6.f;
+  h += kidsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon
   if (r.y + r.height > (float)GetScreenHeight() - 350.f) r.x = (float)GetScreenWidth() - r.width - 16;  // keep clear of the cards on the left
   ui::panel(r);
@@ -1370,7 +1409,8 @@ void App::drawRoomPanel() {
   if (b.kind == BK_home) title = b.structureId == "tenement" ? "Tenement" : "The " + sim_.householdName(bi) + " household";
   ui::label(title.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
   ui::labelf(r.x + 14, r.y + 33, 15, ui::th.dim, "%d %s here", total, total == 1 ? "person" : "people");
-  float y = r.y + 58;
+  if (!kids.empty()) ui::wrapText(kids.c_str(), {r.x + 14, r.y + 55, 302, kidsH}, 15, ui::th.dim);
+  float y = r.y + 58 + kidsH;
   for (size_t i = 0; i < in.size(); ++i) {
     if (b.rooms[i].floor != pl.floor) continue;
     ui::label((roomName(b, (int)i) + ((int)i == here ? "  (you are here)" : "")).c_str(), r.x + 14, y, 16, (int)i == here ? ui::th.accent2 : ui::th.text);
@@ -1504,6 +1544,7 @@ void App::drawMapOverlay(ScreenSize screen) {
       ui::labelf(p.x + 23, p.y + 23, 13, ui::th.dim, "House %s", h.name.c_str());
     }
   }
+  drawCamps(map, map.width / ws);
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
   ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across. The dark arches are caves.",
@@ -1695,6 +1736,7 @@ void App::drawHelp(ScreenSize screen) {
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
+      "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
@@ -2037,9 +2079,22 @@ void App::demoStep(float dt) {
   } else if (demoStep_ == 27 && demoReal_ > 0.8f) {
     // a conversation in the street
     if (demoTalk()) shot("21_talk.png");
+    demoStep_ = 28;
+    demoReal_ = 0;
+  } else if (demoStep_ == 28 && demoReal_ > 0.8f) {
+    // the family tree of somebody in the middle of life with plenty of relatives
+    for (size_t i = 1; i < sim_.families.all().size() && !tree_; ++i) {
+      const PersonId id = (PersonId)i;
+      const Person& p = sim_.families.person(id);
+      if (p.alive() && p.father && sim_.families.spouseOf(id) && p.children.size() >= 3 && p.children.size() <= 6 && sim_.families.siblingsOf(id).size() >= 2 &&
+          !sim_.families.person(p.children[0]).children.empty())
+        openTree(id);
+    }
+    if (tree_) shot("26_family_tree.png");
     demoStep_ = 10;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
+    tree_ = kNoPerson;
     leaveTalk();
     modal_ = Modal::None;
     scene_ = Scene::Editor;   // editor shows the preview of the island already generated
@@ -2052,7 +2107,7 @@ void App::demoStep(float dt) {
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
                           "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
-                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png"}) {
+                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png", "26_family_tree.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

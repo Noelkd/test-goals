@@ -17,6 +17,7 @@ Dir blockFor(Dir attack);  // the block that stops this attack
 
 enum WeaponId : uint8_t { WP_fists = 0, WP_cudgel, WP_knife, WP_sword,
                           WP_fangs, WP_tusks, WP_claws,  // of wild animals (src/wild)
+                          WP_axe, WP_hammer, WP_talons, WP_horn, WP_bough,  // of other folks and beasts (src/myth)
                           WP_COUNT };
 struct Weapon {
   const char* name;
