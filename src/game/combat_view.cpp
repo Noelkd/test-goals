@@ -162,10 +162,10 @@ void App::poseFighters() {
     renderer_.fighting[who] = p;
   };
   for (const Combatant& c : combat_.fighters()) {
-    if (c.f.phase == PH_down) renderer_.downed.push_back({c.agent, c.f.pos, c.f.yaw});
+    if (c.f.phase == PH_down) renderer_.downed.push_back({c.agent, c.f.pos, c.f.yaw, c.f.floor});
     else if (!c.fleeing) pose(c.agent, c.f);
   }
-  for (const Fallen& b : combat_.fallen()) renderer_.downed.push_back({b.agent, b.pos, b.yaw});
+  for (const Fallen& b : combat_.fallen()) renderer_.downed.push_back({b.agent, b.pos, b.yaw, b.floor});
   if (sim_.player.weaponDrawn) {
     Fighter me = combat_.player();
     me.yaw = sim_.player.yaw;
@@ -228,7 +228,7 @@ void App::drawCombatHud(ScreenSize screen) {
   // over the heads of those who are fighting
   const Vector3 look = Vector3Subtract(camera_.target, camera_.position);
   auto plate = [&](const Fighter& f, float height, float health, Color col, const char* name, bool foe) {
-    const Vector3 head{f.pos.x, sim_.world.groundAt(f.pos.x, f.pos.y) + height, f.pos.y};
+    const Vector3 head{f.pos.x, sim_.world.groundAt(f.pos.x, f.pos.y, f.floor) + height, f.pos.y};
     const Vector3 to = Vector3Subtract(head, camera_.position);
     if (Vector3DotProduct(to, look) <= 0 || Vector3Length(to) > 35.f) return;
     const Vector2 s = GetWorldToScreen(head, camera_);
@@ -292,7 +292,7 @@ void App::startAtOutlaw() {
     const float ang = (float)k * 0.7f, r = 16.f;
     const Vec2 p{o.x + std::cos(ang) * r, o.y + std::sin(ang) * r};
     if (sim_.world.blocked(p.x, p.y, 0.5f) || sim_.world.heightAt(p.x, p.y) < 0.6f) continue;
-    pl.pos = p;
+    pl.pos = p, pl.floor = 0;
     pl.yaw = std::atan2(o.y - p.y, o.x - p.x);
     break;
   }

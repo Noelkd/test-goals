@@ -25,11 +25,11 @@ struct SceneLight {
   Vector3 dusk{};                  // the colour of the sky around a low sun
   Vector3 mist{};                  // strength, level of the ground, height
   // Lamps: the first kLamps are outdoors, the others indoors. `lampRoom` keeps those in their room: cosine and
-  // sine of the building's turn, half its width and depth, with the middle in `lampAt`.
+  // sine of the building's turn, half its width and depth, with the middle, the floor and the ceiling in `lampAt`.
   Vector4 lampPos[2 * kLamps]{};   // position from the camera, and reach
   Vector3 lampCol[2 * kLamps]{};
   Vector4 lampRoom[2 * kLamps]{};
-  Vector2 lampAt[2 * kLamps]{};
+  Vector4 lampAt[2 * kLamps]{};
   int lampCount[2]{};
   Vector2 glowAt{};                // middle of the glow map from the camera
   float night = 0;                 // 0 day .. 1 night: windows are lit

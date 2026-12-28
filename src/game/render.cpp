@@ -708,13 +708,13 @@ static const BEntry kB[] = {
     {"workshop", "wood", "wood_front", 126, 96, 68, 0, 0.55f, 0.95f},
     {"sawmill", "wood", "wood_front", 126, 96, 68, 0, 0.55f, 1.00f},
     {"granary", "stone", "stone_front", 170, 142, 90, 0, 0.70f, 1.05f},
-    {"wizard_tower", "arcane", "arcane_front", 108, 84, 140, 1, 0.50f, 1.90f},
+    {"wizard_tower", "arcane", "arcane_front", 108, 84, 140, 1, 1.50f, 1.90f},
     {"library", "stone", "stone_front", 92, 100, 116, 0, 0.50f, 1.10f},
     {"academy", "whitewash", "whitewash_front", 108, 84, 140, 0, 0.50f, 1.15f},
     {"crypt", "darkstone", "darkstone_front", 58, 52, 64, 1, 0.55f, 0.90f},
     {"ossuary", "darkstone", "darkstone_front", 126, 96, 68, 0, 0.55f, 0.95f},
-    {"dark_spire", "arcane", "arcane_front", 58, 52, 64, 1, 0.45f, 2.00f},
-    {"watchtower", "stone", "stone_front", 92, 100, 116, 1, 0.50f, 1.60f},
+    {"dark_spire", "arcane", "arcane_front", 58, 52, 64, 1, 1.70f, 2.00f},
+    {"watchtower", "stone", "stone_front", 92, 100, 116, 1, 0.90f, 1.60f},
     {"citadel", "stone", "stone_front", 92, 100, 116, 2, 0.00f, 1.20f},
     {"barracks", "stone", "stone_front", 150, 74, 60, 0, 0.50f, 1.00f},
     {"armory", "stone", "stone_front", 92, 100, 116, 0, 0.50f, 1.00f},
@@ -848,10 +848,9 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   }
 
   // ---- generic block: four walls + roof
-  const float H = b.h * sp.tall;
   const bool open = !b.rooms.empty();
   const float yF = open ? b.floorY - 0.02f : y0;  // the walls stand on a stone footing level with the floor
-  const float topY = yF + H;
+  const float topY = open ? wallTop(b) : yF + b.h * sp.tall;  // the walls are as high as the floors inside
   const bool isForge = b.spriteName == "forge" || b.spriteName == "grand_forge" || b.spriteName == "engine_house";
   const bool isOpenShop = b.spriteName == "workshop" || b.spriteName == "sawmill";  // timber yard workshops stand open-fronted
   const bool isStore = b.spriteName == "granary";
@@ -859,9 +858,11 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   const bool house = b.kind == BK_home;
   const float jetty = open && house && b.spriteName != "house_small" ? 0.45f : 0.f;
   const float hdF = hd + jetty;
+  auto tagFloor = [&](int floor) { wm.tag = Lamps::buildingTag(b.id, floor); };
+  const Rectangle tPlain{tSide.x, tSide.y + tSide.height * 0.60f, tSide.width * 0.2f, tSide.height * 0.36f};  // a piece without windows
   if (open) {
     boxSides(-hw, hw, -hd, hd, b.baseY, yF, tStone, Color{150, 146, 140, 255});
-    const float dw = doorHalf(b), dTop = yF + 2.15f, yM = yF + std::min(std::max(2.7f, ceilingHeight(b) + 0.1f), H * 0.62f);
+    const float dw = doorHalf(b), dTop = yF + 2.15f, yM = floorLevel(b, 1) - 0.13f;
     auto part = [&](float u0, float u1, float s0, float s1, float ya, float yb, float t0, float t1, float v) {
       const Rectangle t{tFront.x + tFront.width * s0, tFront.y + tFront.height * t0, tFront.width * (s1 - s0), tFront.height * (t1 - t0)};
       wm.quad(P(u0, ya, v), P(u1, ya, v), P(u1, yb, v), P(u0, yb, v), t, white);
@@ -869,12 +870,15 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     part(-hw, -dw, 0.f, 0.34f, yF, yM, 0.56f, 1.f, hd);
     part(dw, hw, 0.69f, 1.f, yF, yM, 0.56f, 1.f, hd);
     wm.quad(P(-dw, dTop, hd), P(dw, dTop, hd), P(dw, yM, hd), P(-dw, yM, hd), tWood, Color{170, 150, 130, 255});
+    tagFloor(1);
     part(-hw, hw, 0.f, 1.f, yM, topY, 0.f, 0.56f, hdF);
     if (jetty > 0.f) {
       wm.quad(P(-hw, yM, hd), P(hw, yM, hd), P(hw, yM, hdF), P(-hw, yM, hdF), tWood, Color{120, 96, 74, 255});
-      for (int side = -1; side <= 1; side += 2) wm.quad(P(side * hw, yM, hd), P(side * hw, yM, hdF), P(side * hw, topY, hdF), P(side * hw, topY, hd), tSide, white);
+      for (int side = -1; side <= 1; side += 2) wm.quad(P(side * hw, yM, hd), P(side * hw, yM, hdF), P(side * hw, topY, hdF), P(side * hw, topY, hd), tPlain, white);
+      tagFloor(0);
       for (float bu = -hw + 0.3f; bu < hw; bu += 1.1f) boxSides(bu - 0.09f, bu + 0.09f, hd, hdF + 0.06f, yM - 0.2f, yM, tWood, Color{120, 96, 74, 255});
     }
+    tagFloor(0);
     // door frame and step
     for (int side = -1; side <= 1; side += 2) boxSides(side * (dw + 0.08f) - 0.08f, side * (dw + 0.08f) + 0.08f, hd - 0.05f, hd + 0.07f, yF, dTop + 0.14f, tWood, Color{110, 84, 62, 255});
     boxSides(-dw - 0.16f, dw + 0.16f, hd - 0.05f, hd + 0.07f, dTop, dTop + 0.16f, tWood, Color{110, 84, 62, 255});
@@ -883,9 +887,16 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   } else {
     wm.quad(P(-hw, yF, hd), P(hw, yF, hd), P(hw, topY, hd), P(-hw, topY, hd), tFront, white);
   }
-  wm.quad(P(hw, yF, -hd), P(-hw, yF, -hd), P(-hw, topY, -hd), P(hw, topY, -hd), tSide, white);
-  wm.quad(P(-hw, yF, -hd), P(-hw, yF, hd), P(-hw, topY, hd), P(-hw, topY, -hd), tSide, white);
-  wm.quad(P(hw, yF, hd), P(hw, yF, -hd), P(hw, topY, -hd), P(hw, topY, hd), tSide, white);
+  // the other three walls; the windows of the tile are in its upper half
+  const float yS = open ? floorLevel(b, 1) - 0.13f : yF;
+  for (int up = open ? 0 : 1; up < 2; ++up) {
+    const float ya = up ? yS : yF, yb = up ? topY : yS;
+    const Rectangle t = !open ? tSide : Rectangle{tSide.x, up ? tSide.y : tSide.y + tSide.height * 0.56f, tSide.width, tSide.height * (up ? 0.56f : 0.44f)};
+    if (open) tagFloor(up);
+    wm.quad(P(hw, ya, -hd), P(-hw, ya, -hd), P(-hw, yb, -hd), P(hw, yb, -hd), t, white);
+    wm.quad(P(-hw, ya, -hd), P(-hw, ya, hd), P(-hw, yb, hd), P(-hw, yb, -hd), t, white);
+    wm.quad(P(hw, ya, hd), P(hw, ya, -hd), P(hw, yb, -hd), P(hw, yb, hd), t, white);
+  }
   const float o = 0.45f, ou = house ? 0.02f : o;  // terraced roofs meet edge to edge
   if (sp.roofType == 0) {  // gable roof, ridge along the width
     const float rh = std::min(hw, hd) * 1.1f * sp.roofH + 1.2f;
@@ -1102,11 +1113,11 @@ void WorldRenderer::buildStreets() {
 
 namespace {
 
-// Floors, plaster, partitions and furniture of one building.
-void addInterior(MB& m, const Building& b) {
+// Floors, plaster, partitions, stairs and furniture of one building, with or without its upper floor.
+void addInterior(MB& m, const Building& b, bool upper) {
   const SpriteAtlas* A = m.atlas;
   const Rectangle tFlat = A->tileUv("flat"), tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain");
-  const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, y0 = b.floorY, y1 = y0 + ceilingHeight(b), dw = doorHalf(b);
+  const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, dw = doorHalf(b);
   const bool stone = b.kind == BK_guildhall || b.spriteName == "temple" || b.spriteName == "forge" || b.spriteName == "grand_forge" || b.spriteName == "jail";
   auto P = [&](float u, float y, float v) {
     const Vec2 q = b.toWorld(u, v);
@@ -1124,33 +1135,104 @@ void addInterior(MB& m, const Building& b) {
   auto wallV = [&](float v0, float v1, float u, float ya, float yb, Color c) { m.quad(P(u, ya, v0), P(u, ya, v1), P(u, yb, v1), P(u, yb, v0), tFlat, c); };
   const Color plaster = stone ? Color{176, 170, 160, 255} : Color{222, 208, 180, 255}, beam{104, 80, 60, 255};
 
-  // floor and ceiling in boards or flags of about two metres
-  const int nu = std::max(1, (int)(hw)), nv = std::max(1, (int)(hd));
-  for (int i = 0; i < nu; ++i)
-    for (int j = 0; j < nv; ++j) {
-      const float u0 = -hw + 2 * hw * i / nu, u1 = -hw + 2 * hw * (i + 1) / nu, v0 = -hd + 2 * hd * j / nv, v1 = -hd + 2 * hd * (j + 1) / nv;
-      m.quad(P(u0, y0, v1), P(u1, y0, v1), P(u1, y0, v0), P(u0, y0, v0), stone ? tStone : tWood, stone ? Color{200, 196, 190, 255} : Color{214, 190, 160, 255});
+  // a window on the wall at v, seen from the side `in` points to
+  auto window = [&](float u, float half, float v, float in, float y) {
+    wallU(u - half - 0.08f, u + half + 0.08f, v + in * 0.015f, y + 0.97f, y + 1.93f, beam);
+    wallU(u - half, u + half, v + in * 0.03f, y + 1.05f, y + 1.85f, Color{236, 232, 206, kPane});
+    wallU(u - 0.03f, u + 0.03f, v + in * 0.04f, y + 1.05f, y + 1.85f, beam);
+  };
+  const Stairs& st = b.stairs;
+  const float side = (float)st.side, open = st.inner();  // the upper floor is open from here to the wall, in front of st.v0
+
+  for (int floor = 0; floor <= (upper && b.twoFloors() ? 1 : 0); ++floor) {
+    const float y0 = floorLevel(b, floor), y1 = y0 + ceilingHeight(b, floor);
+    m.tag = Lamps::buildingTag(b.id, floor);
+    // what is laid over the whole floor, or leaves out the opening for the stairs
+    auto level = [&](float y, float step, bool hole, Rectangle t, Color c) {
+      auto sheet = [&](float u0, float u1, float v0, float v1) {
+        const int nu = std::max(1, (int)std::lround((u1 - u0) / step)), nv = std::max(1, (int)std::lround((v1 - v0) / step));
+        for (int i = 0; i < nu; ++i)
+          for (int j = 0; j < nv; ++j) {
+            const float a = Lerp(u0, u1, (float)i / (float)nu), z = Lerp(u0, u1, (float)(i + 1) / (float)nu), p = Lerp(v0, v1, (float)j / (float)nv), q = Lerp(v0, v1, (float)(j + 1) / (float)nv);
+            m.quad(P(a, y, q), P(z, y, q), P(z, y, p), P(a, y, p), t, c);
+          }
+      };
+      if (!hole) return sheet(-hw, hw, -hd, hd);
+      sheet(std::min(-side * hw, open), std::max(-side * hw, open), -hd, hd);
+      sheet(std::min(side * hw, open), std::max(side * hw, open), -hd, st.v0);
+    };
+    // boards or flags of about two metres
+    const bool flags = stone && floor == 0, below = floor == 0 && b.twoFloors();
+    level(y0, 2.f, floor > 0, flags ? tStone : tWood, flags ? Color{200, 196, 190, 255} : Color{214, 190, 160, 255});
+    level(y1, 100.f, below, tFlat, Color{150, 126, 98, 255});
+    for (float v = -hd + 0.8f; v < hd; v += 1.5f) {
+      const bool cut = below && v > st.v0 - 0.09f;
+      box(cut ? std::min(-side * hw, open) : -hw, cut ? std::max(-side * hw, open) : hw, v - 0.09f, v + 0.09f, y1 - 0.17f, y1, tFlat, beam, false);
     }
-  m.quad(P(-hw, y1, hd), P(hw, y1, hd), P(hw, y1, -hd), P(-hw, y1, -hd), tFlat, Color{150, 126, 98, 255});
-  for (float v = -hd + 0.8f; v < hd; v += 1.5f) box(-hw, hw, v - 0.09f, v + 0.09f, y1 - 0.17f, y1, tFlat, beam, false);
-  // outer walls from inside
-  wallU(-hw, hw, -hd, y0, y1, shade(plaster, 0.94f));
-  wallV(-hd, hd, -hw, y0, y1, shade(plaster, 0.88f));
-  wallV(-hd, hd, hw, y0, y1, shade(plaster, 0.88f));
-  wallU(-hw, -dw, hd, y0, y1, plaster);
-  wallU(dw, hw, hd, y0, y1, plaster);
-  wallU(-dw, dw, hd, y0 + 2.15f, y1, plaster);
-  m.quad(P(-dw, y0, hd + 0.25f), P(dw, y0, hd + 0.25f), P(dw, y0, hd), P(-dw, y0, hd), tStone, Color{170, 160, 150, 255});  // threshold
-  for (int side = -1; side <= 1; side += 2) {
-    wallV(hd, hd + 0.2f, side * dw, y0, y0 + 2.15f, beam);
-    const float wu = side * (dw + hw) * 0.5f, ww = std::min(0.45f, (hw - dw) * 0.3f);  // window by the door
-    wallU(wu - ww - 0.08f, wu + ww + 0.08f, hd - 0.015f, y0 + 0.97f, y0 + 1.93f, beam);
-    wallU(wu - ww, wu + ww, hd - 0.03f, y0 + 1.05f, y0 + 1.85f, Color{236, 232, 206, kPane});
-    wallU(wu - 0.03f, wu + 0.03f, hd - 0.04f, y0 + 1.05f, y0 + 1.85f, beam);
-  }
-  box(-dw - 0.05f, -dw + 0.01f, hd - 2.f * dw, hd, y0 + 0.02f, y0 + 2.1f, tWood, Color{190, 150, 112, 255});  // the door, standing open
+    // outer walls from inside; beside the stairs they go on up to the next floor
+    const float yW = below ? y1 + kSlab : y1;
+    wallU(-hw, hw, -hd, y0, y1, shade(plaster, 0.94f));
+    wallV(-hd, hd, -hw, y0, yW, shade(plaster, 0.88f));
+    wallV(-hd, hd, hw, y0, yW, shade(plaster, 0.88f));
+    if (floor == 0) {
+      wallU(-hw, -dw, hd, y0, yW, plaster);
+      wallU(dw, hw, hd, y0, yW, plaster);
+      wallU(-dw, dw, hd, y0 + 2.15f, yW, plaster);
+      m.quad(P(-dw, y0, hd + 0.25f), P(dw, y0, hd + 0.25f), P(dw, y0, hd), P(-dw, y0, hd), tStone, Color{170, 160, 150, 255});  // threshold
+      for (int end = -1; end <= 1; end += 2) {
+        wallV(hd, hd + 0.2f, end * dw, y0, y0 + 2.15f, beam);
+        const float wu = end * (dw + hw) * 0.5f, ww = std::min(0.45f, (hw - dw) * 0.3f);  // window by the door
+        window(wu, ww, hd, -1.f, y0);
+      }
+      box(-dw - 0.05f, -dw + 0.01f, hd - 2.f * dw, hd, y0 + 0.02f, y0 + 2.1f, tWood, Color{190, 150, 112, 255});  // the door, standing open
+    } else {
+      wallU(-hw, hw, hd, y0, y1, plaster);
+      // where the front and the back of the house show windows outside
+      for (int end = -1; end <= 1; end += 2)
+        for (int f = 0; f < 2; ++f) {
+          const float u = (float)end * b.w * 0.26f, half = std::min(0.55f, b.w * 0.09f);
+          bool wallThere = false;
+          for (auto& p : b.partitions) wallThere |= p.floor == 1 && p.u0 == p.u1 && std::fabs(p.u0 - u) < half + 0.2f && (f ? p.v1 > hd - 0.3f : p.v0 < -hd + 0.3f);
+          if (!wallThere) window(u, half, f ? hd : -hd, f ? -1.f : 1.f, y0);
+        }
+    }
+    if (below) {
+      // the flight, solid below the steps, with a rail on posts
+      const float rise = y1 + kSlab - y0, run = st.v1 - st.v0;
+      const int steps = std::max(8, (int)std::lround(rise / 0.2f));
+      const float wall = side * hw, u0 = std::min(open, wall), u1 = std::max(open, wall);
+      for (int i = 0; i < steps; ++i) {
+        const float va = st.v1 - run * (float)i / (float)steps, vb = st.v1 - run * (float)(i + 1) / (float)steps, y = y0 + rise * (float)(i + 1) / (float)steps;
+        wallV(vb, va, open, y0, y - 0.05f, shade(plaster, 0.92f));  // the closed side
+        wallU(u0, u1, va, y - rise / (float)steps, y - 0.05f, Color{150, 118, 88, 255});
+        box(u0 - 0.02f, u1 + 0.02f, vb, va + 0.03f, y - 0.05f, y, tWood, Color{214, 182, 146, 255});
+      }
+      wallU(u0, u1, st.v0, y0, y1 + kSlab, shade(plaster, 0.92f));
+      const float ur = open + side * 0.05f;
+      for (int i = 0; i < steps; i += 2) {
+        const float v = st.v1 - run * ((float)i + 0.5f) / (float)steps, y = y0 + rise * (float)(i + 1) / (float)steps;
+        box(ur - 0.02f, ur + 0.02f, v - 0.02f, v + 0.02f, y, y + 0.86f, tFlat, beam, false);
+      }
+      const float rail = 0.9f, slope = rise / run;
+      for (int e = -1; e <= 1; e += 2) {
+        const float u = ur + (float)e * 0.035f, w = open - side * 0.02f + (float)e * 0.012f;
+        m.quad(P(w, y0, st.v1 - 0.3f / slope), P(w, y0 + rise - 0.3f, st.v0), P(w, y0 + rise - 0.02f, st.v0), P(w, y0 + 0.1f, st.v1), tFlat, beam);  // the board along the steps
+        m.quad(P(u, y0 + rail, st.v1), P(u, y0 + rail + run * slope, st.v0), P(u, y0 + rail + 0.08f + run * slope, st.v0), P(u, y0 + rail + 0.08f, st.v1), tFlat, beam);
+      }
+      m.quad(P(ur - 0.035f, y0 + rail + 0.08f, st.v1), P(ur + 0.035f, y0 + rail + 0.08f, st.v1), P(ur + 0.035f, y0 + rail + 0.08f + rise, st.v0), P(ur - 0.035f, y0 + rail + 0.08f + rise, st.v0), tFlat, shade(beam, 1.2f));
+      // the cut edges of the floor above
+      wallV(st.v0, hd, open, y1 - 0.02f, y1 + kSlab, beam);
+      wallU(u0, u1, st.v0, y1 - 0.02f, y1 + kSlab, beam);
+    }
+    if (floor == 1) {  // the banister round the opening
+      const float ur = open - side * 0.03f;
+      for (float v = st.v0; v < hd; v += 0.24f) box(ur - 0.02f, ur + 0.02f, v - 0.02f, v + 0.02f, y0, y0 + 0.9f, tFlat, beam, false);
+      box(ur - 0.05f, ur + 0.05f, st.v0 - 0.05f, st.v0 + 0.05f, y0, y0 + 1.05f, tFlat, beam);
+      box(ur - 0.04f, ur + 0.04f, st.v0, hd, y0 + 0.9f, y0 + 0.97f, tFlat, shade(beam, 1.2f));
+    }
   // walls between the rooms
   for (auto& p : b.partitions) {
+    if (p.floor != floor) continue;
     const bool alongU = p.v0 == p.v1;
     const float a = alongU ? p.u0 : p.v0, z = alongU ? p.u1 : p.v1, at = alongU ? p.v0 : p.u0;
     auto piece = [&](float s0, float s1, float ya, float yb, Color c, float half) {
@@ -1174,6 +1256,7 @@ void addInterior(MB& m, const Building& b) {
   int k = 0;
   for (auto& f : b.furniture) {
     ++k;
+    if (b.rooms[f.room].floor != floor) continue;
     const float u0 = f.u - f.w * 0.5f, u1 = f.u + f.w * 0.5f, v0 = f.v - f.d * 0.5f, v1 = f.v + f.d * 0.5f;
     auto legs = [&](float h) {
       for (int i = 0; i < 4; ++i) {
@@ -1256,6 +1339,7 @@ void addInterior(MB& m, const Building& b) {
     }
   }
   for (const RoomLamp& r : lampsInside(b)) {
+    if (b.rooms[(size_t)r.room].floor != floor) continue;
     const float y = y0 + r.y, u = r.u, v = r.v;
     if (r.kind == LampKind::Candle) {
       box(u - 0.05f, u + 0.05f, v - 0.05f, v + 0.05f, y - 0.20f, y - 0.18f, tFlat, Color{120, 96, 60, 255});
@@ -1265,6 +1349,7 @@ void addInterior(MB& m, const Building& b) {
       box(u - 0.13f, u + 0.13f, v - 0.13f, v + 0.13f, y - 0.10f, y - 0.07f, tFlat, Color{70, 62, 56, 255});
       box(u - 0.025f, u + 0.025f, v - 0.025f, v + 0.025f, y - 0.07f, y - 0.05f, tFlat, Color{236, 222, 188, 255});
     }
+  }
   }
 }
 
@@ -1290,8 +1375,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
     if (d < tune.interiorRadius) {
-      m.tag = Lamps::buildingTag(bi);
-      addInterior(m, b);
+      addInterior(m, b, upstairsShown(b, cam));
     } else if (!doors.full()) {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
       const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
@@ -1466,6 +1550,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   light.mist.y = std::max(0.f, w.heightAt(cam.position.x, cam.position.z));
   const int camBuilding = w.insideOf(cam.position.x, cam.position.z);
   const bool camInside = camBuilding >= 0;
+  const int camFloor = camInside && cam.position.y > floorLevel(w.buildings[(size_t)camBuilding], 1) ? 1 : 0;
   shadows_.aim(light);
 
   // ---- billboards
@@ -1578,7 +1663,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   // villagers
   const float dt = clampf(timeSec - lastTime_, 0.f, 0.1f);
   lastTime_ = timeSec;
-  lamps_.update(sim, crowd, cam.position, camBuilding, light, dt);
+  lamps_.update(sim, crowd, cam.position, camBuilding, camFloor, light, dt);
   figures_.begin(cam.position);
   if (motion_.size() > 12000) motion_.clear();
   {
@@ -1594,8 +1679,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       const bool indoors = body.building >= 0;
       if (body.lying && !indoors) continue;
       if (indoors && d2 > tune.interiorRadius * tune.interiorRadius) continue;  // hidden by the walls
+      if (body.floor > 0 && !upstairsShown(w.buildings[(size_t)body.building], cam.position)) continue;
       if ((int)a.occ >= figures_.lookCount()) continue;
-      const float ground = indoors ? w.buildings[(size_t)body.building].floorY : w.surfaceAt(px, pz) - 0.02f;
+      const float ground = indoors ? w.groundAt(px, pz, body.floor) : w.surfaceAt(px, pz) - 0.02f;
       const float hgt = 1.82f;
       const bool chatting = !body.walking && (body.chatWith >= 0 || (a.chatUntil > sim.minute() && a.chatWith == 0));  // with a neighbour or the player
 
@@ -1687,7 +1773,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     if (p.distance > tune.npcRadius || (int)a.occ >= figures_.lookCount()) continue;
     // on the back, the feet where they stood
     const Vec2 head{f.pos.x - std::cos(f.yaw) * 1.3f, f.pos.y - std::sin(f.yaw) * 1.3f};
-    p.pos = {head.x, w.groundAt(f.pos.x, f.pos.y) + 0.13f, head.y};
+    p.pos = {head.x, w.groundAt(f.pos.x, f.pos.y, f.floor) + 0.13f, head.y};
     p.yaw = f.yaw;
     p.lying = p.sprawled = true;
     p.toolInHand = false;
@@ -1733,7 +1819,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       const float px = -fz, pz = fx;
       const float cu = -b.w * 0.29f, cv = -b.d * 0.27f;  // chimney position in the building frame
       const float cxw = b.x + px * cu + fx * cv, czw = b.y + pz * cu + fz * cv;
-      const float baseY = w.heightAt(b.x, b.y) - 0.35f + b.h * 1.0f + 5.2f;
+      const float baseY = (b.rooms.empty() ? w.heightAt(b.x, b.y) - 0.35f + b.h : wallTop(b)) + 5.2f;
       for (int k = 0; k < 3; ++k) {
         float ph = hashFloat(bi * 7 + k, 3, 99);
         float t = std::fmod(timeSec * 0.16f + ph, 1.f);

@@ -9,6 +9,7 @@ bool App::startTalk() {
   const Body* b = sim_.villagerInFront(crowd_);
   if (!b || !sim_.startTalk(*b, talk_)) return false;
   const Vec2 at = b->pos;
+  const float ground = sim_.world.groundAt(at.x, at.y, b->floor);
   crowd_.update(sim_, 0.f);  // they turn to the player although the game is paused; b may be gone after this
   Player& pl = sim_.player;
   pl.yaw = std::atan2(at.y - pl.pos.y, at.x - pl.pos.x);
@@ -17,7 +18,7 @@ bool App::startTalk() {
   // through the player's own eyes, tilted down so that the villager shows above the panel
   cameraClose_ = true;
   camera_.position = {pl.pos.x, playerY_ + 1.62f, pl.pos.y};
-  camera_.target = {at.x, sim_.world.groundAt(at.x, at.y) + 0.8f, at.y};
+  camera_.target = {at.x, ground + 0.8f, at.y};
   camera_.fovy = 60.f;
   setModal(Modal::Talk);
   return true;
@@ -84,7 +85,7 @@ void App::drawTalkMark() {
   const Body* b = modal_ == Modal::Talk ? crowd_.bodyOf((int)talk_.agent)
                                         : (modal_ == Modal::None && !showIntro_ ? sim_.villagerInFront(crowd_) : nullptr);
   if (!b) return;
-  const Vector2 p = GetWorldToScreen({b->pos.x, sim_.world.groundAt(b->pos.x, b->pos.y) + 2.05f, b->pos.y}, camera_);
+  const Vector2 p = GetWorldToScreen({b->pos.x, sim_.world.groundAt(b->pos.x, b->pos.y, b->floor) + 2.05f, b->pos.y}, camera_);
   const float y = std::max(p.y, 30.f);
   DrawTriangle({p.x - 13, y - 21}, {p.x, y + 4}, {p.x + 13, y - 21}, {18, 22, 32, 225});
   DrawTriangle({p.x - 9, y - 18}, {p.x, y}, {p.x + 9, y - 18}, ui::th.accent);
@@ -105,6 +106,9 @@ void App::drawErrandLine() {
     const Building& b = sim_.world.buildings[(size_t)inside];
     where += b.kind == BK_home && b.structureId != "tenement" ? ", in the " + sim_.householdName(b.id) + " house" : ", inside: " + b.name;
   }
+  const Player& pl = sim_.player;
+  const int floor = seen ? seen->floor : sim_.floorOf(to);
+  if (inside >= 0 && floor != (inside == sim_.world.insideOf(pl.pos.x, pl.pos.y) ? pl.floor : 0)) where += floor ? ", upstairs" : ", downstairs";
   if (seen ? seen->lying : to.activity == ACT_sleep) where += ", asleep";
   const std::string what = sim_.errandText();
   const std::string how = util::fmt("%s  ·  %.0f coins  ·  %d h left", where.c_str(), e.reward, std::max(0, (e.due - sim_.minute()) / 60));
@@ -142,7 +146,7 @@ bool App::demoTalk() {
       const float ang = (float)k * PI / 4.f;
       const Vec2 p{b.pos.x + std::cos(ang) * 2.2f, b.pos.y + std::sin(ang) * 2.2f};
       if (sim_.world.blocked(p.x, p.y, 0.6f) || sim_.world.insideOf(p.x, p.y) >= 0) continue;
-      pl.pos = p;
+      pl.pos = p, pl.floor = 0;
       pl.yaw = ang + PI;
       pl.thirdPerson = true;
       playerY_ = pl.y = sim_.world.groundAt(p.x, p.y);

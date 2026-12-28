@@ -13,7 +13,7 @@
 
 enum class LampKind : uint8_t { Candle, Hanging, Hearth, Forge };
 
-// A light inside a building, in the building's frame; y is above the floor.
+// A light inside a building, in the building's frame; y is above the floor of its room.
 struct RoomLamp {
   LampKind kind = LampKind::Candle;
   int room = 0;
@@ -21,6 +21,8 @@ struct RoomLamp {
   bool always = false;  // the candles on an altar are never put out
 };
 std::vector<RoomLamp> lampsInside(const Building& b);
+// From outside nobody sees the upper rooms: they are drawn and lit only for somebody who is in the building or about to be.
+bool upstairsShown(const Building& b, const Vector3& cam);
 
 class Lamps {
  public:
@@ -30,11 +32,11 @@ class Lamps {
   void unload();
   void setWorld(const World& w);
   // Numbers by which wall vertices name what they belong to; the shader looks up how brightly it is lit.
-  static int buildingTag(int building) { return building + 1; }
+  static int buildingTag(int building, int floor = 0) { return building * 2 + floor + 1; }
   int lanternTag(int settlement, int lantern) const { return firstLantern_[(size_t)settlement] + lantern; }
 
   // Each frame: update, then carry for every light in somebody's hand, then finish before anything is drawn.
-  void update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int camBuilding, const SceneLight& s, float dt);
+  void update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int camBuilding, int camFloor, const SceneLight& s, float dt);
   void carry(const Vector3& flame);
   void finish(SceneLight& s, const Vector3& forward);
   void bindTextures() const;
@@ -47,8 +49,8 @@ class Lamps {
     float reach = 8;
     int building = -1;
     Vector4 room{};
-    Vector2 at{};
-    float rank = 0;    // distance from the camera, less for the building it is in
+    Vector4 at{};
+    float rank = 0;    // distance from the camera, less for the floor it is on
   };
   struct Flame {
     Vector3 pos, col;
@@ -61,7 +63,7 @@ class Lamps {
 
   std::vector<float> lit_;          // by tag: 0 out .. 1 burning
   std::vector<char> body_;          // agents who are bodies
-  std::vector<int32_t> lastUp_;     // when somebody was last up in each building
+  std::vector<int32_t> lastUp_;     // when somebody was last up, by tag less one
   std::vector<int> firstLantern_;
   int32_t minute_ = -1;
   const World* world_ = nullptr;
