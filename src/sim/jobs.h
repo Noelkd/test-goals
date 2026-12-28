@@ -86,6 +86,7 @@ struct Occupation {
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
   float share = 0;             // starting share of the population
+  int perTown = 0, perCity = 0;  // posts every town, or city, has whatever its size
   std::vector<std::string> aka;  // other names for the same trade
   std::vector<Task> tasks;     // the year's work; empty = the same every day
   bool worksLand() const {     // ploughs, sows and reaps the fields of a farm
@@ -103,6 +104,7 @@ struct JobDef {
   float baseWage = 6;
   bool civic = false;
   bool appointed = false;   // office holders and the watch: nobody drifts in or out of these posts
+  bool closed = false;      // the player cannot join at the hall
   bool underworld = false;  // unsavoury trades
   bool steady = false;      // works on whatever is in store, and leaves plenty and want to the market's prices
   uint16_t leaveMonths = 0x0FFF;  // when people give up a trade of this guild for another (bits as in Task::months)

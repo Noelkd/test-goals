@@ -210,6 +210,16 @@ int main(int argc, char** argv) {
       for (int f : sim.econ.foods()) fu += (double)st.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
       std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, st.safety);
     }
+    if (!sim.nobility.seats.empty()) {
+      std::printf("\n%-14s %-28s %5s %8s %9s %9s  greed mercy valour\n", "house", "ruler", "tax", "loyalty", "coffer", "taxed/d");
+      for (size_t i = 0; i < sim.nobility.seats.size(); ++i) {
+        const Nobility::Seat& t = sim.nobility.seats[i];
+        const Nobility::Character c = t.ruler >= 0 ? sim.nobility.character(sim, (uint32_t)t.ruler) : Nobility::Character{};
+        std::printf("%-14s %-28s %4.1f%% %8.0f %9.0f %9.0f  %5.2f %5.2f %5.2f\n", sim.nobility.houses[(size_t)t.house].name.c_str(),
+                    t.ruler >= 0 ? sim.nobility.styled(sim, sim.agents[(size_t)t.ruler]).c_str() : "(free)", t.tax * 100.f, t.loyalty, t.coffer, t.taxed, c.greed, c.mercy, c.valour);
+      }
+      for (auto& w : sim.nobility.news) std::printf("  day %3d  %s\n", w.minute / Sim::kMinutesPerDay, w.text.c_str());
+    }
     if (market) {
       std::printf("\n%-14s %6s %9s %9s %9s\n", "resource", "price", "stock", "asked/d", "made/d");
       for (int r = 0; r < sim.econ.count(); ++r) {

@@ -79,6 +79,7 @@ class FigureRenderer {
   struct Person {
     int look = -1;           // index into the looks given to setLooks; -1 = the player
     uint32_t seed = 0;       // picks body, face, hair and colours
+    uint32_t livery = 0;     // 0xRRGGBB: clothes in the colours of a noble house, 0 = those of the trade
     Vector3 pos{};           // where the feet stand (for Lie: where the head rests)
     float yaw = 0;
     FigurePose pose;
@@ -131,7 +132,7 @@ class FigureRenderer {
   };
   const Outfit& outfit(int look) const { return outfits_[(size_t)(look + 1 < (int)outfits_.size() ? look + 1 : 0)]; }
   struct Dress { Vector3 pal[8]; bool woman = false; int hair = 0, face = 0; float scale = 1; };
-  Dress dress(int look, uint32_t seed) const;
+  Dress dress(int look, uint32_t seed, uint32_t livery) const;
   struct Plain { float x, y, z, scale, c, s, stride, gown; Color cloth, legs, skin, top; };
   const Mesh* bodyFor(const Outfit& o, bool woman, int hair, int face, bool far);
   void drawList(LitShader& sh, int cascade = -1);  // cascade >= 0: into that shadow map

@@ -85,6 +85,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/sim_main.cpp` | Headless runner/CLI. |
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
+| `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
@@ -180,6 +181,23 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `Player::errand` is the one favour in hand. Its reward leaves the giver's purse on agreement and goes back if it lapses.
 * The tuning (reach, discount, rewards, days allowed) is a set of first guesses: constants in `dialogue.cpp`, `errandFrom`.
 * `src/game/talk.cpp`: panel, camera, mark over the villager, errand line and map mark. Demo shot `21_talk`.
+
+### 5e. Nobles
+
+* `assets/jobs/36_nobility.xml` is a closed guild (`closed="true"`: nobody joins it, promotion and the jobs board do not
+  apply). Its posts are filled by number, not by share: `per-town` / `per-city` in the occupation. They come out of the
+  commonest trades, so the population of a world does not change. The manor is the guild's hall.
+* `src/sim/nobility.*`: `Sim::nobility` holds one `House` and one `Seat` per settlement; the city's seat is the crown.
+  `minute` sends the household to its duties (court 8-11, market 11-13, a guild hall 13-15), `night` runs in `finishDay`
+  before the prices: tax, upkeep, justice, extra watch, alms, buying food, feasts, a decree a week, loyalty and riots.
+* The tax is a part of what each villager has put by above 15 coins. It replaced the flat poll tax. 90 % goes to
+  the town's treasury and 10 % to the house. All rates are first guesses, in `assets/nobility/houses.xml` (hot-reloaded).
+* A lord's temper (`character`: greed, mercy, valour) is a hash of the person, so it needs no storage.
+* When a lord dies the first living noble of the manor follows; with none left the seat is free (`rulerOf` is -1).
+* The player asks for things through the conversation (`TalkAct::Petition`), once in 3 days; promises hold 14 days.
+* `src/game/court_view.cpp`: the panel at the manor door and the news. `Building::livery` dyes banners and clothes.
+  `test_goals --manor` starts at the manor; the headless runner prints the state of every house after a run.
+* `Sim::hallNearPlayer` prefers the door the player faces, because halls stand across a lane from each other.
 
 ### 5c. Wild animals
 
@@ -299,7 +317,7 @@ All 17 findings from the review (`docs/CODE_REVIEW.md` F1–F17) are fixed — t
 Still open / later (explicitly "later" in the review):
 1. **Save/load** — no persistence yet. A save would need the world arrays + buildings/settlements, agents (incl. `B/G`, path, RNG state, `prog` by job index), `Player` (goods, active posting), `minute_`, history and day accumulators; nothing designed or started.
 2. **Weather** — mentioned as a future idea; no design yet.
-3. **Money is not conserved** — wages of private trades are created, and civic wages (farm included) push treasuries far below zero, so savings grow about 40 coins a day per villager. This predates the trades work; prices react to stock and demand, not to purses.
+3. **Money is not conserved** — wages of private trades are created, and civic wages (farm included) push treasuries far below zero, so savings grow about 40 coins a day per villager. This predates the trades work; prices react to stock and demand, not to purses. Since the lords tax savings (§5e), savings grow far more slowly.
 4. Low-value polish/notes: `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state.
 
 ## 10. Verified numbers / seeds
