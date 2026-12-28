@@ -1107,7 +1107,7 @@ void App::drawHud() {
       ui::labelf(20, 90, 16, ui::th.dim, "%.0f m from %s", sp, s.name.c_str());
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"),
-                 lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
+                 sim_.nobility.seats.size() > (size_t)s.id && sim_.nobility.seats[(size_t)s.id].playerRules ? "  ·  under your rule" : lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
   }
   drawErrandLine();
   if (modal_ == Modal::None) drawRoomPanel();

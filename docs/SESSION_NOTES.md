@@ -201,6 +201,10 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `src/sim/feud.*` (`Sim::feuds`): grudges, estates (3 a town, paying whoever holds them in coin and corn), wars, prisoners,
   plots. All of it runs in `finishDay` after `Nobility::night`. Battles are reckoned from soldiers, knights, pay, loyalty and
   the lord's valour; nobody acts them out in the field. The dead are real agents (`Feuds::slain` counts them).
+* Rising: `Nobility::fillPosts` raises the worthiest commoner to a free noble post and knights a soldier for a free
+  knight's. An empty seat waits 10 days, then somebody from the town takes it and the house gets their name.
+* The player: `Plea::Nobility` (favour 80, 500 coins, a free post) sets `Player::nobleOf`; `playerTakesSeat` takes an empty
+  seat. The ruler is then -1 with `Seat::playerRules`, and the orders in `App::drawRule` are kept like promises.
 * The crown speaks for all humans to the other peoples: `Feuds::crownAndPeoples` sets `Diplomacy::humansDecide` and calls
   `declareWar` / `makePeace` by temper, grudge and coffer. With the crown empty or captive, those wars come and go by themselves.
 * A prisoner's agent moves to the captor's town and manor, so `Agent::settlement` is not their house: ask

@@ -66,6 +66,7 @@ class Feuds {
   void crownAndPeoples(Sim& sim);                  // war and peace with orcs, goblins and dwarves
 
  private:
+  friend class Nobility;
   void makePeace(Sim& sim, size_t war, const std::string& how);
   void win(Sim& sim, size_t war, bool attackerWon);
   void settleRansoms(Sim& sim);

@@ -31,7 +31,7 @@ struct NobleRules {
 class Nobility {
  public:
   enum Duty : uint8_t { AtManor = 0, HoldsCourt, WalksMarket, MakesRounds };
-  enum class Plea : uint8_t { LowerTax, Alms, Watch, Feast };
+  enum class Plea : uint8_t { LowerTax, Alms, Watch, Feast, Nobility };
   enum class Answer : uint8_t { Yes, No, NotAgain, NoMoney };
   struct House {
     std::string name;
@@ -51,6 +51,8 @@ class Nobility {
     int lastFeast = 0, lastRiot = -1000, lastPlea = -1000;
     int taxPromise = -1, almsPromise = -1, watchPromise = -1;  // last day a promise to the player holds
     bool feastPromise = false;
+    bool playerRules = false;  // then ruler is -1: the player has taken the free seat
+    int freeSince = -1;        // day the seat fell free
     bool courtHeld = false;    // today
     double taxed = 0, spent = 0;  // last night
   };
@@ -87,6 +89,17 @@ class Nobility {
   static Duty dutyAt(int hour);
   // The player asks the lord for something. What is promised is done over the next days.
   Answer plead(Sim& sim, int seat, Plea what);
+  // Rising into the nobility. A town has a fixed number of posts (per-town / per-city in 36_nobility.xml).
+  int freePosts(const Sim& sim, int seat, int occ) const;
+  int nobleOccupation() const { return noble_; }
+  int worthiest(const Sim& sim, int seat, bool soldier) const;  // the commoner most fit to rise, or -1
+  void ennoble(Sim& sim, int agent, int occ);      // they move into the manor of their town
+  void foundHouse(Sim& sim, int seat, int agent);  // a commoner takes a free seat and gives it their name
+  double seatPrice(const Sim& sim, int seat) const;  // what the player pays for a free seat, unless they are noble there
+  bool playerTakesSeat(Sim& sim, int seat);
+  std::string lordName(const Sim& sim, int seat) const;  // whoever rules, the player included
+  static constexpr float kNobleGift = 500, kNobleFavour = 80;  // what a house asks of a player who would join it
+
   bool give(Sim& sim, int seat, float coin);       // a gift to the house; false if the player cannot pay
 
  private:
@@ -96,6 +109,7 @@ class Nobility {
   void crown(Sim& sim, int seat, int agent);
   void checkRulers(Sim& sim);
   void decree(Sim& sim, int seat);
+  void fillPosts(Sim& sim);
   void riot(Sim& sim, int seat);
   void feast(Sim& sim, int seat);
   double feastPrice(const Sim& sim, int seat) const;

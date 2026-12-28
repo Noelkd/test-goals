@@ -11,7 +11,7 @@
                  tool worn_tool makes | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall | food:low food:high order:low order:high
                  noble (of a ruling family) ruler retainer | no_lord | tax:low tax:high | loyal restless (the townspeople)
-                 war (the town is at war) | captive (held for a ransom) lord_captive (the lord of the town is)
+                 war (the town is at war) | player_rules | captive (held for a ransom) lord_captive (the lord of the town is)
                  other:hunger other:health other:tool  (rumour_neighbour only: what ails the neighbour)
     job      : guild ids separated by commas, any of which will do
     priority : only the lines with the highest priority among those that fit are used (default 0)
@@ -135,6 +135,8 @@
   </section>
 
   <section id="ruler">
+    <line if="player_rules" priority="6">You do. I hope you have not forgotten it, because I have not.</line>
+    <line if="player_rules restless" priority="7">You do, and people are not happy about it. The tax is {tax} in 100. Think about that.</line>
     <line if="lord_captive" priority="2">{lord} does, or should. They are sitting in some other manor until somebody pays.</line>
     <line if="war" priority="1">{lord}, who has got us into a war. I hope it is worth it to House {house}.</line>
     <line if="war loyal" priority="2">{lord}, and we will see this war through with them.</line>
@@ -273,6 +275,14 @@
   </section>
   <section id="petition_again">
     <line>You have had my ear once already. Come back in a few days.</line>
+  </section>
+  <section id="petition_noble">
+    <line>Kneel. Now rise, as one of House {house}. Do not make me regret it.</line>
+    <line>There is a place at my table, and it is yours. House {house} looks after its own.</line>
+  </section>
+  <section id="petition_not_noble">
+    <line>House {house} has no place free, or none for you yet. Make yourself a friend of ours first.</line>
+    <line>One does not walk in and become a noble. Come back when this house owes you something and a place is free.</line>
   </section>
   <section id="petition_gift">
     <line>That is handsome of you. My house does not forget its friends.</line>

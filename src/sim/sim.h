@@ -164,6 +164,7 @@ struct Player {
   // people: whom the player has talked to (by agent id), and the favour promised to one of them
   std::unordered_map<uint32_t, Acquaintance> known;
   Errand errand;
+  int nobleOf = -1;          // the seat whose house raised them to the nobility, or -1
 };
 
 struct RuleSet;

@@ -76,7 +76,7 @@ float Feuds::power(const Sim& sim, int seat) const {
       else if ((int)a.job == army) men += a.health / 100.f;
     }
   const Nobility::Seat& s = sim.nobility.seats[(size_t)seat];
-  const float lead = sim.nobility.governs(seat) ? 0.85f + 0.3f * sim.nobility.character(sim, (uint32_t)s.ruler).valour : 0.75f;
+  const float lead = sim.nobility.governs(seat) ? 0.85f + 0.3f * sim.nobility.character(sim, (uint32_t)s.ruler).valour : (s.playerRules ? 1.f : 0.75f);
   const float paid = s.coffer >= sim.nobility.rules.warCost * sim.world.settlements[(size_t)seat].population ? 1.f : 0.6f;
   return men * lead * paid * (0.6f + 0.4f * s.loyalty / 100.f);
 }
@@ -110,13 +110,14 @@ void Feuds::kill(Sim& sim, Agent& a) {
 
 bool Feuds::declare(Sim& sim, int attacker, int defender, Aim aim) {
   if (attacker == defender || attacker < 0 || defender < 0 || (size_t)attacker >= n_ || (size_t)defender >= n_) return false;
-  if (warOf(attacker) || warOf(defender) || !sim.nobility.governs(attacker)) return false;
+  if (warOf(attacker) || warOf(defender) || truce_[(size_t)attacker * n_ + (size_t)defender] >= sim.day()) return false;
+  if (!sim.nobility.governs(attacker) && !sim.nobility.seats[(size_t)attacker].playerRules) return false;
   War w{attacker, defender, aim, sim.day(), 0.f};
   if (aim == Aim::Land && claimOf(w) < 0) w.aim = Aim::Stores;
   wars.push_back(w);
   offend(defender, attacker, 25.f);
   tellBoth(sim, attacker, defender, 2,
-           sim.nobility.styled(sim, sim.agents[(size_t)sim.nobility.rulerOf(attacker)]) + " declared war on " + sim.world.settlements[(size_t)defender].name + " " + aimText(sim, w) + ".");
+           sim.nobility.lordName(sim, attacker) + " declared war on " + sim.world.settlements[(size_t)defender].name + " " + aimText(sim, w) + ".");
   return true;
 }
 
