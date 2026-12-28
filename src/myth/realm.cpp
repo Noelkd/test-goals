@@ -210,13 +210,13 @@ void Realm::settle(Sim& sim, Race r, int count) {
   }
 }
 
-// Some villager carries the curse. Nobody whose absence would be noticed: no watch, army, rulers, lamplighters or outlaws.
+// Some villager carries the curse. Nobody whose absence would be noticed: no watch, army, nobles, clerks of the town, lamplighters or outlaws.
 void Realm::chooseCursed(Sim& sim, Race r, Being& b) {
   for (int tries = 0; tries < 400; ++tries) {
     const int i = rng_.irange(0, (int)sim.agents.size() - 1);
     const Agent& a = sim.agents[(size_t)i];
     const JobDef& j = sim.jobs.at(a.job);
-    if (!a.alive || a.spell || a.inCombat || a.homeB < 0 || a.patrolDuty || j.id == "bandits" || j.id == "police" || j.id == "army" || j.id == "government") continue;
+    if (!a.alive || a.spell || a.inCombat || a.homeB < 0 || a.patrolDuty || j.id == "bandits" || j.id == "police" || j.id == "army" || j.id == "government" || j.id == "nobility") continue;
     if (dist({a.x, a.y}, sim.player.pos) < kNear || std::any_of(beings_.begin(), beings_.end(), [&](const Being& o) { return o.agent == i; })) continue;
     // one of a kind in a town, as long as there are enough towns
     if (tries < 200 && std::any_of(beings_.begin(), beings_.end(), [&](const Being& o) { return o.race == r && o.agent >= 0 && o.alive() && sim.agents[(size_t)o.agent].settlement == a.settlement; })) continue;

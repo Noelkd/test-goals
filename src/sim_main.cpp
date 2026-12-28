@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
     }
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
-    std::printf("Other folks and beasts:");
+      std::printf("Other folks and beasts:");
       for (int r = 0; r < myth::RC_COUNT; ++r) {
         int alive = 0, all = 0, bands = 0;
         for (auto& b : realm.beings()) all += b.race == r, alive += b.race == r && b.alive();
@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
       }
       std::printf("\nlast day: %d changed trade, %.0f coins of goods sold, %.0f coins of goods hauled\n", s.tradeChanges, s.goodsSold, s.hauled);
     }
-    bool healthy = s.population + sim.feuds.slain + realm.awaited() == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
+    bool healthy = sim.aliveCount() + sim.feuds.slain + realm.awaited() == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
     std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");
     if (strict && !healthy) return 2;
   }

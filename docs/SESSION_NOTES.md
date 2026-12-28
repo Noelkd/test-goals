@@ -251,7 +251,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m.
 * Tests: `land_has_plains_hills_mountains_and_gorges`, `caves_can_be_walked`.
 
-### 5e. Other peoples and beasts
+### 5f. Other peoples and beasts
 
 * `src/myth/realm.*` is their life, `bodies.cpp` their bodies near the player, `parley.cpp` talking and trading with them;
   `src/game/creature.*` has the models and camp props, `myth_view.cpp` the drawing, the panel and `--myth RACE`. What they
