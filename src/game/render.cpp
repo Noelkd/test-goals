@@ -389,6 +389,7 @@ void WorldRenderer::unload() {
   shadows_.unload();
   figures_.unload();
   foliage_.unload();
+  clearFields();
   beasts.unload();
   birds.unload();
   lamps_.unload();
@@ -492,6 +493,10 @@ void WorldRenderer::buildMapTexture() {
     const float olive[3] = {1.06f, 1.01f, 0.66f}, lift = bio == B_Forest ? 1.12f : 1.f;
     for (int c = 0; c < 3 && bio != B_Rock && bio != B_Mountain && bio != B_Beach; ++c)
       rgb[i * 3 + c] = (uint8_t)std::min(255.f, lift * (rgb[i * 3 + c] * (1.f - mute) + lum * olive[c] * mute));
+    if (bio == B_Farm && w.farmCrop[i] == 0) {  // the colour of the ripe corn on it, which has gaps when seen from a hill
+      const float k = 0.94f + 0.12f * hashFloat((int)(i % (size_t)S), (int)(i / (size_t)S), 2026);
+      rgb[i * 3] = (uint8_t)(200.f * k), rgb[i * 3 + 1] = (uint8_t)(192.f * k), rgb[i * 3 + 2] = (uint8_t)(120.f * k);
+    }
     if (w.biome[i] == B_Sea) rgb[i * 3] = 176, rgb[i * 3 + 1] = 160, rgb[i * 3 + 2] = 122;  // sand under the water
     if (w.biome[i] == B_River) rgb[i * 3] = 112, rgb[i * 3 + 1] = 104, rgb[i * 3 + 2] = 78;  // mud on the banks
   }
@@ -548,8 +553,8 @@ bool WorldRenderer::buildTerrain() {
           m.vertices[vi * 3 + 0] = gx * cell;
           m.vertices[vi * 3 + 1] = h;
           m.vertices[vi * 3 + 2] = gy * cell;
-          m.texcoords[vi * 2 + 0] = (float)gx / (float)(S - 1);
-          m.texcoords[vi * 2 + 1] = (float)gy / (float)(S - 1);
+          m.texcoords[vi * 2 + 0] = (float)gx / (float)S;  // so that the ground looks like the cell it belongs to
+          m.texcoords[vi * 2 + 1] = (float)gy / (float)S;
           ++vi;
         }
       int ti = 0;
@@ -1034,7 +1039,12 @@ bool WorldRenderer::buildBuildings() {
     if (count) flush();
   }
   buildStreets();
-  trees_.clear(), tufts_.clear();  // the ground may have been built on
+  trees_.clear(), tufts_.clear(), clearFields();  // the ground may have been built on
+  smoky_.clear();
+  for (size_t i = 0; i < w.buildings.size(); ++i) {
+    const std::string& k = w.buildings[i].spriteName;
+    if (k == "forge" || k == "grand_forge" || k == "engine_house") smoky_.push_back((int)i);
+  }
   nearAt_ = {1e9f, 0, 0};
   return true;
 }
@@ -1316,6 +1326,12 @@ constexpr int kTreePatch = 8;        // cells along one side of a patch of trees
 constexpr int kTuftPatch = 16;       // steps along one side of a patch of grass
 constexpr float kTuftStep = 1.05f;   // metres between tufts
 constexpr float kTuftFull = 40.f;    // all the grass within this distance, less and less beyond
+
+int64_t patchKey(int px, int py) { return ((int64_t)py << 32) ^ (int64_t)(uint32_t)px; }
+Vec2 patchMiddle(int64_t key, float size) {
+  const int32_t px = (int32_t)(uint32_t)key, py = (int32_t)((key ^ (int64_t)(uint32_t)key) >> 32);
+  return {((float)px + 0.5f) * size, ((float)py + 0.5f) * size};
+}
 }  // namespace
 
 void WorldRenderer::Patch::add(const Planted& t) {
@@ -1391,6 +1407,64 @@ void WorldRenderer::plantTufts(Patch& out, int px, int py) const {
       if (t.y < 0.25f) continue;
       out.add(t);
     }
+}
+
+// Crops and meadows as they look from afar. The density and the colours follow plantTufts().
+FoliageRenderer::Field WorldRenderer::sowField(int px, int py) const {
+  const World& w = *world_;
+  const Vector3 origin{(float)(px * kTreePatch) * w.cell, 0, (float)(py * kTreePatch) * w.cell};
+  std::vector<FoliageRenderer::Card> cards;
+  std::vector<int> houses;
+  const float half = w.cell * kTreePatch * 0.5f;
+  w.buildingsNear(origin.x + half, origin.z + half, half * 1.5f + 20.f, houses);
+  for (int cy = std::max(0, py * kTreePatch); cy < std::min(w.S, (py + 1) * kTreePatch); ++cy)
+    for (int cx = std::max(0, px * kTreePatch); cx < std::min(w.S, (px + 1) * kTreePatch); ++cx) {
+      const size_t i = (size_t)cy * w.S + cx;
+      const uint8_t bio = w.biome[i];
+      if (bio != B_Grass && bio != B_Forest && bio != B_Farm) continue;
+      const bool corn = bio == B_Farm && w.farmCrop[i] == 0;
+      const int n = std::max(1, (int)std::lround(w.cell / (corn ? 2.5f : (bio == B_Farm ? 3.6f : 4.4f))));
+      const float step = w.cell / (float)n;
+      for (int k = 0; k < n * n; ++k) {
+        const uint64_t h = hash2(cx * 64 + k % n, cy * 64 + k / n, 2025);
+        const float a = (float)(h & 1023) / 1023.f, b = (float)((h >> 10) & 1023) / 1023.f, q = (float)((h >> 20) & 1023) / 1023.f, own = (float)((h >> 30) & 1023) / 1023.f;
+        const float x = ((float)cx * w.cell) + ((float)(k % n) + a) * step, z = ((float)cy * w.cell) + ((float)(k / n) + b) * step;
+        const float patch = tileNoise(x / 9.f, z / 9.f, 1 << 20, 31), turn = (float)((h >> 40) & 1023) / 1023.f * PI;
+        if (!corn && q > (bio == B_Forest ? 0.45f : (bio == B_Farm ? 0.9f : 0.45f + 0.6f * patch))) continue;
+        if (!houses.empty() && w.buildingAt(x, z, 1.6f) >= 0) continue;
+        const float y = w.surfaceAt(x, z);
+        if (y < 0.25f) continue;
+        const float high = corn ? 0.95f + 0.25f * q : 0.16f + 0.42f * own * patch, wide = corn ? 1.75f : 1.0f + 0.5f * own;
+        cards.push_back({x - origin.x, y, z - origin.z, high, std::cos(turn) * wide, std::sin(turn) * wide, corn ? 0.88f + 0.2f * patch : 0.80f + 0.30f * patch,
+                         FoliageRenderer::kindOf(corn ? PL_corn : PL_grass, own)});
+      }
+    }
+  return FoliageRenderer::sow(cards, origin);
+}
+
+// Keeps the squares within reach sown: the near ones at once, the others a few per frame, nearest first.
+void WorldRenderer::growFields(const Vector3& cam) {
+  const float size = world_->cell * kTreePatch, reach = tune.fieldRadius;
+  struct Bare { float d; int px, py; };
+  std::vector<Bare> bare;
+  for (int py = (int)std::floor((cam.z - reach) / size); py <= (int)std::floor((cam.z + reach) / size); ++py)
+    for (int px = (int)std::floor((cam.x - reach) / size); px <= (int)std::floor((cam.x + reach) / size); ++px) {
+      const float d = std::hypot(((float)px + 0.5f) * size - cam.x, ((float)py + 0.5f) * size - cam.z);
+      if (d < reach + size * 0.71f && !fields_.count(patchKey(px, py))) bare.push_back({d, px, py});
+    }
+  std::sort(bare.begin(), bare.end(), [](const Bare& a, const Bare& b) { return a.d < b.d; });
+  for (size_t i = 0; i < bare.size() && (i < 2 || bare[i].d < 450.f); ++i) fields_[patchKey(bare[i].px, bare[i].py)] = sowField(bare[i].px, bare[i].py);
+  for (auto it = fields_.begin(); it != fields_.end();) {
+    const Vec2 mid = patchMiddle(it->first, size);
+    if (std::hypot(mid.x - cam.x, mid.y - cam.z) < reach + size * 2.f) { ++it; continue; }
+    FoliageRenderer::clear(it->second);
+    it = fields_.erase(it);
+  }
+}
+
+void WorldRenderer::clearFields() {
+  for (auto& [key, f] : fields_) FoliageRenderer::clear(f);
+  fields_.clear();
 }
 
 // ---------------------------------------------------------------- world draw
@@ -1526,7 +1600,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         const float mx = ((float)px + 0.5f) * size - camx, mz = ((float)py + 0.5f) * size - camz;
         const float d = std::hypot(std::max(0.f, std::fabs(mx) - half), std::max(0.f, std::fabs(mz) - half));  // to its nearest point
         if (d > ahead) continue;
-        const int64_t key = ((int64_t)py << 32) ^ (int64_t)(uint32_t)px;
+        const int64_t key = patchKey(px, py);
         auto it = patches.find(key);
         if (it == patches.end()) {
           if (d > reach && !spare) continue;
@@ -1543,14 +1617,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     const float gone = ahead + size * 2.f;
     if ((float)patches.size() > 4.f * gone * gone / (size * size))
       for (auto it = patches.begin(); it != patches.end();) {
-        const float mx = ((float)(int32_t)(uint32_t)it->first + 0.5f) * size - camx, mz = ((float)(int32_t)((it->first ^ (int64_t)(uint32_t)it->first) >> 32) + 0.5f) * size - camz;
-        it = std::max(std::fabs(mx), std::fabs(mz)) > gone ? patches.erase(it) : std::next(it);
+        const Vec2 mid = patchMiddle(it->first, size);
+        it = std::max(std::fabs(mid.x - camx), std::fabs(mid.y - camz)) > gone ? patches.erase(it) : std::next(it);
       }
   };
   eachPatch(trees_, w.cell * kTreePatch, tune.treeRadius, &WorldRenderer::plantTrees, [&](const Planted& t) { treesDrawn += plant(t, tune.treeRadius); });
   for (const auto& [key, patch] : trees_) {
-    const float size = w.cell * kTreePatch, mx = ((float)(int32_t)(uint32_t)key + 0.5f) * size, mz = ((float)(int32_t)((key ^ (int64_t)(uint32_t)key) >> 32) + 0.5f) * size;
-    if (std::hypot(mx - camx, mz - camz) > wild::Birds::kForget + size) continue;
+    const float size = w.cell * kTreePatch;
+    if (dist(patchMiddle(key, size), {camx, camz}) > wild::Birds::kForget + size) continue;
     for (const Planted& t : patch.plants) perch(t);
   }
 
@@ -1574,6 +1648,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     plant(t, tuftNear + (tune.grassRadius - tuftNear) * (t.kind == PL_corn ? 0.5f + 0.5f * u : u));
   });
   foliage_.upload();
+  // ... where whole meadows and corn fields take over
+  growFields(cam.position);
+  std::vector<const FoliageRenderer::Field*> fields;
+  for (const auto& [key, f] : fields_) {
+    const float size = w.cell * kTreePatch;
+    const Vec2 mid = patchMiddle(key, size);
+    if (f.count && inView({mid.x - camx, (f.low + f.high) * 0.5f - cam.position.y, mid.y - camz}, size * 0.71f + (f.high - f.low) * 0.5f)) fields.push_back(&f);
+  }
 
   // villagers
   const float dt = clampf(timeSec - lastTime_, 0.f, 0.1f);
@@ -1607,6 +1689,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);
       if (!p.visible && d2 > 40.f * 40.f) continue;
       p.indoors = indoors;
+      if (p.distance > FigureRenderer::kPlain && !fighting.count(body.agent)) {
+        p.yaw = body.yaw;
+        p.lantern = light.night > 0.4f && a.patrolDuty && sim.onShift(a) && sim.jobs.occ(a.occ).shift != SHIFT_lamps;
+        figures_.addPlain(p, body.walking ? timeSec * 6.f + (float)(a.id % 63) * 0.1f : 0.f);
+        if (p.lantern) lamps_.carry({px, ground + 0.75f, pz});
+        ++npcsDrawn;
+        continue;
+      }
       FigureMotion m;
       m.time = timeSec + (float)(a.id % 997) * 0.77f;
       m.carry = figures_.carry(a.occ);
@@ -1661,7 +1751,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         const SpriteInfo& bs = atlas_->info(idxBubble_);
         const float bh = 0.40f, bw = bh * bs.aspect;
         const float by = ground + hgt + 0.12f;
-        lamp(by, bh, bw, idxBubble_, px, pz, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
+        lamp(by, bh, bw, idxBubble_, px, pz, cc[0], cc[1], cc[2], tune.bubbleRadius, 0.f);
         if (idxBubbleDots_[0] >= 0) {
           // typing dots, placed in the bubble's pixel frame so they sit exactly on its face; nudged toward the camera
           const float tx = cam.position.x - px, tz = cam.position.z - pz;
@@ -1672,7 +1762,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
           const float dh = ds.uv.height * unit, dw = ds.uv.width * unit;
           const float dTopFromBubbleTop = (std::fmod(ds.uv.y, (float)atlas_->slotH) - std::fmod(bs.uv.y, (float)atlas_->slotH)) * unit;   // dots row offset from the bubble top
           const float dCenterY = (by + bh) - dTopFromBubbleTop - dh * 0.5f;
-          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], px + tx / tl * 0.09f, pz + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
+          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], px + tx / tl * 0.09f, pz + tz / tl * 0.09f, 255, 255, 255, tune.bubbleRadius, 0.f);
         }
       }
     }
@@ -1724,11 +1814,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
   // smoke drifting from forge and engine-house chimneys
   if (idxSmoke_[0] >= 0) {
-    std::vector<int> nbx;
-    w.buildingsNear(camx, camz, tune.smokeRadius, nbx);
-    for (int bi : nbx) {
+    for (int bi : smoky_) {
       const Building& b = w.buildings[(size_t)bi];
-      if (b.spriteName != "forge" && b.spriteName != "grand_forge" && b.spriteName != "engine_house") continue;
+      if (dist({b.x, b.y}, {camx, camz}) > tune.smokeRadius) continue;
       const float fx = std::cos(b.rot), fz = std::sin(b.rot);
       const float px = -fz, pz = fx;
       const float cu = -b.w * 0.29f, cv = -b.d * 0.27f;  // chimney position in the building frame
@@ -1803,7 +1891,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   if (!camInside) rooms();
   wallShader_.use(light);
   for (auto& z : streets_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius * 0.7f + z.radius;
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
   }
 
@@ -1820,6 +1908,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   beasts.draw(light);
   birds.draw(light);
   foliage_.draw(light);
+  foliage_.drawFields(light, fields, tune.fieldRadius);
 
   // ---- water, over the ground it covers
   {

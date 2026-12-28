@@ -663,6 +663,70 @@ const char* kFigureFS =
     "  finalColor = vec4(finish(col * l, vRel), 1.0);\n"
     "}\n";
 
+// People far away: one small mesh for everybody. The slot in vertexColor.r is 0 cloth, 1 legs, 2 skin, 3 hat or hair;
+// vertexColor.g is the side a leg is on.
+const char* kPlainVS =
+    "layout(location=9) in vec4 at;\n"      // relative to the camera, and size
+    "layout(location=10) in vec4 turn;\n"   // cos and sin of the yaw, stride, 1 for a gown
+    "layout(location=11) in vec4 cloth;\n"
+    "layout(location=12) in vec4 legs;\n"
+    "layout(location=13) in vec4 skin;\n"
+    "layout(location=14) in vec4 top;\n"
+    "void main(){\n"
+    "  int slot = int(vertexColor.r * 255.0 + 0.5);\n"
+    "  vec3 p = vertexPosition;\n"
+    "  if (slot == 1) {\n"
+    "    float low = clamp(1.0 - p.y / 0.9, 0.0, 1.0);\n"
+    "    if (turn.w > 0.5) p.xz *= 1.0 + 0.9 * low;\n"
+    "    else if (turn.z != 0.0) p.x += sin(turn.z) * 0.28 * low * (vertexColor.g > 0.5 ? 1.0 : -1.0);\n"
+    "  }\n"
+    "  p *= at.w;\n"
+    "  p = vec3(p.x * turn.x - p.z * turn.y, p.y, p.x * turn.y + p.z * turn.x);\n"
+    "  vRel = at.xyz + p;\n"
+    "  vNormal = vec3(vertexNormal.x * turn.x - vertexNormal.z * turn.y, vertexNormal.y, vertexNormal.x * turn.y + vertexNormal.z * turn.x);\n"
+    "  vUv = vec2(0.0);\n"
+    "  vColor = slot == 0 ? cloth : (slot == 1 ? legs : (slot == 2 ? skin : top));\n"
+    "  gl_Position = uVP * vec4(vRel, 1.0);\n"
+    "}\n";
+
+const char* kPlainFS =
+    "void main(){ finalColor = vec4(finish(vColor.rgb * 0.92 * lightOn(normalize(vNormal), vRel), vRel), 1.0); }\n";
+
+Mesh plainMesh() {
+  struct Part { Vector3 mid, low, high; float y0, y1; int slot, side; };  // half widths at the bottom and at the top
+  static const Part kParts[] = {
+      {{0, 0, 0.085f}, {0.06f, 0, 0.05f}, {0.09f, 0, 0.085f}, 0, 0.92f, 1, 1},   {{0, 0, -0.085f}, {0.06f, 0, 0.05f}, {0.09f, 0, 0.085f}, 0, 0.92f, 1, 0},
+      {{0, 0, 0}, {0.11f, 0, 0.17f}, {0.11f, 0, 0.21f}, 0.88f, 1.47f, 0, 0},     {{0, 0, 0.24f}, {0.04f, 0, 0.035f}, {0.05f, 0, 0.05f}, 0.85f, 1.42f, 0, 0},
+      {{0, 0, -0.24f}, {0.04f, 0, 0.035f}, {0.05f, 0, 0.05f}, 0.85f, 1.42f, 0, 0}, {{0.01f, 0, 0}, {0.06f, 0, 0.055f}, {0.10f, 0, 0.085f}, 1.45f, 1.70f, 2, 0},
+      {{-0.01f, 0, 0}, {0.125f, 0, 0.11f}, {0.07f, 0, 0.065f}, 1.68f, 1.80f, 3, 0}};
+  Mesh m = {};
+  const int n = (int)(sizeof(kParts) / sizeof(kParts[0]));
+  m.vertexCount = n * 20, m.triangleCount = n * 10;
+  m.vertices = (float*)MemAlloc((unsigned)(sizeof(float) * 3 * (size_t)m.vertexCount));
+  m.normals = (float*)MemAlloc((unsigned)(sizeof(float) * 3 * (size_t)m.vertexCount));
+  m.colors = (unsigned char*)MemAlloc((unsigned)(4 * (size_t)m.vertexCount));
+  m.indices = (unsigned short*)MemAlloc((unsigned)(sizeof(unsigned short) * 3 * (size_t)m.triangleCount));
+  int v = 0, t = 0;
+  for (const Part& p : kParts)
+    for (int f = 0; f < 5; ++f) {  // four sides and the top
+      const Vector3 nn = f == 4 ? Vector3{0, 1, 0} : Vector3{f == 0 ? 1.f : (f == 2 ? -1.f : 0.f), 0, f == 1 ? 1.f : (f == 3 ? -1.f : 0.f)};
+      static const float kX[4] = {1, -1, -1, 1}, kZ[4] = {1, 1, -1, -1};
+      for (int k = 0; k < 4; ++k) {
+        const bool up = f == 4 || k >= 2;
+        const int c = f == 4 ? k : (k == 0 || k == 3 ? (f + 3) % 4 : f);  // which corner of the box
+        const Vector3& w = up ? p.high : p.low;
+        const Vector3 at{p.mid.x + kX[c] * w.x, up ? p.y1 : p.y0, p.mid.z + kZ[c] * w.z};
+        std::memcpy(m.vertices + (v + k) * 3, &at, 12), std::memcpy(m.normals + (v + k) * 3, &nn, 12);
+        const unsigned char col[4] = {(unsigned char)p.slot, (unsigned char)(p.side * 255), 0, 255};
+        std::memcpy(m.colors + (v + k) * 4, col, 4);
+      }
+      for (int k : {0, 1, 2, 0, 2, 3}) m.indices[t++] = (unsigned short)(v + k);
+      v += 4;
+    }
+  UploadMesh(&m, false);
+  return m;
+}
+
 Vector3 rgb(int r, int g, int b) { return {(float)r / 255.f, (float)g / 255.f, (float)b / 255.f}; }
 
 const Vector3 kFixed[S_COUNT - 8] = {rgb(132, 98, 66), rgb(158, 162, 170), rgb(62, 46, 36), rgb(226, 214, 184), rgb(204, 172, 108), rgb(255, 214, 120), rgb(138, 58, 48), rgb(64, 92, 142)};
@@ -853,10 +917,11 @@ void poseSwordArm(FigurePose& p, Vector3 hand, float turn, bool standing) {
 
 bool FigureRenderer::init(std::string* err) {
   const std::string none;
-  if (!lit_.load(kFigureVS, kFigureFS) || !depth_.load(kFigureVS, none)) {
+  if (!lit_.load(kFigureVS, kFigureFS) || !depth_.load(kFigureVS, none) || !plainShader_.load(kPlainVS, kPlainFS)) {
     if (err) *err = "figure shader compilation failed";
     return false;
   }
+  plainMesh_ = plainMesh();
   bonesLoc_[0] = lit_.loc("uBones"), bonesLoc_[1] = depth_.loc("uBones"), palLoc_ = lit_.loc("uPal");
   const int px = kTiles * kTilePx;
   Image im = GenImageColor(px, px, WHITE);
@@ -893,6 +958,10 @@ void FigureRenderer::unload() {
   mat_ = {};
   lit_.unload();
   depth_.unload();
+  if (plainVbo_) rlUnloadVertexBuffer(plainVbo_);
+  UnloadMesh(plainMesh_);
+  plainMesh_ = {}, plainVbo_ = 0, plainRoom_ = 0;
+  plainShader_.unload();
 }
 
 void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
@@ -978,33 +1047,57 @@ const Mesh* FigureRenderer::bodyFor(const Outfit& o, bool woman, int hair, int f
   return &it->second;
 }
 
-Vector3 FigureRenderer::add(const Person& p) {
-  const Outfit& o = outfit(p.look);
-  const uint64_t h = hash64(p.seed * 2654435761ull + 17);
-  const bool player = p.look < 0;
-  const bool woman = o.sex >= 0 ? o.sex == 1 : (h & 1) != 0;
-  const int hair = player ? 0 : (int)((h >> 4) & 3), age = (int)((h >> 8) % 4);
-  const int face = player ? 3 : (woman ? 4 + std::min(age, 2) : (age == 3 ? 7 : age));
-  Queued q;
-  q.body = bodyFor(o, woman, hair, face, p.distance > 60.f);
-  const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? o.tool : -1);
-  q.tool = tool >= 0 && p.distance < 160.f ? &tools_[(size_t)tool] : nullptr;
-  q.visible = p.visible, q.indoors = p.indoors, q.distance = p.distance;
+FigureRenderer::Dress FigureRenderer::dress(int look, uint32_t seed) const {
+  const Outfit& o = outfit(look);
+  const uint64_t h = hash64(seed * 2654435761ull + 17);
+  const bool player = look < 0;
+  Dress d;
+  d.woman = o.sex >= 0 ? o.sex == 1 : (h & 1) != 0;
+  const int age = (int)((h >> 8) % 4);
+  d.hair = player ? 0 : (int)((h >> 4) & 3);
+  d.face = player ? 3 : (d.woman ? 4 + std::min(age, 2) : (age == 3 ? 7 : age));
   static const Vector3 kSkin[5] = {rgb(226, 178, 146), rgb(210, 160, 126), rgb(190, 138, 104), rgb(158, 108, 78), rgb(112, 76, 56)};
   static const Vector3 kHair[7] = {rgb(92, 62, 40), rgb(54, 42, 36), rgb(136, 92, 52), rgb(178, 142, 86), rgb(142, 138, 134), rgb(120, 58, 36), rgb(38, 34, 34)};
   static const int kSkinPick[10] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 4};
   const int sk = kSkinPick[(h >> 12) % 10];
-  q.pal[S_skin] = player ? kSkin[1] : kSkin[sk];
-  q.pal[S_hair] = player ? kHair[0] : ((face == 2 || face == 6) && (h >> 30 & 1) ? kHair[4] : kHair[sk >= 3 ? 6 : (h >> 20) % 7]);
+  d.pal[S_skin] = player ? kSkin[1] : kSkin[sk];
+  d.pal[S_hair] = player ? kHair[0] : ((d.face == 2 || d.face == 6) && (h >> 30 & 1) ? kHair[4] : kHair[sk >= 3 ? 6 : (h >> 20) % 7]);
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
-  q.pal[S_cloth] = Vector3Scale(o.cloth, wear), q.pal[S_legs] = o.legs, q.pal[S_hat] = o.hatCol;
-  q.pal[S_leather] = rgb(88, 62, 44), q.pal[S_accent] = o.accent, q.pal[S_trim] = o.trim;
+  d.pal[S_cloth] = Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
+  d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
+  d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * (0.95f + 0.10f * (float)((h >> 40) & 63) / 63.f);
+  return d;
+}
+
+void FigureRenderer::addPlain(const Person& p, float stride) {
+  if (!p.visible) return;
+  const Outfit& o = outfit(p.look);
+  const Dress d = dress(p.look, p.seed);
+  const bool gown = d.woman || o.body == 1;
+  const Vector3 at = Vector3Subtract(p.pos, cam_);
+  auto col = [](const Vector3& v) {
+    auto b = [](float f) { return (unsigned char)std::clamp(f * 255.f, 0.f, 255.f); };
+    return Color{b(v.x), b(v.y), b(v.z), 255};
+  };
+  plain_.push_back({at.x, at.y, at.z, d.scale, std::cos(p.yaw), std::sin(p.yaw), stride, gown ? 1.f : 0.f, col(d.pal[S_cloth]), col(d.pal[gown ? S_cloth : S_legs]),
+                    col(d.pal[S_skin]), col(d.pal[o.hat ? S_hat : S_hair])});
+}
+
+Vector3 FigureRenderer::add(const Person& p) {
+  const Outfit& o = outfit(p.look);
+  const Dress d = dress(p.look, p.seed);
+  Queued q;
+  q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
+  const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? o.tool : -1);
+  q.tool = tool >= 0 && p.distance < 160.f ? &tools_[(size_t)tool] : nullptr;
+  q.visible = p.visible, q.indoors = p.indoors, q.distance = p.distance;
+  std::copy(std::begin(d.pal), std::end(d.pal), q.pal);
 
   figureBones(p.pose, q.bones);
   if (p.lying && !p.sprawled)  // only the head shows above the covers: fold the rest away at the neck
     for (int b = 0; b < FB_COUNT; ++b)
       if (b != FB_head) q.bones[b] = MatrixMultiply(q.bones[b], MatrixMultiply(MatrixTranslate(0, -1.55f, 0), MatrixMultiply(MatrixScale(0.02f, 0.02f, 0.02f), MatrixTranslate(0, 1.55f, 0))));
-  const float scale = player ? 1.02f : (woman ? 0.94f : 1.f) * (0.95f + 0.10f * (float)((h >> 40) & 63) / 63.f);
+  const float scale = d.scale;
   const float c = std::cos(p.yaw), s = std::sin(p.yaw);
   Matrix w = {};
   w.m15 = 1;
@@ -1054,4 +1147,24 @@ void FigureRenderer::draw(const SceneLight& s) {
   for (int i = 8; i < S_COUNT; ++i) pal[i] = kFixed[i - 8];
   rlSetUniform(palLoc_, pal, SHADER_UNIFORM_VEC3, S_COUNT);
   drawList(lit_);
+
+  if (plain_.empty()) return;
+  rlEnableVertexArray(plainMesh_.vaoId);
+  if ((int)plain_.size() > plainRoom_) {
+    plainRoom_ = (int)plain_.size() * 3 / 2 + 64;
+    if (plainVbo_) rlUnloadVertexBuffer(plainVbo_);
+    plainVbo_ = rlLoadVertexBuffer(nullptr, plainRoom_ * (int)sizeof(Plain), true);
+    for (unsigned int k = 0; k < 6; ++k) {
+      if (k < 2) rlSetVertexAttribute(9 + k, 4, RL_FLOAT, false, (int)sizeof(Plain), (int)k * 16);
+      else rlSetVertexAttribute(9 + k, 4, RL_UNSIGNED_BYTE, true, (int)sizeof(Plain), 32 + (int)(k - 2) * 4);
+      rlEnableVertexAttribute(9 + k);
+      rlSetVertexAttributeDivisor(9 + k, 1);
+    }
+  }
+  rlUpdateVertexBuffer(plainVbo_, plain_.data(), (int)(plain_.size() * sizeof(Plain)), 0);
+  plainShader_.use(s);
+  rlEnableVertexArray(plainMesh_.vaoId);
+  rlDrawVertexArrayElementsInstanced(0, plainMesh_.triangleCount * 3, nullptr, (int)plain_.size());
+  rlDisableVertexArray();
+  rlDisableShader();
 }

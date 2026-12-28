@@ -372,7 +372,7 @@ void Wildlife::choosePrey(Scene& s, Animal& a) const {
   a.prey = kNobody;
   float bd = 1e9f;
   if (!safe_ && dist(s.player.pos, a.home) < a.range * 0.8f) a.prey = kPlayer, bd = dist(s.player.pos, a.f.pos);
-  if (a.fed > 0.f) return;
+  if (a.fed > 0.f || dist(s.player.pos, a.home) > kNearby) return;
   for (const Body& b : s.crowd.bodies()) {
     const float d = dist(b.pos, a.f.pos);
     if (d >= std::min(bd, 60.f) || b.building >= 0 || dist(b.pos, a.home) > a.range * 0.8f) continue;
@@ -388,7 +388,7 @@ void Wildlife::raid(Scene& s) {
   std::vector<std::pair<Animal*, int>> able;
   for (Animal& a : animals_) {
     if (!kind(a.species).dangerous || a.cowed || a.fed > 0.f || (a.mood != MD_graze && a.mood != MD_roam && a.mood != MD_alert)) continue;
-    if (dist(a.f.pos, a.home) > 60.f) continue;
+    if (dist(a.f.pos, a.home) > 60.f || dist(s.player.pos, a.home) > kNearby) continue;
     float bd = kRaid;
     int who = kNobody;
     for (const Body& b : s.crowd.bodies())

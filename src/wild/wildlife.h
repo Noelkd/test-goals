@@ -91,8 +91,9 @@ class Wildlife : public combat::Beasts {
   void calm() override;
 
   static constexpr float kDen = 160.f;     // side of a den, metres
-  static constexpr float kWake = 300.f;    // dens this near the player come alive
-  static constexpr float kForget = 380.f;  // and animals this far away are forgotten
+  static constexpr float kWake = 620.f;    // dens this near the player come alive
+  static constexpr float kNearby = 300.f;  // but they leave villagers alone further away than this
+  static constexpr float kForget = 700.f;  // and animals this far away are forgotten
 
  private:
   struct Family { Species species; int count; Vec2 home; };

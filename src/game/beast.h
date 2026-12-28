@@ -41,7 +41,7 @@ class BeastRenderer {
   void draw(const SceneLight& s);
   int drawn() const { return (int)queue_.size(); }
 
-  float radius = 240.f;  // metres at which animals are drawn
+  float radius = 600.f;  // metres at which animals are drawn
 
  private:
   struct Queued {
