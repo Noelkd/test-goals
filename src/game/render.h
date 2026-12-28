@@ -1,41 +1,56 @@
 #pragma once
-// 3D sprite renderer: heightmap terrain chunks, water, sky gradient, day/night light,
-// and a single batched billboard pass for buildings, trees, NPCs and the player sprite.
-#include <array>
+// World renderer: heightmap terrain, water, sky, buildings, trees and animated people under one sun with
+// shadow maps, plus a small batch of billboards for smoke and speech bubbles.
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "game/figure.h"
+#include "game/foliage.h"
+#include "game/lighting.h"
 #include "game/sprites.h"
 #include "raylib.h"
 #include "sim/crowd.h"
 #include "sim/sim.h"
 
 struct RenderTuning {
-  float treeRadius = 300.f;      // individual tree sprites within this distance (metres)
+  float treeRadius = 620.f;      // trees within this distance (metres)
+  float grassRadius = 36.f;
   float buildingRadius = 1000.f;
   float npcRadius = 190.f;
   float terrainFar = 1750.f;
-  float fov = 68.f;
+  float fogNear = 260.f;
 };
 
 class WorldRenderer {
  public:
   bool init(SpriteAtlas* atlas, std::string* err);
   void unload();
-  void setWorld(const World& w, const Jobs* jobs = nullptr);  // rebuild map texture + terrain chunks
+  void setLooks(const std::vector<NpcLook>& looks) { figures_.setLooks(looks); }  // one per occupation
+  void setWorld(const World& w);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
-  void drawSky(int screenW, int screenH, float dayFactor, float hour);
-  void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayerSprite, Vec2 playerPos);
+  void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
+  void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
 
   static void skyColors(float dayFactor, float hour, Color* top, Color* horizon);
-  static Color fogColorFor(float dayFactor, float hour);
-  static void lightFor(float dayFactor, float hour, float* mul3);
 
   Texture2D mapTex() const { return mapTex_; }
   const std::vector<uint8_t>& mapRgb() const { return mapRgb_; }
   int mapPixels() const { return mapSize_; }
   void adoptPreview(const std::vector<uint8_t>& rgb, int size);  // show a generated map while the editor is open
+
+  // People in a fight, by agent index (-1: the player); set before drawWorld.
+  struct FightPose {
+    Vector3 hand{};     // where the right hand should be: x ahead, y up, z to the right
+    float turn = 0;     // of the shoulders
+    float yaw = 0;
+    Vector3 grip{};     // set by drawWorld: where the hand really is in the world
+    bool drawn = false;
+  };
+  std::unordered_map<int, FightPose> fighting;
+  struct Downed { int agent; Vec2 pos; float yaw; };
+  std::vector<Downed> downed;  // lying on the ground, dead or knocked out
 
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;
   RenderTuning tune;
@@ -45,6 +60,15 @@ class WorldRenderer {
     Mesh mesh{};
     float cx = 0, cz = 0, radius = 0;
   };
+  // How somebody on screen has been moving, to carry their pose from frame to frame.
+  struct Motion {
+    float x = 0, z = 0, yaw = 0, face = 0, stride = 0, speed = 0;
+    bool seen = false;
+    FigurePose pose;
+  };
+  Vector3 addFighter(FigureRenderer::Person& p, FightPose& f, const Motion& a);
+  void animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking = false);
+  void buildDetailTexture();
   bool buildTerrain();
   void buildMapTexture();
   bool buildBuildings();
@@ -64,26 +88,28 @@ class WorldRenderer {
   Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{};
   Texture2D roofTex_{}, paveTex_{};
   static constexpr int kMaxSpriteQuads = 12000;  // 48 000 verts, still under the 16-bit index limit
-  const char* terrainVS_ = nullptr;
-  const char* terrainFS_ = nullptr;
   SpriteAtlas* atlas_ = nullptr;
   const World* world_ = nullptr;
   std::vector<Chunk> chunks_;
   std::vector<uint8_t> mapRgb_;
   int mapSize_ = 0;
-  Texture2D mapTex_{}, groundTex_{}, detailTex_{};
+  Texture2D mapTex_{}, groundTex_{}, splatTex_{}, detailTex_{};
   Mesh waterMesh_{};
-  Shader terrainShader_{}, waterShader_{}, spriteShader_{};
+  LitShader terrainShader_, waterShader_, wallShader_, spriteShader_, depthShader_;
+  Shader skyShader_{};
   Material terrainMat_{}, waterMat_{};
-  int tVP_ = -1, tFogCol_ = -1, tFogRange_ = -1, tLight_ = -1, tCam_ = -1, tDetail_ = -1;
-  int wVP_ = -1, wFogCol_ = -1, wFogRange_ = -1, wLight_ = -1, wCam_ = -1, wTime_ = -1, wDetail_ = -1;
-  int sVP_ = -1, sFogCol_ = -1, sFogRange_ = -1, sLight_ = -1, sCam_ = -1, sTex_ = -1;
-  std::unordered_map<std::string, int> spriteIndex_;
-  std::vector<int> npcSprite_;                    // idle sprite per job index (sized from jobs.count())
-  int idxOak_ = -1, idxPine_ = -1, idxBirch_ = -1, idxDead_ = -1, idxBush_ = -1, idxPlayer_ = -1;
+  int wTopSky_ = -1;
+  ShadowMaps shadows_;
+  FigureRenderer figures_;
+  FoliageRenderer foliage_;
+  struct Tuft { Plant kind; float x, y, z, height, tint; uint64_t key; };
+  std::vector<Tuft> tufts_;         // grass, corn and stones around tuftsAt_
+  Vector2 tuftsAt_{1e9f, 0};
+  std::unordered_map<uint32_t, Motion> motion_;
+  Motion playerMotion_;
+  float lastTime_ = 0;
   int idxSmoke_[2] = {-1, -1};
   int idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
-  std::vector<std::array<int, 2>> workSprite_;    // animated work frames per job (0/1), -1 = none
   bool spriteCapWarned_ = false;
   bool ready_ = false;
 };

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "core/rng.h"
+#include "game/foliage.h"
 
 namespace {
 
@@ -383,315 +384,6 @@ void drawTrainingYard(Art& a) {
   }
 }
 
-void drawTree(Art& a, const std::string& kind, Rng& rng) {
-  if (kind == "tree_oak") {
-    a.R(CX - 4, 92, 8, 32, pal::trunk);
-    a.R(CX - 2, 92, 4, 32, pal::trunkD);
-    a.LnEx(CX, 100, CX - 14, 86, 3, pal::trunk);
-    a.LnEx(CX, 96, CX + 14, 84, 3, pal::trunk);
-    a.Circ(CX - 16, 74, 17, pal::leaf1);
-    a.Circ(CX + 16, 72, 18, pal::leaf1);
-    a.Circ(CX, 58, 24, pal::leaf1);
-    a.Circ(CX - 9, 66, 16, pal::leaf2);
-    a.Circ(CX + 11, 60, 17, pal::leaf2);
-    a.Circ(CX - 2, 46, 15, pal::leaf3);
-    a.Circ(CX + 4, 58, 12, pal::leaf2);
-    a.Speck(CX - 26, 34, 52, 50, rng, 260, pal::leaf3, 0.55f);
-    a.Speck(CX - 26, 50, 52, 40, rng, 180, pal::leafD, 0.5f);
-  } else if (kind == "tree_pine") {
-    a.R(CX - 3, 98, 6, 26, pal::trunkD);
-    for (int k = 0; k < 4; ++k) {
-      int yb = 100 - k * 18, top = yb - 34, half = 26 - k * 5;
-      a.Tri((float)(CX - half), (float)yb, (float)(CX + half), (float)yb, (float)CX, (float)top, k % 2 ? Cc(38, 82, 54) : Cc(44, 94, 60));
-      a.Tri((float)CX, (float)top, (float)CX, (float)yb, (float)(CX + half), (float)yb, Cc(30, 66, 44));
-    }
-    a.Speck(CX - 24, 20, 48, 80, rng, 160, Cc(62, 118, 76), 0.5f);
-  } else if (kind == "tree_birch") {
-    a.R(CX - 3, 84, 6, 40, Cc(214, 206, 190));
-    for (int k = 0; k < 5; ++k) a.R(CX - 3, 90 + k * 7, 6, 2, Cc(60, 56, 52));
-    a.Circ(CX - 14, 70, 16, Cc(126, 156, 84));
-    a.Circ(CX + 14, 66, 17, Cc(126, 156, 84));
-    a.Circ(CX, 52, 22, Cc(146, 174, 96));
-    a.Circ(CX - 6, 60, 14, Cc(160, 186, 104));
-    a.Circ(CX + 8, 44, 14, Cc(170, 194, 112));
-    a.Speck(CX - 26, 28, 52, 56, rng, 220, Cc(190, 208, 128), 0.5f);
-    a.Speck(CX - 26, 44, 52, 40, rng, 140, Cc(92, 122, 66), 0.5f);
-  } else if (kind == "tree_dead") {
-    a.R(CX - 4, 74, 8, 50, Cc(86, 76, 68));
-    a.R(CX - 2, 74, 4, 50, Cc(62, 54, 48));
-    a.LnEx(CX, 92, CX - 22, 70, 4, Cc(86, 76, 68));
-    a.LnEx(CX, 84, CX + 20, 62, 4, Cc(86, 76, 68));
-    a.LnEx(CX - 16, 76, CX - 26, 56, 3, Cc(86, 76, 68));
-    a.LnEx(CX + 14, 68, CX + 28, 50, 3, Cc(86, 76, 68));
-    a.LnEx(CX, 76, CX + 6, 50, 3, Cc(86, 76, 68));
-    a.LnEx(CX - 6, 68, CX - 4, 56, 2, Cc(62, 54, 48));
-  } else {  // bush
-    a.Circ(CX - 10, 112, 11, pal::leaf1);
-    a.Circ(CX + 10, 112, 12, pal::leaf2);
-    a.Circ(CX, 104, 14, pal::leaf2);
-    a.Circ(CX - 4, 104, 8, pal::leaf3);
-    a.Speck(CX - 22, 92, 44, 30, rng, 90, pal::leaf3, 0.5f);
-  }
-}
-
-// The tool of a trade: carried at the side, raised (frame 0) or in use (frame 1).
-template <class F>
-void drawTool(F&& Bx, const std::string& tool, int frame) {
-  const Color steel = Cc(158, 164, 174), wood = pal::timberL, dark = pal::timberD, spark = Cc(255, 226, 120), paper = Cc(236, 224, 190);
-  const bool up = frame == 0, down = frame == 1;
-  if (tool == "tools") {
-    if (up) { Bx(15, 36, 1, 11, wood); Bx(13, 47, 5, 3, steel); }
-    else if (down) { Bx(15, 23, 1, 11, wood); Bx(13, 20, 5, 3, steel); Bx(12, 18, 1, 1, spark); Bx(18, 19, 1, 1, spark); }
-    else { Bx(15, 10, 1, 20, wood); Bx(13, 29, 5, 3, steel); }
-  } else if (tool == "knives") {
-    const int y = up ? 34 : (down ? 21 : 14);
-    Bx(15, y, 1, 3, dark); Bx(15, y + 3, 1, 7, steel);
-    if (down) Bx(11, 20, 8, 1, wood);
-  } else if (tool == "needles") {
-    Bx(10, up ? 22 : 20, 7, 6, Cc(222, 206, 180)); Bx(10, up ? 22 : 20, 7, 1, Cc(180, 150, 120));
-    Bx(up ? 17 : 14, up ? 33 : 24, 1, 3, steel);
-  } else if (tool == "spindle") {
-    Bx(15, 20, 1, 24, wood); Bx(14, 38, 3, 7, Cc(236, 230, 214)); Bx(down ? 18 : 17, down ? 10 : 18, 1, down ? 20 : 12, Cc(236, 230, 214)); Bx(down ? 17 : 16, down ? 8 : 16, 3, 3, dark);
-  } else if (tool == "loom") {
-    if (frame < 0) { Bx(14, 14, 3, 12, Cc(206, 190, 160)); Bx(14, 26, 3, 1, dark); }
-    else {
-      Bx(12, 4, 1, 34, dark); Bx(20, 4, 1, 34, dark); Bx(12, 37, 9, 1, dark);
-      Bx(13, 8, 7, 29, Cc(214, 204, 180)); Bx(13, 8, 7, 9, Cc(140, 112, 160)); Bx(up ? 13 : 18, 18, 2, 1, wood);
-    }
-  } else if (tool == "nets") {
-    Bx(15, 8, 1, 40, wood);
-    const int y = down ? 4 : 40;
-    for (int k = 0; k < 4; ++k) { Bx(15 + k * 2, y, 1, 9, Cc(190, 186, 170)); Bx(15, y + k * 3, 8, 1, Cc(190, 186, 170)); }
-    if (down) Bx(18, y + 4, 3, 2, Cc(120, 170, 200));
-  } else if (tool == "cauldron") {
-    if (frame < 0) { Bx(13, 8, 6, 6, Cc(60, 58, 62)); Bx(13, 14, 1, 4, steel); Bx(18, 14, 1, 4, steel); }
-    else {
-      Bx(12, 3, 9, 8, Cc(60, 58, 62)); Bx(11, 11, 11, 1, Cc(90, 88, 92)); Bx(13, 0, 2, 3, Cc(232, 130, 60)); Bx(17, 0, 2, 3, Cc(250, 190, 80));
-      Bx(up ? 15 : 18, 11, 1, 16, wood); Bx(up ? 14 : 17, up ? 30 : 32, 2, 2, Cc(220, 224, 230));
-    }
-  } else if (tool == "books") {
-    const int y = frame < 0 ? 20 : 24;
-    Bx(11, y, 7, 6, Cc(126, 60, 54)); Bx(12, y + 1, 5, 4, paper); Bx(14, y, 1, 6, Cc(90, 40, 40));
-    if (down) Bx(15, y + 7, 2, 1, spark);
-  } else if (tool == "quills") {
-    const int y = frame < 0 ? 20 : 22;
-    Bx(11, y, 6, 7, paper); Bx(12, y + 4, 4, 1, Cc(90, 84, 80)); Bx(12, y + 2, 3, 1, Cc(90, 84, 80));
-    Bx(down ? 16 : 14, y + 5, 1, 6, Cc(248, 248, 252));
-  } else if (tool == "instruments") {
-    Bx(9, 20, 6, 7, Cc(178, 112, 58)); Bx(11, 22, 2, 2, Cc(60, 40, 30)); Bx(15, 25, 5, 2, dark);
-    if (frame >= 0) { Bx(up ? 17 : 19, up ? 38 : 34, 1, 4, pal::gold); Bx(up ? 16 : 18, up ? 38 : 34, 1, 1, pal::gold); }
-  } else if (tool == "boats") {
-    Bx(15, 4, 1, 40, wood); Bx(14, down ? 0 : 2, 3, 8, dark);
-    if (down) { Bx(12, 0, 2, 1, Cc(150, 200, 240)); Bx(18, 1, 2, 1, Cc(150, 200, 240)); }
-  } else if (tool == "carts") {
-    Bx(13, 12, 9, 6, wood); Bx(13, 18, 9, 1, dark); Bx(17, 6, 4, 4, dark); Bx(18, 7, 2, 2, wood); Bx(14, 19, 6, down ? 3 : 4, Cc(200, 180, 130));
-  } else if (tool == "sacks") {
-    Bx(12, frame < 0 ? 26 : 28, 7, 10, Cc(196, 172, 124)); Bx(14, frame < 0 ? 36 : 38, 3, 2, Cc(150, 126, 84));
-    if (down) Bx(14, 24, 1, 3, Cc(230, 214, 170));
-  } else if (tool == "barrels") {
-    Bx(13, 9, 6, 8, wood); Bx(13, 11, 6, 1, steel); Bx(13, 15, 6, 1, steel); if (down) Bx(15, 6, 1, 3, Cc(150, 200, 240));
-  } else if (tool == "baskets") {
-    Bx(12, 14, 8, 5, Cc(184, 146, 84)); Bx(13, 19, 6, 2, up ? Cc(200, 90, 70) : Cc(150, 180, 90)); Bx(12, 21, 1, 3, Cc(150, 116, 66)); Bx(19, 21, 1, 3, Cc(150, 116, 66));
-  } else if (tool == "cards") {
-    Bx(12, 24, 4, 4, wood); Bx(up ? 17 : 15, 25, 4, 4, dark); Bx(13, 28, 6, 1, Cc(236, 230, 214));
-  } else if (tool == "bows") {
-    Bx(16, 14, 1, 26, wood); Bx(15, 12, 1, 2, wood); Bx(15, 40, 1, 2, wood); Bx(up ? 13 : 15, 14, 1, 26, Cc(230, 228, 220)); if (up) Bx(13, 27, 8, 1, steel);
-  } else if (tool == "weapons") {
-    if (up) { Bx(15, 36, 1, 14, steel); Bx(14, 34, 3, 2, dark); }
-    else { Bx(15, 20, 1, 16, steel); Bx(14, 19, 3, 2, dark); }
-  } else if (tool == "rope") {
-    Bx(12, 18, 6, 7, Cc(190, 160, 110)); Bx(14, 20, 2, 3, dark); if (frame >= 0) Bx(15, up ? 25 : 8, 1, 12, Cc(190, 160, 110));
-  } else if (tool == "dyestuff") {
-    Bx(15, up ? 34 : 22, 1, 9, wood); Bx(14, up ? 43 : 31, 3, 3, up ? Cc(196, 70, 70) : Cc(70, 110, 190)); Bx(12, 8, 5, 5, Cc(120, 90, 150));
-  } else if (tool == "horses") {
-    Bx(15, 18, 1, 16, dark); Bx(16, 18, 4, 1, Cc(150, 116, 66)); Bx(20, 12, 1, 7, Cc(150, 116, 66));
-  } else if (tool == "lanterns") {
-    Bx(14, up ? 34 : 14, 4, 6, dark); Bx(15, up ? 35 : 15, 2, 4, spark);
-  } else if (frame >= 0) {  // bare hands: gestures
-    Bx(up ? 15 : 17, up ? 38 : 24, 2, 2, pal::gold);
-  }
-}
-
-void drawNpc(Art& a, const std::string& job, int workFrame = -1, const NpcLook* look = nullptr) {
-  // 2-px pixel blocks; figure is 16 blocks wide and 46 tall, feet at BASE.
-  const int u = 2;
-  auto Bx = [&](int x, int y, int w, int h, Color c) { a.R(CX + (x - 8) * u, BASE - (y + h) * u, w * u, h * u, c); };
-  Color tunic = Cc(120, 140, 90), legs = Cc(74, 66, 60), skin = Cc(226, 184, 146), hair = Cc(92, 62, 40), hat = Cc(150, 130, 90), accent = pal::gold;
-  bool hatOn = true, dressRobe = false, apron = false, cape = false;
-  if (job == "farm") { tunic = Cc(120, 150, 84); hat = Cc(214, 184, 112); legs = Cc(96, 82, 60); }
-  else if (job == "blacksmith") { tunic = Cc(96, 78, 66); hat = Cc(60, 54, 52); legs = Cc(56, 52, 50); apron = true; accent = Cc(214, 150, 70); }
-  else if (job == "carpenter") { tunic = Cc(150, 118, 78); hat = Cc(112, 78, 50); legs = Cc(84, 66, 48); apron = true; accent = Cc(170, 140, 96); }
-  else if (job == "wizard") { tunic = Cc(92, 76, 158); hat = Cc(76, 62, 140); dressRobe = true; legs = Cc(76, 62, 140); accent = Cc(180, 200, 255); }
-  else if (job == "necromancer") { tunic = Cc(58, 66, 54); hat = Cc(40, 44, 40); dressRobe = true; legs = Cc(40, 44, 40); accent = Cc(140, 190, 110); }
-  else if (job == "explorer") { tunic = Cc(70, 128, 110); hat = Cc(96, 84, 54); legs = Cc(84, 72, 54); cape = true; accent = Cc(190, 160, 90); }
-  else if (job == "adventurer") { tunic = Cc(150, 104, 62); hat = Cc(176, 180, 188); legs = Cc(70, 62, 56); accent = Cc(212, 216, 224); }
-  else if (job == "government") { tunic = Cc(184, 164, 96); hat = Cc(70, 60, 48); legs = Cc(70, 62, 56); accent = Cc(240, 226, 180); }
-  else if (job == "army") { tunic = Cc(150, 62, 54); hat = Cc(150, 154, 162); legs = Cc(64, 58, 54); accent = Cc(190, 194, 202); }
-  else if (job == "police") { tunic = Cc(64, 92, 150); hat = Cc(48, 64, 110); legs = Cc(50, 52, 62); accent = Cc(200, 206, 216); }
-  else if (job == "fire") { tunic = Cc(186, 84, 54); hat = Cc(200, 168, 72); legs = Cc(60, 52, 50); accent = Cc(230, 200, 110); }
-  else if (job == "player") { tunic = Cc(52, 104, 132); hat = Cc(60, 46, 36); legs = Cc(70, 60, 52); cape = true; accent = Cc(232, 196, 120); }
-
-  int hatStyle = 0;
-  if (look) {
-    const uint64_t h = hash64(std::hash<std::string>{}(look->id));
-    const float shade = 0.80f + 0.36f * (float)(h & 255u) / 255.f;
-    auto sh = [&](unsigned char v) { return (int)std::min(255.f, (float)v * shade); };
-    tunic = Cc(sh(look->cloth.r), sh(look->cloth.g), sh(look->cloth.b));
-    static const unsigned char kLegs[6][3] = {{74, 66, 60}, {96, 82, 60}, {60, 58, 66}, {88, 62, 50}, {64, 74, 62}, {104, 92, 78}};
-    static const unsigned char kHats[7][3] = {{206, 190, 160}, {112, 78, 50}, {60, 54, 52}, {150, 62, 54}, {70, 92, 120}, {92, 112, 70}, {214, 184, 112}};
-    static const unsigned char kHair[5][3] = {{92, 62, 40}, {54, 42, 36}, {150, 104, 58}, {196, 160, 96}, {150, 146, 142}};
-    const unsigned char* l = kLegs[(h >> 8) % 6];
-    const unsigned char* t = kHats[(h >> 16) % 7];
-    const unsigned char* k = kHair[(h >> 24) % 5];
-    legs = Cc(l[0], l[1], l[2]);
-    hat = Cc(t[0], t[1], t[2]);
-    hair = Cc(k[0], k[1], k[2]);
-    hatStyle = 1 + (int)((h >> 32) % 5);  // cap, straw, hood, coif, bare
-    if (look->guild == "farm" || (look->outdoors && hatStyle == 5)) { hatStyle = 2; hat = Cc(214, 184, 112); }
-    dressRobe = ((h >> 40) % 5) < 2 || look->guild == "clergy" || look->guild == "lawyers" || look->guild == "physicians";
-    apron = !dressRobe && (look->tool == "tools" || look->tool == "knives" || look->tool == "cauldron");
-    if (look->guild == "clergy") hatStyle = look->tool == "quills" ? 5 : 3, hat = darken(tunic, 0.8f);
-  }
-
-  // legs / robe
-  if (dressRobe) {
-    Bx(3, 0, 10, 20, tunic);
-    Bx(3, 0, 10, 2, darken(tunic, 0.7f));
-    Bx(4, 0, 3, 14, darken(tunic, 0.85f));
-    Bx(9, 0, 3, 14, darken(tunic, 0.75f));
-  } else {
-    Bx(4, 0, 3, 16, legs);
-    Bx(9, 0, 3, 16, legs);
-    Bx(4, 0, 3, 3, Cc(52, 42, 34));
-    Bx(9, 0, 3, 3, Cc(52, 42, 34));
-  }
-  // torso
-  Bx(3, 16, 10, 17, tunic);
-  Bx(3, 16, 3, 17, darken(tunic, 0.86f));
-  Bx(10, 16, 3, 17, darken(tunic, 0.8f));
-  Bx(3, 19, 10, 2, darken(tunic, 0.6f));  // belt
-  Bx(7, 19, 2, 2, accent);
-  if (apron) {
-    Bx(6, 15, 4, 15, Cc(64, 48, 38));
-    Bx(6, 26, 4, 3, Cc(46, 34, 28));
-  }
-  if (cape) {
-    Bx(1, 14, 3, 22, darken(tunic, 0.66f));
-    Bx(12, 14, 3, 22, darken(tunic, 0.66f));
-  }
-  // arms (a working figure swings the tool arm: frame 0 raised, frame 1 forward/down)
-  Bx(1, 18, 2, 12, tunic);
-  Bx(1, 16, 2, 2, skin);
-  if (workFrame == 0) {
-    Bx(13, 28, 2, 10, darken(tunic, 0.86f));
-    Bx(14, 38, 2, 2, darken(skin, 0.9f));
-  } else if (workFrame == 1) {
-    Bx(13, 21, 4, 2, darken(tunic, 0.86f));
-    Bx(17, 21, 2, 2, darken(skin, 0.9f));
-  } else {
-    Bx(13, 18, 2, 12, darken(tunic, 0.86f));
-    Bx(13, 16, 2, 2, darken(skin, 0.9f));
-  }
-  // head
-  Bx(4, 34, 8, 9, skin);
-  Bx(11, 34, 1, 9, darken(skin, 0.86f));
-  Bx(5, 37, 1, 1, Cc(40, 34, 32));
-  Bx(8, 37, 1, 1, Cc(40, 34, 32));
-  Bx(6, 40, 4, 1, darken(skin, 0.7f));
-  Bx(4, 41, 8, 2, hair);
-  Bx(3, 36, 1, 6, hair);
-  // hats
-  if (look) {
-    if (hatStyle == 1) { Bx(3, 42, 10, 3, hat); Bx(2, 42, 12, 1, darken(hat, 0.7f)); }
-    else if (hatStyle == 2) { Bx(1, 43, 14, 2, hat); Bx(4, 43, 8, 4, darken(hat, 0.92f)); }
-    else if (hatStyle == 3) { Bx(3, 41, 10, 5, hat); Bx(2, 33, 2, 11, hat); Bx(12, 33, 2, 11, darken(hat, 0.85f)); }
-    else if (hatStyle == 4) { Bx(3, 41, 10, 4, Cc(236, 230, 218)); Bx(3, 35, 1, 7, Cc(220, 212, 198)); Bx(12, 35, 1, 7, Cc(206, 198, 184)); }
-    else { Bx(3, 41, 10, 4, hair); Bx(12, 35, 1, 7, hair); }
-  } else if (hatOn) {
-    if (job == "wizard") {
-      Bx(3, 43, 10, 2, hat);
-      a.Tri((float)(CX - 12), (float)(BASE - 45 * u), (float)(CX + 12), (float)(BASE - 45 * u), (float)(CX + 3), (float)(BASE - 58 * u), hat);
-      a.Tri((float)CX + 3, (float)(BASE - 58 * u), (float)CX + 3, (float)(BASE - 45 * u), (float)(CX + 12), (float)(BASE - 45 * u), darken(hat, 0.8f));
-      Bx(7, 48, 2, 2, accent);
-    } else if (job == "farm") {
-      Bx(1, 43, 14, 2, hat);
-      Bx(4, 43, 8, 4, darken(hat, 0.92f));
-      Bx(4, 46, 8, 1, accent);
-    } else if (job == "necromancer" || job == "explorer" || job == "police" || job == "fire") {
-      Bx(3, 42, 10, 4, hat);
-      Bx(2, 42, 2, 8, hat);
-      Bx(12, 42, 2, 8, darken(hat, 0.85f));
-      Bx(3, 45, 10, 1, accent);
-    } else if (job == "army" || job == "adventurer") {
-      Bx(3, 42, 10, 4, hat);
-      Bx(7, 45, 2, 3, accent);
-      Bx(3, 45, 10, 1, darken(hat, 0.7f));
-    } else {
-      Bx(3, 42, 10, 3, hat);
-      Bx(2, 42, 12, 1, darken(hat, 0.7f));
-    }
-  }
-  if (look) {
-    drawTool(Bx, look->tool, workFrame);
-    return;
-  }
-  // work pose: the tool moves between the two frames, with sparks/dust on the down stroke
-  if (workFrame >= 0) {
-    const Color steel = Cc(158, 164, 174), wood = pal::timberL, spark = Cc(255, 226, 120), dust = Cc(206, 184, 140);
-    if (job == "blacksmith") {
-      if (workFrame == 0) { Bx(15, 36, 1, 12, wood); Bx(13, 48, 5, 3, steel); }
-      else { Bx(15, 22, 1, 14, wood); Bx(12, 21, 5, 3, steel); Bx(11, 18, 1, 1, spark); Bx(17, 19, 1, 1, spark); Bx(14, 17, 1, 1, pal::gold); Bx(19, 17, 1, 1, spark); }
-    } else if (job == "farm") {
-      if (workFrame == 0) { Bx(15, 34, 1, 14, wood); Bx(13, 48, 5, 1, steel); }
-      else { Bx(15, 14, 1, 18, wood); Bx(13, 13, 5, 1, steel); Bx(12, 11, 1, 1, dust); Bx(17, 12, 1, 1, dust); Bx(19, 10, 1, 1, dust); }
-    } else if (job == "carpenter") {
-      if (workFrame == 0) { Bx(15, 34, 1, 12, wood); Bx(13, 46, 5, 2, steel); Bx(9, 24, 8, 2, Cc(150, 116, 78)); }
-      else { Bx(15, 24, 1, 10, wood); Bx(11, 22, 5, 2, steel); Bx(10, 20, 8, 2, Cc(150, 116, 78)); Bx(12, 19, 1, 1, dust); Bx(16, 19, 1, 1, dust); Bx(18, 20, 1, 1, dust); }
-    } else if (job == "wizard" || job == "necromancer") {
-      Bx(15, 8, 1, 40, Cc(104, 78, 54));
-      if (workFrame == 0) { Bx(14, 47, 3, 3, accent); Bx(13, 48, 1, 1, accent); Bx(17, 48, 1, 1, accent); Bx(15, 50, 1, 1, accent); }
-      else { Bx(14, 47, 3, 3, pal::gold); Bx(12, 44, 1, 1, accent); Bx(18, 43, 1, 1, accent); Bx(14, 52, 1, 1, accent); Bx(16, 41, 1, 1, accent); }
-    } else if (job == "army" || job == "police") {
-      if (workFrame == 0) { Bx(15, 36, 1, 14, steel); Bx(14, 34, 3, 2, pal::timberD); }
-      else { Bx(15, 22, 1, 14, steel); Bx(14, 20, 3, 2, pal::timberD); Bx(18, 24, 1, 1, spark); Bx(19, 28, 1, 1, spark); }
-    } else if (job == "fire") {
-      if (workFrame == 0) { Bx(15, 32, 1, 12, wood); Bx(13, 42, 4, 3, Cc(140, 146, 156)); }
-      else { Bx(15, 24, 1, 10, wood); Bx(14, 25, 4, 3, Cc(140, 146, 156)); Bx(13, 21, 1, 1, Cc(150, 200, 240)); Bx(17, 20, 1, 1, Cc(150, 200, 240)); Bx(15, 18, 1, 1, Cc(150, 200, 240)); Bx(19, 22, 1, 1, Cc(150, 200, 240)); }
-    } else if (job == "government") {
-      if (workFrame == 0) { Bx(14, 32, 3, 4, Cc(236, 224, 190)); }
-      else { Bx(14, 24, 3, 4, Cc(236, 224, 190)); Bx(16, 27, 1, 3, Cc(60, 50, 44)); }
-    } else if (job == "explorer" || job == "adventurer") {
-      if (workFrame == 0) { Bx(15, 36, 1, 12, wood); Bx(13, 48, 5, 2, steel); }
-      else { Bx(15, 24, 1, 12, wood); Bx(12, 22, 5, 2, steel); Bx(11, 19, 1, 1, spark); Bx(17, 20, 1, 1, spark); Bx(19, 18, 1, 1, dust); }
-    }
-    return;
-  }
-  // tools
-  if (job == "wizard" || job == "necromancer") {
-    Bx(15, 6, 1, 38, Cc(104, 78, 54));
-    Bx(14, 43, 3, 3, accent);
-  } else if (job == "adventurer" || job == "player" || job == "army" || job == "police") {
-    Bx(15, 20, 1, 18, accent);
-    Bx(14, 19, 3, 2, pal::timberD);
-  } else if (job == "blacksmith") {
-    Bx(14, 8, 1, 30, pal::timberL);
-    Bx(13, 37, 4, 3, Cc(140, 144, 152));
-  } else if (job == "farm") {
-    Bx(15, 10, 1, 34, pal::timberL);
-    Bx(13, 42, 5, 1, Cc(170, 174, 180));
-  } else if (job == "carpenter") {
-    Bx(15, 14, 1, 28, pal::timberL);
-    Bx(13, 40, 4, 3, Cc(170, 174, 180));
-  } else if (job == "government") {
-    Bx(14, 24, 3, 4, Cc(236, 224, 190));
-  } else if (job == "explorer") {
-    Bx(0, 20, 2, 10, Cc(120, 96, 62));
-  } else if (job == "fire") {
-    Bx(15, 30, 1, 14, pal::timberL);
-    Bx(14, 28, 3, 3, Cc(190, 194, 202));
-  }
-}
-
 void drawSprite(const std::string& name, Art& a, Rng& rng) {
   auto S = [&]() {
     Spec s;
@@ -821,17 +513,6 @@ void drawSprite(const std::string& name, Art& a, Rng& rng) {
     drawShip(a);
   } else if (name == "lighthouse") {
     drawLighthouse(a, rng);
-  } else if (name.rfind("tree_", 0) == 0 || name == "bush") {
-    drawTree(a, name, rng);
-  } else if (name.rfind("npc_", 0) == 0) {
-    std::string job = name.substr(4);
-    int workFrame = -1;
-    size_t wpos = job.rfind("_w");
-    if (wpos != std::string::npos && wpos + 2 < job.size()) {
-      workFrame = job[wpos + 2] - '1';
-      job = job.substr(0, wpos);
-    }
-    drawNpc(a, job, workFrame);
   } else if (name == "bubble") {
     // white speech bubble with a tail (tinted per conversation by the renderer)
     const Color white = Cc(255, 255, 255), edge = Cc(176, 182, 196);
@@ -865,27 +546,17 @@ const char* kSpriteNames[] = {
     "chancery", "guild_hall", "guild_hall_smith", "guild_hall_timber", "forge", "grand_forge", "workshop", "sawmill", "granary", "windmill",
     "wizard_tower", "library", "academy", "crypt", "ossuary", "dark_spire", "watchtower", "citadel", "barracks", "armory",
     "watch_house", "jail", "fire_station", "engine_house", "lodge", "map_room", "adventurers_hall", "trophy_hall", "training_yard", "cistern",
-    "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "tree_oak", "tree_pine", "tree_birch",
-    "tree_dead", "bush", "npc_player", "npc_farm", "npc_blacksmith", "npc_carpenter", "npc_wizard", "npc_necromancer", "npc_explorer", "npc_adventurer",
-    "npc_government", "npc_army", "npc_police", "npc_fire",
-    "npc_farm_w1", "npc_farm_w2", "npc_blacksmith_w1", "npc_blacksmith_w2", "npc_carpenter_w1", "npc_carpenter_w2",
-    "npc_wizard_w1", "npc_wizard_w2", "npc_necromancer_w1", "npc_necromancer_w2", "npc_explorer_w1", "npc_explorer_w2",
-    "npc_adventurer_w1", "npc_adventurer_w2", "npc_government_w1", "npc_government_w2", "npc_army_w1", "npc_army_w2",
-    "npc_police_w1", "npc_police_w2", "npc_fire_w1", "npc_fire_w2", "smoke1", "smoke2",
+    "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "smoke1", "smoke2",
     "bubble", "bubble_d1", "bubble_d2", "bubble_d3"};
 
 }  // namespace
 
-bool SpriteAtlas::build(const std::vector<NpcLook>& looks) {
+bool SpriteAtlas::build() {
   names_.clear();
   byName_.clear();
   infos_.clear();
   for (auto* n : kSpriteNames) names_.push_back(n);
-  const size_t firstLook = names_.size();
-  for (auto& l : looks)
-    for (const char* f : {"", "_w1", "_w2"}) names_.push_back("occ_" + l.id + f);
-  // close to square, so that hundreds of trades still fit a 4096-pixel texture
-  cols = std::clamp((int)std::ceil(std::sqrt((double)names_.size() * 128.0 / 96.0)), 8, 42);
+  cols = 8;
   rows = ((int)names_.size() + cols - 1) / cols;
   slotW = 96;
   slotH = 128;
@@ -893,8 +564,7 @@ bool SpriteAtlas::build(const std::vector<NpcLook>& looks) {
   for (size_t i = 0; i < names_.size(); ++i) {
     Art a;
     Rng rng = Rng::fromSeed(hash64(i * 7919 + 13), 3);
-    if (i >= firstLook) drawNpc(a, "", (int)((i - firstLook) % 3) - 1, &looks[(i - firstLook) / 3]);
-    else drawSprite(names_[i], a, rng);
+    drawSprite(names_[i], a, rng);
     int col = (int)(i % cols), row = (int)(i / cols);
     ImageDraw(&atlas, a.im, {0, 0, (float)slotW, (float)slotH}, {(float)col * slotW, (float)row * slotH, (float)slotW, (float)slotH}, WHITE);
     Rectangle bb = GetImageAlphaBorder(a.im, 2.0f);
@@ -925,120 +595,159 @@ void SpriteAtlas::unload() {
 
 namespace {
 
-// Paints one 64x64 tile at (ox, oy): wall sides, wall fronts (with a door), roof shingles and flat colours.
+constexpr int kTile = 256;
+
+float vnoise(float x, float y, uint32_t seed) {
+  const int xi = (int)std::floor(x), yi = (int)std::floor(y);
+  float fx = x - (float)xi, fy = y - (float)yi;
+  fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+  auto h = [&](int i, int j) { return hashFloat(i, j, seed); };
+  return (h(xi, yi) * (1 - fx) + h(xi + 1, yi) * fx) * (1 - fy) + (h(xi, yi + 1) * (1 - fx) + h(xi + 1, yi + 1) * fx) * fy;
+}
+
+// Paints one wall tile at (ox, oy): wall sides, wall fronts (with a door) and flat colours. Positions are in
+// 64ths of the tile, as laid out by the building meshes. Window panes get alpha 153, which the wall shader
+// draws as dark glass by day and as lamplight by night.
 void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
-  auto R = [&](int x, int y, int w, int h, Color c) {
-    if (x + w > 64) w = 64 - x;
-    if (y + h > 64) h = 64 - y;
-    if (w > 0 && h > 0) ImageDrawRectangle(&im, ox + x, oy + y, w, h, c);
-  };
-  auto P = [&](int x, int y, Color c) { ImageDrawPixel(&im, ox + x, oy + y, c); };
-  Rng rng = Rng::fromSeed(hash64(std::hash<std::string>{}(name)), 5);
-  if (name == "flat") {
-    R(0, 0, 64, 64, Cc(250, 250, 250));
-    return;
-  }
-  if (name == "water") {
-    for (int y = 0; y < 64; ++y) R(0, y, 64, 1, Cc(70 - y / 4, 130 - y / 5, 180 - y / 6));
-    for (int k = 0; k < 26; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), Cc(150, 200, 230));
-    return;
-  }
-  if (name == "sail") {
-    R(0, 0, 64, 64, Cc(236, 230, 214));
-    for (int x = 0; x < 64; x += 12) R(x, 0, 1, 64, Cc(196, 188, 170));
-    for (int y = 8; y < 64; y += 22) R(0, y, 64, 2, Cc(206, 198, 180));
-    return;
-  }
-  if (name == "shingle") {
-    // greyscale shingles, tinted by vertex colour on the 3D roofs
-    R(0, 0, 64, 64, Cc(205, 205, 205));
-    for (int row = 0; row < 8; ++row) {
-      int y = row * 8;
-      for (int x = ((row & 1) ? 0 : 8) - 8; x < 64; x += 16) {
-        int shade = 186 + (int)(rng.next() % 34);
-        R(x + 1, y, 14, 7, Cc(shade, shade, shade));
-        R(x, y + 7, 16, 1, Cc(120, 120, 120));
-      }
-      R(0, y, 64, 1, Cc(140, 140, 140));
-    }
-    return;
-  }
-  // walls
-  bool front = name.size() > 6 && name.compare(name.size() - 6, 6, "_front") == 0;
+  const uint32_t seed = (uint32_t)hash64((uint64_t)name.size() * 131 + (unsigned char)name[0] * 7 + (unsigned char)name[name.size() / 2]);
+  const bool front = name.size() > 6 && name.compare(name.size() - 6, 6, "_front") == 0;
   const bool plain = name.size() > 6 && name.compare(name.size() - 6, 6, "_plain") == 0;  // no windows: beams, doors, footings
-  std::string style = front || plain ? name.substr(0, name.size() - 6) : name;
-  Color base = Cc(150, 144, 134), dark = Cc(112, 106, 98);
-  int pattern = 1;  // 1 blocks, 2 bricks, 3 planks, 4 plaster+timber, 0 smooth
-  if (style == "plaster") { base = Cc(214, 200, 170); dark = Cc(176, 160, 130); pattern = 4; }
-  else if (style == "timberframe") { base = Cc(214, 200, 170); dark = Cc(96, 70, 50); pattern = 5; }
-  else if (style == "brick") { base = Cc(152, 92, 72); dark = Cc(104, 60, 48); pattern = 2; }
-  else if (style == "whitewash") { base = Cc(230, 224, 210); dark = Cc(190, 184, 170); pattern = 0; }
-  else if (style == "wood") { base = Cc(118, 92, 68); dark = Cc(80, 60, 44); pattern = 3; }
-  else if (style == "darkstone") { base = Cc(94, 90, 84); dark = Cc(64, 60, 56); pattern = 1; }
-  else if (style == "arcane") { base = Cc(122, 114, 156); dark = Cc(84, 78, 116); pattern = 1; }
-  R(0, 0, 64, 64, base);
-  if (pattern == 1) {  // stone blocks
-    for (int row = 0; row < 8; ++row) {
-      int y = row * 8;
-      R(0, y, 64, 1, dark);
-      int off = (row & 1) ? 0 : 10;
-      for (int x = off; x < 64; x += 20) R(x, y, 1, 8, dark);
-      for (int k = 0; k < 10; ++k) P((int)(rng.next() % 64), y + 1 + (int)(rng.next() % 7), Cc(base.r + 14, base.g + 14, base.b + 14));
+  const std::string style = front || plain ? name.substr(0, name.size() - 6) : name;
+  enum { Smooth, Blocks, Bricks, Planks } pattern = Smooth;
+  Vector3 base{214, 200, 172};
+  int timber = 0;  // 1 frame, 2 frame and braces
+  if (style == "stone") base = {152, 145, 133}, pattern = Blocks;
+  else if (style == "darkstone") base = {104, 99, 93}, pattern = Blocks;
+  else if (style == "arcane") base = {126, 118, 150}, pattern = Blocks;
+  else if (style == "brick") base = {146, 94, 74}, pattern = Bricks;
+  else if (style == "wood") base = {126, 100, 74}, pattern = Planks;
+  else if (style == "plaster") base = {206, 192, 162}, timber = 1;
+  else if (style == "timberframe") base = {212, 200, 172}, timber = 2;
+  else if (style == "whitewash") base = {222, 216, 202};
+
+  const Vector3 oak{92, 68, 49};
+  auto grain = [&](float along, float across, uint32_t s) { return 0.74f + 0.34f * vnoise(across * 2.6f, along * 0.22f, s) + 0.12f * vnoise(across * 7.f, along * 0.6f, s + 1); };
+  struct Beam { float x0, y0, x1, y1, w; };
+  std::vector<Beam> beams;
+  if (timber) beams = {{0, 2.2f, 64, 2.2f, 2.4f}, {0, 61.6f, 64, 61.6f, 2.6f}, {2.2f, 0, 2.2f, 64, 2.4f}, {61.8f, 0, 61.8f, 64, 2.4f}, {0, 32, 64, 32, 2.1f}, {32, 0, 32, 32, 1.7f}};
+  if (timber == 2) for (const Beam& b : {Beam{5, 58, 29, 35, 1.8f}, Beam{59, 58, 35, 35, 1.8f}, Beam{4, 30, 8, 5, 1.4f}, Beam{60, 30, 56, 5, 1.4f}}) beams.push_back(b);
+  struct Win { float x, y; };
+  std::vector<Win> wins;
+  if (front) wins = {{9, 10}, {43, 10}};
+  else if (!plain) wins = {{10, 12}, {42, 12}};
+
+  for (int py = 0; py < kTile; ++py)
+    for (int px = 0; px < kTile; ++px) {
+      const float x = ((float)px + 0.5f) * 64.f / kTile, y = ((float)py + 0.5f) * 64.f / kTile;
+      const float fine = hashFloat(px, py, seed), blotch = vnoise(x * 0.11f, y * 0.11f, seed + 1), mid = vnoise(x * 0.6f, y * 0.6f, seed + 2);
+      Vector3 c = base;
+      float k = 1.f, alpha = 255.f;
+      if (name == "flat") {
+        const unsigned char g = (unsigned char)(238 + 12 * mid + 5 * fine);
+        ImageDrawPixel(&im, ox + px, oy + py, {g, g, g, 255});
+        continue;
+      }
+      if (name == "water") c = {62, 84, 88}, k = 0.8f + 0.4f * vnoise(x * 0.3f, y * 1.1f, seed);
+      else if (name == "sail") c = {222, 212, 188}, k = (std::fmod(x, 12.f) < 0.5f ? 0.84f : 1.f) * (0.90f + 0.12f * blotch) * (((px / 2 + py / 2) & 1) ? 0.98f : 1.f);
+      else if (pattern == Blocks) {
+        const int row = (int)(y / 8.f);
+        // courses of uneven stones; every row closes at the edge of the tile
+        float left = 0, right = 64;
+        int id = 0;
+        for (float at = -20.f * hashFloat(row, 3, seed); at < 64.f; ++id) {
+          const float wd = 11.f + 12.f * hashFloat(row, id, seed + 4);
+          if (x < at + wd) { left = at, right = at + wd; break; }
+          at += wd;
+        }
+        const float wob = 0.5f * (mid - 0.5f), ex = std::min(x - left, right - x) + wob, ey = std::min(y - row * 8.f, row * 8.f + 8.f - y) + wob, e = std::min(ex, ey);
+        const float tone = hashFloat(row, id, seed + 5);
+        k = 0.80f + 0.28f * tone + 0.16f * (mid - 0.5f) + 0.12f * (vnoise(x * 2.2f, y * 2.2f, seed + 6) - 0.5f) + 0.06f * (fine - 0.5f);
+        c = {base.x + 10 * (tone - 0.4f), base.y + 4 * (tone - 0.5f), base.z - 10 * (tone - 0.6f)};
+        if (e < 0.45f) k *= 0.52f;
+        else if (e < 1.1f) k *= (y - row * 8.f < 4.f && ey < ex) || (x - left < right - x && ex < ey) ? 1.12f : 0.84f;  // lit from the upper left
+        if (style == "arcane") {
+          const float rx = std::fmod(x + 5.f * row, 16.f) - 8.f, ry = std::fmod(y, 16.f) - 8.f, ring = std::fabs(std::sqrt(rx * rx + ry * ry) - 3.4f);
+          if ((ring < 0.3f || (std::fabs(rx) < 0.25f && std::fabs(ry) < 3.4f)) && hashFloat((int)(x / 16), (int)(y / 16), seed + 9) > 0.55f) c = {172, 200, 232}, k = 1.05f;
+        }
+      } else if (pattern == Bricks) {
+        const int row = (int)(y / 4.f), col = (int)((x + (row & 1) * 4.f) / 8.f);
+        const float ex = std::fmod(x + (row & 1) * 4.f, 8.f), ey = std::fmod(y, 4.f), e = std::min(std::min(ex, 8.f - ex), std::min(ey, 4.f - ey)) + 0.25f * (mid - 0.5f), tone = hashFloat(col % 8, row, seed + 5);
+        k = 0.76f + 0.36f * tone + 0.18f * (mid - 0.5f) + 0.08f * (fine - 0.5f);
+        c = {base.x + 16 * (tone - 0.5f), base.y, base.z};
+        if (e < 0.36f) c = {150, 140, 124}, k = 0.78f + 0.15f * mid;
+        else if (e < 0.7f) k *= ey < 2.f ? 1.10f : 0.86f;
+      } else if (pattern == Planks) {
+        const int col = (int)(x / 8.f);
+        const float ex = std::fmod(x, 8.f), e = std::min(ex, 8.f - ex), tone = hashFloat(col, 2, seed + 5);
+        k = grain(y, x + (float)col * 9.f, seed + 7) * (0.80f + 0.30f * tone);
+        const float kx = ex - 2.f - 4.f * tone, ky = std::fmod(y + tone * 40.f, 34.f) - 17.f, knot = std::sqrt(kx * kx + ky * ky * 0.3f);
+        if (knot < 1.1f) k *= 0.62f + 0.2f * knot;
+        if (e < 0.32f) k *= 0.42f;
+        else if (e < 0.7f) k *= ex < 4.f ? 1.10f : 0.86f;
+        if (std::fabs(ex - 4.f) < 0.3f && (std::fabs(y - 4.f) < 0.3f || std::fabs(y - 60.f) < 0.3f)) k *= 0.35f;  // nails
+      } else {  // plaster: trowelled, stained and cracked
+        k = 0.88f + 0.16f * blotch + 0.08f * (mid - 0.5f) + 0.05f * (vnoise(x * 2.4f, y * 2.4f, seed + 6) - 0.5f) + 0.03f * (fine - 0.5f);
+        if (std::fabs(vnoise(x * 0.16f + 9.f, y * 0.16f, seed + 8) - 0.5f) < 0.006f && blotch > 0.5f) k *= 0.80f;
+        if (blotch + 0.3f * mid > 1.06f) c = {168, 140, 112};  // the daub shows where plaster has come off
+      }
+      if (!plain) {  // damp and dirt rise from the ground, rain leaves streaks
+        k *= 1.f - 0.22f * std::clamp((y - 52.f) / 12.f + 0.5f * (mid - 0.5f), 0.f, 1.f);
+        k *= 0.93f + 0.10f * vnoise(x * 0.9f, y * 0.06f, seed + 10);
+      }
+      auto wood = [&](float along, float across, float edge, uint32_t s) {
+        c = oak;
+        k = grain(along, across, s) * 1.02f;
+        if (edge < 0.35f) k *= 0.60f;
+      };
+      for (size_t b = 0; b < beams.size(); ++b) {
+        const Beam& q = beams[b];
+        const float dx = q.x1 - q.x0, dy = q.y1 - q.y0, len = std::sqrt(dx * dx + dy * dy), t = ((x - q.x0) * dx + (y - q.y0) * dy) / len, d = ((x - q.x0) * dy - (y - q.y0) * dx) / len + 0.25f * (vnoise(t * 0.3f, (float)b, seed + 11) - 0.5f);
+        if (t < -0.5f || t > len + 0.5f || std::fabs(d) > q.w + 0.5f) continue;
+        if (std::fabs(d) > q.w) k *= 0.78f;  // a line of shadow beside the beam
+        else wood(t, d + (float)b * 13.f, q.w - std::fabs(d), seed + 12);
+      }
+      for (const Win& v : wins) {
+        const float u = x - v.x, t = y - v.y;  // the pane is 12 by 14
+        if (u > -7.2f && u < 19.2f && t > -0.6f && t < 14.6f && (u < -1.8f || u > 13.8f)) {  // shutters
+          const float su = u < 0 ? u + 7.2f : u - 13.8f, e = std::min(std::min(su, 5.4f - su), std::min(t + 0.6f, 14.6f - t));
+          c = {104, 88, 66}, k = grain(t, su + v.x, seed + 13);
+          if (e < 0.3f) k *= 0.5f;
+          if (std::fabs(std::fmod(su, 1.8f)) < 0.14f) k *= 0.6f;
+          if (std::fabs(t - 2.6f) < 0.6f || std::fabs(t - 11.4f) < 0.6f) c = {80, 66, 50}, k *= 1.05f;
+        }
+        if (u > -2.f && u < 14.f && t > -2.2f && t < 16.f) {
+          if (u >= 0 && u < 12 && t >= 0 && t < 14) {
+            // leaded panes in a wooden cross
+            const float du = std::fabs(std::fmod(u + t + 20.f, 2.6f) - 1.3f), dv = std::fabs(std::fmod(u - t + 26.f, 2.6f) - 1.3f);
+            if (std::fabs(u - 6.f) < 0.55f || std::fabs(t - 5.2f) < 0.45f) wood(t, u, 1.f, seed + 14);
+            else if (du > 1.16f || dv > 1.16f) c = {62, 60, 58}, k = 1.f;
+            else c = {250, 212, 136}, k = 0.82f + 0.22f * hashFloat((int)((u + t + 20.f) / 2.6f), (int)((u - t + 26.f) / 2.6f), seed + 15), alpha = 153.f;
+            if (t < 0.8f && alpha > 200.f) k *= 0.7f;
+          } else {
+            wood(t < 0 || t > 14 ? u : t, (t < 0 || t > 14 ? t : u) + 30.f, std::min(std::min(u + 2.f, 14.f - u), std::min(t + 2.2f, 16.f - t)), seed + 16);
+            if (t >= 14.f) k *= 1.25f;  // the sill catches the light
+          }
+        } else if (u > -2.f && u < 14.f && t >= 16.f && t < 17.2f) {
+          k *= 0.72f;
+        }
+      }
+      if (front) {  // the door, for the buildings one cannot enter
+        const float u = x - 33.f, t = y - 38.f;
+        if (std::fabs(u) < 11.f && t > 0) {
+          const float au = std::fabs(u);
+          if (au > 9.f || t < 2.f) wood(t < 2.f ? u : t, t < 2.f ? t : u, std::min(11.f - au, t), seed + 17);
+          else {
+            const float pl = std::fmod(u + 18.f, 3.f);
+            c = {112, 80, 54}, k = grain(t, u + 50.f, seed + 18) * (pl < 0.25f ? 0.5f : 1.f);
+            if (std::fabs(t - 6.f) < 0.7f || std::fabs(t - 20.f) < 0.7f) c = {66, 64, 66}, k = 0.9f + 0.2f * mid;
+            const float hx = u - 6.4f, hy = t - 13.f, ring = std::sqrt(hx * hx + hy * hy);
+            if (ring > 0.7f && ring < 1.3f) c = {58, 56, 58}, k = 1.f;
+          }
+        }
+      }
+      auto b = [&](float v) { return (unsigned char)std::clamp(v * k, 0.f, 255.f); };
+      ImageDrawPixel(&im, ox + px, oy + py, {b(c.x), b(c.y), b(c.z), (unsigned char)alpha});
     }
-  } else if (pattern == 2) {  // bricks
-    for (int row = 0; row < 11; ++row) {
-      int y = row * 6;
-      R(0, y, 64, 1, dark);
-      int off = (row & 1) ? 0 : 8;
-      for (int x = off; x < 64; x += 16) R(x, y, 1, 6, dark);
-      if (row % 2) R(0, y + 1, 64, 1, Cc(base.r + 12, base.g + 8, base.b + 6));
-    }
-  } else if (pattern == 3) {  // planks
-    for (int x = 0; x < 64; x += 8) {
-      R(x, 0, 1, 64, dark);
-      if ((x / 8) & 1) R(x + 1, 0, 7, 64, Cc(base.r - 10, base.g - 8, base.b - 6));
-    }
-    for (int k = 0; k < 40; ++k) R((int)(rng.next() % 64), (int)(rng.next() % 64), 1, 3, dark);
-  } else if (pattern == 4 || pattern == 5) {  // plaster with timber beams
-    R(0, 0, 64, 5, dark);
-    R(0, 59, 64, 5, dark);
-    R(0, 0, 5, 64, dark);
-    R(59, 0, 5, 64, dark);
-    R(0, 30, 64, 4, dark);
-    if (pattern == 5) {
-      ImageDrawLineEx(&im, {(float)(ox + 6), (float)(oy + 34)}, {(float)(ox + 30), (float)(oy + 58)}, 4, dark);
-      ImageDrawLineEx(&im, {(float)(ox + 34), (float)(oy + 34)}, {(float)(ox + 58), (float)(oy + 58)}, 4, dark);
-      ImageDrawLineEx(&im, {(float)(ox + 6), (float)(oy + 7)}, {(float)(ox + 30), (float)(oy + 29)}, 4, dark);
-      ImageDrawLineEx(&im, {(float)(ox + 34), (float)(oy + 7)}, {(float)(ox + 58), (float)(oy + 29)}, 4, dark);
-    }
-    for (int k = 0; k < 70; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), dark);
-  } else {
-    for (int k = 0; k < 90; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), dark);
-  }
-  if (style == "arcane") {  // glowing runes
-    for (int k = 0; k < 10; ++k) R(6 + (int)(rng.next() % 50), 6 + (int)(rng.next() % 50), 2, 2, Cc(180, 214, 255));
-  }
-  auto window = [&](int x, int y) {
-    R(x - 2, y - 2, 16, 18, dark);
-    R(x, y, 12, 14, Cc(250, 214, 120));
-    R(x, y, 12, 3, Cc(150, 120, 70));
-    R(x + 5, y, 2, 14, dark);
-    R(x, y + 9, 12, 2, dark);
-    R(x - 2, y + 16, 16, 2, Cc(dark.r + 30, dark.g + 30, dark.b + 30));
-  };
-  if (front) {
-    window(9, 10);
-    window(43, 10);
-    // door
-    R(22, 38, 22, 26, Cc(56, 42, 32));
-    R(24, 40, 18, 24, Cc(92, 62, 42));
-    R(31, 40, 2, 24, Cc(66, 46, 32));
-    R(38, 52, 2, 2, pal::gold);
-  } else if (!plain) {
-    window(10, 12);
-    window(40, 12);
-    window(25, 38);
-  }
 }
 
 }  // namespace
@@ -1046,11 +755,11 @@ void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
 static const char* kFacadeTiles[32] = {
     "stone", "plaster", "timberframe", "brick", "whitewash", "wood", "darkstone", "arcane",
     "stone_front", "plaster_front", "timberframe_front", "brick_front", "whitewash_front", "wood_front", "darkstone_front", "arcane_front",
-    "shingle", "flat", "water", "sail", "wood_plain", "stone_plain", "flat", "flat",
+    "flat", "flat", "water", "sail", "wood_plain", "stone_plain", "flat", "flat",
     "flat", "flat", "flat", "flat", "flat", "flat", "flat", "flat"};
 
 bool SpriteAtlas::buildFacades() {
-  tile = 64;
+  tile = kTile;
   tileCols = 8;
   tileRows = 4;
   Image im = GenImageColor(tileCols * tile, tileRows * tile, Cc(200, 200, 200));
@@ -1058,10 +767,9 @@ bool SpriteAtlas::buildFacades() {
     int c = i % tileCols, r = i / tileCols;
     paintFacadeTile(im, c * tile, r * tile, kFacadeTiles[i]);
   }
-  facadeTex = LoadTextureFromImage(im);
-  SetTextureFilter(facadeTex, TEXTURE_FILTER_BILINEAR);
+  facadeTex = loadTiledTexture(im, false);
+  SetTextureFilter(facadeTex, TEXTURE_FILTER_ANISOTROPIC_4X);
   SetTextureWrap(facadeTex, TEXTURE_WRAP_CLAMP);
-  UnloadImage(im);
   return facadeTex.id != 0;
 }
 

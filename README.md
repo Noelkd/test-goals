@@ -2,7 +2,7 @@
 
 A fantasy island that lives without you.
 
-One city, five towns, forests, farms and rivers — about the size of Greater Manchester. Everyone in it is a GOAL agent whose goals come from Maslow's hierarchy of needs. The people and trees are pixel sprites; the buildings are real 3D.
+One city, five towns, forests, farms and rivers — about the size of Greater Manchester. Everyone in it is a GOAL agent whose goals come from Maslow's hierarchy of needs. People, trees and buildings are low-poly 3D in the spirit of Morrowind, all modelled and painted in code.
 
 - Procedural island generator with a live editor (seed, size, land, forests, farms, rivers, roads, populations)
 - 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
@@ -17,6 +17,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Guild ladder for the player: join, work, deliver commissions, commission structures, get promoted
 - Jobs board in every guild hall: accept delivery postings, buy the wares at market stalls, deliver for coin and standing
 - Sword fights in the manner of Mount & Blade: push the mouse to a side to swing from it, block the side the blow comes from, feint and riposte. Outlaws wait in the woods after dark, the town watch helps against them, and comes for you if you strike an innocent
+- Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, windows lit at night, forests, corn fields and rivers
 - Talk to any villager who is awake: ask about their work, how they are, the town and the latest rumours, trade with them, and do small favours for coin. What they say depends on their trade, needs, town and how well they know you (`assets/dialogue/villagers.xml`)
 - WASD + mouse, first / third person toggle, day/night, map overlay
 - Multithreaded simulation and world generation

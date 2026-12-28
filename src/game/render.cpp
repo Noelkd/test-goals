@@ -13,119 +13,134 @@
 
 namespace {
 
-const char* kTerrainVS =
-    "#version 330\n"
-    "layout(location=0) in vec3 vertexPosition;\n"
-    "layout(location=1) in vec2 vertexTexCoord;\n"
-    "uniform mat4 matModel;\n"
-    "uniform mat4 matVP;\n"
-    "out vec2 fragTexCoord;\n"
-    "out vec3 fragWorld;\n"
+// Everything that stands still: buildings, streets, billboards.
+const char* kStaticVS =
     "void main(){\n"
-    "  vec4 wp = matModel * vec4(vertexPosition, 1.0);\n"
-    "  fragWorld = wp.xyz;\n"
-    "  fragTexCoord = vertexTexCoord;\n"
-    "  gl_Position = matVP * wp;\n"
+    "  vRel = vertexPosition - uCam;\n"
+    "  vUv = vertexTexCoord;\n"
+    "  vNormal = vertexNormal;\n"
+    "  vColor = vertexColor;\n"
+    "  gl_Position = uVP * vec4(vRel, 1.0);\n"
     "}\n";
 
-const char* kTerrainFS =
-    "#version 330\n"
-    "in vec2 fragTexCoord;\n"
-    "in vec3 fragWorld;\n"
-    "uniform sampler2D texture0;\n"
-    "uniform sampler2D detail0;\n"
-    "uniform vec4 colDiffuse;\n"
-    "uniform vec3 fogColor;\n"
-    "uniform vec2 fogRange;\n"
-    "uniform vec3 lightColor;\n"
-    "uniform vec3 camPos;\n"
-    "out vec4 finalColor;\n"
+const char* kWallFS =
     "void main(){\n"
-    "  vec3 base = texture(texture0, fragTexCoord).rgb;\n"
-    "  float d1 = texture(detail0, fragWorld.xz * 0.031).r;\n"
-    "  float d2 = texture(detail0, fragWorld.xz * 0.16).g;\n"
-    "  float detail = 0.80 + 0.42 * (d1 * 0.55 + d2 * 0.45);\n"
-    "  vec3 col = base * detail * lightColor * colDiffuse.rgb;\n"
-    "  float dist = length(fragWorld - camPos);\n"
-    "  float fog = clamp((dist - fogRange.x) / max(1.0, fogRange.y - fogRange.x), 0.0, 1.0);\n"
-    "  col = mix(col, fogColor, fog * fog * 0.94);\n"
-    "  finalColor = vec4(col, 1.0);\n"
-    "}\n";
-
-const char* kWaterVS =
-    "#version 330\n"
-    "layout(location=0) in vec3 vertexPosition;\n"
-    "layout(location=1) in vec2 vertexTexCoord;\n"
-    "uniform mat4 matModel;\n"
-    "uniform mat4 matVP;\n"
-    "out vec3 fragWorld;\n"
-    "void main(){\n"
-    "  vec4 wp = matModel * vec4(vertexPosition, 1.0);\n"
-    "  fragWorld = wp.xyz;\n"
-    "  gl_Position = matVP * wp;\n"
-    "}\n";
-
-const char* kWaterFS =
-    "#version 330\n"
-    "in vec3 fragWorld;\n"
-    "uniform sampler2D detail0;\n"
-    "uniform vec3 fogColor;\n"
-    "uniform vec2 fogRange;\n"
-    "uniform vec3 lightColor;\n"
-    "uniform vec3 camPos;\n"
-    "uniform float uTime;\n"
-    "out vec4 finalColor;\n"
-    "void main(){\n"
-    "  vec2 uv1 = fragWorld.xz * 0.013 + vec2(uTime * 0.012, uTime * 0.007);\n"
-    "  vec2 uv2 = fragWorld.xz * 0.041 - vec2(uTime * 0.009, uTime * 0.015);\n"
-    "  float w1 = texture(detail0, uv1).r;\n"
-    "  float w2 = texture(detail0, uv2).g;\n"
-    "  float wave = clamp(0.5 + (w1 - 0.5) * 0.9 + (w2 - 0.5) * 0.5, 0.0, 1.0);\n"
-    "  vec3 deep = vec3(0.055, 0.20, 0.36);\n"
-    "  vec3 shallow = vec3(0.16, 0.44, 0.62);\n"
-    "  vec3 col = mix(deep, shallow, wave) * lightColor;\n"
-    "  float dist = length(fragWorld - camPos);\n"
-    "  float fog = clamp((dist - fogRange.x) / max(1.0, fogRange.y - fogRange.x), 0.0, 1.0);\n"
-    "  col = mix(col, fogColor, fog * 0.95);\n"
-    "  float spark = smoothstep(0.86, 0.98, w2) * 0.35;\n"
-    "  col += vec3(spark) * lightColor;\n"
-    "  finalColor = vec4(col, 0.88);\n"
-    "}\n";
-
-const char* kSpriteVS =
-    "#version 330\n"
-    "layout(location=0) in vec3 vertexPosition;\n"
-    "layout(location=1) in vec2 vertexTexCoord;\n"
-    "layout(location=3) in vec4 vertexColor;\n"
-    "uniform mat4 matVP;\n"
-    "out vec2 fragTexCoord;\n"
-    "out vec4 fragColor;\n"
-    "out vec3 fragWorld;\n"
-    "void main(){\n"
-    "  fragTexCoord = vertexTexCoord;\n"
-    "  fragColor = vertexColor;\n"
-    "  fragWorld = vertexPosition;\n"
-    "  gl_Position = matVP * vec4(vertexPosition, 1.0);\n"
+    "  vec4 t = texture(texture0, vUv);\n"
+    "  vec3 n = faceNormal();\n"
+    "  vec3 col = t.rgb * vColor.rgb * lightOn(n, vRel);\n"
+    "  float glass = clamp((1.0 - t.a) * 2.5, 0.0, 1.0);\n"  // window panes are painted with a lower alpha
+    "  if (glass > 0.0) {\n"
+    "    vec3 v = normalize(vRel);\n"
+    "    float shine = pow(1.0 - abs(dot(v, n)), 3.0);\n"
+    "    vec3 pane = mix(t.rgb * vec3(0.24, 0.28, 0.34), uFog, 0.12 + 0.5 * shine) * (uSky + uSun * 0.25);\n"
+    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight)), glass);\n"
+    "  }\n"
+    "  finalColor = vec4(finish(col, vRel), 1.0);\n"
     "}\n";
 
 const char* kSpriteFS =
-    "#version 330\n"
-    "in vec2 fragTexCoord;\n"
-    "in vec4 fragColor;\n"
-    "in vec3 fragWorld;\n"
-    "uniform sampler2D texture0;\n"
-    "uniform vec3 fogColor;\n"
-    "uniform vec2 fogRange;\n"
-    "uniform vec3 lightColor;\n"
-    "uniform vec3 camPos;\n"
-    "out vec4 finalColor;\n"
     "void main(){\n"
-    "  vec4 t = texture(texture0, fragTexCoord);\n"
+    "  vec4 t = texture(texture0, vUv);\n"
     "  if (t.a < 0.45) discard;\n"
-    "  vec3 col = t.rgb * fragColor.rgb * lightColor;\n"
-    "  float dist = length(fragWorld - camPos);\n"
-    "  float fog = clamp((dist - fogRange.x) / max(1.0, fogRange.y - fogRange.x), 0.0, 1.0);\n"
-    "  col = mix(col, fogColor, fog * fog * 0.92);\n"
+    "  vec3 l = max(uSky + uSun * 0.45, uInside);\n"
+    "  finalColor = vec4(finish(t.rgb * vColor.rgb * l, vRel), 1.0);\n"
+    "}\n";
+
+const char* kTerrainFS =
+    "uniform sampler2D detail0;\n"  // r grass, g rock, b earth and pebbles, a leaf litter
+    "uniform sampler2D splat0;\n"
+    "void main(){\n"
+    "  vec3 n = normalize(vNormal);\n"
+    "  vec2 w = vRel.xz + mod(uCam.xz, 64.0);\n"
+    "  vec4 near = texture(detail0, w * 0.25), mid = texture(detail0, w.yx * 0.0625 + 0.37), wide = texture(detail0, w * 0.015625);\n"
+    "  vec4 k = texture(splat0, vUv);\n"
+    "  float river = 1.0 - clamp(dot(k, vec4(1.0)) * 1.5, 0.0, 1.0);\n"
+    "  k.g += smoothstep(0.90, 0.72, n.y) * 1.5;\n"  // steep ground is bare rock
+    "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(2.0));\n"  // the rougher material shows through first
+    "  k /= max(dot(k, vec4(1.0)), 0.0001);\n"
+    "  float fine = mix(dot(k, near), 0.5, smoothstep(25.0, 140.0, length(vRel)));\n"
+    "  float d = 0.16 + 0.98 * fine + 0.34 * dot(k, mid) + 0.32 * wide.r;\n"
+    "  vec3 base = texture(texture0, vUv).rgb * vec3(0.98, 0.87, 0.80);\n"
+    "  base = mix(base, base * vec3(1.16, 1.02, 0.74), k.r * smoothstep(0.42, 0.72, wide.g) * 0.8);\n"  // drier grass in patches
+    "  base = mix(base, vec3(0.47, 0.45, 0.42), k.g * 0.6);\n"
+    "  float depth = -(vRel.y + uCam.y);\n"  // the sea bed fades into the deep
+    "  if (depth > 0.0) base = mix(vec3(0.52, 0.47, 0.36), vec3(0.10, 0.17, 0.18), clamp(depth * 0.22, 0.0, 1.0));\n"
+    "  vec3 col = base * d * lightOn(n, vRel);\n"
+    "  if (river > 0.0) {\n"  // rivers run over the ground mesh
+    "    vec3 v = normalize(vRel);\n"
+    "    float r1 = texture(detail0, w / 8.0 + vec2(uTime * 0.05, uTime * 0.03)).g, r2 = texture(detail0, w.yx / 4.0 - uTime * 0.04).g;\n"
+    "    vec3 m = normalize(n + vec3(r1 - 0.45, 0.0, r2 - 0.45) * 0.30);\n"
+    "    float fres = 0.06 + 0.94 * pow(1.0 - max(dot(-v, m), 0.0), 4.0);\n"
+    "    vec3 wet = mix(vec3(0.10, 0.18, 0.18) * (uSky + uSun * 0.5), uFog, fres * 0.8) + uSun * pow(max(dot(reflect(v, m), uSunDir), 0.0), 120.0);\n"
+    "    col = mix(col * 0.8, wet, smoothstep(0.35, 0.6, river));\n"
+    "  }\n"
+    "  finalColor = vec4(finish(col, vRel), 1.0);\n"
+    "}\n";
+
+const char* kWaterFS =
+    "uniform sampler2D detail0;\n"
+    "uniform vec3 uTopSky;\n"
+    "vec2 slope(vec2 uv){\n"
+    "  float e = 0.012;\n"
+    "  float c = texture(detail0, uv).g;\n"
+    "  return vec2(texture(detail0, uv + vec2(e, 0.0)).g - c, texture(detail0, uv + vec2(0.0, e)).g - c);\n"
+    "}\n"
+    "void main(){\n"
+    "  vec2 w = vRel.xz + mod(uCam.xz, 512.0);\n"
+    "  float dist = length(vRel);\n"
+    "  vec2 s = slope(w / 16.0 + vec2(uTime * 0.013, uTime * 0.008)) + slope(w.yx / 32.0 - vec2(uTime * 0.007, uTime * 0.011)) + 0.6 * slope(w / 4.0 - uTime * 0.03);\n"
+    "  s *= 0.9 / (1.0 + dist * 0.012);\n"
+    "  vec3 n = normalize(vec3(-s.x, 1.0, -s.y));\n"
+    "  vec3 v = normalize(vRel);\n"
+    "  float fres = 0.05 + 0.95 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);\n"
+    "  vec3 refl = reflect(v, n);\n"
+    "  vec3 mirror = mix(uFog, uTopSky, clamp(refl.y * 1.6, 0.0, 1.0));\n"
+    "  float lit = shadowAt(vRel, vec3(0.0, 1.0, 0.0));\n"
+    "  vec3 deep = vec3(0.09, 0.19, 0.21) * (uSky + uSun * 0.5);\n"
+    "  vec3 col = mix(deep, mirror, fres * 0.85);\n"
+    "  col += uSun * pow(max(dot(refl, uSunDir), 0.0), 180.0) * 1.6 * lit;\n"
+    "  finalColor = vec4(finish(col, vRel), mix(0.72, 0.97, clamp(fres + dist * 0.004, 0.0, 1.0)));\n"
+    "}\n";
+
+const char* kSkyVS =
+    "#version 330\n"
+    "layout(location=0) in vec3 vertexPosition;\n"
+    "uniform mat4 mvp;\n"
+    "void main(){ gl_Position = mvp * vec4(vertexPosition, 1.0); }\n";
+
+const char* kSkyFS =
+    "#version 330\n"
+    "uniform vec2 uSize;\n"
+    "uniform vec3 uFwd, uRight, uUp;\n"  // right and up are scaled to the edges of the view
+    "uniform vec3 uTop, uHorizon, uSunDir, uSun;\n"
+    "uniform float uNight, uTime;\n"
+    "out vec4 finalColor;\n"
+    "float hash(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\n"
+    "float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n"
+    "  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }\n"
+    "float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; ++i) { s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }\n"
+    "void main(){\n"
+    "  vec2 q = gl_FragCoord.xy / uSize * 2.0 - 1.0;\n"
+    "  vec3 d = normalize(uFwd + q.x * uRight + q.y * uUp);\n"
+    "  float e = max(d.y, 0.0), s = max(dot(d, uSunDir), 0.0);\n"
+    "  vec3 col = mix(uHorizon, uTop, 1.0 - pow(1.0 - e, 2.6));\n"
+    "  float day = 1.0 - uNight;\n"
+    "  if (uNight > 0.3 && d.y > 0.0) {\n"
+    "    vec2 g = d.xz / (d.y + 0.6) * 170.0, c = floor(g);\n"
+    "    float h = hash(c);\n"
+    "    vec2 o = fract(g) - 0.5 - 0.6 * (vec2(hash(c + 7.0), hash(c + 13.0)) - 0.5);\n"
+    "    col += vec3(0.9, 0.92, 1.0) * step(0.975, h) * smoothstep(0.16, 0.0, length(o)) * (uNight - 0.3) * smoothstep(0.0, 0.25, d.y) * (0.4 + 0.6 * hash(c + 3.0));\n"
+    "  }\n"
+    "  col += uSun * (pow(s, 6.0) * 0.16 + pow(s, 60.0) * 0.25) * day;\n"
+    "  float disc = day > 0.5 ? smoothstep(0.99935, 0.99965, s) : smoothstep(0.99970, 0.99982, s);\n"
+    "  col = mix(col, day > 0.5 ? vec3(1.0, 0.95, 0.82) : vec3(0.86, 0.88, 0.92), disc * step(0.0, d.y));\n"
+    "  if (d.y > 0.005) {\n"
+    "    vec2 p = d.xz / (d.y + 0.10) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015);\n"
+    "    float c = fbm(p + 0.6 * fbm(p * 0.7)), thick = smoothstep(0.46, 0.78, c);\n"
+    "    float edge = fbm(p + uSunDir.xz * 0.16);\n"
+    "    vec3 lit = uHorizon * 0.55 + (uSun * 0.62 + 0.10 * day) * (1.0 - 0.55 * smoothstep(0.45, 0.85, edge)) + uTop * 0.16;\n"
+    "    col = mix(col, lit, thick * 0.80 * smoothstep(0.0, 0.16, d.y));\n"
+    "  }\n"
     "  finalColor = vec4(col, 1.0);\n"
     "}\n";
 
@@ -142,14 +157,16 @@ float tileNoise(float x, float y, int period, uint32_t seed) {
 }
 
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
-inline void setU(int loc, const void* v, int type) { rlSetUniform(loc, v, type, 1); }
+inline Vector3 toVec(Color c) { return {(float)c.r / 255.f, (float)c.g / 255.f, (float)c.b / 255.f}; }
+inline float turnTo(float from, float to, float k) {  // the short way round
+  return from + std::remainder(to - from, 2.f * PI) * std::min(1.f, k);
+}
 
 struct Billboard {
   float x, y, z;  // base position (metres, y world up)
   float w, h;
   int sprite;
   unsigned char r, g, b;
-  float crop = 1.f;  // share of the sprite shown, from the top
 };
 
 }  // namespace
@@ -157,7 +174,7 @@ struct Billboard {
 // ---------------------------------------------------------------- palette helpers
 
 void WorldRenderer::skyColors(float dayFactor, float hour, Color* top, Color* horizon) {
-  Color topDay{74, 132, 206, 255}, topNight{8, 11, 24, 255}, horDay{176, 206, 232, 255}, horNight{18, 24, 44, 255};
+  Color topDay{84, 122, 166, 255}, topNight{8, 11, 24, 255}, horDay{184, 196, 200, 255}, horNight{20, 26, 44, 255};
   auto mixc = [](Color a, Color b, float t) {
     auto m = [&](unsigned char x, unsigned char y) { return (unsigned char)std::lround(x + (y - x) * t); };
     return Color{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), 255};
@@ -173,26 +190,6 @@ void WorldRenderer::skyColors(float dayFactor, float hour, Color* top, Color* ho
   *horizon = ho;
 }
 
-Color WorldRenderer::fogColorFor(float dayFactor, float hour) {
-  Color top, hor;
-  skyColors(dayFactor, hour, &top, &hor);
-  return hor;
-}
-
-void WorldRenderer::lightFor(float dayFactor, float hour, float* m) {
-  float base = 0.34f + 0.66f * dayFactor;
-  m[0] = base;
-  m[1] = base;
-  m[2] = base * (0.92f + 0.08f * dayFactor) + 0.06f;
-  float dusk = 0.f;
-  if (hour > 4.5f && hour < 7.5f) dusk = 1.f - std::fabs(hour - 6.f) / 1.6f;
-  if (hour > 17.5f && hour < 20.5f) dusk = 1.f - std::fabs(hour - 19.f) / 1.6f;
-  dusk = clampf(dusk, 0.f, 1.f);
-  m[0] = std::min(1.15f, m[0] + dusk * 0.14f);
-  m[1] = std::min(1.05f, m[1] + dusk * 0.02f);
-  m[2] = std::max(0.25f, m[2] - dusk * 0.10f);
-}
-
 // ---------------------------------------------------------------- init / unload
 
 bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
@@ -201,57 +198,29 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     if (err) *err = "sprite atlas not built";
     return false;
   }
-  Image dimg = GenImageColor(256, 256, WHITE);
-  for (int y = 0; y < 256; ++y)
-    for (int x = 0; x < 256; ++x) {
-      float r = tileNoise(x / 32.f, y / 32.f, 8, 11) * 0.6f + tileNoise(x / 12.f, y / 12.f, 22, 12) * 0.4f;
-      float g = tileNoise(x / 16.f, y / 16.f, 16, 21) * 0.55f + tileNoise(x / 6.f, y / 6.f, 42, 22) * 0.45f;
-      float b = tileNoise(x / 8.f, y / 8.f, 32, 31) * 0.5f + tileNoise(x / 4.f, y / 4.f, 64, 32) * 0.5f;
-      Color px{(unsigned char)(clampf(r, 0, 1) * 255), (unsigned char)(clampf(g, 0, 1) * 255), (unsigned char)(clampf(b, 0, 1) * 255), 255};
-      ImageDrawPixel(&dimg, x, y, px);
-    }
-  detailTex_ = LoadTextureFromImage(dimg);
-  SetTextureFilter(detailTex_, TEXTURE_FILTER_BILINEAR);
-  SetTextureWrap(detailTex_, TEXTURE_WRAP_REPEAT);
-  UnloadImage(dimg);
-
-  terrainShader_ = LoadShaderFromMemory(kTerrainVS, kTerrainFS);
-  waterShader_ = LoadShaderFromMemory(kWaterVS, kWaterFS);
-  spriteShader_ = LoadShaderFromMemory(kSpriteVS, kSpriteFS);
-  if (!terrainShader_.id || !waterShader_.id || !spriteShader_.id) {
+  buildDetailTexture();
+  const std::string none;
+  skyShader_ = LoadShaderFromMemory(kSkyVS, kSkyFS);
+  if (!terrainShader_.load(kStaticVS, kTerrainFS) || !waterShader_.load(kStaticVS, kWaterFS) || !wallShader_.load(kStaticVS, kWallFS) ||
+      !spriteShader_.load(kStaticVS, kSpriteFS) || !depthShader_.load(kStaticVS, none) || !skyShader_.id) {
     if (err) *err = "shader compilation failed";
     return false;
   }
-  tVP_ = GetShaderLocation(terrainShader_, "matVP");
-  tFogCol_ = GetShaderLocation(terrainShader_, "fogColor");
-  tFogRange_ = GetShaderLocation(terrainShader_, "fogRange");
-  tLight_ = GetShaderLocation(terrainShader_, "lightColor");
-  tCam_ = GetShaderLocation(terrainShader_, "camPos");
-  tDetail_ = GetShaderLocation(terrainShader_, "detail0");
-  int one = 1;
-  SetShaderValue(terrainShader_, tDetail_, &one, SHADER_UNIFORM_INT);
-
-  wVP_ = GetShaderLocation(waterShader_, "matVP");
-  wFogCol_ = GetShaderLocation(waterShader_, "fogColor");
-  wFogRange_ = GetShaderLocation(waterShader_, "fogRange");
-  wLight_ = GetShaderLocation(waterShader_, "lightColor");
-  wCam_ = GetShaderLocation(waterShader_, "camPos");
-  wTime_ = GetShaderLocation(waterShader_, "uTime");
-  wDetail_ = GetShaderLocation(waterShader_, "detail0");
-  SetShaderValue(waterShader_, wDetail_, &one, SHADER_UNIFORM_INT);
-
-  sVP_ = GetShaderLocation(spriteShader_, "matVP");
-  sFogCol_ = GetShaderLocation(spriteShader_, "fogColor");
-  sFogRange_ = GetShaderLocation(spriteShader_, "fogRange");
-  sLight_ = GetShaderLocation(spriteShader_, "lightColor");
-  sCam_ = GetShaderLocation(spriteShader_, "camPos");
-  sTex_ = GetShaderLocation(spriteShader_, "texture0");
-  SetShaderValue(spriteShader_, sTex_, &one, SHADER_UNIFORM_INT);
+  const int detailSlot = 13 + 1, splatSlot = 15;  // above the shadow maps
+  SetShaderValue(terrainShader_.sh, terrainShader_.loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
+  SetShaderValue(terrainShader_.sh, terrainShader_.loc("splat0"), &splatSlot, SHADER_UNIFORM_INT);
+  SetShaderValue(waterShader_.sh, waterShader_.loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
+  wTopSky_ = waterShader_.loc("uTopSky");
+  if (!shadows_.init()) {
+    if (err) *err = "shadow map setup failed";
+    return false;
+  }
+  if (!figures_.init(err) || !foliage_.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
-  terrainMat_.shader = terrainShader_;
+  terrainMat_.shader = terrainShader_.sh;
   waterMat_ = LoadMaterialDefault();
-  waterMat_.shader = waterShader_;
+  waterMat_.shader = waterShader_.sh;
   if (!buildSpriteMesh()) {
     if (err) *err = "sprite/facade mesh setup failed";
     return false;
@@ -260,55 +229,110 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
   return true;
 }
 
+// Four tiling ground patterns, one per channel; they shade the colours of the map.
+void WorldRenderer::buildDetailTexture() {
+  const int N = 512;
+  Image im = GenImageColor(N, N, WHITE);
+  Color* px = (Color*)im.data;
+  std::vector<float> grass((size_t)N * N, 0.30f), litter((size_t)N * N, 0.35f), earth((size_t)N * N, 0.42f);
+  Rng rng = Rng::fromSeed(4711, 2);
+  auto at = [&](std::vector<float>& v, int x, int y) -> float& { return v[(size_t)(((y % N) + N) % N) * N + (size_t)(((x % N) + N) % N)]; };
+  for (int k = 0; k < 15000; ++k) {  // blades of grass, the later ones lying on top
+    const float x = rng.f() * N, y = rng.f() * N, a = rng.range(-0.7f, 0.7f) - PI * 0.5f, len = rng.range(9.f, 24.f), sh = 0.28f + 0.55f * rng.f() * (0.4f + 0.6f * (float)k / 15000.f);
+    for (float t = 0; t < len; t += 0.7f) {
+      const float bend = a + t * 0.02f;
+      at(grass, (int)(x + std::cos(bend) * t), (int)(y + std::sin(bend) * t)) = sh * (0.65f + 0.5f * t / len);
+    }
+  }
+  for (int k = 0; k < 5200; ++k) {  // fallen leaves and twigs
+    const float x = rng.f() * N, y = rng.f() * N, a = rng.range(0.f, 2 * PI), len = rng.range(4.f, 9.f), wide = rng.range(1.2f, 3.2f), sh = rng.range(0.25f, 0.85f);
+    for (float t = -len; t <= len; t += 0.7f)
+      for (float q = -wide; q <= wide; q += 0.7f)
+        if (std::fabs(q) < wide * (1.f - t * t / (len * len))) at(litter, (int)(x + std::cos(a) * t - std::sin(a) * q), (int)(y + std::sin(a) * t + std::cos(a) * q)) = sh * (std::fabs(q) < 0.4f ? 0.75f : 1.f);
+  }
+  for (int k = 0; k < 900; ++k) {  // pebbles, lit from the upper left
+    const float x = rng.f() * N, y = rng.f() * N, rr = rng.range(1.5f, 6.5f) * (0.5f + 0.5f * rng.f()), sh = rng.range(0.42f, 0.72f);
+    for (float v = -rr; v <= rr + 1; v += 0.8f)
+      for (float u = -rr; u <= rr + 1; u += 0.8f)
+        if (u * u + v * v < rr * rr) at(earth, (int)(x + u), (int)(y + v)) = sh - 0.22f * (u + v) / (rr * 1.4f);
+  }
+  for (int y = 0; y < N; ++y)
+    for (int x = 0; x < N; ++x) {
+      const size_t i = (size_t)y * N + x;
+      const float big = tileNoise(x / 64.f, y / 64.f, 8, 11), mid = tileNoise(x / 16.f, y / 16.f, 32, 12), small = tileNoise(x / 4.f, y / 4.f, 128, 13);
+      const float warp = 26.f * tileNoise(x / 64.f, y / 64.f, 8, 14);
+      const float layers = 0.5f + 0.5f * std::sin((y + warp * 2.f) * (2 * PI * 12 / N) + 2.f * mid), crack = std::fabs(tileNoise(x / 42.67f, y / 42.67f, 12, 15) - 0.5f) < 0.022f ? 0.3f : 0.f;
+      auto b = [](float v) { return (unsigned char)(clampf(v, 0.f, 1.f) * 255.f); };
+      px[i] = {b(grass[i] * 0.80f + 0.18f * big + 0.10f * small), b(0.22f + 0.22f * layers + 0.28f * mid + 0.22f * small + 0.10f * big - crack), b(earth[i] * 0.72f + 0.16f * mid + 0.18f * small), b(litter[i] * 0.78f + 0.20f * mid)};
+    }
+  ImageMipmaps(&im);
+  detailTex_ = LoadTextureFromImage(im);
+  SetTextureFilter(detailTex_, TEXTURE_FILTER_TRILINEAR);
+  SetTextureFilter(detailTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
+  SetTextureWrap(detailTex_, TEXTURE_WRAP_REPEAT);
+  UnloadImage(im);
+}
+
 bool WorldRenderer::buildSpriteMesh() {
   if (!atlas_ || atlas_->tex.id == 0) return false;
   if (!atlas_->facadeTex.id) atlas_->buildFacades();
-  // grey shingle tile for the 3D roofs (tinted per building through vertex colour)
-  Image rimg = GenImageColor(64, 64, Color{205, 205, 205, 255});
-  for (int row = 0; row < 8; ++row) {
-    int y = row * 8, off = (row & 1) ? 0 : 8;
-    ImageDrawRectangle(&rimg, 0, y, 64, 1, Color{120, 120, 120, 255});
-    for (int x = off - 16; x < 64; x += 16) {
-      int sh = 184 + (int)(hashFloat(x + 100, row, 5) * 36);
-      ImageDrawRectangle(&rimg, x + 1, y + 1, 14, 7, Color{(unsigned char)sh, (unsigned char)sh, (unsigned char)sh, 255});
-      ImageDrawRectangle(&rimg, x, y + 1, 1, 7, Color{120, 120, 120, 255});
+  // weathered shingles for the roofs, tinted per building through the vertex colour
+  const int RN = 256;
+  Image rimg = GenImageColor(RN, RN, WHITE);
+  for (int y = 0; y < RN; ++y)
+    for (int x = 0; x < RN; ++x) {
+      const int row = y / 32, sx = x + (row & 1 ? 16 : 0) + (int)(hashFloat(row, 1, 5) * 8.f), k = (sx / 32) % 8, in = sx % 32;
+      const float edge = 27.f + 4.f * hashFloat(k, row, 6), fy = (float)(y % 32);
+      float g = 0.70f + 0.20f * hashFloat(k, row, 7) + 0.14f * tileNoise(x / 3.f, y / 21.33f, 85 + 1, 8) - 0.10f + 0.12f * tileNoise(x / 32.f, y / 32.f, 8, 9);
+      g *= 0.80f + 0.20f * fy / 32.f;                  // each course lies in the shade of the one above
+      if (in < 2) g *= 0.55f;
+      if (fy < 3.f) g *= 0.58f + 0.12f * fy;
+      if (fy > edge) g *= 0.72f;
+      const float moss = clampf((tileNoise(x / 42.67f, y / 42.67f, 6, 10) - 0.62f) * 3.f, 0.f, 0.5f);
+      auto b = [](float v) { return (unsigned char)(clampf(v, 0.f, 1.f) * 255.f); };
+      ((Color*)rimg.data)[y * RN + x] = {b(g * (1.f - 0.35f * moss)), b(g), b(g * (1.f - 0.5f * moss)), 255};
     }
-  }
-  roofTex_ = LoadTextureFromImage(rimg);
-  SetTextureFilter(roofTex_, TEXTURE_FILTER_BILINEAR);
+  roofTex_ = loadTiledTexture(rimg, false);
+  SetTextureFilter(roofTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(roofTex_, TEXTURE_WRAP_REPEAT);
-  UnloadImage(rimg);
 
-  // cobbles for the streets
-  Image pimg = GenImageColor(128, 128, Color{112, 104, 94, 255});
-  for (int row = 0; row < 8; ++row)
-    for (int k = 0; k < 8; ++k) {
-      const int x = k * 16 + ((row & 1) ? 8 : 0), y = row * 16, sh = 132 + (int)(hashFloat(k, row, 61) * 44);
-      const Color c{(unsigned char)(sh + 6), (unsigned char)sh, (unsigned char)(sh - 12), 255};
-      const int wd = 12 + (int)(hashFloat(k, row, 62) * 3), ht = 12 + (int)(hashFloat(k, row, 63) * 3);
-      for (int yy = 0; yy < ht; ++yy)
-        for (int xx = 0; xx < wd; ++xx) {
-          if ((xx == 0 || xx == wd - 1) && (yy < 2 || yy > ht - 3)) continue;
-          ImageDrawPixel(&pimg, (x + xx + 1) % 128, (y + yy + 1) % 128, c);
+  // cobbles for the streets: each pixel belongs to the nearest of a jittered grid of stones
+  const int PN = 512, PG = 10;
+  Image pimg = GenImageColor(PN, PN, WHITE);
+  for (int y = 0; y < PN; ++y)
+    for (int x = 0; x < PN; ++x) {
+      const float fx = (float)x * PG / PN, fy = (float)y * PG / PN;
+      float d1 = 9, d2 = 9, ox = 0, oy = 0;
+      int bx = 0, by = 0;
+      for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) {
+          const int cx = (int)fx + i, cy = (int)fy + j, wx = (cx + PG) % PG, wy = (cy + PG) % PG;
+          const float ex = fx - ((float)cx + 0.5f + (hashFloat(wx, wy, 61) - 0.5f) * 0.55f), ey = fy - ((float)cy + 0.5f + (hashFloat(wx, wy, 62) - 0.5f) * 0.55f), d = std::sqrt(ex * ex + ey * ey);
+          if (d < d1) d2 = d1, d1 = d, ox = ex, oy = ey, bx = wx, by = wy;
+          else if (d < d2) d2 = d;
         }
+      const float gap = d2 - d1, stone = clampf((gap - 0.06f) / 0.10f, 0.f, 1.f), grain = tileNoise(x / 4.f, y / 4.f, 128, 63), dirt = tileNoise(x / 64.f, y / 64.f, 8, 64);
+      const float g = (0.50f + 0.16f * hashFloat(bx, by, 65) - 0.13f * (ox + oy) + 0.12f * (grain - 0.5f)) * (0.72f + 0.28f * clampf(gap / 0.35f, 0.f, 1.f));
+      const float m = 0.27f + 0.10f * grain;
+      const float warm = 0.03f * (hashFloat(bx, by, 66) - 0.3f) + 0.03f * dirt, v = (m + (g - m) * stone) * (0.88f + 0.2f * dirt);
+      auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
+      ((Color*)pimg.data)[y * PN + x] = {b(v + warm), b(v), b(v - warm * 1.4f), 255};
     }
-  ImageMipmaps(&pimg);
-  paveTex_ = LoadTextureFromImage(pimg);
-  SetTextureFilter(paveTex_, TEXTURE_FILTER_TRILINEAR);
+  paveTex_ = loadTiledTexture(pimg, false);
+  SetTextureFilter(paveTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(paveTex_, TEXTURE_WRAP_REPEAT);
-  UnloadImage(pimg);
   paveMat_ = LoadMaterialDefault();
-  paveMat_.shader = spriteShader_;
+  paveMat_.shader = wallShader_.sh;
   paveMat_.maps[MATERIAL_MAP_DIFFUSE].texture = paveTex_;
 
   spriteMat_ = LoadMaterialDefault();
-  spriteMat_.shader = spriteShader_;
+  spriteMat_.shader = spriteShader_.sh;
   spriteMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_->tex;
   wallMat_ = LoadMaterialDefault();
-  wallMat_.shader = spriteShader_;
+  wallMat_.shader = wallShader_.sh;
   wallMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_->facadeTex;
   roofMat_ = LoadMaterialDefault();
-  roofMat_.shader = spriteShader_;
+  roofMat_.shader = wallShader_.sh;
   roofMat_.maps[MATERIAL_MAP_DIFFUSE].texture = roofTex_;
 
   const int maxV = kMaxSpriteQuads * 4;
@@ -341,8 +365,16 @@ void WorldRenderer::unload() {
   groundTex_ = {};
   if (detailTex_.id) UnloadTexture(detailTex_);
   detailTex_ = {};
-  if (terrainShader_.id) UnloadShader(terrainShader_);
-  if (waterShader_.id) UnloadShader(waterShader_);
+  if (splatTex_.id) UnloadTexture(splatTex_);
+  splatTex_ = {};
+  terrainShader_.unload();
+  waterShader_.unload();
+  if (skyShader_.id) UnloadShader(skyShader_);
+  skyShader_ = {};
+  shadows_.unload();
+  figures_.unload();
+  foliage_.unload();
+  motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
     if (z.roof.vboId) UnloadMesh(z.roof);
@@ -370,36 +402,21 @@ void WorldRenderer::unload() {
   if (wallMat_.maps) dropMat(wallMat_);
   if (roofMat_.maps) dropMat(roofMat_);
   if (paveMat_.maps) dropMat(paveMat_);
-  if (spriteShader_.id) UnloadShader(spriteShader_);
+  spriteShader_.unload();
+  wallShader_.unload();
+  depthShader_.unload();
   ready_ = false;
 }
 
 // ---------------------------------------------------------------- world textures & terrain
 
-void WorldRenderer::setWorld(const World& w, const Jobs* jobs) {
+void WorldRenderer::setWorld(const World& w) {
   world_ = &w;
   buildMapTexture();
   buildTerrain();
-  spriteIndex_.clear();
   spriteCapWarned_ = false;
-  // one idle and two working sprites per occupation, sized by the XML tables
-  const int occs = jobs ? jobs->occCount() : 0;
-  npcSprite_.assign((size_t)occs, -1);
-  workSprite_.assign((size_t)occs, std::array<int, 2>{-1, -1});
-  for (int o = 0; o < occs; ++o) {
-    // a few guilds wear a uniform; everybody else is dressed by trade
-    std::string base = "occ_" + jobs->occ(o).id;
-    if (atlas_->find(base) < 0) base = "npc_" + jobs->at(jobs->occ(o).guild).id;
-    if (atlas_->find(base) < 0) base = "npc_farm";
-    npcSprite_[(size_t)o] = atlas_->find(base);
-    workSprite_[(size_t)o] = {atlas_->find(base + "_w1"), atlas_->find(base + "_w2")};
-  }
-  idxOak_ = atlas_->find("tree_oak");
-  idxPine_ = atlas_->find("tree_pine");
-  idxBirch_ = atlas_->find("tree_birch");
-  idxDead_ = atlas_->find("tree_dead");
-  idxBush_ = atlas_->find("bush");
-  idxPlayer_ = atlas_->find("npc_player");
+  motion_.clear();
+  tuftsAt_ = {1e9f, 0};
   idxSmoke_[0] = atlas_->find("smoke1");
   idxSmoke_[1] = atlas_->find("smoke2");
   idxBubble_ = atlas_->find("bubble");
@@ -447,12 +464,32 @@ void WorldRenderer::buildMapTexture() {
       }
   };
   std::vector<uint8_t> rgb;
-  paintMap(w, rgb, true);
-  hillshade(rgb);
+  paintMap(w, rgb, true);  // the sun does the shading here
+  for (size_t i = 0; i < (size_t)S * S; ++i) {
+    // the map's bright colours, brought down to earth
+    const uint8_t bio = w.biome[i];
+    const float mute = bio == B_Forest ? 0.62f : 0.36f, lum = 0.30f * rgb[i * 3] + 0.59f * rgb[i * 3 + 1] + 0.11f * rgb[i * 3 + 2];
+    const float olive[3] = {1.06f, 1.01f, 0.66f}, lift = bio == B_Forest ? 1.12f : 1.f;
+    for (int c = 0; c < 3 && bio != B_Rock && bio != B_Mountain && bio != B_Beach; ++c)
+      rgb[i * 3 + c] = (uint8_t)std::min(255.f, lift * (rgb[i * 3 + c] * (1.f - mute) + lum * olive[c] * mute));
+    if (w.biome[i] == B_Sea) rgb[i * 3] = 176, rgb[i * 3 + 1] = 160, rgb[i * 3 + 2] = 122;  // sand under the water
+    if (w.biome[i] == B_River) rgb[i * 3] = 112, rgb[i * 3 + 1] = 104, rgb[i * 3 + 2] = 78;  // mud on the banks
+  }
   if (groundTex_.id) UnloadTexture(groundTex_);
   groundTex_ = LoadTextureFromImage(Image{rgb.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8});
   SetTextureFilter(groundTex_, TEXTURE_FILTER_BILINEAR);
   SetTextureWrap(groundTex_, TEXTURE_WRAP_CLAMP);
+  // what the ground is made of: grass, rock, earth, leaf litter
+  std::vector<uint8_t> mat((size_t)S * S * 4, 0);
+  for (size_t i = 0; i < (size_t)S * S; ++i) {
+    static const uint8_t kMat[B_COUNT][4] = {{0, 0, 255, 0}, {0, 0, 255, 0}, {255, 0, 30, 0}, {110, 0, 0, 230}, {130, 0, 170, 0},
+                                             {0, 0, 255, 0}, {0, 0, 0, 0}, {200, 0, 130, 0}, {60, 255, 40, 0}, {0, 255, 0, 0}};
+    std::memcpy(&mat[i * 4], kMat[w.biome[i] < B_COUNT ? w.biome[i] : 0], 4);
+  }
+  if (splatTex_.id) UnloadTexture(splatTex_);
+  splatTex_ = LoadTextureFromImage(Image{mat.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+  SetTextureFilter(splatTex_, TEXTURE_FILTER_BILINEAR);
+  SetTextureWrap(splatTex_, TEXTURE_WRAP_CLAMP);
   paintMap(w, rgb);
   hillshade(rgb);
   adoptPreview(rgb, S);
@@ -467,6 +504,7 @@ bool WorldRenderer::buildTerrain() {
   const int S = w.S;
   const float cell = w.cell;
   const int cc = 136;
+  auto corner = [&](int gx, int gy) { return 0.25f * (w.hClamp(gx - 1, gy - 1) + w.hClamp(gx, gy - 1) + w.hClamp(gx - 1, gy) + w.hClamp(gx, gy)); };
   const int nSide = (S + cc - 1) / cc;
   for (int cy = 0; cy < nSide; ++cy)
     for (int cx = 0; cx < nSide; ++cx) {
@@ -478,12 +516,15 @@ bool WorldRenderer::buildTerrain() {
       m.triangleCount = (x1 - x0) * (y1 - y0) * 2;
       m.vertices = (float*)MemAlloc(sizeof(float) * 3 * (size_t)m.vertexCount);
       m.texcoords = (float*)MemAlloc(sizeof(float) * 2 * (size_t)m.vertexCount);
+      m.normals = (float*)MemAlloc(sizeof(float) * 3 * (size_t)m.vertexCount);
       m.indices = (unsigned short*)MemAlloc(sizeof(unsigned short) * 3 * (size_t)m.triangleCount);
       int vi = 0;
       for (int j = 0; j < hv; ++j)
         for (int i = 0; i < wv; ++i) {
           int gx = x0 + i, gy = y0 + j;
-          float h = 0.25f * (w.hClamp(gx - 1, gy - 1) + w.hClamp(gx, gy - 1) + w.hClamp(gx - 1, gy) + w.hClamp(gx, gy));
+          const float h = corner(gx, gy);
+          const Vector3 nn = Vector3Normalize({corner(gx - 1, gy) - corner(gx + 1, gy), 2.f * cell, corner(gx, gy - 1) - corner(gx, gy + 1)});
+          m.normals[vi * 3 + 0] = nn.x, m.normals[vi * 3 + 1] = nn.y, m.normals[vi * 3 + 2] = nn.z;
           m.vertices[vi * 3 + 0] = gx * cell;
           m.vertices[vi * 3 + 1] = h;
           m.vertices[vi * 3 + 2] = gy * cell;
@@ -534,38 +575,28 @@ bool WorldRenderer::buildTerrain() {
 
 // ---------------------------------------------------------------- sky
 
-void WorldRenderer::drawSky(int screenW, int screenH, float dayFactor, float hour) {
+void WorldRenderer::drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour) {
   Color top, hor;
   skyColors(dayFactor, hour, &top, &hor);
-  int split = (int)(screenH * 0.62f);
-  DrawRectangleGradientV(0, 0, screenW, split, top, hor);
-  DrawRectangleGradientV(0, split, screenW, screenH - split, hor, hor);
-  if (dayFactor < 0.45f) {
-    float a = clampf((0.45f - dayFactor) / 0.45f, 0.f, 1.f);
-    for (int i = 0; i < 160; ++i) {
-      float fx = hashFloat(i, 1, 77), fy = hashFloat(i, 2, 77);
-      if (fy > 0.62f) continue;
-      int x = (int)(fx * screenW), y = (int)(fy * split);
-      unsigned char c = (unsigned char)(120 + 135 * hashFloat(i, 3, 77));
-      DrawPixel(x, y, Color{c, c, c, (unsigned char)(a * 230)});
-      if (i % 9 == 0) DrawPixel(x + 1, y, Color{c, c, c, (unsigned char)(a * 150)});
-    }
-  }
-  float sunT = (hour - 6.f) / 12.f;
-  if (sunT > -0.08f && sunT < 1.08f) {
-    float x = screenW * (0.08f + 0.84f * clampf(sunT, 0.f, 1.f));
-    float y = split * (1.02f - std::sin(clampf(sunT, 0.f, 1.f) * 3.14159f) * 0.86f);
-    DrawCircle((int)x, (int)y, 78, Color{255, 200, 120, 22});
-    DrawCircle((int)x, (int)y, 46, Color{255, 214, 150, 48});
-    DrawCircle((int)x, (int)y, 26, Color{255, 240, 200, 235});
-  } else {
-    float mt = ((hour < 6.f ? hour + 24.f : hour) - 18.f) / 12.f;
-    float x = screenW * (0.08f + 0.84f * clampf(mt, 0.f, 1.f));
-    float y = split * (1.02f - std::sin(clampf(mt, 0.f, 1.f) * 3.14159f) * 0.80f);
-    DrawCircle((int)x, (int)y, 30, Color{200, 210, 235, 26});
-    DrawCircle((int)x, (int)y, 17, Color{226, 232, 246, 235});
-    DrawCircle((int)(x + 6), (int)(y - 4), 14, Color{22, 28, 48, 255});
-  }
+  const SceneLight s = SceneLight::forHour(hour, dayFactor);
+  const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position)), right = Vector3Normalize(Vector3CrossProduct(fwd, {0, 1, 0}));
+  const float th = std::tan(cam.fovy * DEG2RAD * 0.5f), aspect = (float)GetScreenWidth() / (float)std::max(1, GetScreenHeight());
+  const Vector3 r = Vector3Scale(right, th * aspect), u = Vector3Scale(Vector3CrossProduct(right, fwd), th), t3 = toVec(top), h3 = toVec(hor);
+  const Vector2 size{(float)GetRenderWidth(), (float)GetRenderHeight()};
+  auto set = [&](const char* name, const void* v, int type) { SetShaderValue(skyShader_, GetShaderLocation(skyShader_, name), v, type); };
+  set("uSize", &size, SHADER_UNIFORM_VEC2);
+  set("uFwd", &fwd, SHADER_UNIFORM_VEC3);
+  set("uRight", &r, SHADER_UNIFORM_VEC3);
+  set("uUp", &u, SHADER_UNIFORM_VEC3);
+  set("uTop", &t3, SHADER_UNIFORM_VEC3);
+  set("uHorizon", &h3, SHADER_UNIFORM_VEC3);
+  set("uSunDir", &s.sunDir, SHADER_UNIFORM_VEC3);
+  set("uSun", &s.sun, SHADER_UNIFORM_VEC3);
+  set("uNight", &s.night, SHADER_UNIFORM_FLOAT);
+  set("uTime", &timeSec, SHADER_UNIFORM_FLOAT);
+  BeginShaderMode(skyShader_);
+  DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), WHITE);
+  EndShaderMode();
 }
 
 // ---------------------------------------------------------------- 3D buildings
@@ -1077,9 +1108,9 @@ void addInterior(MB& m, const Building& b) {
       piece(a, z, y0, y1, c, 0.07f);
       continue;
     }
-    piece(a, p.gap0, y0, y1, c, 0.07f);
-    piece(p.gap1, z, y0, y1, c, 0.07f);
-    piece(p.gap0, p.gap1, y0 + 2.05f, y1, c, 0.07f);
+    piece(a, p.gap0 - 0.04f, y0, y1, c, 0.07f);  // the ends are inside the door frame
+    piece(p.gap1 + 0.04f, z, y0, y1, c, 0.07f);
+    piece(p.gap0 - 0.04f, p.gap1 + 0.04f, y0 + 2.10f, y1, c, 0.07f);
     piece(p.gap0 - 0.09f, p.gap0, y0, y0 + 2.12f, beam, 0.1f);
     piece(p.gap1, p.gap1 + 0.09f, y0, y0 + 2.12f, beam, 0.1f);
     piece(p.gap0 - 0.09f, p.gap1 + 0.09f, y0 + 2.05f, y0 + 2.16f, beam, 0.1f);
@@ -1209,78 +1240,77 @@ void WorldRenderer::rebuildBuildings() { buildBuildings(); }
 
 // ---------------------------------------------------------------- world draw
 
-void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayerSprite, Vec2 playerPos) {
+// Turns what somebody does and how far they came since the last frame into a pose.
+void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking) {
+  if (p.lying) {
+    a = {};
+    p.pose = poseFor(m);
+    return;
+  }
+  const bool fresh = !a.seen;
+  const float dx = p.pos.x - a.x, dz = p.pos.z - a.z, step = std::sqrt(dx * dx + dz * dz);
+  if (fresh) a.yaw = yaw;
+  a.seen = true, a.x = p.pos.x, a.z = p.pos.z;
+  const bool jumped = fresh || step > (walking ? 20.f : 3.f);  // put somewhere else, not walked there (walkers go far in a frame at 32x)
+  if (dt > 0.f) {
+    const float v = jumped ? 0.f : std::min(step / dt, 8.f);
+    a.speed += (v - a.speed) * std::min(1.f, dt * 12.f);
+  }
+  if (a.speed > 0.25f) m.act = FigureAct::Walk;
+  float face = yaw, dir = 1.f;
+  if (m.act == FigureAct::Walk) {
+    if (!jumped && step > 0.002f) {
+      const float way = std::atan2(dz, dx);
+      if (p.look >= 0 || std::cos(way - yaw) > -0.2f) face = way;
+      else dir = -1.f, face = way + PI;  // stepping backwards
+    } else {
+      face = a.face;
+    }
+    if (jumped || a.speed <= 0.25f) a.stride += strideAdvance(1.4f * dt, 1.4f);
+    else a.stride += dir * strideAdvance(step, a.speed);
+    a.stride = std::fmod(a.stride, 2.f * PI);
+  }
+  if (fresh) face = yaw;
+  a.face = face;
+  a.yaw = turnTo(a.yaw, face, dt * 10.f);
+  m.stride = a.stride;
+  m.speed = std::max(1.4f, a.speed);
+  const FigurePose want = poseFor(m);
+  if (fresh) a.pose = want;
+  else a.pose.blendTo(want, dt * (m.act == FigureAct::Walk ? 18.f : 11.f));
+  p.pose = a.pose;
+  p.yaw = a.yaw;
+}
+
+Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const Motion& a) {
+  p.yaw = f.yaw;
+  p.toolInHand = false;  // App draws the weapon in the hand
+  poseSwordArm(p.pose, f.hand, f.turn, a.speed <= 0.25f);
+  f.drawn = p.visible;
+  return f.grip = figures_.add(p);
+}
+
+void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   if (!ready_ || !world_) return;
   const World& w = *world_;
   spritesDrawn = chunksDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
 
-  Matrix matView = MatrixLookAt(cam.position, cam.target, cam.up);
-  float aspect = (float)GetScreenWidth() / (float)std::max(1, GetScreenHeight());
-  Matrix matProj = MatrixPerspective(cam.fovy * DEG2RAD, aspect, 0.4f, 4000.f);
-  Matrix matVP = MatrixMultiply(matView, matProj);  // raymath composition order: view then projection
-  Color fog = fogColorFor(dayFactor, sim.hour() + sim.minuteOfHour() / 60.f);
-  float fog3[3] = {fog.r / 255.f, fog.g / 255.f, fog.b / 255.f};
-  float light[3];
-  lightFor(dayFactor, sim.hour() + sim.minuteOfHour() / 60.f, light);
-  float camPos[3] = {cam.position.x, cam.position.y, cam.position.z};
+  const float hour = sim.hour() + sim.minuteOfHour() / 60.f;
+  SceneLight light = SceneLight::forHour(hour, dayFactor);
+  Color skyTop, skyHor;
+  skyColors(dayFactor, hour, &skyTop, &skyHor);
+  const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+  const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
+  const float aspect = (float)GetScreenWidth() / (float)std::max(1, GetScreenHeight());
+  light.cam = cam.position;
+  light.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, 0.4f, 4000.f));  // raymath order: view, then projection
+  light.fog = toVec(skyHor);
+  light.fogNear = tune.fogNear, light.fogFar = tune.terrainFar;
+  light.time = timeSec;
   // indoors, fire and candles keep the dark away
-  float inLight[3] = {light[0], light[1], light[2]};
-  if (w.insideOf(cam.position.x, cam.position.z) >= 0) {
-    static const float kFire[3] = {0.86f, 0.70f, 0.50f};
-    for (int i = 0; i < 3; ++i) inLight[i] = std::max(light[i], kFire[i]);
-  }
-
-  Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
-  Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
-
-  rlDrawRenderBatchActive();
-  rlDisableBackfaceCulling();
-  rlDisableDepthMask();
-
-  // ---- terrain
-  {
-    float tr[2] = {tune.buildingRadius * 0.5f, tune.terrainFar};
-    rlEnableShader(terrainShader_.id);
-    rlSetUniformMatrix(tVP_, matVP);
-    setU(tFogCol_, fog3, SHADER_UNIFORM_VEC3);
-    setU(tFogRange_, tr, SHADER_UNIFORM_VEC2);
-    setU(tLight_, light, SHADER_UNIFORM_VEC3);
-    setU(tCam_, camPos, SHADER_UNIFORM_VEC3);
-    terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
-    terrainMat_.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
-    rlEnableDepthMask();
-    for (auto& ch : chunks_) {
-      float dx = ch.cx - cam.position.x, dz = ch.cz - cam.position.z;
-      float d2 = dx * dx + dz * dz;
-      float lim = tune.terrainFar + ch.radius;
-      if (d2 > lim * lim) continue;
-      if (dx * fwd.x + dz * fwd.z < -ch.radius * 1.2f) continue;
-      rlActiveTextureSlot(1);
-      rlEnableTexture(detailTex_.id);
-      rlActiveTextureSlot(0);
-      DrawMesh(ch.mesh, terrainMat_, MatrixIdentity());
-      ++chunksDrawn;
-    }
-    rlDisableDepthMask();
-  }
-
-  // ---- water
-  {
-    float wr[2] = {tune.buildingRadius * 0.5f, tune.terrainFar * 1.15f};
-    rlEnableShader(waterShader_.id);
-    rlSetUniformMatrix(wVP_, matVP);
-    setU(wFogCol_, fog3, SHADER_UNIFORM_VEC3);
-    setU(wFogRange_, wr, SHADER_UNIFORM_VEC2);
-    setU(wLight_, light, SHADER_UNIFORM_VEC3);
-    setU(wCam_, camPos, SHADER_UNIFORM_VEC3);
-    setU(wTime_, &timeSec, SHADER_UNIFORM_FLOAT);
-    rlActiveTextureSlot(1);
-    rlEnableTexture(detailTex_.id);
-    rlActiveTextureSlot(0);
-    rlEnableDepthMask();
-    DrawMesh(waterMesh_, waterMat_, MatrixIdentity());
-    rlDisableDepthMask();
-  }
+  const bool camInside = w.insideOf(cam.position.x, cam.position.z) >= 0;
+  light.inside = {0.80f, 0.66f, 0.49f};
+  shadows_.aim(light);
 
   // ---- billboards
   std::vector<Billboard> bb;
@@ -1301,71 +1331,111 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     b.r = (unsigned char)rr;
     b.g = (unsigned char)gg;
     b.b = (unsigned char)bl;
-    b.crop = 1.f;
     bb.push_back(b);
     return true;
   };
 
-  // trees & clutter: iterate the cells inside the tree radius
+  // trees and bushes: iterate the cells inside the tree radius
+  foliage_.begin(cam.position);
+  auto plant = [&](Plant kind, float x, float ground, float z, float height, float tint, uint64_t key, float reach) {
+    const float dx = x - camx, dz = z - camz, d = std::sqrt(dx * dx + dz * dz);
+    if (d > reach || (d > ShadowMaps::radius(1) && dx * fwd.x + dz * fwd.z < 0.f)) return false;
+    const float grow = clampf((reach - d) / (reach * 0.12f), 0.f, 1.f);  // rises at the edge of sight instead of popping up
+    foliage_.add(kind, {x, ground, z}, height * grow, (float)(key % 6283) * 0.001f, tint, (uint32_t)(key >> 16));
+    return true;
+  };
   {
     int c0x = std::max(0, w.toCell(camx - tune.treeRadius)), c1x = std::min(w.S - 1, w.toCell(camx + tune.treeRadius));
     int c0y = std::max(0, w.toCell(camz - tune.treeRadius)), c1y = std::min(w.S - 1, w.toCell(camz + tune.treeRadius));
-    float r2 = tune.treeRadius * tune.treeRadius;
     for (int cy = c0y; cy <= c1y; ++cy)
       for (int cx = c0x; cx <= c1x; ++cx) {
         size_t i = (size_t)cy * w.S + cx;
         uint8_t bio = w.biome[i];
-        if (bio != B_Forest && bio != B_Grass && bio != B_Farm) continue;
+        const bool stony = bio == B_Rock || bio == B_Mountain;
+        if (bio != B_Forest && bio != B_Grass && bio != B_Farm && !stony) continue;
         Vec2 cc = w.cellCenter(cx, cy);
-        float ddx = cc.x - camx, ddz = cc.y - camz;
-        if (ddx * ddx + ddz * ddz > r2) continue;
         int n = 0;
-        if (bio == B_Forest) n = 2 + (int)(hash2(cx, cy, 5) & 1);
-        else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.86f) n = 1;
+        if (bio == B_Forest) n = 5 + (int)(hash2(cx, cy, 5) & 1);
+        else if (stony) n = 2;
+        else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.80f) n = 1 + (int)(hash2(cx, cy, 6) & 1);
         else if (bio == B_Farm && hashFloat(cx, cy, 71) > 0.93f) n = 1;
         for (int k = 0; k < n; ++k) {
           uint64_t hs = hash2(cx * 3 + k, cy * 7 + k * 13, 1234);
-          float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.86f;
-          float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.86f;
+          float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
+          float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
           float px = cc.x + jx, pz = cc.y + jz;
           if (w.biomeAt(px, pz) != bio) continue;
-          float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
-          int sp = idxOak_;
-          if (bio == B_Farm || bio == B_Grass) {
-            sp = hashFloat(cx + k, cy, 88) < 0.75f ? idxBush_ : idxOak_;
+          const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
+          Plant kind = PL_oak;
+          if (stony) {
+            kind = PL_rock;
+          } else if (bio == B_Farm || bio == B_Grass) {
+            kind = hashFloat(cx + k, cy, 88) < 0.6f ? PL_bush : (r < 0.7f ? PL_oak : PL_birch);
           } else {
-            float h = w.hClamp(cx, cy);
-            if (r < 0.42f) sp = idxOak_;
-            else if (r < 0.74f) sp = idxPine_;
-            else if (r < 0.90f) sp = idxBirch_;
-            else if (r < 0.96f) sp = idxOak_;
-            else sp = idxDead_;
-            if (h > 80.f && r < 0.8f) sp = idxPine_;
+            // woods of one kind, a few hundred metres across
+            const float stand = tileNoise(cx / 9.f, cy / 9.f, 4096, 77);
+            const float pine = clampf((stand - 0.35f) * 3.f, 0.08f, 0.9f);
+            if (r < 0.05f) kind = PL_dead;
+            else if (r < 0.22f) kind = PL_bush;
+            else if (hashFloat(cx * 3 + k, cy + k * 5, 4322) < pine || w.hClamp(cx, cy) > 80.f) kind = PL_pine;
+            else kind = r < 0.42f ? PL_birch : PL_oak;
           }
-          if (sp < 0) continue;
-          const SpriteInfo& si = atlas_->info(sp);
-          float amb = 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777);
-          float hgt = (sp == idxBush_ ? 2.2f : 9.5f) + 5.5f * r;
-          float ground = w.heightAt(px, pz) - 0.25f;
-          if (ground < -0.4f) continue;
-          if (lamp(ground, hgt, hgt * si.aspect, sp, px, pz, (int)(255 * amb), (int)(255 * amb), (int)(252 * amb), tune.treeRadius + 30.f, 0.3f)) ++treesDrawn;
+          const float ground = w.surfaceAt(px, pz) - 0.05f;
+          if (ground < 0.1f) continue;
+          const float q = hashFloat(cx * 9 + k, cy * 5 + k, 4323);
+          const float hgt = kind == PL_bush ? 1.3f + 1.5f * q : (kind == PL_rock ? 0.6f + 2.4f * q * q : (kind == PL_pine ? 11.f + 9.f * q : 8.5f + 6.f * q));
+          if (plant(kind, px, ground, pz, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs), tune.treeRadius)) ++treesDrawn;
         }
       }
   }
 
   // garden trees in the towns
   for (auto& s : w.settlements) {
-    if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius || idxOak_ < 0) continue;
+    if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius) continue;
     for (auto& t : s.trees) {
       const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
-      const int sp = r < 0.6f ? idxOak_ : (r < 0.8f && idxBirch_ >= 0 ? idxBirch_ : (idxBush_ >= 0 ? idxBush_ : idxOak_));
-      const float hgt = sp == idxBush_ ? 2.f : 4.6f + 3.f * r;
-      const int sh = 225 + (int)(30 * r);
-      if (lamp(w.surfaceAt(t.x, t.y) - 0.15f, hgt, hgt * atlas_->info(sp).aspect, sp, t.x, t.y, sh, sh, sh, tune.treeRadius, 0.3f)) ++treesDrawn;
+      const Plant kind = r < 0.6f ? PL_oak : (r < 0.8f ? PL_birch : PL_bush);
+      const float hgt = kind == PL_bush ? 1.6f : 4.6f + 3.f * r;
+      if (plant(kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5), tune.treeRadius)) ++treesDrawn;
     }
   }
 
-  // NPCs
+  // grass, corn and stones underfoot; planted again after every few steps
+  if (std::hypot(camx - tuftsAt_.x, camz - tuftsAt_.y) > 4.f) {
+    tuftsAt_ = {camx, camz};
+    tufts_.clear();
+    const float step = 1.05f, reach = tune.grassRadius + 5.f;
+    for (int gy = (int)std::floor((camz - reach) / step); gy <= (int)((camz + reach) / step); ++gy)
+      for (int gx = (int)std::floor((camx - reach) / step); gx <= (int)((camx + reach) / step); ++gx) {
+        const uint64_t h = hash2(gx, gy, 2024);
+        const float x = ((float)gx + (float)(h & 255) / 255.f) * step, z = ((float)gy + (float)((h >> 8) & 255) / 255.f) * step;
+        if (std::hypot(x - camx, z - camz) > reach) continue;
+        const uint8_t bio = w.biomeAt(x, z);
+        const float r = (float)((h >> 16) & 1023) / 1023.f, q = (float)((h >> 26) & 1023) / 1023.f, patch = tileNoise(x / 9.f, z / 9.f, 1 << 20, 31);
+        Tuft t{PL_grass, x, 0, z, 0.16f + 0.42f * q * patch, 0.80f + 0.30f * patch, h};
+        if (r > 0.992f && bio != B_Beach) t.kind = PL_rock, t.height = 0.10f + 0.28f * q;
+        else if (bio == B_Grass) { if (r > 0.35f + 0.6f * patch) continue; }
+        else if (bio == B_Forest) { if (r > 0.30f) continue; }
+        else if (bio == B_Road) { if (r > 0.10f) continue; }
+        else if (bio == B_Farm) {
+          const int cx = w.toCell(x), cy = w.toCell(z);
+          if (w.farmCrop[(size_t)cy * w.S + cx] == 0) t.kind = PL_corn, t.height = 0.95f + 0.25f * q, t.tint = 0.88f + 0.2f * patch;
+          else if (r > 0.6f) continue;
+        } else continue;
+        if (w.buildingAt(x, z, 0.6f) >= 0) continue;
+        t.y = w.surfaceAt(x, z);
+        if (t.y < 0.25f) continue;
+        tufts_.push_back(t);
+      }
+  }
+  for (const Tuft& t : tufts_) plant(t.kind, t.x, t.y, t.z, t.height, t.tint, t.key, tune.grassRadius);
+  foliage_.upload();
+
+  // villagers
+  const float dt = clampf(timeSec - lastTime_, 0.f, 0.1f);
+  lastTime_ = timeSec;
+  figures_.begin(cam.position);
+  if (motion_.size() > 4000) motion_.clear();
   {
     for (auto& body : crowd.bodies()) {
       const Agent& a = sim.agents[(size_t)body.agent];
@@ -1374,31 +1444,56 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       float dx = px - camx, dz = pz - camz;
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
-      if (a.inCombat && a.lying) continue;  // knocked out in a fight: drawn by App::drawCombat3D()
+      if (a.inCombat && a.lying) continue;  // knocked out in a fight: one of `downed`
       if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
       const bool indoors = body.building >= 0;
+      if (body.lying && !indoors) continue;
       if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
-      if (a.occ >= npcSprite_.size()) continue;
-      int sp = npcSprite_[a.occ];
-      if (sp < 0) continue;
-      if (body.arrived && a.activity == ACT_work && a.loc == LOC_work) {
-        // working figures swing their tools: two frames, each worker a little out of phase
-        const int fr = (int)(timeSec * 2.6f + a.id * 0.53f) & 1;
-        if (workSprite_[a.occ][(size_t)fr] >= 0) sp = workSprite_[a.occ][(size_t)fr];
+      if ((int)a.occ >= figures_.lookCount()) continue;
+      const float ground = indoors ? w.buildings[(size_t)body.building].floorY : w.surfaceAt(px, pz) - 0.02f;
+      const float hgt = 1.82f;
+      const bool chatting = !body.walking && (body.chatWith >= 0 || (a.chatUntil > sim.minute() && a.chatWith == 0));  // with a neighbour or the player
+
+      FigureRenderer::Person p;
+      p.look = a.occ;
+      p.seed = a.id;
+      p.pos = {px, ground, pz};
+      p.distance = std::sqrt(d2);
+      p.visible = d2 < 9.f || dx * fwd.x + dz * fwd.z > -2.f;
+      if (!p.visible && d2 > 40.f * 40.f) continue;
+      p.indoors = indoors;
+      FigureMotion m;
+      m.time = timeSec + (float)(a.id % 997) * 0.77f;
+      m.carry = figures_.carry(a.occ);
+      p.toolInHand = m.carry != 0;
+      if (body.arrived) switch (a.activity) {  // animate() makes those on their way walk
+        case ACT_eat: case ACT_drink: m.act = FigureAct::Eat, p.toolInHand = false; break;
+        case ACT_pray: m.act = FigureAct::Pray, p.toolInHand = false; break;
+        case ACT_social: m.act = FigureAct::Talk; break;
+        case ACT_study: m.act = FigureAct::Fine, p.toolInHand = false; break;
+        case ACT_work: case ACT_train:
+          if (a.loc == LOC_work || a.activity == ACT_train) m.act = figures_.workAct(a.occ), p.toolInHand = true;
+          break;
+        default: break;
       }
-      const SpriteInfo& si = atlas_->info(sp);
-      float hgt = 1.78f;
-      float bob = body.walking ? std::fabs(std::sin(timeSec * 7.f + a.id * 0.7f)) * 0.08f : 0.f;
-      static const float tints[6] = {1.0f, 0.92f, 1.06f, 0.86f, 1.0f, 0.96f};
-      float am = tints[a.spriteSet % 6];
-      int rr = (int)(255 * std::min(1.f, am + 0.02f)), gg = std::min(255, (int)(246 * am)), bl = std::min(255, (int)(236 * am));
-      float ground = indoors ? w.buildings[(size_t)body.building].floorY : w.surfaceAt(px, pz) - 0.02f;
-      if (body.lying) {  // tucked in: only the head shows above the covers
-        const float crop = 0.24f;
-        if (lamp(ground + 0.46f, hgt * crop, hgt * si.aspect, sp, px, pz, rr, gg, bl, 60.f, 0.6f)) bb.back().crop = crop, ++npcsDrawn;
-        continue;
+      if (!p.toolInHand) m.carry = 0;
+      if (chatting) m.act = FigureAct::Talk;
+      if (body.lying) {
+        // on the back under the covers, with the feet towards the middle of the room
+        const Building& b = w.buildings[(size_t)body.building];
+        const Room& rm = b.rooms[(size_t)std::clamp(body.room, 0, (int)b.rooms.size() - 1)];
+        const bool back = b.toLocal(px, pz).y < (rm.v0 + rm.v1) * 0.5f;
+        m.act = FigureAct::Lie, m.carry = 0;
+        p.lying = true, p.toolInHand = false;
+        p.pos.y = ground + 0.43f;
+        p.yaw = b.rot + (back ? 0.f : PI);
       }
-      if (lamp(ground + bob, hgt, hgt * si.aspect, sp, px, pz, rr, gg, bl, tune.npcRadius + 10.f, 0.6f)) ++npcsDrawn;
+      animate(motion_[a.id], p, m, body.yaw, dt, body.walking);
+      auto fight = fighting.find(body.agent);
+      if (fight != fighting.end()) addFighter(p, fight->second, motion_[a.id]);
+      else figures_.add(p);
+      ++npcsDrawn;
+      if (body.lying) continue;
       // speech bubble while chatting; both speakers of a conversation share one colour
       if (idxBubble_ >= 0 && body.chatWith >= 0) {
         static const unsigned char kChatCol[12][3] = {{255, 122, 122}, {255, 176, 84}, {250, 226, 104}, {150, 226, 120}, {96, 214, 190}, {110, 180, 255},
@@ -1407,8 +1502,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         const uint32_t pp = (lo * 2654435761u) ^ (hi * 40503u + 12345u);
         const unsigned char* cc = kChatCol[pp % 12u];
         const SpriteInfo& bs = atlas_->info(idxBubble_);
-        const float bh = 0.82f, bw = bh * bs.aspect;
-        const float by = ground + hgt + 0.16f;
+        const float bh = 0.40f, bw = bh * bs.aspect;
+        const float by = ground + hgt + 0.12f;
         lamp(by, bh, bw, idxBubble_, px, pz, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
         if (idxBubbleDots_[0] >= 0) {
           // typing dots, placed in the bubble's pixel frame so they sit exactly on its face; nudged toward the camera
@@ -1418,7 +1513,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
           const SpriteInfo& ds = atlas_->info(idxBubbleDots_[df]);
           const float unit = bh / std::max(1.f, bs.uv.height);
           const float dh = ds.uv.height * unit, dw = ds.uv.width * unit;
-          const float dTopFromBubbleTop = (ds.uv.y - bs.uv.y) * unit;   // dots row offset from the bubble top
+          const float dTopFromBubbleTop = (std::fmod(ds.uv.y, (float)atlas_->slotH) - std::fmod(bs.uv.y, (float)atlas_->slotH)) * unit;   // dots row offset from the bubble top
           const float dCenterY = (by + bh) - dTopFromBubbleTop - dh * 0.5f;
           lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], px + tx / tl * 0.09f, pz + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
         }
@@ -1426,11 +1521,48 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
-  // player sprite (third person)
-  if (drawPlayerSprite && idxPlayer_ >= 0) {
-    const SpriteInfo& si = atlas_->info(idxPlayer_);
-    float hgt = 1.86f;
-    lamp(sim.player.y - 0.02f, hgt, hgt * si.aspect, idxPlayer_, playerPos.x, playerPos.y, 255, 255, 255, 30.f, 0.f);
+  for (const Downed& f : downed) {
+    const Agent& a = sim.agents[(size_t)f.agent];
+    FigureRenderer::Person p;
+    p.look = a.occ;
+    p.seed = a.id;
+    p.distance = dist(f.pos, {camx, camz});
+    if (p.distance > tune.npcRadius || (int)a.occ >= figures_.lookCount()) continue;
+    // on the back, the feet where they stood
+    const Vec2 head{f.pos.x - std::cos(f.yaw) * 1.3f, f.pos.y - std::sin(f.yaw) * 1.3f};
+    p.pos = {head.x, w.groundAt(f.pos.x, f.pos.y) + 0.13f, head.y};
+    p.yaw = f.yaw;
+    p.lying = p.sprawled = true;
+    p.toolInHand = false;
+    FigureMotion m;
+    m.act = FigureAct::Lie;
+    p.pose = poseFor(m);
+    p.pose.j[FB_armR] = {0.1f, 0.9f, 0.f}, p.pose.j[FB_armL] = {0.1f, 0.5f, 0.f};
+    p.pose.j[FB_thighL].side = 0.25f, p.pose.j[FB_thighR].side = 0.12f;
+    figures_.add(p);
+    ++npcsDrawn;
+  }
+
+  // the player, seen from behind; in first person only the shadow
+  {
+    FigureRenderer::Person p;
+    p.pos = {playerPos.x, sim.player.y, playerPos.y};
+    p.distance = 1.f;
+    p.visible = drawPlayer;
+    p.indoors = camInside;
+    FigureMotion m;
+    m.time = timeSec;
+    animate(playerMotion_, p, m, sim.player.yaw, dt);
+    if (!sim.player.onGround) {  // in the air: knees up, arms out
+      for (int side = 0; side < 2; ++side) {
+        FigureJoint* leg = &p.pose.j[side ? FB_thighL : FB_thighR];
+        leg[0].swing = side ? 0.65f : 0.15f, leg[1].swing = side ? -1.0f : -0.6f, leg[2].swing = -0.2f;
+        p.pose.j[side ? FB_armL : FB_armR] = {0.25f, 0.55f, 0.f};
+      }
+    }
+    auto fight = fighting.find(-1);
+    if (fight != fighting.end()) addFighter(p, fight->second, playerMotion_);
+    else figures_.add(p);
   }
 
   // smoke drifting from forge and engine-house chimneys
@@ -1457,40 +1589,78 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
-  // ---- 3D buildings: wall and roof meshes per settlement
-  {
-    float br[2] = {tune.buildingRadius * 0.55f, tune.terrainFar};
-    rlEnableShader(spriteShader_.id);
-    rlSetUniformMatrix(sVP_, matVP);
-    setU(sFogCol_, fog3, SHADER_UNIFORM_VEC3);
-    setU(sFogRange_, br, SHADER_UNIFORM_VEC2);
-    setU(sLight_, light, SHADER_UNIFORM_VEC3);
-    setU(sCam_, camPos, SHADER_UNIFORM_VEC3);
-    rlEnableDepthTest();
-    rlEnableDepthMask();
-    buildNear(cam.position);
-    for (auto& z : streets_) {
-      const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius * 0.7f + z.radius;
-      if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
+  rlDrawRenderBatchActive();
+  rlDisableBackfaceCulling();
+  rlEnableDepthTest();
+  buildNear(cam.position);
+
+  // ---- shadow maps: the scene as the sun sees it
+  if (Vector3Length(light.sun) > 0.01f) {
+    Material mat = wallMat_;
+    mat.shader = depthShader_.sh;
+    for (int c = 0; c < kShadowCascades; ++c) {
+      shadows_.begin(c);
+      const float reach = ShadowMaps::radius(c) * 1.5f + 60.f;
+      depthShader_.use(light, c);
+      for (auto& z : zones_) {
+        const float dx = z.cx - camx, dz = z.cz - camz, lim = reach + z.radius;
+        if (dx * dx + dz * dz > lim * lim) continue;
+        if (z.wall.vboId) DrawMesh(z.wall, mat, MatrixIdentity());
+        if (z.roof.vboId) DrawMesh(z.roof, mat, MatrixIdentity());
+      }
+      for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
+      figures_.drawShadow(light, c);
+      foliage_.drawShadow(light, c);
     }
-    rlEnableShader(spriteShader_.id);  // DrawMesh leaves no shader bound
-    setU(sLight_, inLight, SHADER_UNIFORM_VEC3);
-    for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
-    rlEnableShader(spriteShader_.id);
-    setU(sLight_, light, SHADER_UNIFORM_VEC3);
-    for (auto& z : zones_) {
-      float dx = z.cx - camx, dz = z.cz - camz;
-      float lim = tune.buildingRadius + z.radius;
-      if (dx * dx + dz * dz > lim * lim) continue;
-      if (dx * fwd.x + dz * fwd.z < -z.radius) continue;
-      if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
-      if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
-      buildingsDrawn += z.count;
-    }
-    rlDisableDepthMask();
+    shadows_.end(GetRenderWidth(), GetRenderHeight());
+  }
+  shadows_.bindTextures();
+  rlActiveTextureSlot(14);
+  rlEnableTexture(detailTex_.id);
+  rlActiveTextureSlot(15);
+  rlEnableTexture(splatTex_.id);
+  rlActiveTextureSlot(0);
+  rlEnableDepthMask();
+
+  // ---- terrain
+  terrainShader_.use(light);
+  terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
+  for (auto& ch : chunks_) {
+    const float dx = ch.cx - camx, dz = ch.cz - camz, lim = tune.terrainFar + ch.radius;
+    if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -ch.radius * 1.2f) continue;
+    DrawMesh(ch.mesh, terrainMat_, MatrixIdentity());
+    ++chunksDrawn;
   }
 
-  // ---- sprites (trees, NPCs, player): one dynamic mesh drawn with the sprite shader
+  // ---- streets, insides and buildings
+  wallShader_.use(light);
+  for (auto& z : streets_) {
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius * 0.7f + z.radius;
+    if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
+  }
+  wallShader_.use(light, -1, camInside);
+  for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
+  wallShader_.use(light);
+  for (auto& z : zones_) {
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
+    if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -z.radius) continue;
+    if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
+    if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
+    buildingsDrawn += z.count;
+  }
+
+  figures_.draw(light, camInside);
+  foliage_.draw(light);
+
+  // ---- water, over the ground it covers
+  {
+    waterShader_.use(light);
+    const Vector3 top = toVec(skyTop);
+    rlSetUniform(wTopSky_, &top, SHADER_UNIFORM_VEC3, 1);
+    DrawMesh(waterMesh_, waterMat_, MatrixIdentity());
+  }
+
+  // ---- sprites (smoke, speech bubbles): one dynamic mesh
   {
     if (bb.size() > (size_t)kMaxSpriteQuads && !spriteCapWarned_) {
       spriteCapWarned_ = true;
@@ -1506,7 +1676,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         const Billboard& b = bb[(size_t)i];
         const SpriteInfo& si = atlas_->info(b.sprite);
         const float u0 = si.uv.x / aw, u1 = (si.uv.x + si.uv.width) / aw;
-        const float v0 = si.uv.y / ah, v1 = (si.uv.y + si.uv.height * b.crop) / ah;
+        const float v0 = si.uv.y / ah, v1 = (si.uv.y + si.uv.height) / ah;
         const float hw = b.w * 0.5f, rx = right.x * hw, rz = right.z * hw;
         const float y0 = b.y, y1 = b.y + b.h;
         float* p = &v[(size_t)i * 12];
@@ -1527,13 +1697,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       UpdateMeshBuffer(spriteMesh_, 3, col.data(), (int)col.size(), 0);
       spriteMesh_.vertexCount = n * 4;
       spriteMesh_.triangleCount = n * 2;
-      rlEnableShader(spriteShader_.id);
-      rlSetUniformMatrix(sVP_, matVP);
-      setU(sFogCol_, fog3, SHADER_UNIFORM_VEC3);
-      float sr[2] = {tune.npcRadius * 1.15f, tune.npcRadius * 2.6f};
-      setU(sFogRange_, sr, SHADER_UNIFORM_VEC2);
-      setU(sLight_, inLight, SHADER_UNIFORM_VEC3);
-      setU(sCam_, camPos, SHADER_UNIFORM_VEC3);
+      spriteShader_.use(light, -1, camInside);
       DrawMesh(spriteMesh_, spriteMat_, MatrixIdentity());
       rlDisableShader();
     }

@@ -1,6 +1,6 @@
 // Fighting, as seen from the player's side: mouse orders, weapons in hands, health bars and the HUD.
-// The rules are in src/combat. Weapons are drawn here in 3D from the fighter's phase, so they work
-// with whatever draws the people holding them.
+// The rules are in src/combat. A fighter's phase gives the place of the hand and the way the blade points;
+// the renderer brings the arm there (poseSwordArm) and the weapon is drawn in it here.
 #include <algorithm>
 #include <cmath>
 
@@ -62,38 +62,36 @@ Color lit(Color c, float light) {
   return {(unsigned char)((float)c.r * light), (unsigned char)((float)c.g * light), (unsigned char)((float)c.b * light), 255};
 }
 
-void drawWeapon(const Fighter& f, Vector3 feet, Vector3 right, Vector3 up, Vector3 ahead, float light) {
-  if (f.phase == PH_down) return;
-  const Pose p = poseOf(f);
-  auto turn = [&](Vector3 v) {
-    return Vector3Add(Vector3Add(Vector3Scale(right, v.x), Vector3Scale(up, v.y)), Vector3Scale(ahead, v.z));
-  };
-  const Vector3 hand = Vector3Add(feet, turn(p.hand)), dir = Vector3Normalize(turn(p.blade));
+// How far the shoulders go round with the blow.
+float turnOf(const Fighter& f) {
+  const float back = f.dir == DIR_right ? 0.7f : (f.dir == DIR_left ? -0.7f : (f.dir == DIR_thrust ? 0.5f : 0.15f));
+  const Weapon& w = weapon(f.weapon);
+  switch (f.phase) {
+    case PH_windup: return back * std::min(1.f, f.t / w.windup);
+    case PH_swing: return back * (1.f - 2.f * std::min(1.f, f.t / w.swing));
+    case PH_recover: return -back * (1.f - std::min(1.f, f.t / w.recover));
+    case PH_stagger: return 0.5f * (1.f - std::min(1.f, f.t / std::max(0.05f, f.stagger)));
+    default: return 0.f;
+  }
+}
+
+void drawWeapon(uint8_t kind, Vector3 hand, Vector3 dir, Vector3 right, Vector3 up, float light, bool fist) {
+  dir = Vector3Normalize(dir);
   auto along = [&](float d) { return Vector3Add(hand, Vector3Scale(dir, d)); };
   const Color skin = lit({214, 168, 134, 255}, light), wood = lit({104, 72, 44, 255}, light), steel = lit({196, 202, 212, 255}, light),
               brass = lit({176, 140, 70, 255}, light);
-  DrawSphereEx(hand, 0.055f, 6, 6, skin);
-  if (f.weapon == WP_cudgel) {
+  if (fist) DrawSphereEx(hand, 0.055f, 6, 6, skin);
+  if (kind == WP_cudgel) {
     DrawCylinderEx(along(-0.12f), along(0.82f), 0.022f, 0.042f, 7, wood);
-  } else if (f.weapon == WP_knife || f.weapon == WP_sword) {
-    const float len = f.weapon == WP_sword ? 0.95f : 0.32f;
+  } else if (kind == WP_knife || kind == WP_sword) {
+    const float len = kind == WP_sword ? 0.95f : 0.32f;
     DrawCylinderEx(along(-0.14f), along(0.05f), 0.02f, 0.02f, 6, wood);
     Vector3 cross = Vector3CrossProduct(dir, fabsf(dir.y) > 0.9f ? right : up);
-    cross = Vector3Scale(Vector3Normalize(cross), f.weapon == WP_sword ? 0.12f : 0.045f);
+    cross = Vector3Scale(Vector3Normalize(cross), kind == WP_sword ? 0.12f : 0.045f);
     DrawCylinderEx(Vector3Subtract(along(0.06f), cross), Vector3Add(along(0.06f), cross), 0.015f, 0.015f, 6, brass);
     DrawCylinderEx(along(0.06f), along(len * 0.85f), 0.026f, 0.02f, 4, steel);
     DrawCylinderEx(along(len * 0.85f), along(len), 0.02f, 0.002f, 4, steel);
   }
-}
-
-// A plain figure on the ground, until there are animated people to lie down.
-void drawFallen(Vector3 at, float yaw, Color coat, float light) {
-  const Vector3 a{std::cos(yaw), 0, std::sin(yaw)}, r{-a.z, 0, a.x};
-  auto pt = [&](float f, float s) { return Vector3{at.x + a.x * f + r.x * s, at.y + 0.16f, at.z + a.z * f + r.z * s}; };
-  DrawCapsule(pt(-0.28f, 0), pt(0.25f, 0), 0.19f, 8, 4, lit(coat, light));
-  DrawCapsule(pt(-0.45f, 0.1f), pt(-1.05f, 0.22f), 0.08f, 6, 3, lit({70, 58, 48, 255}, light));
-  DrawCapsule(pt(-0.45f, -0.1f), pt(-1.05f, -0.16f), 0.08f, 6, 3, lit({70, 58, 48, 255}, light));
-  DrawSphereEx(pt(0.56f, 0), 0.14f, 8, 8, lit({214, 168, 134, 255}, light));
 }
 
 void arrow(Vector2 c, Dir d, float size, Color col) {  // points to the side the blow comes from, as seen on screen
@@ -151,34 +149,55 @@ void App::updateCombat(float dt) {
   }
 }
 
-void App::drawCombat3D(bool playerVisible) {
-  const float light = 0.35f + 0.65f * dayFactor();
-  const World& w = sim_.world;
-  const Vector3 up{0, 1, 0};
-  auto feet = [&](Vec2 p) { return Vector3{p.x, w.groundAt(p.x, p.y), p.y}; };
-  auto coat = [&](int agent) {
-    const std::string& c = sim_.jobs.at(sim_.agents[(size_t)agent].job).colour;
-    const unsigned rgb = c.size() == 7 ? (unsigned)std::strtoul(c.c_str() + 1, nullptr, 16) : 0x6c6458u;
-    return Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255};
+void App::poseFighters() {
+  renderer_.fighting.clear();
+  renderer_.downed.clear();
+  auto pose = [&](int who, const Fighter& f) {
+    const Vector3 h = poseOf(f).hand;
+    WorldRenderer::FightPose p;
+    p.hand = {h.z, h.y, h.x};
+    p.turn = turnOf(f);
+    p.yaw = f.yaw;
+    renderer_.fighting[who] = p;
   };
   for (const Combatant& c : combat_.fighters()) {
-    const float y = c.f.yaw;
-    if (c.f.phase == PH_down) drawFallen(feet(c.f.pos), y, coat(c.agent), light);
-    else if (!c.fleeing) drawWeapon(c.f, feet(c.f.pos), {-std::sin(y), 0, std::cos(y)}, up, {std::cos(y), 0, std::sin(y)}, light);
+    if (c.f.phase == PH_down) renderer_.downed.push_back({c.agent, c.f.pos, c.f.yaw});
+    else if (!c.fleeing) pose(c.agent, c.f);
   }
-  for (const Fallen& b : combat_.fallen()) drawFallen(feet(b.pos), b.yaw, coat(b.agent), light);
+  for (const Fallen& b : combat_.fallen()) renderer_.downed.push_back({b.agent, b.pos, b.yaw});
+  if (sim_.player.weaponDrawn) {
+    Fighter me = combat_.player();
+    me.yaw = sim_.player.yaw;
+    pose(kPlayer, me);
+  }
+}
+
+// The weapons, in the hands the renderer has just placed.
+void App::drawCombat3D(bool playerVisible) {
+  const float light = 0.35f + 0.65f * dayFactor();
+  const Vector3 up{0, 1, 0};
+  auto wield = [&](int who, const Fighter& f, float yaw) {
+    auto it = renderer_.fighting.find(who);
+    if (it == renderer_.fighting.end() || !it->second.drawn) return;
+    const Vector3 b = poseOf(f).blade, right{-std::sin(yaw), 0, std::cos(yaw)}, ahead{std::cos(yaw), 0, std::sin(yaw)};
+    const Vector3 dir = Vector3Add(Vector3Add(Vector3Scale(right, b.x), Vector3Scale(up, b.y)), Vector3Scale(ahead, b.z));
+    drawWeapon(f.weapon, it->second.grip, dir, right, up, light, false);
+  };
+  for (const Combatant& c : combat_.fighters()) wield(c.agent, c.f, c.f.yaw);
 
   const Player& pl = sim_.player;
   if (!pl.weaponDrawn) return;
-  const Vector3 right{-std::sin(pl.yaw), 0, std::cos(pl.yaw)};
   if (playerVisible) {
-    drawWeapon(combat_.player(), {pl.pos.x, playerY_, pl.pos.y}, right, up, {std::cos(pl.yaw), 0, std::sin(pl.yaw)}, light);
+    wield(kPlayer, combat_.player(), pl.yaw);
   } else if (!pl.thirdPerson) {
     // in first person the arm follows the eyes
+    const Pose p = poseOf(combat_.player());
+    const Vector3 right{-std::sin(pl.yaw), 0, std::cos(pl.yaw)};
     const Vector3 look = Vector3Normalize(Vector3Subtract(camera_.target, camera_.position));
     const Vector3 u = Vector3CrossProduct(right, look);
+    auto turn = [&](Vector3 v) { return Vector3Add(Vector3Add(Vector3Scale(right, v.x), Vector3Scale(u, v.y)), Vector3Scale(look, v.z)); };
     const Vector3 at = Vector3Add(Vector3Subtract(camera_.position, Vector3Scale(u, 1.55f)), Vector3Scale(look, 0.35f));
-    drawWeapon(combat_.player(), at, right, u, look, light);
+    drawWeapon(pl.weapon, Vector3Add(at, turn(p.hand)), turn(p.blade), right, u, light, true);
   }
 }
 

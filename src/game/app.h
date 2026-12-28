@@ -125,6 +125,7 @@ class App {
   void demoStep(float dt);
   // fighting (combat_view.cpp)
   void updateCombat(float dt);
+  void poseFighters();  // tells the renderer how they hold themselves
   void drawCombat3D(bool playerVisible);
   void drawCombatHud(ScreenSize screen);
   void startAtOutlaw();

@@ -1,0 +1,133 @@
+#pragma once
+// Low-poly 3D people, modelled, dressed and animated in code (no model files).
+//
+// Model space: x forward, y up, z to the figure's right, feet at y = 0, about 1.78 m tall.
+// A figure is a mesh skinned to 15 bones. Each frame somebody chooses a Pose (poseFor for everyday life, or
+// joint angles set by hand, e.g. for a sword swing), and FigureRenderer draws it. Tools hang on the hand bones.
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "game/lighting.h"
+#include "raylib.h"
+
+// How a villager of one occupation is dressed and what they carry.
+struct NpcLook {
+  std::string id;      // occupation id
+  std::string guild;   // job id of the guild
+  Color cloth{140, 140, 140, 255};  // the guild's colour
+  std::string tool;    // resource id of the tool of the trade, empty = none
+  bool outdoors = false;
+};
+
+enum FigureBone {
+  FB_pelvis = 0, FB_chest, FB_head,
+  FB_armR, FB_foreR, FB_handR, FB_armL, FB_foreL, FB_handL,
+  FB_thighR, FB_shinR, FB_footR, FB_thighL, FB_shinL, FB_footL,
+  FB_COUNT
+};
+
+// Angles in radians. `swing` moves a hanging limb forward (a knee bends with a negative swing) and leans the
+// pelvis, chest and head forward; `side` lifts a limb away from the body, or tilts the trunk to the right;
+// `twist` turns about the bone, positive towards the figure's right.
+struct FigureJoint {
+  float swing = 0, side = 0, twist = 0;
+};
+
+struct FigurePose {
+  FigureJoint j[FB_COUNT];
+  bool grounded = true;  // the lower foot is put on the ground; otherwise `lift` raises the hips
+  float lift = 0;
+
+  void blendTo(const FigurePose& to, float k);  // k = 0 keeps this pose, 1 takes the other
+};
+
+enum class FigureAct : uint8_t {
+  Stand, Walk, Talk, Eat, Pray, Lie,
+  Hammer,  // strike with the right hand
+  Chop,    // two-handed: hoe, net, pole
+  Stir,    // both hands round a pot or a frame
+  Fine,    // small work held up before the eyes
+  Drill,   // sword practice
+};
+
+struct FigureMotion {
+  FigureAct act = FigureAct::Stand;
+  float time = 0;    // seconds, offset per person so that nobody moves in step
+  float stride = 0;  // walk cycle, radians; grows with the distance covered
+  float speed = 0;   // metres per second
+  int carry = 0;     // 0 empty hands, 1 upright pole in the right hand, 2 load hanging from the right hand, 3 load held before the chest
+};
+
+FigurePose poseFor(const FigureMotion& m);
+// A fighter's upper body: the right hand is brought to a point (model space), the left arm kept up in guard.
+// turn: how far the shoulders go round with the blow, positive to the right. Call it after everything else is posed.
+void poseSwordArm(FigurePose& p, Vector3 hand, float turn, bool standing);
+float strideAdvance(float metres, float speed);  // walk cycle covered by a distance
+// Bone matrices for a pose, from the rest pose to model space.
+void figureBones(const FigurePose& p, Matrix out[FB_COUNT]);
+
+class FigureRenderer {
+ public:
+  struct Person {
+    int look = -1;           // index into the looks given to setLooks; -1 = the player
+    uint32_t seed = 0;       // picks body, face, hair and colours
+    Vector3 pos{};           // where the feet stand (for Lie: where the head rests)
+    float yaw = 0;
+    FigurePose pose;
+    bool lying = false;
+    bool sprawled = false;   // lying in the open: the whole body shows, not just the head above the covers
+    bool toolInHand = true;
+    bool visible = true;     // false: only its shadow is needed
+    bool indoors = false;
+    float distance = 0;      // from the camera, picks the level of detail
+  };
+
+  bool init(std::string* err);
+  void unload();
+  void setLooks(const std::vector<NpcLook>& looks);
+  int lookCount() const { return (int)outfits_.size() - 1; }
+  FigureAct workAct(int look) const { return outfit(look).work; }
+  int carry(int look) const { return outfit(look).carry; }
+
+  void begin(const Vector3& cam) { cam_ = cam; people_.clear(); }
+  Vector3 add(const Person& p);  // returns where the grip of the right hand is
+  void drawShadow(const SceneLight& s, int cascade);
+  void draw(const SceneLight& s, bool camInside);
+  int drawn() const { return (int)people_.size(); }
+
+ private:
+  struct Outfit {
+    NpcLook look;
+    int body = 0;       // 0 tunic, 1 robe, 2 armour
+    int hat = 0;
+    bool apron = false, cape = false, sword = false, pauldrons = false, boots = false;
+    int sex = -1;       // -1 anybody, 0 man, 1 woman (from the name of the trade)
+    Vector3 cloth, legs, hatCol, accent, trim;
+    FigureAct work = FigureAct::Hammer;
+    int carry = 0;
+    int tool = -1;
+  };
+  struct Queued {
+    Matrix bones[FB_COUNT];
+    Vector3 pal[8];
+    const Mesh* body = nullptr;
+    const Mesh* tool = nullptr;
+    bool visible = true, indoors = false;
+  };
+  const Outfit& outfit(int look) const { return outfits_[(size_t)(look + 1 < (int)outfits_.size() ? look + 1 : 0)]; }
+  const Mesh* bodyFor(const Outfit& o, bool woman, int hair, int face, bool far);
+  void drawList(LitShader& sh, bool shadow);
+
+  std::vector<Outfit> outfits_;  // [0] is the player
+  std::vector<Queued> people_;
+  std::unordered_map<uint32_t, Mesh> bodies_;
+  std::vector<Mesh> tools_;
+  Texture2D tex_{};
+  Material mat_{};
+  LitShader lit_, depth_;
+  int bonesLoc_[2] = {-1, -1}, palLoc_ = -1, insideLoc_ = -1;
+  Vector3 inside_{};
+  Vector3 cam_{};
+};
