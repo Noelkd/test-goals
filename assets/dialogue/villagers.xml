@@ -173,6 +173,12 @@
     <line if="order:high" priority="1">Nothing stolen, nobody robbed. The watch must be bored to tears.</line>
     <line if="underworld" priority="2">The watch? I could tell you when they change shifts, to the minute. But I will not.</line>
   </section>
+  <section id="rumour_beasts">
+    <line>Have you heard? {tiding}</line>
+    <line>{tiding} I had it from a carter, and he does not lie. Much.</line>
+    <line>People talk of nothing else. {tiding}</line>
+    <line if="night" priority="1">You should not be out at this hour. {tiding}</line>
+  </section>
   <section id="rumour_none">
     <line>That is all I have heard. Ask somebody else.</line>
     <line>I have told you everything I know, and a little more than I should.</line>

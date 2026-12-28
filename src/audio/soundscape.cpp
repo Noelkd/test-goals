@@ -16,7 +16,7 @@ float within(float d, float full, float none) {
   const float k = clamp01((none - d) / (none - full));
   return k * k;
 }
-bool steel(uint8_t weapon) { return weapon == WP_knife || weapon == WP_sword; }
+bool steel(uint8_t weapon) { return weapon == WP_knife || weapon == WP_sword || weapon == WP_axe || weapon == WP_hammer; }
 
 // The sound a trade makes, or SND_COUNT
 SoundId soundOfTrade(const std::string& guild, int agent) {

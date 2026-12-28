@@ -260,7 +260,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     return false;
   }
   SetShaderValue(wallShader_.sh, wallShader_.loc("uLit"), &kLitSlot, SHADER_UNIFORM_INT);
-  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err) || !beasts.init(err) || !birds.init(err) || !caves_.init(err)) return false;
+  if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err) || !beasts.init(err) || !birds.init(err) || !creatures.init(err) || !caves_.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -434,6 +434,7 @@ void WorldRenderer::unload() {
   foliage_.unload();
   clearFields();
   beasts.unload();
+  creatures.unload();
   birds.unload();
   lamps_.unload();
   motion_.clear();
@@ -1517,6 +1518,7 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
         float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
         float x = cc.x + jx, z = cc.y + jz;
         if (w.biomeAt(x, z) != bio || w.atCaveMouth(x, z, 9.f)) continue;
+        if (std::any_of(camps.begin(), camps.end(), [&](Vec2 c) { return dist2(c, {x, z}) < kCampRoom * kCampRoom; })) continue;
         const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
         Plant kind = PL_oak;
         if (stony) {
@@ -2001,6 +2003,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
+  for (const Vector3& f : fires) {
+    lamps_.carry(f);
+    for (int k = 0; k < 3 && idxSmoke_[0] >= 0; ++k) {
+      const float t = std::fmod(timeSec * 0.22f + (float)k / 3.f, 1.f);
+      const int grey = 236 - (int)(t * 40);
+      lamp(f.y + 0.4f + t * 5.f, 0.25f + t * 1.3f, 0.25f + t * 1.3f, idxSmoke_[k & 1], f.x + t * 1.2f, f.z - t * 0.5f, grey, grey, grey + 4, 400.f, 0.f);
+    }
+  }
   caves_.update(cam.position);
   caves_.light(lamps_, cam.position);
   if (sim.player.cave >= 0) {
@@ -2032,6 +2042,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
       beasts.drawShadow(light, c);
+      creatures.drawShadow(light, c);
       birds.drawShadow(light, c);
       foliage_.drawShadow(light, c);
     }
@@ -2124,6 +2135,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
   figures_.draw(light);
   beasts.draw(light);
+  creatures.draw(light);
   birds.draw(light);
   foliage_.draw(light);
   foliage_.drawFields(light, fields, tune.fieldRadius);

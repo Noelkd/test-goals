@@ -330,7 +330,7 @@ void Crowd::sync(const Sim& sim) {
   for (size_t i = 0; i < bodies_.size();) {
     const Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (a.alive && (b.held || dist2(b.pos, pl) <= far2 || dist2({a.x, a.y}, pl) <= r2)) {
+    if (a.alive && a.spell != Agent::Away && (b.held || dist2(b.pos, pl) <= far2 || dist2({a.x, a.y}, pl) <= r2)) {
       ++i;
       continue;
     }
@@ -346,7 +346,7 @@ void Crowd::sync(const Sim& sim) {
   for (size_t i = 0; i < sim.agents.size(); ++i) {
     const Agent& a = sim.agents[i];
     const Vec2 now{a.x, a.y};
-    if (a.alive && slot_[i] < 0 && dist2(now, pl) <= r2) enter(sim, (int)i, last_[i], lastFloor_[i]);
+    if (a.alive && a.spell != Agent::Away && slot_[i] < 0 && dist2(now, pl) <= r2) enter(sim, (int)i, last_[i], lastFloor_[i]);
     last_[i] = now;
     lastFloor_[i] = (uint8_t)sim.floorOf(a);
   }
