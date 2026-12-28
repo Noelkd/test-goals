@@ -68,6 +68,7 @@ struct Occupation {
   float share = 0;             // starting share of the population
   int8_t sex = -1;             // 1 only women do it, 0 only men, -1 anybody (from its name)
   bool celibate = false;       // monks, nuns and priests do not marry
+  int perTown = 0, perCity = 0;  // posts every town, or city, has whatever its size
   std::vector<std::string> aka;  // other names for the same trade
 };
 
@@ -79,6 +80,7 @@ struct JobDef {
   float baseWage = 6;
   bool civic = false;
   bool appointed = false;   // office holders and the watch: nobody drifts in or out of these posts
+  bool closed = false;      // the player cannot join at the hall
   bool underworld = false;  // unsavoury trades
   std::string agentProgram;  // shared GOAL program to use when the guild has none of its own
   int occFirst = 0, occCount = 0;  // its occupations: Jobs::occs[occFirst .. occFirst + occCount)

@@ -89,7 +89,8 @@ class Families {
   bool related(PersonId a, PersonId b) const;          // first cousins or closer, or one descends from the other
   // The eldest living child or, if that child has died, theirs; then brothers and sisters and their line, a parent,
   // and the spouse last. kNoPerson if there is no family left.
-  PersonId heirOf(PersonId id) const;
+  // `fit`: who may come into question; the others are passed over.
+  PersonId heirOf(PersonId id, const std::function<bool(const Person&)>& fit = {}) const;
   const std::string& householdName(int building) const;  // of most who live there; empty if nobody does
   std::string kinship(PersonId of, PersonId who) const;  // what `who` is to `of`: "mother", "cousin"...; empty if nothing
 
@@ -110,7 +111,7 @@ class Families {
   void settle(Person& p, int building);
   void adopt(PersonId child);                          // both parents are dead: somebody takes the child in
   void founderLooks(Person& p);
-  bool lineOf(PersonId id, PersonId except, int depth, PersonId& out) const;
+  bool lineOf(PersonId id, PersonId except, int depth, PersonId& out, const std::function<bool(const Person&)>& fit) const;
   void matchmaking(float years, int32_t day);
 
   std::vector<Person> people_{1};

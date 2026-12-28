@@ -107,6 +107,7 @@ struct Building {
   uint8_t kind = BK_home;
   bool solid = true;
   bool playerBuilt = false;
+  uint32_t livery = 0;         // 0xRRGGBB: the colours of the noble house that lives there, 0 = none
   int doorNode = -1;           // settlement street-graph node
   int16_t stallRes = -1;       // resource sold here when kind == BK_stall
   float doorX = 0, doorY = 0;

@@ -130,26 +130,32 @@ bool Families::related(PersonId a, PersonId b) const {
 }
 
 // The first of somebody's descendants, eldest line first.
-bool Families::lineOf(PersonId id, PersonId except, int depth, PersonId& out) const {
+bool Families::lineOf(PersonId id, PersonId except, int depth, PersonId& out, const std::function<bool(const Person&)>& fit) const {
   for (PersonId c : person(id).children) {
     if (c == except) continue;
-    if (person(c).alive()) return out = c, true;
-    if (depth > 0 && lineOf(c, except, depth - 1, out)) return true;
+    if (person(c).alive() && (!fit || fit(person(c)))) return out = c, true;
+    if (depth > 0 && lineOf(c, except, depth - 1, out, fit)) return true;
   }
   return false;
 }
 
-PersonId Families::heirOf(PersonId id) const {
+PersonId Families::heirOf(PersonId id, const std::function<bool(const Person&)>& fit) const {
   const Person& p = person(id);
   PersonId out = kNoPerson;
-  if (lineOf(id, id, 4, out)) return out;
+  auto ok = [&](PersonId x) { return person(x).alive() && (!fit || fit(person(x))); };
+  if (lineOf(id, id, 4, out, fit)) return out;
   const auto siblings = siblingsOf(id, false);
   for (PersonId s : siblings)
-    if (person(s).alive()) return s;
+    if (ok(s)) return s;
   for (PersonId s : siblings)
-    if (lineOf(s, id, 3, out)) return out;
+    if (lineOf(s, id, 3, out, fit)) return out;
   for (PersonId q : {p.father, p.mother, p.spouse})
-    if (person(q).alive()) return q;
+    if (ok(q)) return q;
+  for (PersonId parent : {p.father, p.mother})  // uncles, aunts and cousins
+    for (PersonId s : siblingsOf(parent, false)) {
+      if (ok(s)) return s;
+      if (lineOf(s, id, 3, out, fit)) return out;
+    }
   return kNoPerson;
 }
 

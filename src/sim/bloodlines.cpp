@@ -107,7 +107,7 @@ int Sim::roomiestHome(int town) const {
 void Sim::settleCouple(PersonId stays, PersonId comes) {
   const Person &a = families.person(stays), &b = families.person(comes);
   auto room = [&](int home) {
-    if (home < 0) return false;
+    if (home < 0 || world.buildings[(size_t)home].kind == BK_guildhall) return false;  // married servants do not live in the manor
     int in = 0;
     for (PersonId id : families.atHome(home)) in += id != stays && id != comes && families.grown(id);
     return in + 2 <= std::max(1, world.buildings[(size_t)home].capacity);
@@ -116,8 +116,6 @@ void Sim::settleCouple(PersonId stays, PersonId comes) {
   if (a.house < 0 && b.house < 0 && !room(home)) {
     home = room(b.home) ? b.home : roomiestHome(a.town);
     if (home < 0) home = a.home;
-  } else if (a.house < 0 && b.house >= 0) {
-    home = b.home;
   }
   setHome(stays, home);
   setHome(comes, home);
@@ -177,6 +175,16 @@ void Sim::foundFamilies() {
         else families.depart(people[i], 0), people.erase(people.begin() + (long)i);
       }
 
+    // the noble house lives in the manor, whatever its size
+    std::vector<int> nobleSlots;
+    for (size_t i = first; i < last; ++i)
+      if (jobs.occ(agents[i].occ).id == "lord" || jobs.occ(agents[i].occ).id == "noble") nobleSlots.push_back((int)i);
+    const int manor = (size_t)s.id < nobility.houses.size() ? nobility.houses[(size_t)s.id].manor : -1;
+    std::vector<PersonId> resident;
+    for (PersonId id : people)
+      if (!waits[id]) resident.push_back(id);
+    const std::vector<PersonId> nobles = chooseHouse(s, resident, (int)nobleSlots.size());
+
     // households: a couple or a widowed parent with the grown children still unmarried, and old parents left alone
     std::vector<std::vector<PersonId>> units;
     std::vector<int> unitOf(families.count() + 1, -1);
@@ -195,6 +203,9 @@ void Sim::foundFamilies() {
         for (PersonId c : families.childrenOf(parent))
           if (!families.spouseOf(c) && families.childrenOf(c).empty() && units[(size_t)u].size() < 5) join(c, u);
     };
+    if (manor >= 0)
+      for (PersonId id : nobles) unitOf[id] = 0, families.moveHome(id, manor);
+    if (manor >= 0) units.emplace_back();  // unit 0 stays empty: they are housed
     for (PersonId id : people)
       if (unitOf[id] < 0 && families.spouseOf(id)) unit(id);
     for (PersonId id : people) {
@@ -203,7 +214,7 @@ void Sim::foundFamilies() {
       bool young = false;
       for (PersonId c : families.childrenOf(id)) {
         young |= unitOf[c] < 0;
-        if (unitOf[c] >= 0 && units[(size_t)unitOf[c]].size() < 5 && with < 0) with = unitOf[c];
+        if (unitOf[c] >= 0 && families.person(c).house < 0 && units[(size_t)unitOf[c]].size() < 5 && with < 0) with = unitOf[c];
       }
       if (with >= 0 && !young) join(id, with);
       else if (!families.childrenOf(id).empty()) unit(id);
@@ -248,8 +259,35 @@ void Sim::foundFamilies() {
       p.celibate = jobs.occ(a.occ).celibate;
     };
     std::vector<int> rest;
+    for (size_t k = 0; k < nobleSlots.size(); ++k) {  // the lord comes first in both lists
+      const int i = nobleSlots[k];
+      if (k < nobles.size()) {
+        employ(i, nobles[k]);
+        open.erase(std::find(open.begin(), open.end(), nobles[k]));
+        continue;
+      }
+      Rng r = Rng::fromSeed(world.params.seed + (uint64_t)i, 6065);  // the family is smaller than that
+      const int o = commonTrade(Person{}, s.id, r);
+      if (o < 0) continue;
+      Agent& a = agents[(size_t)i];
+      s.occCounts[a.occ]--, s.occCounts[(size_t)o]++;
+      s.jobCounts[a.job]--, s.jobCounts[(size_t)jobs.occ(o).guild]++;
+      a.occ = (uint16_t)o, a.job = (uint16_t)jobs.occ(o).guild, a.rank = 0;
+      a.prog = programs_[a.job], a.B = a.prog->beliefs, a.G = a.prog->goals;
+    }
     for (int i : slots) {
+      if (agents[(size_t)i].person != kNoPerson) continue;
       const Occupation& o = jobs.occ(agents[(size_t)i].occ);
+      if (jobs.at(o.guild).closed) {  // servants and knights of the house live in: somebody without a family
+        auto alone = [&](PersonId id) { return !families.spouseOf(id) && families.childrenOf(id).empty() && families.age(id) >= 17.f && families.age(id) < 45.f; };
+        auto k = std::find_if(open.begin() + (long)(rng.next() % open.size()), open.end(), alone);
+        if (k == open.end()) k = std::find_if(open.begin(), open.end(), alone);
+        if (k == open.end()) k = open.begin();
+        employ(i, *k);
+        if (manor >= 0 && alone(*k)) families.moveHome(*k, manor);
+        open.erase(k);
+        continue;
+      }
       if (o.sex < 0 && !o.celibate) {
         rest.push_back(i);
         continue;
@@ -291,6 +329,7 @@ void Sim::foundFamilies() {
       setWorkplace(a);
     }
     for (int h : homes) makeBeds(h);
+    makeBeds(manor);
     for (size_t i = first; i < last; ++i) {
       Agent& a = agents[i];
       const Building& hb = world.buildings[(size_t)a.homeB];
@@ -303,6 +342,212 @@ void Sim::foundFamilies() {
     }
     first = last;
   }
+}
+
+// ============================================================ the noble houses
+
+// The living members of one family of the town, the head first, to fill so many places: the family that comes closest to
+// that number. The whole line takes the name of the house; those there is no place for stay among the common people.
+std::vector<PersonId> Sim::chooseHouse(const Settlement& s, const std::vector<PersonId>& people, int places) {
+  std::vector<PersonId> out;
+  if (places <= 0 || (size_t)s.id >= nobility.houses.size()) return out;
+  std::vector<char> here(families.count() + 1, 0), seen(families.count() + 1, 0);
+  for (PersonId id : people) here[id] = 1;
+  // a line runs from father to child; daughters belong to it until they marry
+  auto lineFrom = [&](PersonId root) {
+    std::vector<PersonId> line{root};
+    for (size_t i = 0; i < line.size(); ++i)
+      if (!families.person(line[i]).woman)
+        for (PersonId c : families.person(line[i]).children) line.push_back(c);
+    return line;
+  };
+  auto member = [&](PersonId id) { return here[id] && (!families.person(id).woman || !families.spouseOf(id)); };
+  int bestScore = 1 << 30;
+  std::vector<PersonId> best;
+  for (PersonId id : people) {
+    PersonId root = id;
+    while (families.person(root).father) root = families.person(root).father;
+    if (seen[root]) continue;
+    seen[root] = 1;
+    std::vector<PersonId> line = lineFrom(root);
+    int n = 0;
+    for (PersonId m : line)
+      if (member(m)) n += 1 + (here[families.spouseOf(m)] != 0);
+    const int score = n >= places ? n - places : 1000 + places - n;
+    if (n > 0 && score < bestScore) bestScore = score, best = std::move(line);
+  }
+  if (best.empty()) return out;
+  const std::string& name = nobility.houses[(size_t)s.id].name;
+  for (PersonId m : best) {
+    Person& p = families.person(m);
+    if (p.surname == p.maiden) p.surname = name;
+    p.maiden = name;
+    if (!p.woman && p.spouse) families.person(p.spouse).surname = name;
+    if (!p.woman)
+      for (PersonId c : p.children) families.person(families.person(c).mother).surname = name;  // earlier wives
+  }
+  auto take = [&](PersonId id) {
+    if (!member(id) || std::find(out.begin(), out.end(), id) != out.end()) return;
+    const PersonId spouse = families.spouseOf(id);
+    if ((spouse && !here[spouse]) || (int)out.size() + (spouse ? 2 : 1) > places) return;
+    for (PersonId m : {id, spouse}) {
+      if (!m) continue;
+      out.push_back(m);
+      families.person(m).house = s.id;
+    }
+    for (PersonId c : families.childrenOf(id))
+      if (!families.grown(c)) families.person(c).house = s.id;
+  };
+  for (int pass = 0; pass < 2 && out.empty(); ++pass)  // the head is of the eldest line, and married if possible
+    for (PersonId m : best)
+      if (out.empty() && (pass == 1 || (families.spouseOf(m) && !families.childrenOf(m).empty()))) take(m);
+  if (out.empty()) return out;
+  for (PersonId c : families.childrenOf(out[0])) take(c);
+  for (PersonId b : families.siblingsOf(out[0])) take(b);
+  for (PersonId m : best) take(m);
+  return out;
+}
+
+void Sim::joinHouse(PersonId id, int seat, bool children) {
+  const int house = nobility.seats[(size_t)seat].house, manor = nobility.houses[(size_t)house].manor;
+  std::vector<PersonId> all{id};
+  if (children) {
+    if (const PersonId s = families.spouseOf(id)) all.push_back(s);
+    for (PersonId c : families.childrenOf(id))
+      if (!families.grown(c)) families.person(c).house = house;
+  }
+  const int32_t day = minute_ / kMinutesPerDay;
+  for (PersonId m : all) {
+    Person& p = families.person(m);
+    p.house = house;
+    if (p.town != seat) {
+      if (p.agent >= 0) {
+        p.purse += agents[(size_t)p.agent].coin;
+        vacate(p.agent, day);
+      }
+      families.moveTown(m, seat);
+      families.moveHome(m, manor >= 0 ? manor : roomiestHome(seat));
+    } else if (manor >= 0) {
+      setHome(m, manor);
+    }
+    if (p.agent >= 0) {
+      Agent& a = agents[(size_t)p.agent];
+      changeTrade(a, nobleOcc());
+      a.rank = 1;
+      a.patrolDuty = false;
+    } else {
+      movers_.push_back(m);  // the next free place is theirs
+    }
+  }
+}
+
+void Sim::leaveHouse(PersonId id) {
+  Person& p = families.person(id);
+  p.house = -1;
+  for (PersonId c : families.childrenOf(id))
+    if (!families.grown(c)) families.person(c).house = -1;
+  setHome(id, roomiestHome(p.town));
+  if (p.agent < 0) return;
+  Rng r = Rng::fromSeed(p.id, 6066);
+  if (const int o = commonTrade(p, p.town, r); o >= 0) changeTrade(agents[(size_t)p.agent], o);
+}
+
+int Sim::commonTrade(const Person& p, int town, Rng& r) const {
+  const Settlement& s = world.settlements[(size_t)town];
+  for (int k = 0; k < 400; ++k) {
+    const int o = (int)(r.next() % (uint64_t)jobs.occCount());
+    const JobDef& g = jobs.at(jobs.occ(o).guild);
+    if (s.occCounts[(size_t)o] > 0 && !g.appointed && !g.underworld && !jobs.occ(o).celibate && (p.id == kNoPerson ? jobs.occ(o).sex < 0 : suits(p, o))) return o;
+  }
+  return -1;
+}
+
+// The houses marry among each other when they can, and whoever does not rule or inherit moves to the other's manor.
+// Heirs who find nobody take the best match in their town; younger children who marry a commoner become one.
+void Sim::nobleNight(DayStats& d) {
+  const size_t S = nobility.seats.size();
+  if (S == 0) return;
+  const int32_t day = minute_ / kMinutesPerDay;
+  Rng r = Rng::fromSeed(world.params.seed + (uint64_t)day * 131u, 6067);
+  std::vector<PersonId> heirs(S, kNoPerson), singles;
+  std::vector<int> size(S, 0);
+  auto bound = [&](PersonId id) {  // to their seat
+    for (size_t s = 0; s < S; ++s)
+      if (id == nobility.seats[s].person || id == heirs[s]) return true;
+    return false;
+  };
+  for (size_t s = 0; s < S; ++s) {
+    heirs[s] = nobility.heir(*this, (int)s);
+    for (PersonId id : families.living((int)s)) {
+      const Person& p = families.person(id);
+      if (p.house < 0 || !families.grown(id)) continue;
+      ++size[s];
+      const float a = families.age(id);
+      if (!p.celibate && !families.spouseOf(id) && a >= (p.woman ? families.rules.marryWomen : families.rules.marryMen) && a < (p.woman ? 48.f : 60.f) &&
+          (p.agent < 0 || (agents[(size_t)p.agent].alive && !agents[(size_t)p.agent].inCombat)))
+        singles.push_back(id);
+    }
+  }
+  auto gap = [&](PersonId a, PersonId b) {
+    const Person &p = families.person(a), &q = families.person(b);
+    return std::fabs((p.woman ? p.born - q.born : q.born - p.born) - 3.f);
+  };
+  for (PersonId id : singles) {
+    const Person& p = families.person(id);
+    if (p.house < 0 || families.spouseOf(id) || !r.chance(std::min(1.f, 1.5f * families.rules.wedding / families.rules.daysPerYear))) continue;
+    const int seat = p.town;
+    PersonId best = kNoPerson;
+    float bestGap = 14.f;
+    for (PersonId o : singles)
+      if (families.person(o).town != seat && families.person(o).house != p.house && families.person(o).house >= 0 && !(bound(id) && bound(o)) && gap(id, o) < bestGap && families.canWed(id, o))
+        best = o, bestGap = gap(id, o);
+    PersonId host = id, guest = best;
+    if (best) {
+      if (bound(best) || (!bound(id) && p.woman)) std::swap(host, guest);
+      ++size[(size_t)families.person(host).town], --size[(size_t)families.person(guest).town];
+      families.person(guest).house = families.person(host).house;
+      for (PersonId c : families.childrenOf(guest))
+        if (!families.grown(c)) families.person(c).house = families.person(host).house;
+      if (!wed(host, guest)) continue;
+    } else {
+      float most = -1;
+      const auto& town = families.living(seat);
+      for (int k = 0; k < 40; ++k) {
+        const PersonId o = town[(size_t)(r.next() % town.size())];
+        const Person& q = families.person(o);
+        const float has = q.agent >= 0 ? agents[(size_t)q.agent].coin + q.purse : q.purse;
+        if (q.house >= 0 || q.agent < 0 || !agents[(size_t)q.agent].alive || agents[(size_t)q.agent].inCombat || agents[(size_t)q.agent].travelPhase != 0 || families.age(o) < 17.f || gap(id, o) > 12.f || has <= most || !families.canWed(id, o)) continue;
+        most = has, best = o;
+      }
+      if (!best) continue;
+      if (bound(id)) joinHouse(best, seat, false), ++size[(size_t)seat];
+      else leaveHouse(id), --size[(size_t)seat];
+      if (!wed(id, best)) continue;
+    }
+    ++d.weddings;
+    // a lady who rules keeps the name of her house, and gives it to her husband and children
+    Person &a = families.person(host), &b = families.person(best == host ? id : best);
+    if (a.house >= 0)
+      for (Person* q : {&a, &b}) {
+        q->surname = nobility.houses[(size_t)a.house].name;
+        if (q->agent >= 0) agents[(size_t)q->agent].name = q->name();
+      }
+  }
+  // younger children nobody has a place for go and learn a trade
+  for (size_t s = 0; s < S; ++s) {
+    const std::vector<PersonId> town = families.living((int)s);
+    for (PersonId id : town) {
+      const Person& p = families.person(id);
+      if (p.house >= 0 && p.agent < 0 && !families.spouseOf(id) && families.age(id) > families.rules.grown + 3.f && size[s] > noblePlaces((int)s) && !bound(id)) leaveHouse(id), --size[s];
+    }
+  }
+}
+
+int Sim::noblePlaces(int town) const {
+  int n = 0;
+  for (const char* id : {"lord", "noble"})
+    if (const int o = jobs.occIndex(id); o >= 0) n += world.settlements[(size_t)town].isCity ? jobs.occ(o).perCity : jobs.occ(o).perTown;
+  return n;
 }
 
 // ============================================================ every night
@@ -374,6 +619,7 @@ void Sim::familyNight(DayStats& d) {
       if (families.person(n.who).alive() && families.person(n.other).alive()) settleCouple(n.who, n.other);
     }
   }
+  nobleNight(d);
   fillPlaces(day);
   retire();
   for (auto& n : families.news()) d.arrivals += n.kind == FamilyNews::Arrival, d.departures += n.kind == FamilyNews::Departure;
@@ -407,26 +653,34 @@ void Sim::fillPlaces(int32_t day) {
   }
   auto tradeFor = [&](const Person& p, int town, int left) {  // left: the trade of the dead
     const Settlement& s = world.settlements[(size_t)town];
-    const bool ok = suits(p, left);
-    if (ok && (jobs.at(jobs.occ(left).guild).appointed || s.occCounts[(size_t)left] <= 1)) return left;  // posts and rare crafts are kept up
+    if (p.house >= 0) return nobleOcc();
+    const JobDef& was = jobs.at(jobs.occ(left).guild);
+    if (was.closed)  // the houses find new servants, but nobody becomes a noble by it
+      for (int o = 0; o < jobs.occCount(); ++o) {
+        const Occupation& oc = jobs.occ(o);
+        if (oc.guild == jobs.occ(left).guild && o != nobleOcc() && oc.id != "lord" && s.occCounts[(size_t)o] - (o == left) < (s.isCity ? oc.perCity : oc.perTown) && families.age(p.id) < 45.f) return o;
+      }
+    const bool ok = suits(p, left) && !was.closed;
+    if (ok && (was.appointed || s.occCounts[(size_t)left] <= 1)) return left;  // posts and rare crafts are kept up
     Rng r = Rng::fromSeed(p.id, 6062);
     for (PersonId parent : {p.father, p.mother}) {
       const int t = families.person(parent).trade;
       if (t >= 0 && suits(p, t) && !jobs.occ(t).celibate && !jobs.at(jobs.occ(t).guild).appointed && r.chance(0.6f)) return t;
     }
     if (ok) return left;
-    for (int k = 0; k < 400; ++k) {  // any common trade of the town
-      const int o = (int)(r.next() % (uint64_t)jobs.occCount());
-      const JobDef& g = jobs.at(jobs.occ(o).guild);
-      if (s.occCounts[(size_t)o] > 0 && !g.appointed && !g.underworld && !jobs.occ(o).celibate && suits(p, o)) return o;
-    }
-    return left;
+    const int o = commonTrade(p, town, r);
+    return o >= 0 ? o : left;
   };
   auto fill = [&](size_t t, PersonId id) {
     // the first place whose trade suits them; else the first
     auto& v = places[t];
     size_t k = 0;
-    while (k < v.size() && !suits(families.person(id), agents[(size_t)v[k]].occ)) ++k;
+    const bool noble = families.person(id).house >= 0;  // these leave the posts of others alone
+    auto fits = [&](int i) {
+      const JobDef& g = jobs.at(agents[(size_t)i].job);
+      return noble ? !g.appointed || g.closed : suits(families.person(id), agents[(size_t)i].occ);
+    };
+    while (k < v.size() && !fits(v[k])) ++k;
     if (k == v.size()) k = 0;
     const int slot = v[k];
     v.erase(v.begin() + (long)k);
@@ -479,7 +733,10 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   n.job = (uint16_t)jobs.occ(occ).guild;
   n.rng = Rng::fromSeed(world.params.seed * 31u + id * 131u + 7u);
   n.spriteSet = (uint8_t)(n.rng.next() % 6);
-  if (p.home < 0) families.moveHome(id, roomiestHome(a.settlement));
+  const int manor = a.settlement < nobility.houses.size() ? nobility.houses[a.settlement].manor : -1;
+  const bool closed = jobs.at(jobs.occ(occ).guild).closed;
+  if (manor >= 0 && p.home != manor && closed && (p.house >= 0 || (!families.spouseOf(id) && families.childrenOf(id).empty()))) families.moveHome(id, manor);  // servants live in
+  if (p.home < 0 || (p.home == manor && !closed)) families.moveHome(id, roomiestHome(a.settlement));
   n.homeB = p.home;
   // the eldest at home shares the first tools and clothes of a new household
   n.wear.resize(econ.wants().size());
@@ -488,6 +745,7 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
     n.wear[k] = hashFloat((int)id, res, world.params.seed + 77u) < econ.def(res).want ? (uint8_t)(1 + n.rng.next() % 250u) : Agent::kNoUse;
   }
   n.toolWear = n.rng.f() * 0.95f;
+  if (p.house >= 0) n.rank = 1;
   n.tradeSince = day;
   n.skill = 12.f + n.rng.f() * 10.f;
   float taught = 0;  // whoever grew up with the trade has learned much of it from father or mother
