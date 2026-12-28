@@ -89,6 +89,19 @@ bool WorldParams::load(const std::string& path) {
 
 // ---------------------------------------------------------------- World helpers
 
+// The room on this floor that holds the point; on a threshold the nearer one.
+static int roomAt(const Building& b, const Vec2& l, int floor) {
+  int best = 0;
+  float bd = 1e30f;
+  for (size_t i = 0; i < b.rooms.size(); ++i) {
+    const Room& r = b.rooms[i];
+    if (r.floor != floor) continue;
+    const float d = std::max({r.u0 - l.x, l.x - r.u1, 0.f}) + std::max({r.v0 - l.y, l.y - r.v1, 0.f});
+    if (d < bd) bd = d, best = (int)i;
+  }
+  return best;
+}
+
 float World::heightAt(float wx, float wy) const {
   float gx = wx / cell - 0.5f, gy = wy / cell - 0.5f;
   int x0 = (int)std::floor(gx), y0 = (int)std::floor(gy);
@@ -111,32 +124,46 @@ float World::surfaceAt(float wx, float wy) const {
   return d + (c - d) * (1.f - fx) + (b - d) * (1.f - fy);
 }
 
-int World::insideOf(float wx, float wy, int* room) const {
+int World::insideOf(float wx, float wy, int* room, int floor) const {
   const int bi = buildingAt(wx, wy, 0.f);
   if (bi < 0 || buildings[(size_t)bi].rooms.empty()) return -1;
-  if (room) {
-    const Building& b = buildings[(size_t)bi];
-    const Vec2 l = b.toLocal(wx, wy);
-    float bd = 1e30f;
-    for (size_t i = 0; i < b.rooms.size(); ++i) {  // on a threshold: the nearer room
-      const Room& r = b.rooms[i];
-      const float du = std::max({r.u0 - l.x, l.x - r.u1, 0.f}), dv = std::max({r.v0 - l.y, l.y - r.v1, 0.f});
-      if (du + dv < bd) bd = du + dv, *room = (int)i;
-    }
-  }
+  if (room) *room = roomAt(buildings[(size_t)bi], buildings[(size_t)bi].toLocal(wx, wy), floor);
   return bi;
 }
 
-float World::groundAt(float wx, float wy) const {
-  const int bi = insideOf(wx, wy);
-  return bi >= 0 ? buildings[(size_t)bi].floorY : surfaceAt(wx, wy);
+int World::floorAt(float wx, float wy, int floor) const {
+  const int bi = buildingAt(wx, wy, 0.f);
+  if (bi < 0 || !buildings[(size_t)bi].twoFloors()) return 0;
+  const Building& b = buildings[(size_t)bi];
+  return floorAfter(b, b.toLocal(wx, wy), floor);
 }
 
-bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture) {
+bool World::onStairs(float wx, float wy) const {
+  const int bi = buildingAt(wx, wy, 0.f);
+  return bi >= 0 && buildings[(size_t)bi].stairs.holds(buildings[(size_t)bi].toLocal(wx, wy));
+}
+
+float World::groundAt(float wx, float wy, int floor) const {
+  const int bi = insideOf(wx, wy);
+  if (bi < 0) return surfaceAt(wx, wy);
+  const Building& b = buildings[(size_t)bi];
+  const Vec2 l = b.toLocal(wx, wy);
+  if (b.stairs.holds(l)) return b.floorY + b.stairs.climbed(l) * (floorLevel(b, 1) - b.floorY);
+  return floorLevel(b, b.twoFloors() ? floor : 0);
+}
+
+bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture, int floor) {
   const float hu = b.w * 0.5f, hv = b.d * 0.5f, au = std::fabs(l.x), in = 0.2f + radius;  // the walls have some thickness
   if (au > hu - in || l.y < -hv + in) return true;
-  if (l.y > hv - in && au > doorHalf(b) - radius) return true;
+  if (l.y > hv - in && (floor > 0 || au > doorHalf(b) - radius)) return true;
+  if (b.twoFloors()) {  // the closed side of the flight; upstairs the banister goes on to the front wall
+    const Stairs& s = b.stairs;
+    if (std::fabs(l.x - s.inner()) < radius + 0.08f && l.y > s.v0 - radius && (floor > 0 || l.y < s.v1 + radius)) return true;
+    // downstairs its high end is closed too
+    if (floor == 0 && std::fabs(l.y - s.v0) < radius + 0.08f && l.x > s.u0 - radius && l.x < s.u1 + radius) return true;
+  }
   for (auto& p : b.partitions) {
+    if (p.floor != floor) continue;
     const bool alongU = p.v0 == p.v1;
     const float along = alongU ? l.x : l.y, off = std::fabs(alongU ? l.y - p.v0 : l.x - p.u0);
     if (off > radius + 0.08f || along < (alongU ? p.u0 : p.v0) - radius || along > (alongU ? p.u1 : p.v1) + radius) continue;
@@ -145,11 +172,11 @@ bool blockedInside(const Building& b, const Vec2& l, float radius, bool furnitur
   }
   if (furniture)
     for (auto& f : b.furniture)
-      if (std::fabs(l.x - f.u) < f.w * 0.5f + radius * 0.5f && std::fabs(l.y - f.v) < f.d * 0.5f + radius * 0.5f) return true;
+      if (b.rooms[f.room].floor == floor && std::fabs(l.x - f.u) < f.w * 0.5f + radius * 0.5f && std::fabs(l.y - f.v) < f.d * 0.5f + radius * 0.5f) return true;
   return false;
 }
 
-bool World::blocked(float wx, float wy, float radius, bool furniture) const {
+bool World::blocked(float wx, float wy, float radius, bool furniture, int floor) const {
   if (bgW <= 0) return false;
   const int gx = std::clamp((int)std::floor(wx / (cell * bgBucket)), 0, bgW - 1);
   const int gy = std::clamp((int)std::floor(wy / (cell * bgBucket)), 0, bgW - 1);
@@ -162,7 +189,7 @@ bool World::blocked(float wx, float wy, float radius, bool furniture) const {
     const float hu = b.w * 0.5f, hv = b.d * 0.5f, au = std::fabs(l.x), av = std::fabs(l.y);
     if (au > hu + radius || av > hv + radius) continue;
     if (b.rooms.empty()) return true;
-    if (blockedInside(b, l, radius, furniture)) return true;
+    if (blockedInside(b, l, radius, furniture, b.twoFloors() ? floor : 0)) return true;
   }
   return false;
 }
@@ -193,84 +220,127 @@ Vec2 World::roomSpot(const Building& b, int room, uint32_t key) const {
   const Room& r = b.rooms[(size_t)std::clamp(room, 0, (int)b.rooms.size() - 1)];
   const float m = 0.4f;
   Vec2 best{(r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f};
+  const Stairs& s = b.stairs;
+  const bool stairs = b.twoFloors() && (r.type == RM_landing || room == 0);  // they end in this room
+  if (r.type == RM_landing) best.y = (r.v0 + s.v0) * 0.5f;
   for (int t = 0; t < 14; ++t) {
     const float u = r.u0 + m + (r.u1 - r.u0 - 2 * m) * hashFloat((int)key, t, 9101), v = r.v0 + m + (r.v1 - r.v0 - 2 * m) * hashFloat((int)key, t, 9102);
-    bool free = true;
+    bool free = !stairs || u < s.u0 - m || u > s.u1 + m || v < s.v0 - m;
     for (auto& f : b.furniture)
-      if (std::fabs(u - f.u) < f.w * 0.5f + 0.25f && std::fabs(v - f.v) < f.d * 0.5f + 0.25f) { free = false; break; }
+      if (b.rooms[f.room].floor == r.floor && std::fabs(u - f.u) < f.w * 0.5f + 0.25f && std::fabs(v - f.v) < f.d * 0.5f + 0.25f) { free = false; break; }
     if (free) { best = {u, v}; break; }
   }
   return b.toWorld(best.x, best.y);
 }
 
-void World::indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>& out) const {
+void World::indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>& out, int fromFloor, int toFloor) const {
   const size_t n = b.rooms.size();
   const float front = b.d * 0.5f, kStep = 0.4f;  // kStep: how far either side of a doorway to aim for, to cross it squarely
   const Vec2 a = b.toLocal(from.x, from.y), z = b.toLocal(to.x, to.y);
   auto inside = [&](const Vec2& l) { return std::fabs(l.x) <= b.w * 0.5f && std::fabs(l.y) <= front; };
-  auto roomAt = [&](const Vec2& l) {
-    int best = 0;
-    float bd = 1e30f;
-    for (size_t i = 0; i < n; ++i) {
-      const Room& r = b.rooms[i];
-      const float d = std::max({r.u0 - l.x, l.x - r.u1, 0.f}) + std::max({r.v0 - l.y, l.y - r.v1, 0.f});
-      if (d < bd) bd = d, best = (int)i;
-    }
-    return best;
-  };
   const bool aIn = inside(a), zIn = inside(z);
-  if (n > 0 && (aIn || zIn)) {
-    const Vec2 step{0.f, front + kStep}, hall{0.f, front - 0.2f - kStep};
-    if (!aIn) out.push_back(b.toWorld(step.x, step.y)), out.push_back(b.toWorld(hall.x, hall.y));
-    const int start = roomAt(aIn ? a : hall), goal = roomAt(zIn ? z : hall);
-    // breadth first from the goal, so that the links lead from the start towards it
-    std::vector<int> via(n, -1), todo{goal};  // doorway (partition) that leads on from each room
-    std::vector<int> next(n, -1);
-    next[(size_t)goal] = goal;
-    auto sides = [&](const Partition& p, Vec2& s0, Vec2& s1) {
-      const float m = (p.gap0 + p.gap1) * 0.5f;
-      if (p.v0 == p.v1) s0 = {m, p.v0 - kStep}, s1 = {m, p.v0 + kStep};
-      else s0 = {p.u0 - kStep, m}, s1 = {p.u0 + kStep, m};
-    };
-    for (size_t k = 0; k < todo.size() && next[(size_t)start] < 0; ++k)
-      for (size_t i = 0; i < b.partitions.size(); ++i) {
-        if (b.partitions[i].gap0 >= b.partitions[i].gap1) continue;
-        Vec2 s0, s1;
-        sides(b.partitions[i], s0, s1);
-        const int r0 = roomAt(s0), r1 = roomAt(s1);
-        const int other = r0 == todo[k] ? r1 : (r1 == todo[k] ? r0 : -1);
-        if (other < 0 || next[(size_t)other] >= 0) continue;
-        next[(size_t)other] = todo[k];
-        via[(size_t)other] = (int)i;
-        todo.push_back(other);
-      }
-    for (int r = start; r != goal && next[(size_t)r] >= 0; r = next[(size_t)r]) {
-      Vec2 s0, s1;
-      sides(b.partitions[(size_t)via[(size_t)r]], s0, s1);
-      if (roomAt(s0) != r) std::swap(s0, s1);
-      out.push_back(b.toWorld(s0.x, s0.y));
-      out.push_back(b.toWorld(s1.x, s1.y));
-    }
-    if (!zIn) out.push_back(b.toWorld(hall.x, hall.y)), out.push_back(b.toWorld(step.x, step.y));
+  if (n == 0 || (!aIn && !zIn)) {
+    out.push_back(to);
+    return;
   }
-  out.push_back(to);
+  const Stairs& st = b.stairs;
+  Vec2 at = a;
+  int floor = aIn ? fromFloor : 0;
+  auto go = [&](const Vec2& p) { out.push_back(b.toWorld(p.x, p.y)), at = p; };
+  // On through one room to a point in it, round the stairs if they are in between.
+  auto cross = [&](const Vec2& p) {
+    auto byStairs = [&](const Vec2& q) { const Room& r = b.rooms[(size_t)roomAt(b, q, floor)]; return &r == &b.rooms[0] || r.type == RM_landing; };
+    if (b.twoFloors() && !st.holds(at) && !st.holds(p) && byStairs(at) && byStairs(p)) {
+      // Along the wall there is the foot of the flight (1) and the place behind it (-1); the rest of the room is
+      // beside it (0). Upstairs the opening goes on to the front wall.
+      const float off = 0.45f, by = st.inner() - (float)st.side * off;
+      auto zone = [&](const Vec2& q) { return (q.x - st.inner()) * (float)st.side < 0.f ? 0 : (floor > 0 || q.y < st.v0 ? -1 : 1); };
+      auto turn = [&](int z) { return z > 0 ? st.v1 + off : st.v0 - off; };
+      const int from = zone(at), to = zone(p);
+      if (from != to) {
+        // straight past the end if that is clear of the corner, else round it
+        const float v = at.y + (p.y - at.y) * (st.inner() - at.x) / (std::fabs(p.x - at.x) > 1e-3f ? p.x - at.x : 1e-3f);
+        auto clear = [&](int z) { return z > 0 ? v > turn(z) : v < turn(z); };
+        const bool direct = from == 0 ? clear(to) : (to == 0 && clear(from));
+        if (!direct) {
+          if (from != 0) go({st.mid(), turn(from)}), go({by, turn(from)});
+          if (to != 0) go({by, turn(to)}), go({st.mid(), turn(to)});
+        }
+      }
+    }
+    go(p);
+  };
+  const Vec2 step{0.f, front + kStep}, hall{0.f, front - 0.2f - kStep};
+  if (!aIn) go(step);
+  if (!aIn || (floor == 0 && a.y > hall.y && std::fabs(a.x) < doorHalf(b))) go(hall);  // clear of the door posts
+  // The ways on from a room: doorways, and the stairs (numbered after the last doorway).
+  const int kFlight = (int)b.partitions.size();
+  struct Way { Vec2 s0, s1; int r0 = -1, r1 = -1; };
+  std::vector<Way> ways((size_t)kFlight + 1);
+  for (int i = 0; i < kFlight; ++i) {
+    const Partition& p = b.partitions[(size_t)i];
+    if (p.gap0 >= p.gap1) continue;
+    Way& w = ways[(size_t)i];
+    const float m = (p.gap0 + p.gap1) * 0.5f;
+    if (p.v0 == p.v1) w.s0 = {m, p.v0 - kStep}, w.s1 = {m, p.v0 + kStep};
+    else w.s0 = {p.u0 - kStep, m}, w.s1 = {p.u0 + kStep, m};
+    w.r0 = roomAt(b, w.s0, p.floor), w.r1 = roomAt(b, w.s1, p.floor);
+  }
+  if (b.twoFloors()) {
+    Way& w = ways[(size_t)kFlight];
+    w.s0 = {st.mid(), st.v1 + 0.45f}, w.s1 = {st.mid(), st.v0 - 0.45f};
+    w.r0 = roomAt(b, w.s0, 0), w.r1 = roomAt(b, w.s1, 1);
+  }
+  const int start = roomAt(b, at, floor), goal = roomAt(b, zIn ? z : hall, zIn ? toFloor : 0);
+  // breadth first from the goal, so that the links lead from the start towards it
+  std::vector<int> via(n, -1), next(n, -1), todo{goal};
+  next[(size_t)goal] = goal;
+  for (size_t k = 0; k < todo.size() && next[(size_t)start] < 0; ++k)
+    for (size_t i = 0; i < ways.size(); ++i) {
+      const Way& w = ways[i];
+      const int other = w.r0 == todo[k] ? w.r1 : (w.r1 == todo[k] ? w.r0 : -1);
+      if (other < 0 || next[(size_t)other] >= 0) continue;
+      next[(size_t)other] = todo[k];
+      via[(size_t)other] = (int)i;
+      todo.push_back(other);
+    }
+  for (int r = start; r != goal && next[(size_t)r] >= 0; r = next[(size_t)r]) {
+    const int i = via[(size_t)r];
+    const Way& w = ways[(size_t)i];
+    const bool ahead = w.r0 == r;
+    if (i == kFlight) {
+      const Vec2 foot{st.mid(), st.v1 - 0.1f}, top{st.mid(), st.v0 + 0.1f};
+      if (!st.holds(at)) cross(ahead ? w.s0 : w.s1), go(ahead ? foot : top);
+      go(ahead ? top : foot);
+      floor = ahead ? 1 : 0;
+      go(ahead ? w.s1 : w.s0);
+      continue;
+    }
+    if (st.holds(at)) go(floor > 0 ? Vec2{st.mid(), st.v0 - 0.45f} : Vec2{st.mid(), st.v1 + 0.45f});  // they were standing on the stairs
+    cross(ahead ? w.s0 : w.s1);
+    go(ahead ? w.s1 : w.s0);
+  }
+  if (st.holds(at) && !(zIn && st.holds(z))) go(floor > 0 ? Vec2{st.mid(), st.v0 - 0.45f} : Vec2{st.mid(), st.v1 + 0.45f});
+  if (zIn) cross(z);
+  else cross(hall), go(step), go(z);
+  out.back() = to;
 }
 
 std::string roomName(const Building& b, int room) {
   static const char* kNames[RM_COUNT] = {"Hall", "Kitchen", "Bedchamber", "Shop", "Workshop", "Store room", "Office", "Council chamber",
-                                         "Taproom", "Nave", "Ward", "Dormitory", "Cell"};
+                                         "Taproom", "Nave", "Ward", "Dormitory", "Cell", "Landing"};
   if (room < 0 || room >= (int)b.rooms.size()) return "";
   const uint8_t t = b.rooms[(size_t)room].type;
   std::string n = kNames[t];
   if (b.kind == BK_home && t == RM_workroom) n = "Workroom";
   if (b.kind == BK_guildhall && t == RM_hall) n = "Great hall";
-  if (b.spriteName == "temple" && t == RM_office) n = "Vestry";
+  if (b.spriteName == "temple" && t == RM_office) n = b.rooms[(size_t)room].floor ? "Scriptorium" : "Vestry";
   if (b.spriteName == "tavern" && t == RM_chamber) n = "Guest room";
   if (b.spriteName == "healer" && t == RM_shop) n = "Dispensary";
   if ((b.spriteName == "watch_house" || b.spriteName == "jail") && t == RM_office) n = "Guardroom";
   int same = 0, nth = 0;
   for (int i = 0; i < (int)b.rooms.size(); ++i)
-    if (b.rooms[(size_t)i].type == t) nth += i <= room, ++same;
+    if (b.rooms[(size_t)i].type == t && !(n == "Vestry" || n == "Scriptorium")) nth += i <= room, ++same;
   if (same > 1) n += " " + std::to_string(nth);
   return n;
 }

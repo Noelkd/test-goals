@@ -35,6 +35,7 @@ const char* phaseName(uint8_t p);
 struct Fighter {
   Vec2 pos, vel;            // metres, metres per second
   float yaw = 0;
+  int floor = 0;            // 1 upstairs in a building, else 0
   float health = 100;       // 0..100
   float armour = 0;         // share of the damage it takes away
   float skill = 30;         // 0..100

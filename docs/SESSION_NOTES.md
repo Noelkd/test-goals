@@ -147,7 +147,15 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `World::groundAt` is what one stands on (floor indoors, ground outside), `blocked` is collision, `insideOf` finds the
   building and room.
 * `Agent::room` (-1 = outdoors) and `lying` are set by `Sim::placeIndoors`. People appear in rooms; they do not walk
-  between them, because one tick is a minute. Only ground floors exist inside; upper floors are drawn, not enterable.
+  between them, because one tick is a minute. Their bodies (`Crowd`) do walk, along `World::indoorRoute`.
+* Two floors: everything with rooms has a floor 0 and a floor 1 joined by one straight flight (`Building::stairs`) along
+  a side wall of the front room. `Room::floor` and `Partition::floor` say where things are; `floorLevel`, `ceilingHeight`
+  and `wallTop` give the heights. Without an inside, and so without stairs: market stalls, wells, cisterns, docks, training
+  yards, the lighthouse, windmills and ships.
+* A position is `(x, y)` plus a floor (`Player`, `Body`, `Fighter`, `Fallen`; `Sim::floorOf` for an agent). Whoever moves
+  something calls `World::floorAt(x, y, floor)` afterwards: the floor changes halfway up the flight. `groundAt`, `blocked`,
+  `insideOf` and `clearLine` all take the floor, and leaving it out means the ground floor. Anything that picks a target by
+  distance must also compare floors.
 * Sleep lasts until daybreak. It used to be dropped and adopted again every minute once somebody was rested, which sent
   half the town back and forth all night. That was also when people shopped, so the `shop` goal (percept `errand`) now
   sends them to market after work.
@@ -155,6 +163,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   days over 200 days; the version before this did the same.
 * Renderer: `streets_` (paving), `zones_` (outsides, split below 65k vertices), `near_` (insides within 36 m and shut doors
   beyond, rebuilt every 4 m). `DrawMesh` unbinds the shader: enable it again before setting a uniform.
+* Upper rooms, and the people and lamps in them, are drawn only for a camera in the building or within about 9 m of it
+  (`upstairsShown`). Windows glow by floor: `Lamps::buildingTag(building, floor)`.
 * `paintMap(w, rgb, true)` colours the 3D ground; without `ground` it is the island map with roofs on it.
 
 ### 5c. Conversations

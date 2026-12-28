@@ -30,6 +30,7 @@ struct Body {
   bool lying = false;           // in bed
   bool held = false;            // moved by somebody else (a fight), see Crowd::hold()
   int building = -1, room = -1; // the rooms they are in, -1 outdoors
+  int floor = 0;                // 1 upstairs, 0 on the ground floor and outdoors; it changes halfway up the stairs
   int chatWith = -1;            // agent index of the one they are talking to, or -1
 
   // the walk they are on
@@ -39,6 +40,7 @@ struct Body {
   float squeeze = 0;            // 0 at ease .. 1 pressing through a crush without minding others
   int noWayRound = -1;          // the point of the route to which a house bars the way: they go straight there
   int outFrom = 0, outTo = 0;   // while next is after outFrom and before outTo they are out in the streets
+  bool toInside = false;        // the walk ends in a building
   bool settingOff = false;      // about to leave: not everybody walks out on the same stroke of the clock
   double waitUntil = 0;         // they stay where they are for a moment after a walk
   double chatUntil = 0, chatAgainAt = 0;
@@ -53,7 +55,7 @@ class Crowd {
   // Walk everybody on by this much sim time (a minute is a real second at normal speed). Call it every frame.
   void update(const Sim& sim, float minutes);
   // Take over somebody's body, frame by frame, until letGo(): then they walk on from where they were left.
-  void hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking);
+  void hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking, int floor);
   void letGo(int agent);
   // Put everybody straight where their agents are: after a new world, a teleport or a jump in time.
   void reset(const Sim& sim);
@@ -61,8 +63,9 @@ class Crowd {
   const std::vector<Body>& bodies() const { return bodies_; }
   const Body* bodyOf(int agent) const;  // nullptr when that agent is not nearby
   // The closest body, or nullptr. building: only people inside that building, or with -1 only people outdoors.
+  // floor: only people on that floor, or with -1 on any.
   static constexpr int kAnywhere = -2;
-  const Body* nearest(Vec2 p, float maxDist, float* distOut = nullptr, int building = kAnywhere) const;
+  const Body* nearest(Vec2 p, float maxDist, float* distOut = nullptr, int building = kAnywhere, int floor = -1) const;
 
   static constexpr float kElbowRoom = 0.7f;     // distance walkers like to keep from others, centre to centre
   static constexpr float kStandingRoom = 0.65f; // the same for people standing about
@@ -74,7 +77,7 @@ class Crowd {
 
  private:
   void sync(const Sim& sim);                    // once per tick: who is here and where they are heading
-  void enter(const Sim& sim, int agent, Vec2 at);
+  void enter(const Sim& sim, int agent, Vec2 at, int floor);
   void plan(const Sim& sim, Body& b);
   void walk(const Sim& sim, Body& b, float minutes);
   void chats(const Sim& sim);
@@ -102,6 +105,7 @@ class Crowd {
   std::vector<Body> bodies_;
   std::vector<int> slot_;    // agent -> index into bodies_, or -1
   std::vector<Vec2> last_;   // where every agent was at the last tick
+  std::vector<uint8_t> lastFloor_;
   double clock_ = 0;         // sim minutes since the reset
   int32_t minute_ = -1;      // sim minute of the last sync
 };
