@@ -28,11 +28,13 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_wedding", {"groom", "bride"}},
       {"rumour_birth", {"mother", "father", "child"}},
       {"rumour_death", {"dead", "years", "cause"}},
+      {"ruler", {"lord", "house", "tax"}},
       {"rumour_shortage", {"ware", "price"}},
       {"rumour_bargain", {"ware", "price", "other_town", "other_price"}},
       {"rumour_neighbour", {"other", "other_trade", "other_place"}},
       {"rumour_food", {"days"}},
       {"rumour_order", {}},
+      {"rumour_ruler", {"news"}},
       {"rumour_none", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
@@ -46,6 +48,15 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"errand_done", {"reward"}},
       {"errand_abandoned", {}},
       {"message_received", {"giver", "reward"}},
+      {"petition", {}},
+      {"petition_tax", {"tax"}},
+      {"petition_alms", {}},
+      {"petition_watch", {}},
+      {"petition_feast", {}},
+      {"petition_refused", {}},
+      {"petition_poor", {}},
+      {"petition_again", {}},
+      {"petition_gift", {}},
       {"farewell", {}},
   };
   return k;
@@ -57,6 +68,7 @@ bool knownTag(const std::string& t) {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
       "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master",
       "food:low", "food:high", "order:low", "order:high",
+      "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless",
       "other:hunger", "other:health", "other:tool",
       "married", "widowed", "single", "vowed", "parent", "young", "old", "one_child", "mother", "father", "orphan",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
@@ -224,6 +236,8 @@ constexpr float kErrandStanding = 2.f;     // guild standing for helping a membe
 constexpr int kRumoursPerTalk = 3;
 constexpr int kFriendFavours = 2;          // favours before a villager calls the player a friend
 constexpr float kHungry = 45.f;
+constexpr float kGift = 25.f;              // coins offered to a lord at a time
+constexpr int kFreshNews = 4;              // days that the doings of the lord are talked about
 
 std::string coins(float c) { return util::fmt("%.1f", c); }
 std::string placeOf(const JobDef& jd, const Occupation& oc) { return jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at); }
@@ -294,6 +308,17 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (days > 35.f) t.insert("food:high");
   if (s.safety < 40.f) t.insert("order:low");
   if (s.safety > 75.f) t.insert("order:high");
+  if (a.settlement < nobility.seats.size()) {
+    const Nobility::Seat& seat = nobility.seats[a.settlement];
+    if (nobility.isNoble(a)) t.insert("noble");
+    else if (nobility.houseOf(a) >= 0) t.insert("retainer");
+    if (seat.ruler == (int)a.id) t.insert("ruler");
+    if (seat.ruler < 0) t.insert("no_lord");
+    if (seat.tax <= 0.02f) t.insert("tax:low");
+    if (seat.tax >= 0.045f) t.insert("tax:high");
+    if (seat.loyalty >= 66.f) t.insert("loyal");
+    if (seat.loyalty < 42.f) t.insert("restless");
+  }
   // the worst need of the lowest level of the hierarchy that is not met, as in deriveNeedsGoals
   std::string need;
   for (auto& level : maslow.levels) {
@@ -317,6 +342,13 @@ TalkVars Sim::talkVars(const Agent& a) const {
   TalkVars v = {{"name", a.name}, {"trade", trade}, {"a_trade", withArticle(trade)}, {"guild", jd.guildName},
                 {"town", world.settlements[a.settlement].name}, {"rank", util::lower(jd.guild.ranks[a.rank].name)},
                 {"place", placeOf(jd, oc)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};
+  if (a.settlement < nobility.seats.size()) {
+    const Nobility::Seat& seat = nobility.seats[a.settlement];
+    v["name"] = nobility.styled(*this, a);
+    v["lord"] = seat.ruler >= 0 ? nobility.styled(*this, agents[(size_t)seat.ruler]) : "nobody";
+    v["house"] = nobility.houses[(size_t)seat.house].name;
+    v["tax"] = Nobility::perHundred(seat.tax);
+  }
   if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
   if (!oc.outputs.empty()) {
     v["makes"] = util::lower(econ.def(oc.outputs[0].res).name);
@@ -413,6 +445,13 @@ std::string Sim::rumour(Conversation& c) const {
       facts.push_back({"rumour_birth", {{"mother", o.name()}, {"father", families.person(w.father).first}, {"child", w.first}}, {}});
     if (news.kind == FamilyNews::Death && families.age(news.who) >= families.rules.grown && !deaths++)
       facts.push_back({"rumour_death", {{"dead", w.name()}, {"years", util::fmt("%d", (int)families.age(news.who))}, {"cause", deathCauseText(w.cause)}}, {}});
+  }
+  for (size_t i = nobility.news.size(); i-- > 0;) {  // the latest doings of the lord of the town
+    const Nobility::News& w = nobility.news[i];
+    if (minute_ - w.minute > kFreshNews * kMinutesPerDay) break;
+    if (w.seat != a.settlement) continue;
+    facts.push_back({"rumour_ruler", {{"news", w.text}}, {}});
+    break;
   }
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});
@@ -565,6 +604,18 @@ void Sim::talkOptions(Conversation& c) const {
     add(TalkAct::Decline, "Not today");
     return;
   }
+  if (c.page == Conversation::Page::Petition) {
+    const Nobility::Seat& seat = nobility.seats[a.settlement];
+    add(TalkAct::AskTax, "The taxes are too heavy");
+    c.options.back().enabled = seat.tax > nobility.rules.taxMin + 1e-4f;
+    add(TalkAct::AskAlms, "The poor need help");
+    add(TalkAct::AskWatch, "The streets are not safe");
+    add(TalkAct::AskFeast, "People would love a feast");
+    add(TalkAct::Gift, util::fmt("Accept %.0f coins for your house", kGift));
+    c.options.back().enabled = player.coin >= kGift;
+    add(TalkAct::Back, "That is all I came to ask");
+    return;
+  }
   const Errand& e = player.errand;
   if (errandReady(a.id))
     add(TalkAct::Deliver, e.kind == Errand::Message ? "I have word from " + agents[e.giver].name
@@ -573,6 +624,8 @@ void Sim::talkOptions(Conversation& c) const {
   add(TalkAct::Needs, "How are you faring?");
   add(TalkAct::Family, "Tell me about your family");
   add(TalkAct::Town, "Tell me about " + s.name);
+  if (nobility.seatOf((int)a.id) >= 0) add(TalkAct::Petition, "I have something to ask of you");
+  else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
   add(TalkAct::Rumour, "Heard any rumours?");
   if (!trade.empty()) add(TalkAct::Trade, "Let us trade");
   if (e.kind == Errand::None) add(TalkAct::AskErrand, "Do you need a hand with anything?");
@@ -595,6 +648,25 @@ void Sim::talkChoose(Conversation& c, size_t option) {
     case TalkAct::Family: say(familyTalk(c)); break;
     case TalkAct::Town: say(talkLine(c, "town")); break;
     case TalkAct::Rumour: say(rumour(c)); break;
+    case TalkAct::Ruler: say(talkLine(c, "ruler")); break;
+    case TalkAct::Petition:
+      c.page = Conversation::Page::Petition;
+      say(talkLine(c, "petition"));
+      break;
+    case TalkAct::AskTax: case TalkAct::AskAlms: case TalkAct::AskWatch: case TalkAct::AskFeast: {
+      struct Ask { TalkAct act; Nobility::Plea plea; const char* granted; };
+      static const Ask kAsks[] = {{TalkAct::AskTax, Nobility::Plea::LowerTax, "petition_tax"}, {TalkAct::AskAlms, Nobility::Plea::Alms, "petition_alms"},
+                                  {TalkAct::AskWatch, Nobility::Plea::Watch, "petition_watch"}, {TalkAct::AskFeast, Nobility::Plea::Feast, "petition_feast"}};
+      for (const Ask& k : kAsks) {
+        if (k.act != o.act) continue;
+        const Nobility::Answer said = nobility.plead(*this, a.settlement, k.plea);
+        say(talkLine(c, said == Nobility::Answer::Yes ? k.granted : (said == Nobility::Answer::NotAgain ? "petition_again" : (said == Nobility::Answer::NoMoney ? "petition_poor" : "petition_refused"))));
+      }
+      break;
+    }
+    case TalkAct::Gift:
+      if (nobility.give(*this, a.settlement, kGift)) say(talkLine(c, "petition_gift"));
+      break;
     case TalkAct::Trade:
       c.page = Conversation::Page::Trade;
       say(talkLine(c, "trade_open"));

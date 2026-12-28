@@ -248,7 +248,7 @@ Color tilePixel(int tile, int x, int y) {
 
 // ---------------------------------------------------------------- the body
 
-enum Hat { H_bare = 0, H_cap, H_straw, H_hood, H_coif, H_kettle, H_helm, H_point, H_brim, H_kerchief, H_COUNT };
+enum Hat { H_bare = 0, H_cap, H_straw, H_hood, H_coif, H_kettle, H_helm, H_point, H_brim, H_kerchief, H_crown, H_COUNT };
 enum Hair { R_short = 0, R_long, R_bald, R_bun };
 
 struct BodySpec {
@@ -375,6 +375,18 @@ void buildHead(Builder& B, const BodySpec& s) {
       B.box({0.103f, 1.645f, -0.009f}, {0.114f, 1.735f, 0.009f}, FB_head, S_steel, T_plain);
       B.loft({{{-0.006f, 1.53f, 0}, 0.098f, 0.092f}, {{0, 1.64f, 0}, 0.108f, 0.088f}, {{0, 1.71f, 0}, 0.112f, 0.090f}}, sides, FB_head, S_steel, T_mail, [](V&, float, int) {}, {1, 0, 0}, {0, 0, 1}, 2.f, 1.05f, 2 * PI - 1.05f);
       break;
+    case H_crown: {
+      const Ring k = skullAt(1.735f);
+      auto band = [&](float y0, float y1, float out, int slot) {
+        B.loft({{{k.c.x, y0, 0}, k.ra + out, k.rb + out}, {{k.c.x, y1, 0}, k.ra + out + 0.006f, k.rb + out + 0.006f}, {{k.c.x, y1, 0}, k.ra + out - 0.010f, k.rb + out - 0.010f}}, sides, FB_head, slot, T_plain);
+      };
+      band(1.722f, 1.752f, 0.018f, S_hat);
+      if (!s.far)
+        for (int i = 0; i < 8; ++i) {
+          const float a = (float)i * PI / 4.f, x = k.c.x + (k.ra + 0.020f) * std::cos(a), z = (k.rb + 0.020f) * std::sin(a);
+          B.rod({x, 1.745f, z}, {x * 1.04f, i & 1 ? 1.775f : 1.795f, z * 1.04f}, 0.013f, 0.003f, FB_head, S_hat, T_plain, 5, 1.f);
+        }
+    } break;
     case H_point:
       brim(1.738f, 0.110f, 0.012f, S_hat, T_cloth);
       B.loft({{{-0.004f, 1.735f, 0}, 0.106f, 0.086f}, {{-0.008f, 1.84f, 0}, 0.074f, 0.062f}, {{-0.030f, 1.94f, 0.01f}, 0.042f, 0.038f}, {{-0.085f, 2.02f, 0.02f}, 0.012f, 0.012f}}, sides, FB_head, S_hat, T_cloth, 2.f, false, true);
@@ -1014,6 +1026,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (tool == "tools" || tool == "knives") o.work = FigureAct::Hammer;
     else if (tool == "weapons") o.work = FigureAct::Drill;
     else if (tool == "staff" || tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "horses" || tool == "rope") o.work = FigureAct::Talk;
+    else if (l.guild == "nobility") o.work = l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk;
     else if (tool.empty()) o.work = FigureAct::Stir;
     else o.work = FigureAct::Fine;
     if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff" || tool == "lamp pole") o.carry = 1;
@@ -1061,7 +1074,7 @@ FigureRenderer::Dress FigureRenderer::dress(const Person& p) const {
   d.pal[S_skin] = player ? kSkin[1] : Vector3Lerp(kSkin[(int)tone], kSkin[(int)tone + 1], tone - std::floor(tone));
   d.pal[S_hair] = player ? kHair[2] : Vector3Lerp(kHair[std::clamp(p.hair, 0, 5)], rgb(142, 138, 134), grey);
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
-  d.pal[S_cloth] = Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
+  d.pal[S_cloth] = p.livery ? Vector3Scale(rgb((p.livery >> 16) & 255, (p.livery >> 8) & 255, p.livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
   d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
   d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * p.build;
   return d;

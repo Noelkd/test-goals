@@ -406,6 +406,7 @@ void Sim::fillPlaces(int32_t day) {
     });
   }
   auto tradeFor = [&](const Person& p, int town, int left) {  // left: the trade of the dead
+    if (jobs.occ(left).id == "lord") left = jobs.occIndex("noble");  // a seat goes to the next of the household, not to a newcomer
     const Settlement& s = world.settlements[(size_t)town];
     const bool ok = suits(p, left);
     if (ok && (jobs.at(jobs.occ(left).guild).appointed || s.occCounts[(size_t)left] <= 1)) return left;  // posts and rare crafts are kept up

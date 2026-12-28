@@ -602,6 +602,7 @@ Wanted wantedRooms(const Building& b) {
   if (s == "tavern") return {{RM_taproom, RM_kitchen, RM_store}, {RM_chamber, RM_chamber, RM_office, RM_chamber, RM_chamber}};
   if (s == "healer") return {{RM_shop, RM_ward, RM_store}, {RM_ward, RM_chamber, RM_office}};
   if (s == "town_hall" || s == "courthouse") return {{RM_hall, RM_office, RM_office, RM_store}, {RM_council, RM_office, RM_office, RM_store}};
+  if (s == "manor") return {{RM_hall, RM_kitchen, RM_office, RM_store}, {RM_chamber, RM_chamber, RM_council, RM_chamber, RM_chamber}};
   if (s == "barracks" || s == "citadel" || s == "fire_station") return {{RM_hall, RM_kitchen, RM_store}, {RM_dormitory, RM_dormitory, RM_office}};
   if (s == "watch_house" || s == "jail") return {{RM_office, RM_cell, RM_cell, RM_store}, {RM_dormitory, RM_cell, RM_cell}};
   if (s == "granary") return {{RM_store, RM_store}, {RM_store, RM_office}};

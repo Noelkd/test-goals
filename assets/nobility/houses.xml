@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!--
+  The noble houses and how they rule. Hot-reloaded; the names and colours are used when a world is made.
+
+  tax-min, tax-max : the part of what villagers have put by that is taken each night (0.03 = 3 coins in 100)
+  tax-free         : coins nobody is taxed on
+  house-share      : the part of the tax the ruling house keeps; the rest pays the town's wages
+  crown-share      : the part of that which the lords of the towns pass on to the crown
+  upkeep           : coins a day for each member of the household
+  watch-cost, feast-cost : coins per resident for a night of extra watch, and for a feast
+  alms             : coins given to somebody destitute
+  riot-below       : loyalty under which people riot
+-->
+<nobility>
+  <rule tax-min="0.01" tax-max="0.08" tax-free="15" house-share="0.10" crown-share="0.20" upkeep="9"
+        watch-cost="0.15" feast-cost="4" feast-every="14" alms="5" riot-below="25"/>
+  <house name="Ravenscar" colour="#7a2636"/>
+  <house name="Aldermere" colour="#28507e"/>
+  <house name="Thornhold" colour="#2f6a46"/>
+  <house name="Casterley" colour="#a8742a"/>
+  <house name="Wyndmoor" colour="#5c3f7c"/>
+  <house name="Brackenhurst" colour="#7c4a26"/>
+  <house name="Ashgrave" colour="#4a4e58"/>
+  <house name="Valemont" colour="#1f6f74"/>
+  <house name="Harrowgate" colour="#8c3a1e"/>
+  <house name="Silverlea" colour="#66788c"/>
+</nobility>

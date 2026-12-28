@@ -20,6 +20,7 @@ struct RuleSet {
   Maslow maslow;
   Dialogue dialogue;
   FamilyRules family;
+  NobleRules nobles;
   std::vector<std::shared_ptr<const goal::Program>> progs;
 };
 
@@ -119,6 +120,7 @@ void Sim::rebuildWatched(bool record) {
   addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
   addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));
   addFile(util::pathJoin(assetsDir_, "family/family.xml"));
+  addFile(util::pathJoin(assetsDir_, "nobility/houses.xml"));
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "jobs"), ".xml")) addFile(f);
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "jobs/underworld"), ".xml")) addFile(f);
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "agents"), ".xml")) addFile(f);
@@ -168,6 +170,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.jobs.load(assetsDir_, rs.econ, err)) return false;
   if (!rs.maslow.load(assetsDir_, err)) return false;
   if (!rs.family.load(assetsDir_, err)) return false;
+  if (!rs.nobles.load(assetsDir_, err)) return false;
   std::vector<std::string> warnings;
   if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
   for (auto& w : warnings) log.warn(w);
@@ -253,6 +256,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   maslow = rs->maslow;
   dialogue = rs->dialogue;
   families.rules = rs->family;
+  nobility.rules = rs->nobles;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
@@ -296,6 +300,7 @@ bool Sim::applyReload(std::string* err) {
   maslow = rs->maslow;
   dialogue = rs->dialogue;
   families.rules = rs->family;
+  nobility.rules = rs->nobles;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
@@ -428,6 +433,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   promotionsTotal_ = 0;
   resetDayAccumulators();
   spawnAgents();
+  nobility.found(*this);
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
@@ -624,19 +630,26 @@ void Sim::updatePlayerSettlement() {
   if (const Settlement* s = world.settlementNear(player.pos.x, player.pos.y, 0.f)) player.settlement = s->id;
 }
 
-int Sim::guildHallNearPlayer(float maxDist) const {
-  if (player.settlement < 0 || player.settlement >= (int)world.settlements.size()) return -1;
-  int best = -1;
-  float bd = maxDist;
+const Building* Sim::hallNearPlayer(float maxDist) const {
+  const Building* best = nullptr;
+  float bd = 1e9f;
+  const int inside = world.insideOf(player.pos.x, player.pos.y);
   for (auto& b : world.buildings) {
     if (b.settlement != player.settlement || b.kind != BK_guildhall || b.job < 0) continue;
-    float d = world.insideOf(player.pos.x, player.pos.y) == b.id ? 0.f : dist(player.pos, {b.doorX, b.doorY});
-    if (d < bd) {
-      bd = d;
-      best = b.job;
-    }
+    const float dx = b.doorX - player.pos.x, dy = b.doorY - player.pos.y;
+    const float d = inside == b.id ? 0.f : std::sqrt(dx * dx + dy * dy);
+    if (d >= maxDist) continue;
+    // halls face each other across a lane: the door in front of you counts before the one at your back
+    const float ahead = d > 0.5f ? (dx * std::cos(player.yaw) + dy * std::sin(player.yaw)) / d : 1.f;
+    const float score = d * (4.f - 3.f * ahead);
+    if (score < bd) bd = score, best = &b;
   }
   return best;
+}
+
+int Sim::guildHallNearPlayer(float maxDist) const {
+  const Building* b = hallNearPlayer(maxDist);
+  return b ? b->job : -1;
 }
 
 // ============================================================ percepts & Maslow
@@ -673,6 +686,7 @@ float Sim::needValue(const Agent& a, uint8_t needId) const {
 bool Sim::canAdvanceNPC(const Agent& a) const {
   if (a.job >= jobs.count()) return false;
   const JobDef& job = jobs.at(a.job);
+  if (job.closed) return false;  // its people are appointed
   int nr = (int)a.rank + 1;
   if (nr >= (int)job.guild.ranks.size()) return false;
   const RankDef& rd = job.guild.ranks[(size_t)nr];
@@ -1808,6 +1822,14 @@ void Sim::shareLanterns() {
   for (size_t t = 0; t < lighters.size(); ++t) {
     const int n = (int)lighters[t].size(), lamps = (int)world.settlements[t].lanterns.size();
     for (int k = 0; k < n; ++k) {
+      Vec2 mid;  // each stretch goes to whoever lives nearest to it, so that the round starts at their door
+      const int from = lamps * k / n, to = lamps * (k + 1) / n;
+      for (int i = from; i < to; ++i) mid.x += world.settlements[t].lanterns[(size_t)i].pos.x / (float)(to - from), mid.y += world.settlements[t].lanterns[(size_t)i].pos.y / (float)(to - from);
+      auto away = [&](const Agent* x) {
+        const Building& h = world.buildings[(size_t)x->homeB];
+        return dist2({h.doorX, h.doorY}, mid);
+      };
+      std::iter_swap(lighters[t].begin() + k, std::min_element(lighters[t].begin() + k, lighters[t].end(), [&](const Agent* x, const Agent* y) { return away(x) < away(y); }));
       Agent& a = *lighters[t][(size_t)k];
       a.lampFirst = lamps * k / n, a.lampEnd = lamps * (k + 1) / n;
       a.lampAt = -1;
@@ -1978,6 +2000,7 @@ void Sim::tick() {
     promotionsTotal_ += td.promotions;
   }
 
+  nobility.minute(*this);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
@@ -2013,15 +2036,10 @@ void Sim::finishDay() {
     sest += needValue(a, NEED_esteem);
     spur += a.purpose;
     scoin += a.coin;
-    // daily poll tax and bookkeeping
-    if (a.coin > 0.6f) {
-      a.coin -= 0.5f;
-      world.settlements[a.settlement].treasury += 0.5;
-      world.settlements[a.settlement].taxRevenue += 0.5;
-    }
     a.mealsToday = 0;
     wearOut(a);
   }
+  nobility.night(*this);
   settlePrices();
   tradeBetweenTowns();
   changeTrades();
@@ -2457,6 +2475,7 @@ bool Sim::playerJoinGuild(int job, std::string* msg) {
   };
   if (job < 0 || job >= jobs.count()) return say("No such guild"), false;
   if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  if (jobs.at(job).closed) return say("Nobody simply joins the " + jobs.at(job).guild.name), false;
   if (player.joined[(size_t)job]) return say("You are already a member"), false;
   if (player.job >= 0) return say("Leave the " + jobs.at(player.job).guild.name + " at its hall first"), false;
   const JobDef& jd = jobs.at(job);

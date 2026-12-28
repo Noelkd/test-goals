@@ -56,7 +56,8 @@ struct Acquaintance {
 };
 
 enum class TalkAct : uint8_t {
-  Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell
+  Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell,
+  Ruler, Petition, AskTax, AskAlms, AskWatch, AskFeast, Gift  // the lord of the town, and speaking to one
 };
 struct TalkOption {
   TalkAct act = TalkAct::Farewell;
@@ -66,7 +67,7 @@ struct TalkOption {
 };
 
 struct Conversation {
-  enum class Page : uint8_t { Topics, Trade, Offer };
+  enum class Page : uint8_t { Topics, Trade, Offer, Petition };
   struct Said {
     bool player = false;
     std::string text;

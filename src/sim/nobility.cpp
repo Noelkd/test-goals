@@ -1,0 +1,542 @@
+#include "sim/nobility.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+#include "core/util.h"
+#include "core/xml.h"
+#include "sim/sim.h"
+
+namespace {
+// First guesses, meant to be tuned by playing.
+constexpr int kPromiseDays = 14;      // how long a lord keeps a promise made to the player
+constexpr int kPleaEvery = 3;         // days between two requests to the same lord
+constexpr int kRiotEvery = 10;        // days before people have the heart to riot again
+constexpr float kHungryTown = 12.f;   // days of food under which a lord buys in more
+constexpr float kPlentyTown = 20.f;   // and what the town it is bought from must have
+constexpr size_t kNewsKept = 200;
+
+}  // namespace
+
+std::string Nobility::perHundred(float tax) {
+  const float v = std::round(tax * 200.f) * 0.5f;
+  return util::fmt(v == std::floor(v) ? "%.0f" : "%.1f", v) + (v == 1.f ? " coin" : " coins");
+}
+
+bool NobleRules::load(const std::string& assetsDir, std::string& err) {
+  const std::string path = util::pathJoin(assetsDir, "nobility/houses.xml");
+  xml::Node root;
+  if (!xml::parseFile(path, root, err)) return false;
+  *this = NobleRules{};
+  if (const xml::Node* r = root.child("rule")) {
+    auto num = [&](const char* key, float& v) {
+      if (r->has(key)) v = std::strtof(r->attr(key).c_str(), nullptr);
+    };
+    num("tax-min", taxMin), num("tax-max", taxMax), num("tax-free", taxFree), num("house-share", houseShare);
+    num("crown-share", crownShare), num("upkeep", upkeep), num("watch-cost", watchCost), num("feast-cost", feastCost);
+    num("alms", alms), num("riot-below", riotBelow);
+    float every = (float)feastEvery;
+    num("feast-every", every);
+    feastEvery = std::max(1, (int)every);
+  }
+  if (!(taxMin >= 0.f && taxMin <= taxMax && taxMax <= 0.5f)) {
+    err = path + ": tax-min and tax-max must be in order, between 0 and 0.5";
+    return false;
+  }
+  if (!(houseShare >= 0.f && houseShare <= 1.f && crownShare >= 0.f && crownShare <= 1.f)) {
+    err = path + ": house-share and crown-share must be between 0 and 1";
+    return false;
+  }
+  for (auto* h : root.childrenOf("house")) {
+    const std::string c = h->attr("colour", "#808080");
+    HouseDef d{h->attr("name"), c.size() == 7 ? (uint32_t)std::strtoul(c.c_str() + 1, nullptr, 16) : 0x808080u};
+    if (d.name.empty()) {
+      err = util::fmt("%s:%d: a house needs a name", path.c_str(), h->line);
+      return false;
+    }
+    houses.push_back(std::move(d));
+  }
+  if (houses.empty()) {
+    err = path + ": no <house> in the file";
+    return false;
+  }
+  return true;
+}
+
+// ============================================================ who is who
+
+int Nobility::seatOf(int agent) const {
+  for (size_t s = 0; s < seats.size(); ++s)
+    if (agent >= 0 && seats[s].ruler == agent) return (int)s;
+  return -1;
+}
+
+int Nobility::houseOf(const Agent& a) const { return guild_ >= 0 && a.job == guild_ && a.settlement < seats.size() ? seats[a.settlement].house : -1; }
+
+bool Nobility::isNoble(const Agent& a) const { return houseOf(a) >= 0 && (a.occ == lord_ || a.occ == noble_); }
+
+std::string Nobility::title(const Sim& sim, const Agent& a) const {
+  if (houseOf(a) < 0) return {};
+  const bool she = sim.families.person(a.person).woman;
+  if (seatOf((int)a.id) >= 0) return sim.world.settlements[a.settlement].isCity ? (she ? "Queen" : "King") : (she ? "Baroness" : "Baron");
+  if (isNoble(a)) return she ? "Lady" : "Lord";
+  if (a.occ == knight_) return she ? "Dame" : "Sir";
+  return {};
+}
+
+std::string Nobility::styled(const Sim& sim, const Agent& a) const {
+  const std::string t = title(sim, a);
+  return t.empty() ? a.name : t + " " + a.name;
+}
+
+std::string Nobility::manorName(int seat) const {
+  return seat >= 0 && seat < (int)houses.size() ? houses[(size_t)seat].name + " Manor" : std::string("Manor");
+}
+
+Nobility::Character Nobility::character(const Sim& sim, uint32_t agent) const {
+  const uint64_t seed = sim.world.params.seed;
+  return {hashFloat((int)agent, 1, seed + 4001u), hashFloat((int)agent, 2, seed + 4001u), hashFloat((int)agent, 3, seed + 4001u)};
+}
+
+const char* Nobility::mood(int seat) const {
+  if (seat < 0 || seat >= (int)seats.size()) return "indifferent";
+  const float l = seats[(size_t)seat].loyalty;
+  return l < rules.riotBelow ? "ready to riot" : (l < 38.f ? "angry" : (l < 52.f ? "grumbling" : (l < 70.f ? "content" : "devoted")));
+}
+
+bool Nobility::inHousehold(const Sim& sim, const Agent& a, int seat) const {
+  (void)sim;
+  return a.alive && a.job == guild_ && a.settlement == seat;
+}
+
+void Nobility::tell(const Sim& sim, int seat, int level, const std::string& text) {
+  news.push_back({sim.minute(), seat, level, text});
+  if (news.size() > kNewsKept) news.erase(news.begin(), news.begin() + (std::ptrdiff_t)(news.size() - kNewsKept));
+}
+
+// ============================================================ founding and succession
+
+void Nobility::found(Sim& sim) {
+  houses.clear(), seats.clear(), news.clear(), household_.clear();
+  guild_ = sim.jobs.index("nobility");
+  lord_ = sim.jobs.occIndex("lord"), noble_ = sim.jobs.occIndex("noble");
+  steward_ = sim.jobs.occIndex("house_steward"), knight_ = sim.jobs.occIndex("house_knight");
+  if (guild_ < 0 || lord_ < 0 || noble_ < 0 || rules.houses.empty()) return;  // a game without nobles
+  const size_t n = sim.world.settlements.size(), H = rules.houses.size();
+  const size_t first = (size_t)(hash64(sim.world.params.seed * 77u + 5u) % H);
+  for (size_t s = 0; s < n; ++s) {
+    Settlement& town = sim.world.settlements[s];
+    const HouseDef& d = rules.houses[(first + s) % H];
+    House h;
+    h.name = s < H ? d.name : d.name + " the Younger";
+    h.colour = d.colour;
+    h.manor = (size_t)guild_ < town.guildHall.size() ? town.guildHall[(size_t)guild_] : -1;
+    houses.push_back(h);
+    if (h.manor >= 0) {
+      sim.world.buildings[(size_t)h.manor].name = manorName((int)s);
+      sim.world.buildings[(size_t)h.manor].livery = h.colour;
+    }
+    Seat seat;
+    seat.house = (int)s;
+    seat.coffer = 3.0 * town.population;
+    seat.lastFeast = -(int)(hash64(sim.world.params.seed + s * 131u) % (uint64_t)rules.feastEvery);  // not all on one day
+    seats.push_back(seat);
+  }
+  // the household moves into the manor
+  for (Agent& a : sim.agents) {
+    if (a.job != guild_) continue;
+    const House& h = houses[a.settlement];
+    const bool blood = a.occ == lord_ || a.occ == noble_;
+    a.rank = a.occ == lord_ ? 2 : (blood ? 1 : 0);
+    a.coin = a.occ == lord_ ? 400.f : (blood ? 200.f : 50.f);
+    a.skill = std::max(a.skill, 45.f);
+    a.standing = 0;
+    a.patrolDuty = false;
+    if (h.manor >= 0) {
+      const Building& m = sim.world.buildings[(size_t)h.manor];
+      const PersonId spouse = sim.families.spouseOf(a.person);
+      for (PersonId id : {a.person, spouse}) {  // with their families
+        if (!id) continue;
+        sim.setHome(id, h.manor);
+        const int i = sim.families.person(id).agent;
+        if (i < 0) continue;
+        Agent& b = sim.agents[(size_t)i];
+        b.loc = LOC_home;
+        b.locBuilding = h.manor;
+        b.x = m.doorX, b.y = m.doorY;
+        sim.placeIndoors(b);
+      }
+      a.workB = h.manor;
+    }
+    if (a.occ == lord_ && seats[a.settlement].ruler < 0) seats[a.settlement].ruler = (int)a.id;
+  }
+  for (Seat& s : seats)
+    if (s.ruler >= 0) {
+      const Character c = character(sim, (uint32_t)s.ruler);
+      s.tax = std::clamp(std::round((0.012f + 0.058f * c.greed) * 200.f) / 200.f, rules.taxMin, rules.taxMax);
+      s.loyalty = 55.f + 10.f * c.mercy;
+    }
+  gather(sim);
+}
+
+void Nobility::gather(const Sim& sim) {
+  std::vector<std::vector<Member>> now(seats.size());
+  std::vector<int> train(seats.size(), 1);
+  for (const Agent& a : sim.agents) {
+    if (a.job != guild_ || !a.alive || a.settlement >= seats.size()) continue;
+    const size_t s = a.settlement;
+    Member m;
+    m.agent = (int)a.id;
+    // the knights ride along, and one of the family who is learning how to rule
+    if (seats[s].ruler == (int)a.id) m.place = 0;
+    else if (a.occ == knight_) m.place = train[s]++;
+    else if (a.occ == noble_ && std::none_of(now[s].begin(), now[s].end(), [&](const Member& o) { return o.place > 0 && sim.agents[(size_t)o.agent].occ == noble_; })) m.place = train[s]++;
+    else m.place = -1;
+    if (s < household_.size())
+      for (const Member& old : household_[s])
+        if (old.agent == m.agent && (old.place < 0) == (m.place < 0)) m.sentTo = old.sentTo;
+    now[s].push_back(m);
+  }
+  household_ = std::move(now);
+}
+
+// The only place that says who inherits a seat: for now the first of the family who is alive.
+int Nobility::successor(const Sim& sim, int seat) const {
+  for (const Agent& a : sim.agents)
+    if (inHousehold(sim, a, seat) && a.occ == noble_ && a.travelPhase == 0) return (int)a.id;
+  return -1;
+}
+
+void Nobility::crown(Sim& sim, int seat, int agent) {
+  Seat& s = seats[(size_t)seat];
+  Agent& a = sim.agents[(size_t)agent];
+  Settlement& town = sim.world.settlements[(size_t)seat];
+  if (a.occ != lord_) {
+    town.occCounts[a.occ]--;
+    town.occCounts[(size_t)lord_]++;
+    a.occ = (uint16_t)lord_;
+    sim.families.person(a.person).trade = lord_;
+  }
+  a.rank = 2;
+  s.ruler = agent;
+  s.rulesSince = sim.day();
+  s.taxPromise = s.almsPromise = s.watchPromise = -1;  // promises die with those who made them
+  s.feastPromise = false;
+  s.loyalty += (55.f - s.loyalty) * 0.5f;              // a fresh start, half way
+}
+
+void Nobility::checkRulers(Sim& sim) {
+  for (size_t i = 0; i < seats.size(); ++i) {
+    Seat& s = seats[i];
+    if (s.ruler < 0) continue;
+    const Agent& old = sim.agents[(size_t)s.ruler];
+    if (inHousehold(sim, old, (int)i) && old.occ == lord_) continue;
+    const std::string town = sim.world.settlements[i].name;
+    std::string text = styled(sim, old) + " of " + town + " is dead.";
+    const int next = successor(sim, (int)i);
+    if (next >= 0) {
+      crown(sim, (int)i, next);
+      text += " " + styled(sim, sim.agents[(size_t)next]) + " rules now.";
+    } else {
+      s.ruler = -1;
+      text += " Nobody of House " + houses[(size_t)s.house].name + " is left to take the seat.";
+    }
+    tell(sim, (int)i, 2, text);
+    gather(sim);
+  }
+}
+
+// ============================================================ the day
+
+Nobility::Duty Nobility::dutyAt(int hour) {
+  if (hour >= 8 && hour < 11) return HoldsCourt;
+  if (hour >= 11 && hour < 13) return WalksMarket;
+  if (hour >= 13 && hour < 15) return MakesRounds;
+  return AtManor;
+}
+
+void Nobility::minute(Sim& sim) {
+  if (seats.empty()) return;
+  const int32_t now = sim.minute();
+  checkRulers(sim);
+  const Duty duty = dutyAt((now / 60) % 24);
+  const int day = now / Sim::kMinutesPerDay, court = sim.jobs.index("government");
+  for (size_t i = 0; i < seats.size(); ++i) {
+    const Settlement& town = sim.world.settlements[i];
+    const int manor = houses[i].manor, hall = court >= 0 ? town.guildHall[(size_t)court] : -1;
+    if (seats[i].ruler >= 0 && hall >= 0) {
+      const Agent& lord = sim.agents[(size_t)seats[i].ruler];
+      if (duty == HoldsCourt && lord.activity == ACT_work && lord.locBuilding == hall) seats[i].courtHeld = true;
+    }
+    for (Member& m : household_[i]) {
+      Agent& a = sim.agents[(size_t)m.agent];
+      const Duty d = m.place < 0 || seats[i].ruler < 0 ? AtManor : duty;
+      if (m.sentTo == (int)d || a.moving || a.inCombat || a.travelPhase != 0 || a.chatUntil > now) continue;
+      m.sentTo = d;
+      int building = manor >= 0 ? manor : a.homeB;
+      Vec2 at;
+      bool outdoors = false;
+      if (d == HoldsCourt && hall >= 0) building = hall;
+      if (d == WalksMarket) {
+        outdoors = true;
+        at = town.plaza;
+      }
+      if (d == MakesRounds) {  // a different guild hall every day
+        std::vector<int> halls;
+        for (int h : town.guildHall)
+          if (h >= 0 && h != manor && h != hall) halls.push_back(h);
+        if (!halls.empty()) {
+          const Building& b = sim.world.buildings[(size_t)halls[(size_t)(hash64((uint64_t)day * 31u + i) % halls.size())]];
+          outdoors = true;
+          at = {b.doorX + std::cos(b.rot) * 2.f, b.doorY + std::sin(b.rot) * 2.f};
+        }
+      }
+      if (outdoors) {  // the train stands round its lord
+        Vec2 best = at;
+        for (int k = 0; k < 24; ++k) {
+          const float ang = 2.4f * (float)(k + m.place * 3), r = (m.place == 0 ? 0.f : 1.7f) + 0.5f * (float)k;
+          const Vec2 p{at.x + std::cos(ang) * r, at.y + std::sin(ang) * r};
+          if (sim.world.blocked(p.x, p.y, 0.5f) || sim.world.insideOf(p.x, p.y) >= 0) continue;
+          best = p;
+          break;
+        }
+        a.workB = -1;
+        a.pitch = best;
+      } else {
+        a.workB = building;
+      }
+      if (a.loc == LOC_work) a.loc = LOC_none;  // walk there from here
+    }
+  }
+}
+
+// ============================================================ the night
+
+double Nobility::feastPrice(const Sim& sim, int seat) const { return (double)rules.feastCost * sim.world.settlements[(size_t)seat].population; }
+
+void Nobility::night(Sim& sim) {
+  if (seats.empty()) return;
+  gather(sim);
+  const int day = sim.day();
+  int crownSeat = -1;
+  for (size_t i = 0; i < seats.size(); ++i) {
+    seats[i].taxed = seats[i].spent = 0;
+    if (sim.world.settlements[i].isCity) crownSeat = (int)i;
+  }
+  // ---- taxes, from everybody but the households themselves
+  std::vector<std::vector<int>> poor(seats.size()), watch(seats.size()), rogues(seats.size());
+  for (Agent& a : sim.agents) {
+    if (!a.alive || a.job == guild_) continue;
+    Seat& s = seats[a.settlement];
+    const float due = std::max(0.f, a.coin - rules.taxFree) * s.tax;
+    a.coin -= due;
+    s.taxed += due;
+    if (a.coin < 4.f) poor[a.settlement].push_back((int)a.id);
+    const JobDef& g = sim.jobs.at(a.job);
+    if (g.id == "police") watch[a.settlement].push_back((int)a.id);
+    if (g.underworld) rogues[a.settlement].push_back((int)a.id);
+  }
+  for (size_t i = 0; i < seats.size(); ++i) {
+    Seat& s = seats[i];
+    Settlement& town = sim.world.settlements[i];
+    double kept = s.taxed * rules.houseShare;
+    town.treasury += s.taxed - kept;  // wages of the watch, the clerks and the farms
+    town.taxRevenue += s.taxed;
+    if (crownSeat >= 0 && (int)i != crownSeat) {
+      seats[(size_t)crownSeat].coffer += kept * rules.crownShare;
+      kept *= 1.0 - rules.crownShare;
+    }
+    s.coffer += kept;
+  }
+  for (size_t i = 0; i < seats.size(); ++i) {
+    Seat& s = seats[i];
+    Settlement& town = sim.world.settlements[i];
+    const double before = s.coffer;
+    // ---- the household is kept
+    for (const Member& m : household_[i]) {
+      const double pay = std::min<double>(rules.upkeep, s.coffer);
+      sim.agents[(size_t)m.agent].coin += (float)pay;
+      s.coffer -= pay;
+    }
+    float target = 62.f - 1200.f * (s.tax - 0.03f) + 0.25f * (town.safety - 60.f) + s.glow;
+    s.glow *= 0.85f;
+    const float food = sim.foodDays((int)i);
+    if (food < 15.f) target -= 1.7f * (15.f - food);
+    if (s.ruler < 0) {  // nobody to decide anything
+      s.tax = std::max(rules.taxMin, s.tax - 0.005f);
+      target = std::min(target, 45.f);
+    } else {
+      const Agent& lord = sim.agents[(size_t)s.ruler];
+      const Character c = character(sim, lord.id);
+      Rng rng = Rng::fromSeed(hash2(day, (int)i, sim.world.params.seed), 606);
+      target += 10.f * (c.mercy - 0.5f);
+      // ---- justice: a town whose lord sits in court is a quieter one
+      target += s.courtHeld ? 3.f : -5.f;
+      if (s.courtHeld) {
+        town.safety = std::min(100.f, town.safety + 0.8f);
+        if (!rogues[i].empty() && rng.chance(0.06f + 0.12f * c.valour)) {
+          Agent& r = sim.agents[(size_t)rogues[i][(size_t)(rng.next() % rogues[i].size())]];
+          const float fine = std::floor(r.coin * (0.6f - 0.4f * c.mercy));
+          if (fine >= 20.f) {
+            r.coin -= fine;
+            town.treasury += fine;
+            town.safety = std::min(100.f, town.safety + 1.f);
+            tell(sim, (int)i, 0, util::fmt("%s fined %s %.0f coins in court.", styled(sim, lord).c_str(), r.name.c_str(), fine));
+          }
+        }
+      }
+      // ---- defence: extra watch when the streets are unsafe
+      const double guard = (double)rules.watchCost * town.population;
+      if ((town.safety < 45.f + 25.f * c.valour || day <= s.watchPromise) && s.coffer >= guard && !watch[i].empty()) {
+        s.coffer -= guard;
+        for (int w : watch[i]) sim.agents[(size_t)w].coin += (float)(guard / (double)watch[i].size());
+        town.safety = std::min(100.f, town.safety + 1.8f);
+      }
+      // ---- alms
+      const bool generous = day <= s.almsPromise;
+      if (generous || c.mercy > 0.25f)
+        for (int p : poor[i]) {
+          const float gift = rules.alms * (generous ? 2.f : 1.f);
+          if (s.coffer < gift) break;
+          s.coffer -= gift;
+          sim.agents[(size_t)p].coin += gift;
+        }
+      if (generous) target += 5.f;
+      // ---- bread: a hungry town is fed from the best stocked one
+      if (food < kHungryTown) {
+        int from = -1;
+        for (size_t k = 0; k < seats.size(); ++k)
+          if (k != i && sim.foodDays((int)k) > kPlentyTown && (from < 0 || sim.foodDays((int)k) > sim.foodDays(from))) from = (int)k;
+        if (from >= 0) {
+          Settlement& other = sim.world.settlements[(size_t)from];
+          double paid = 0;
+          for (int f : sim.econ.foods()) {
+            const float price = sim.priceOf(from, f);
+            const float q = std::min({(float)town.population * 0.5f, other.marketStock[(size_t)f] * 0.1f, (float)(s.coffer * 0.5) / std::max(0.1f, price)});
+            other.marketStock[(size_t)f] -= q;
+            town.marketStock[(size_t)f] += q;
+            s.coffer -= (double)q * price;
+            other.marketCoin += (double)q * price;
+            paid += (double)q * price;
+          }
+          if (paid > 50.0) tell(sim, (int)i, 0, util::fmt("%s bought food for %s from %s.", styled(sim, lord).c_str(), town.name.c_str(), other.name.c_str()));
+        }
+      }
+      const double price = feastPrice(sim, (int)i);
+      const bool due = day - s.lastFeast >= (int)((float)rules.feastEvery * (1.7f - c.mercy));
+      if (s.coffer >= price && (s.feastPromise || (due && s.coffer >= 1.5 * price))) feast(sim, (int)i);
+      if (day % 7 == (int)i % 7) decree(sim, (int)i);
+    }
+    s.courtHeld = false;
+    s.loyalty = std::clamp(s.loyalty + (target - s.loyalty) * 0.08f, 0.f, 100.f);
+    town.safety = std::clamp(town.safety + std::clamp((s.loyalty - 50.f) * 0.03f, -1.2f, 0.6f), 0.f, 100.f);
+    if (s.loyalty < rules.riotBelow && day - s.lastRiot >= kRiotEvery) riot(sim, (int)i);
+    s.spent = std::max(0.0, before - s.coffer);
+  }
+}
+
+// Once a week the lord thinks about the tax.
+void Nobility::decree(Sim& sim, int seat) {
+  Seat& s = seats[(size_t)seat];
+  const Settlement& town = sim.world.settlements[(size_t)seat];
+  const Agent& lord = sim.agents[(size_t)s.ruler];
+  const Character c = character(sim, lord.id);
+  float want = 0.012f + 0.058f * c.greed;
+  if (s.coffer < 3.0 * town.population) want += 0.01f;                       // the coffer is low
+  if (s.coffer > 60.0 * town.population) want -= 0.01f * (1.f + c.mercy);    // or overflowing
+  if (s.loyalty < 40.f) want -= 0.02f * (0.4f + c.mercy);                    // some listen to the grumbling
+  if (sim.day() <= s.taxPromise) want = std::min(want, s.tax);
+  want = std::clamp(std::clamp(want, s.tax - 0.015f, s.tax + 0.015f), rules.taxMin, rules.taxMax);
+  want = std::round(want * 200.f) / 200.f;
+  if (std::fabs(want - s.tax) < 0.0049f) return;
+  const bool up = want > s.tax;
+  s.tax = want;
+  tell(sim, seat, up ? 1 : 0, util::fmt("%s %s the tax in %s to %s in 100.", styled(sim, lord).c_str(), up ? "raised" : "lowered", town.name.c_str(), perHundred(want).c_str()));
+}
+
+void Nobility::feast(Sim& sim, int seat) {
+  Seat& s = seats[(size_t)seat];
+  Settlement& town = sim.world.settlements[(size_t)seat];
+  const double price = feastPrice(sim, seat);
+  s.coffer -= price;
+  town.marketCoin += price;
+  const int ale = sim.econ.index("ale");
+  if (ale >= 0) town.marketStock[(size_t)ale] = std::max(0.f, town.marketStock[(size_t)ale] - std::min(0.4f * (float)town.population, 0.5f * town.marketStock[(size_t)ale]));
+  for (Agent& a : sim.agents)
+    if (a.alive && a.settlement == seat) a.belonging = std::min(100.f, a.belonging + 12.f);
+  s.glow = 12.f;
+  s.lastFeast = sim.day();
+  s.feastPromise = false;
+  tell(sim, seat, 0, util::fmt("%s gave a feast for all of %s.", styled(sim, sim.agents[(size_t)s.ruler]).c_str(), town.name.c_str()));
+}
+
+void Nobility::riot(Sim& sim, int seat) {
+  Seat& s = seats[(size_t)seat];
+  Settlement& town = sim.world.settlements[(size_t)seat];
+  s.lastRiot = sim.day();
+  town.safety = std::max(0.f, town.safety - 12.f);
+  const double loot = s.coffer * 0.15;  // the manor's gate did not hold
+  s.coffer -= loot;
+  town.marketCoin += loot;
+  std::string text = "People rioted in " + town.name;
+  if (s.ruler >= 0) {
+    const Agent& lord = sim.agents[(size_t)s.ruler];
+    const Character c = character(sim, lord.id);
+    if (c.valour > 0.5f && c.mercy < 0.45f) {
+      town.safety = std::min(100.f, town.safety + 9.f);
+      for (Agent& a : sim.agents)
+        if (a.alive && a.settlement == seat && a.job != guild_) a.belonging = std::max(0.f, a.belonging - 8.f);
+      text += ", and " + styled(sim, lord) + " put it down with the sword.";
+    } else {
+      s.tax = std::max(rules.taxMin, s.tax - 0.02f);
+      s.loyalty = std::min(100.f, s.loyalty + 12.f);
+      text += ", and " + styled(sim, lord) + " gave way and cut the tax to " + perHundred(s.tax) + " in 100.";
+    }
+  } else {
+    text += ".";
+  }
+  tell(sim, seat, 2, text);
+}
+
+// ============================================================ the player before the lord
+
+Nobility::Answer Nobility::plead(Sim& sim, int seat, Plea what) {
+  if (rulerOf(seat) < 0) return Answer::No;
+  Seat& s = seats[(size_t)seat];
+  const Settlement& town = sim.world.settlements[(size_t)seat];
+  const int day = sim.day();
+  if (day - s.lastPlea < kPleaEvery) return Answer::NotAgain;
+  s.lastPlea = day;
+  const Character c = character(sim, (uint32_t)s.ruler);
+  float will = 0.5f * s.favour / 100.f + 0.2f * hashFloat(day, seat, sim.world.params.seed + 909u);
+  bool money = true;
+  switch (what) {
+    case Plea::LowerTax: will += 0.25f + 0.4f * c.mercy - 0.35f * c.greed + (s.loyalty < 40.f ? 0.2f : 0.f); break;
+    case Plea::Alms: will += 0.1f + 0.6f * c.mercy, money = s.coffer >= town.population * 0.5; break;
+    case Plea::Watch: will += 0.1f + 0.4f * c.valour + (town.safety < 60.f ? 0.25f : 0.f), money = s.coffer >= 5.0 * rules.watchCost * town.population; break;
+    case Plea::Feast: will += 0.05f + 0.45f * c.mercy, money = s.coffer >= feastPrice(sim, seat); break;
+  }
+  if (what == Plea::LowerTax && s.tax <= rules.taxMin + 1e-4f) return Answer::No;
+  if (!money) return Answer::NoMoney;
+  if (will < 0.4f) return Answer::No;
+  switch (what) {
+    case Plea::LowerTax:
+      s.tax = std::max(rules.taxMin, s.tax - 0.015f);
+      s.taxPromise = day + kPromiseDays;
+      break;
+    case Plea::Alms: s.almsPromise = day + kPromiseDays; break;
+    case Plea::Watch: s.watchPromise = day + kPromiseDays; break;
+    case Plea::Feast: s.feastPromise = true; break;
+  }
+  return Answer::Yes;
+}
+
+bool Nobility::give(Sim& sim, int seat, float coin) {
+  if (rulerOf(seat) < 0 || coin <= 0.f || sim.player.coin < coin) return false;
+  Seat& s = seats[(size_t)seat];
+  sim.player.coin -= coin;
+  s.coffer += coin;
+  s.favour = std::min(100.f, s.favour + coin * 0.2f);
+  return true;
+}
