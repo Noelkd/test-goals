@@ -718,6 +718,20 @@ void drawSprite(const std::string& name, Art& a, Rng& rng) {
       job = job.substr(0, wpos);
     }
     drawNpc(a, job, workFrame);
+  } else if (name == "bubble") {
+    // white speech bubble with a tail (tinted per conversation by the renderer)
+    const Color white = Cc(255, 255, 255), edge = Cc(176, 182, 196);
+    a.R(24, 22, 48, 62, edge); a.R(16, 30, 64, 46, edge);
+    a.Circ(32, 36, 12, edge); a.Circ(64, 36, 12, edge); a.Circ(32, 70, 12, edge); a.Circ(64, 70, 12, edge);
+    a.R(24, 24, 48, 58, white); a.R(18, 32, 60, 42, white);
+    a.Circ(32, 36, 10, white); a.Circ(64, 36, 10, white); a.Circ(32, 70, 10, white); a.Circ(64, 70, 10, white);
+    a.Tri(28, 80, 24, 104, 48, 81, edge);
+    a.Tri(31, 78, 28, 98, 40, 79, white);
+  } else if (name == "bubble_d1" || name == "bubble_d2" || name == "bubble_d3") {
+    // typing dots inside the bubble: 1, 2 or 3 lit
+    const int lit = (name == "bubble_d1") ? 1 : (name == "bubble_d2" ? 2 : 3);
+    const Color on = Cc(42, 46, 60), off = Cc(178, 184, 198);
+    for (int k = 0; k < 3; ++k) a.Circ(32 + k * 16, 54, 5, k < lit ? on : off);
   } else if (name == "smoke1" || name == "smoke2") {
     const bool b = name == "smoke2";
     const Color lo = Cc(178, 180, 186), hi = Cc(214, 216, 220);
@@ -743,7 +757,8 @@ const char* kSpriteNames[] = {
     "npc_farm_w1", "npc_farm_w2", "npc_blacksmith_w1", "npc_blacksmith_w2", "npc_carpenter_w1", "npc_carpenter_w2",
     "npc_wizard_w1", "npc_wizard_w2", "npc_necromancer_w1", "npc_necromancer_w2", "npc_explorer_w1", "npc_explorer_w2",
     "npc_adventurer_w1", "npc_adventurer_w2", "npc_government_w1", "npc_government_w2", "npc_army_w1", "npc_army_w2",
-    "npc_police_w1", "npc_police_w2", "npc_fire_w1", "npc_fire_w2", "smoke1", "smoke2"};
+    "npc_police_w1", "npc_police_w2", "npc_fire_w1", "npc_fire_w2", "smoke1", "smoke2",
+    "bubble", "bubble_d1", "bubble_d2", "bubble_d3"};
 
 }  // namespace
 

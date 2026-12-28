@@ -73,6 +73,7 @@ struct Agent {
   // street life: two acquaintances who meet on the road stop for a chat
   int32_t chatUntil = 0;
   float chatYaw = 0;
+  uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
   bool patrolDuty = false;  // police who walk a beat instead of manning the station
 
   // needs

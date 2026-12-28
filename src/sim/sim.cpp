@@ -1462,8 +1462,10 @@ void Sim::streetChats(int32_t m) {
   auto key = [&](int sx, int sz) { return ((int64_t)sx << 32) ^ (int64_t)(uint32_t)sz; };
   for (size_t i = 0; i < agents.size(); ++i) {
     const Agent& a = agents[i];
-    if (!a.alive || !a.moving || a.travelPhase != 0 || a.chatUntil > m) continue;
-    if (a.activity != ACT_walk && a.activity != ACT_social) continue;
+    if (!a.alive || a.travelPhase != 0 || a.chatUntil > m) continue;
+    const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
+    const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;
+    if (!walking && !atSquare) continue;
     grid[key((int)(a.x / kCell), (int)(a.y / kCell))].push_back((int)i);
   }
   if (grid.empty()) return;
@@ -1488,6 +1490,8 @@ void Sim::streetChats(int32_t m) {
             if (!acquainted(A, B)) continue;
             const int32_t until = m + 4 + (int32_t)(hash64(A.id * 131u + B.id) % 5u);
             A.chatUntil = B.chatUntil = until;
+            A.chatWith = B.id;
+            B.chatWith = A.id;
             A.chatYaw = std::atan2(ddy, ddx);
             B.chatYaw = std::atan2(-ddy, -ddx);
             A.belonging = std::min(100.f, A.belonging + 3.5f);

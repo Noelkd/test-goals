@@ -1462,22 +1462,54 @@ void App::demoStep(float dt) {
     }
     demoStep_ = 8;
     demoReal_ = 0;
-  } else if (demoStep_ == 8 && demoReal_ > 0.8f) {
+  } else if (demoStep_ == 8) {
+    // morning commute: wind the clock back to 07:00 and run fast so the streets fill and people pair up to chat
+    if (demoReal_ < 0.05f) {
+      sim_.setHour(7);
+      speed_ = 8;
+      modal_ = Modal::None;
+    }
+    if (demoReal_ > 2.3f && pendingShot_.empty()) {
+      const Settlement& s = w.settlements[(size_t)pl.settlement];
+      Vec2 c = s.plaza;
+      int n = 0;
+      float sx = 0, sy = 0;
+      for (auto& a : sim_.agents) {
+        if (!a.alive || a.settlement != pl.settlement || !a.moving) continue;
+        if (std::fabs(a.x - s.center.x) > s.radius * 1.2f) continue;
+        sx += a.x;
+        sy += a.y;
+        ++n;
+      }
+      if (n > 4) c = {sx / (float)n, sy / (float)n};
+      Vec2 p{c.x - 16.f, c.y + 9.f};
+      for (int k = 0; k < 24 && (w.buildingAt(p.x, p.y, 1.4f) >= 0 || w.heightAt(p.x, p.y) < 0.5f); ++k) {
+        p.x = c.x - 14.f - 2.f * (float)(k % 6);
+        p.y = c.y + 8.f + 3.f * (float)(k / 6);
+      }
+      teleport(p, std::atan2(c.y - p.y, c.x - p.x), -0.02f);
+      pl.thirdPerson = true;
+      shot("12_commute.png");
+      demoStep_ = 9;
+      demoReal_ = 0;
+    }
+  } else if (demoStep_ == 9 && demoReal_ > 0.5f) {
+    speed_ = 1;
     modal_ = Modal::Map;
     shot("08_map.png");
-    demoStep_ = 9;
-    demoReal_ = 0;
-  } else if (demoStep_ == 9 && demoReal_ > 0.8f) {
-    modal_ = Modal::None;
-    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
-    shot("09_editor_after_play.png");
     demoStep_ = 10;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
+    modal_ = Modal::None;
+    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
+    shot("09_editor_after_play.png");
+    demoStep_ = 11;
+    demoReal_ = 0;
+  } else if (demoStep_ == 11 && demoReal_ > 0.8f) {
     TRACE("[trace] demo finished, quitting\n");
     // raylib writes screenshots beside the executable's storage path: move them into the demo folder
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
-                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png"}) {
+                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

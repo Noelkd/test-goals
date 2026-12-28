@@ -56,7 +56,7 @@ class WorldRenderer {
   Mesh spriteMesh_{};
   Material spriteMat_{}, wallMat_{}, roofMat_{};
   Texture2D roofTex_{};
-  static constexpr int kMaxSpriteQuads = 7000;
+  static constexpr int kMaxSpriteQuads = 9000;
   const char* terrainVS_ = nullptr;
   const char* terrainFS_ = nullptr;
   SpriteAtlas* atlas_ = nullptr;
@@ -75,6 +75,7 @@ class WorldRenderer {
   std::vector<int> npcSprite_;
   int idxOak_ = -1, idxPine_ = -1, idxBirch_ = -1, idxDead_ = -1, idxBush_ = -1, idxPlayer_ = -1;
   int idxSmoke_[2] = {-1, -1};
+  int idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
   int workSprite_[16][2];  // animated work frames per job (0/1), -1 = none
   bool ready_ = false;
 };

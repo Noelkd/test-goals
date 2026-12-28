@@ -355,6 +355,10 @@ void WorldRenderer::setWorld(const World& w) {
   idxPlayer_ = atlas_->find("npc_player");
   idxSmoke_[0] = atlas_->find("smoke1");
   idxSmoke_[1] = atlas_->find("smoke2");
+  idxBubble_ = atlas_->find("bubble");
+  idxBubbleDots_[0] = atlas_->find("bubble_d1");
+  idxBubbleDots_[1] = atlas_->find("bubble_d2");
+  idxBubbleDots_[2] = atlas_->find("bubble_d3");
   for (int j = 0; j < 16; ++j) workSprite_[j][0] = workSprite_[j][1] = -1;
   rebuildBuildings();
 }
@@ -1048,6 +1052,30 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       int rr = (int)(255 * std::min(1.f, am + 0.02f)), gg = (int)(246 * am), bl = (int)(236 * am);
       float ground = w.heightAt(a.x, a.y) - 0.02f;
       if (lamp(ground + bob, hgt, hgt * si.aspect, sp, a.x, a.y, rr, gg, bl, tune.npcRadius + 10.f, 0.6f)) ++npcsDrawn;
+      // speech bubble while chatting; both speakers of a conversation share one colour
+      if (idxBubble_ >= 0 && a.chatUntil > sim.minute() && a.chatWith != 0) {
+        static const unsigned char kChatCol[12][3] = {{255, 122, 122}, {255, 176, 84}, {250, 226, 104}, {150, 226, 120}, {96, 214, 190}, {110, 180, 255},
+                                                      {154, 148, 255}, {226, 134, 255}, {255, 140, 190}, {190, 210, 120}, {130, 200, 150}, {240, 160, 90}};
+        const uint32_t lo = std::min<uint32_t>(a.id, a.chatWith), hi = std::max<uint32_t>(a.id, a.chatWith);
+        const uint32_t pp = (lo * 2654435761u) ^ (hi * 40503u + 12345u);
+        const unsigned char* cc = kChatCol[pp % 12u];
+        const SpriteInfo& bs = atlas_->info(idxBubble_);
+        const float bh = 0.82f, bw = bh * bs.aspect;
+        const float by = ground + hgt + 0.16f;
+        lamp(by, bh, bw, idxBubble_, a.x, a.y, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
+        if (idxBubbleDots_[0] >= 0) {
+          // typing dots, placed in the bubble's pixel frame so they sit exactly on its face; nudged toward the camera
+          const float tx = cam.position.x - a.x, tz = cam.position.z - a.y;
+          const float tl = std::sqrt(tx * tx + tz * tz) + 1e-3f;
+          const int df = (int)(timeSec * 3.6f + a.id * 0.41f) % 3;
+          const SpriteInfo& ds = atlas_->info(idxBubbleDots_[df]);
+          const float px = bh / std::max(1.f, bs.uv.height);
+          const float dh = ds.uv.height * px, dw = ds.uv.width * px;
+          const float dTopFromBubbleTop = (ds.uv.y - bs.uv.y) * px;   // dots row offset from the bubble top
+          const float dCenterY = (by + bh) - dTopFromBubbleTop - dh * 0.5f;
+          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], a.x + tx / tl * 0.09f, a.y + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
+        }
+      }
     }
   }
 
