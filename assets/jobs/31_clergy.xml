@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<job id="clergy" name="Priest" colour="#d8d2c4" share="0.0073" wage="6" civic="false" agent="townsfolk"
+     description="Home to priests, archdeacons and chaplains, and 12 more trades.">
+  <guild id="clergy_guild" name="Brethren of the Temple" join-fee="5" commission-item="candles" commission-qty="10" commission-standing="7"
+         hall-sprite="temple" hall-name="Brethren's Chapter House">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="clergy_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="clergy_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="clergy_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="clergy_workshop" name="Chapel House" sprite="temple" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="clergy_workshop_great" name="Great Chapel House" sprite="temple" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="clergy_hall" name="Brethren's Chapter House" sprite="temple" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="priest" name="Priest" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="archdeacon" name="Archdeacon" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="chaplain" name="Chaplain" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="clergy" name="Clergyman" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15" aka="clergy"/>
+    <occupation id="curate" name="Curate" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="deacon" name="Deacon" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="dean" name="Dean" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="friar" name="Friar" at="street" headcount="0.474" outputs="prayers:9"/>
+    <occupation id="monk" name="Monk" at="temple" headcount="0.947" tool="books" outputs="prayers:4.5,writing:1.12"/>
+    <occupation id="nun" name="Nun" at="temple" headcount="1.703" tool="books" outputs="prayers:4.5,care:0.75"/>
+    <occupation id="parish_clerk" name="Parish Clerk" at="temple" headcount="0.947" tool="quills" outputs="prayers:4.5,writing:1.12"/>
+    <occupation id="parson" name="Parson" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="prebendary" name="Prebendary" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="rector" name="Rector" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+    <occupation id="vicar" name="Vicar" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
+  </occupations>
+  <board>
+    <posting id="clergy_supplies" title="Books wanted" item="books" qty="1" reward-coin="52" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

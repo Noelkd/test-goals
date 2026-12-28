@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<job id="butchers" name="Butcher" colour="#a84a42" share="0.0673" wage="6" civic="false" agent="townsfolk"
+     description="Home to butchers, drovers and poulterers, and 4 more trades.">
+  <guild id="butchers_guild" name="Butchers' Guild" join-fee="5" commission-item="hides" commission-qty="3" commission-standing="7"
+         hall-sprite="guild_hall_timber" hall-name="Butchers' Guild Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="butchers_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="butchers_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="butchers_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="butchers_workshop" name="Shambles" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="butchers_workshop_great" name="Great Shambles" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="butchers_hall" name="Butchers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="butcher" name="Butcher" at="workshop" headcount="35.047" tool="knives" inputs="grain:3" outputs="meat:0.75,hides:1.25,tallow:1.88,horn:1.88"/>
+    <occupation id="drover" name="Drover" at="street" headcount="17.523" inputs="hay:6" outputs="meat:1.5,hides:2.5"/>
+    <occupation id="poulterer" name="Poulterer" at="market" headcount="7.910" tool="knives" inputs="grain:3" outputs="poultry:1.88,feathers:3.75"/>
+    <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="4.242" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
+    <occupation id="milkman" name="Milkman" at="street" headcount="1.338" tool="cauldron" inputs="hay:6" outputs="milk:15"/>
+    <occupation id="feathermonger" name="Feathermonger" at="market" headcount="0.291" tool="sacks" inputs="poultry:1.5" outputs="feathers:7.5"/>
+    <occupation id="hunter" name="Hunter" at="forest" headcount="0.929" tool="bows" inputs="arrows:6" outputs="furs:0.625,hides:2.5"/>
+  </occupations>
+  <board>
+    <posting id="butchers_supplies" title="Knives and Shears wanted" item="knives" qty="2" reward-coin="17" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

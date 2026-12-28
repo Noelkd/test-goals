@@ -3,8 +3,8 @@
 Read this first, then `docs/CODE_REVIEW.md`, then the skill reference
 `raylib-cpp-3d → references/test-goals-project.md`.
 
-Last commit at time of writing: the review-fixes commit after `668b1c7`. Full suite green:
-**17 groups, 4268 checks, 0 failures** (`./build/test_goals_tests.exe assets`, ~55 s at 16 threads).
+Latest work: 355 trades in 42 guilds, tools, wants, prices, trade between towns and changing trades (§5a). Full suite green
+(`./build/test_goals_tests.exe assets`, about two minutes at 16 threads); 120-day headless runs on seeds 20260214 and 777 stay stable.
 Both the 30-day default and `TEST_GOALS_DAYS=10 … economy_sustainability` pass; all 17 review
 findings F1–F17 are resolved (see §9 and `docs/CODE_REVIEW.md` §8).
 
@@ -77,7 +77,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/core/rng.h` | xoshiro256\*\* + splitmix64; `hash64`, `hashFloat`. |
 | `src/core/thread_pool.{h,cpp}` | Persistent pool; `parallelFor(count, grain, fn(item, workerId))`. Falls back to serial when called from inside a worker or nested (`thread_local tlsWorkerId`, `tlsNest`) — this was two deadlocks ago. |
 | `src/sim/goal.{h,cpp}` | GOAL interpreter: atom table (`goal::intern`, `MAX_ATOMS = 1536`, `kNoAtom`), `Bits` (std::bitset), conditions (`P(pred)`, `G(goal)`, `and/or/not`, `B(belief)`, `K(atom)`), actions (`insert/delete/adopt/drop` on beliefs/goals, `a(verb)` external), program lines, `Percept`. Safe guards `goal::holds` / `goal::assign` keep `kNoAtom` out of `bitset::test/set`; `goal::validateAtoms` checks a compiled program at load time. |
-| `src/sim/jobs.{h,cpp}` | Loads `assets/jobs/*.xml`: jobs, guilds, ranks, structures, production recipes (`per-day`, 8 h workday), and `<board><posting>` jobs-board notices (`BoardPosting`: item, qty, reward-coin, reward-standing, min-rank). |
+| `src/sim/jobs.{h,cpp}` | Loads `assets/jobs/*.xml`: jobs, guilds, ranks, structures, **occupations** (`Occupation`, see §5a; old-style `<production>` recipes still load and become one occupation each), and `<board><posting>` jobs-board notices (`BoardPosting`: item, qty, reward-coin, reward-standing, min-rank). |
 | `src/sim/economy.{h,cpp}` | Loads `assets/economy/economy.xml`: resources (price, nutrition, food, initialShare), foods, buy-target, larder cap, meal size, relief, wages/tax/order params. |
 | `src/sim/needs.{h,cpp}` | Loads `assets/needs/maslow.xml`: 5 levels, deficit/growth needs, goal mappings (also per-job variants like `<goal job="adventurer">explore</goal>`), thresholds. |
 | `src/sim/sim.{h,cpp}` (~2050 lines) | The whole living world. `Sim` owns `World`, `agents`, jobs/economy/needs copies, `Player`, day stats, hot-reload watcher thread. Key parts: `createWorld`, `startPlayer`, `minute_` tick (see §4), `agentTick` (percept → needs → rules → program → verbs → movement → patrol), `execVerb` (V_go_\*, V_work, V_eat, V_eat_out, V_buy_food, V_socialize, V_train, V_heal, V_drink, V_patrol hooks…), `advanceMovement`/`startMove`/`locPoint` (street graph A\* paths), `doWork`/`doBuyFood`/`doEat`, `streetChats`/`acquainted`, `pickStall`/`startPatrolLeg`/`policePatrolTick`, guild/progression (`playerJoinGuild`, `promotionBlocker`, `playerCommission`, `guildHallNearPlayer`), player market (`playerBuy` stall / `playerBuyResource` bulk, `playerEat`, `Player::goods` pack tally), jobs board (`playerAcceptJob`, `playerFinishJob`, `playerAbandonJob`, `activePosting`), hot reload (`watcherLoop` 600 ms mtime poll → `applyReload` → `pollReload()` at tick start). |
@@ -110,8 +110,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 ## 5. XML asset model (all hot-reloadable)
 
-* `assets/jobs/NN_*.xml` — `<job id name colour share wage civic description>`; `<guild id name join-fee commission-item/qty/standing hall-sprite>` + `<ranks><rank name standing fee skill requires-structure/>`; `<structures><structure id name sprite width depth height capacity cost-coin cost-wood cost-iron guild-hall min-rank>`; `<production><recipe id structure verb inputs outputs per-day/>` (per-day flows at 8 h × 100 % efficiency; inputs/outputs are `res:qty`); optional `<board><posting id title item qty reward-coin reward-standing min-rank description/>` — jobs-board notices, trade goods only (food items are rejected by the loader, since bought food becomes a satchel meal).
-  11 jobs: government, army, police, fire, farm, blacksmith, carpenter, wizard, necromancer, explorer, adventurer. Every guild has at least one board posting; blacksmith/carpenter/farm have two (one rank-gated).
+* `assets/jobs/NN_*.xml` — `<job id name colour share wage civic description>`; `<guild id name join-fee commission-item/qty/standing hall-sprite>` + `<ranks><rank name standing fee skill requires-structure/>`; `<structures><structure id name sprite width depth height capacity cost-coin cost-wood cost-iron guild-hall min-rank>`; `<occupations>` (§5a); optional `<board><posting id title item qty reward-coin reward-standing min-rank description/>` — jobs-board notices, trade goods only (food items are rejected by the loader, since bought food becomes a satchel meal).
+  A `<job>` file is a **guild**: 42 of them, 35 in `assets/jobs/` and 7 in `assets/jobs/underworld/` (`underworld="true"`). `agent="townsfolk"` / `"underworld"` picks a shared GOAL program when the guild has none of its own; `appointed="true"` means nobody drifts in or out (government, army, police, fire).
 * `assets/agents/<job>.xml` — `<agent id job label>` with `<knowledge><fact>` (documentation only; `K(atom)` exists for plain atoms but no shipped rule uses it — see `assets/agents/README.md`), `<percept-rules>`, `<rules>`, `<program>` each including `../common/*.xml` and adding job lines (socialise at plaza, train in guild, request_advance).
 * `assets/common/percept_rules.xml` — agent state → percepts (`P(...)`) → beliefs (`B`: `at_home`, `at_work`, `at_tavern`, `larder_ok` (≥2.6 on, <2.0 off), `on_shift`, `night` …).
 * `assets/common/rules.xml` — goal management (adopt/drop `work` on shift, `buy_food` when `not larder_ok`, `dine_out` when hungry & stocked & coin ≥ 3 & 11:00–21:00, `sleep`, `socialize`, `train`, …).
@@ -119,6 +119,21 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `assets/economy/economy.xml` — resources, foods, prices, nutrition, `initialShare`, buy-target, larder cap, meal size, relief, tax, wages, order. Food accounting is in food units: production books `qty * nutrition`, `doEat` books `mealFoodUnits`, and `eat_out` consumes `mealFoodUnits / nutrition` items and books `mealFoodUnits`.
 * `assets/needs/maslow.xml` — 5 levels × needs (hunger, thirst, fatigue, warmth, health | security | belonging | esteem | purpose) with thresholds and `<goal>` mappings (belonging→socialize, esteem→train/advance_guild, purpose→study/explore).
 * `assets/params/default.xml` — worldgen params: seed 20260214, size 1088, cell 35 m, 1 city (pop 4200) + 5 towns (950–1550), island-radius 0.93, coast-roughness 0.55, mountains 0.6, forest 0.45, farm-belt 0.6, rivers 6 (width 2.2), road-network 0.7, min-town-spacing 0.13, initial-food-days 40, initial-goods-days 60. The editor edits these live and can save a params XML.
+
+### 5a. Trades, tools and the market
+
+* **Occupation** = the job a villager holds (`Agent::occ` → `Jobs::occs`); **JobDef** = the guild (`Agent::job`). No limit on either.
+  `<occupation id name at headcount tool inputs outputs shift loot aka/>`: quantities are per 8-hour day; `headcount` is relative within the guild (the shipped files use people per 1000 residents at the start), the guild's `share` sets its part of the population.
+* `at`: `workshop | home | water | forest | market | street | tavern | temple | healer | hall`. Only `workshop` gets buildings. `water/forest/market/street` workers have `workB == -1` and a `pitch` (`choosePitch`); home workers have `workB == homeB`.
+* `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts).
+* **Tools**: a resource with `tool-days`. `Agent::toolWear` rises while working; at 1 the work goes at 35 % until a new one is bought.
+* **Wants**: a resource with `life-days` and `want` (share of people who use it). `Agent::wear[]` runs down each night (`wearOut`); at 0 it counts as demand and is bought on the next market trip (`doShop`). `category="service"` perishes; `larder` feeds the pantry.
+* **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers stay while food is short).
+* Wages follow the price of what is made; makers slow down when stores overflow; without materials they earn a third.
+* **Crime**: `loot` is coin taken from the town's market till, less where order is high. It lowers order; the watch raises it with diminishing returns.
+* Sprites are generated per occupation (`occ_<id>`, `NpcLook`): guild colour, dress from a hash of the id, tool drawn by `drawTool`.
+* See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
+* Adding or removing trades or resources needs a restart; changing their numbers hot-reloads.
 
 ## 6. Renderer facts worth knowing
 
@@ -161,8 +176,8 @@ All 17 findings from the review (`docs/CODE_REVIEW.md` F1–F17) are fixed — t
 Still open / later (explicitly "later" in the review):
 1. **Save/load** — no persistence yet. A save would need the world arrays + buildings/settlements, agents (incl. `B/G`, path, RNG state, `prog` by job index), `Player` (goods, active posting), `minute_`, history and day accumulators; nothing designed or started.
 2. **Weather** — mentioned as a future idea; no design yet.
-3. **Economy over-provisioned after the unit fix** — farm `share` is 0.68, so production (~4 800/day) now clearly exceeds real meal consumption (~2 940/day): food days climb 40.0 → 54.9 over 30 days. Stable (hunger/health/pop all fine) but if a flat stock is wanted, trim farm `share`/recipe `per-day`.
-4. Low-value polish/notes: `WorldStats.initialStock[16]` is a fixed array (13 resources today — revisit if adding resources); `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state; night lighting balance was mentioned earlier.
+3. **Money is not conserved** — wages of private trades are created, and civic wages (farm included) push treasuries far below zero, so savings grow about 40 coins a day per villager. This predates the trades work; prices react to stock and demand, not to purses.
+4. Low-value polish/notes: `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state; night lighting balance was mentioned earlier.
 
 ## 10. Verified numbers / seeds
 

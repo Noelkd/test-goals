@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="farm" name="Farmer" colour="#8fbf5a" share="0.680" wage="6" civic="true"
+<job id="farm" name="Farmer" colour="#8fbf5a" share="0.4252" wage="6" civic="true"
      description="Grows grain and vegetables, fishes the coast and rivers, and raises livestock in the farm belt.">
   <guild id="growers_union" name="Growers' Union" join-fee="4" commission-item="grain" commission-qty="3" commission-standing="6"
          hall-sprite="guild_hall">
@@ -17,12 +17,18 @@
     <structure id="grange" name="Grange Hall" sprite="granary" width="15" depth="10" height="12" capacity="2" cost-coin="230" cost-wood="30" cost-planks="12" min-rank="2"/>
     <structure id="guild_hall" name="Growers' Hall" sprite="guild_hall" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="18" guild-hall="true" min-rank="3"/>
   </structures>
-  <production>
-    <recipe id="grow_grain" name="Grow Grain" structure="farmhouse" verb="sows and reaps" inputs="" outputs="grain:2.1" per-day="1"/>
-    <recipe id="tend_veg" name="Tend Vegetables" structure="farmhouse" verb="tends the vegetable rows" inputs="" outputs="vegetables:2.0" per-day="1"/>
-    <recipe id="fish" name="Fish" structure="farmhouse" verb="hauls in nets" inputs="" outputs="fish:2.0" per-day="1"/>
-    <recipe id="raise_livestock" name="Raise Livestock" structure="farmhouse" verb="tends the livestock" inputs="" outputs="meat:1.5" per-day="1"/>
-  </production>
+  <occupations>
+    <occupation id="farmer" name="Farmer" at="workshop" headcount="296.291" tool="tools" outputs="grain:2.1"/>
+    <occupation id="vegetable_grower" name="Vegetable Grower" at="workshop" headcount="47.884" tool="tools" outputs="vegetables:2"/>
+    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:4.5,vegetables:1.88"/>
+    <occupation id="livestock_farmer" name="Livestock Farmer" at="workshop" headcount="17.523" tool="tools" outputs="meat:1.5"/>
+    <occupation id="shepherd" name="Shepherd" at="workshop" headcount="0.935" tool="knives" outputs="wool:4.5"/>
+    <occupation id="flax_grower" name="Flax Grower" at="workshop" headcount="2.522" tool="tools" outputs="flax:2.25,hemp:2.25"/>
+    <occupation id="dairymaid" name="Dairymaid" at="home" headcount="1.338" tool="cauldron" inputs="hay:6" outputs="milk:15"/>
+    <occupation id="haymaker" name="Haymaker" at="workshop" headcount="5.289" tool="tools" outputs="hay:9"/>
+    <occupation id="osier_cutter" name="Osier Cutter" at="water" headcount="0.485" tool="knives" outputs="osiers:9"/>
+    <occupation id="beekeeper" name="Beekeeper" at="home" headcount="1.833" tool="tools" outputs="wax:1.8"/>
+  </occupations>
   <board>
     <posting id="tools_for_harvest" title="Tools for the harvest" item="tools" qty="1" reward-coin="14" reward-standing="4"
              description="The growers' union needs a good tool for the harvest gang."/>

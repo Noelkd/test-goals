@@ -91,6 +91,7 @@ class App {
   void drawBoardPanel(ScreenSize screen);
   int stallNearPlayer();
   int marketStall_ = -1;
+  int marketPage_ = 0;
   std::string marketMsg_;
   void drawIntro(ScreenSize screen);
   void drawToasts(ScreenSize screen);

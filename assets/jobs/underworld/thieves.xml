@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<job id="thieves" name="Thief" colour="#4a4450" share="0.0077" wage="6" civic="false" agent="underworld" underworld="true"
+     description="Home to thiefs, pickpockets and cutpurses, and 5 more trades.">
+  <guild id="thieves_guild" name="Thieves' Den" join-fee="8" commission-item="stolen_goods" commission-qty="2" commission-standing="7"
+         hall-sprite="lodge" hall-name="Thieves' Den">
+    <ranks>
+      <rank name="Member" standing="0" fee="0" skill="0"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="thieves_workshop"/>
+      <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="thieves_workshop_great"/>
+      <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="thieves_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="thieves_workshop" name="Hideout" sprite="lodge" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="thieves_workshop_great" name="Great Hideout" sprite="lodge" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="thieves_hall" name="Thieves' Den" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="thief" name="Thief" at="street" headcount="1.047" tool="knives" loot="6" shift="night"/>
+    <occupation id="pickpocket" name="Pickpocket" at="market" headcount="1.047" loot="5"/>
+    <occupation id="cutpurse" name="Cutpurse" at="market" headcount="1.047" tool="knives" loot="5"/>
+    <occupation id="burglar" name="Burglar" at="street" headcount="0.323" tool="tools" outputs="stolen_goods:1.8"/>
+    <occupation id="rogue" name="Rogue" at="tavern" headcount="1.047" tool="knives" loot="5" shift="late"/>
+    <occupation id="grave_robber" name="Grave Robber" at="temple" headcount="1.047" tool="tools" outputs="trinkets:1"/>
+    <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5"/>
+    <occupation id="poacher" name="Poacher" at="forest" headcount="1.047" tool="bows" inputs="arrows:6" outputs="furs:0.625,hides:2.5"/>
+  </occupations>
+  <board>
+    <posting id="thieves_supplies" title="Knives and Shears wanted" item="knives" qty="2" reward-coin="17" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

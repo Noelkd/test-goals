@@ -108,17 +108,28 @@ void App::init() {
   SetExitKey(KEY_NULL);
   ui::init();
 
-  if (!atlas_.build()) {
+  std::string err;
+  if (!sim_.loadAssets(opt_.assets, err)) {
+    std::fprintf(stderr, "failed to load assets from %s:\n  %s\n", opt_.assets.c_str(), err.c_str());
+    std::exit(1);
+  }
+  // every trade gets its own villager: the guild's colour and the tool it works with
+  std::vector<NpcLook> looks;
+  for (const Occupation& o : sim_.jobs.occs) {
+    const JobDef& g = sim_.jobs.at(o.guild);
+    static const char* kUniformed[] = {"army", "police", "fire", "wizard", "necromancer", "explorer", "adventurer"};
+    if (std::find(std::begin(kUniformed), std::end(kUniformed), g.id) != std::end(kUniformed)) continue;
+    unsigned rgb = 0x8c8c8c;
+    if (g.colour.size() == 7) rgb = (unsigned)std::strtoul(g.colour.c_str() + 1, nullptr, 16);
+    looks.push_back({o.id, g.id, Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255},
+                     o.tool >= 0 ? sim_.econ.def(o.tool).id : std::string(), o.at == AT_water || o.at == AT_forest || o.at == AT_street});
+  }
+  if (!atlas_.build(looks)) {
     std::fprintf(stderr, "sprite atlas failed\n");
     std::exit(1);
   }
-  std::string err;
   if (!renderer_.init(&atlas_, &err)) {
     std::fprintf(stderr, "renderer init failed: %s\n", err.c_str());
-    std::exit(1);
-  }
-  if (!sim_.loadAssets(opt_.assets, err)) {
-    std::fprintf(stderr, "failed to load assets from %s:\n  %s\n", opt_.assets.c_str(), err.c_str());
     std::exit(1);
   }
   params_ = WorldParams{};
@@ -910,17 +921,24 @@ void App::drawAgentCard(ScreenSize screen) {
   float d = 0;
   const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 9.f, &d);
   if (!a) return;
-  float w = 400, h = 176;
+  float w = 440, h = 198;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
+  const Occupation& oc = sim_.jobs.occ(a->occ);
   ui::label(a->name.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
-  ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", jd.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
+  ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", oc.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
              activityName(a->activity));
   ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
   // needs bars (two columns)
-  float bx = r.x + 14, by = r.y + 84;
-  char buf[48];
+  float bx = r.x + 14, by = r.y + 106;
+  char buf[64];
+  std::string how = std::string("Works ") + (jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at));
+  if (oc.tool >= 0) {
+    std::string tn = sim_.econ.def(oc.tool).name;
+    how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
+  }
+  ui::label(how.c_str(), r.x + 14, r.y + 78, 15, ui::th.dim);
   snprintf(buf, sizeof(buf), "hunger %2.0f  thirst %2.0f  tired %2.0f", a->hunger, a->thirst, a->fatigue);
   ui::label(buf, bx, by, 15, ui::th.dim);
   snprintf(buf, sizeof(buf), "coin %.0f  skill %.0f  standing %.0f", a->coin, a->skill, a->standing);
@@ -1052,7 +1070,7 @@ void App::drawGuildPanel(ScreenSize screen) {
   float x = p.x + 20, y = p.y + 48, cw = p.width - 40;
   ui::wrapText(jd.description.c_str(), {x, y, cw, 40}, 16, ui::th.dim, 1.2f);
   y += 30;
-  bool member = pl.job == guildJob_ && pl.joined[guildJob_];
+  bool member = pl.job == guildJob_ && pl.joined[(size_t)guildJob_];
   ui::labelf(x, y, 17, ui::th.text, "You: %s  ·  skill %.0f  ·  standing %.0f  ·  ◈ %.0f", member ? jd.guild.ranks[(size_t)pl.rank].name.c_str() : "not a member",
              pl.skill, member ? pl.standing : 0.f, pl.coin);
   if (ui::button({x + cw - 150, y - 4, 150, 28}, "Jobs board  [B]")) {
@@ -1084,7 +1102,7 @@ void App::drawGuildPanel(ScreenSize screen) {
   DrawLineEx({x, y}, {x + cw, y}, 1.0f, ui::th.border);
   y += 10;
 
-  if (!pl.joined[guildJob_]) {
+  if (!pl.joined[(size_t)guildJob_]) {
     const bool elsewhere = pl.job >= 0 && pl.job < sim_.jobs.count();
     std::string intro = elsewhere ? "You belong to the " + sim_.jobs.at(pl.job).guildName +
                                         ". You can only be in one guild at a time: leave it at its own hall before joining this one."
@@ -1101,7 +1119,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     float bw = (cw - 12) * 0.5f;
     int ci = sim_.econ.index(jd.commissionItem);
     if (ci >= 0) {
-      double cost = (double)sim_.econ.def(ci).price * jd.commissionQty;
+      double cost = (double)sim_.priceOf(pl.settlement, ci) * jd.commissionQty;
       bool can = s.marketStock[(size_t)ci] + 1e-4f >= jd.commissionQty && pl.coin + 1e-6 >= cost;
       if (ui::button({x, y, bw, 38}, util::fmt("Deliver commission: %.0f %s (◈ %.0f)", jd.commissionQty, sim_.econ.def(ci).name.c_str(), cost).c_str(), can)) {
         guildMsgLevel_ = sim_.playerDoCommission(guildJob_, &guildMsg_) ? 0 : 1;
@@ -1141,6 +1159,33 @@ void App::drawGuildPanel(ScreenSize screen) {
         guildMsgLevel_ = sim_.playerCommission(guildJob_, st.id, &guildMsg_) ? 0 : 1;
       }
       y += 32;
+    }
+  }
+  // the trades the guild brings together, commonest first
+  {
+    std::vector<int> trades;
+    for (int o = jd.occFirst; o < jd.occFirst + jd.occCount; ++o) trades.push_back(o);
+    std::stable_sort(trades.begin(), trades.end(), [&](int l, int r) { return s.occCounts[(size_t)l] > s.occCounts[(size_t)r]; });
+    std::string here, none;
+    for (int o : trades) {
+      const std::string& nm = sim_.jobs.occ(o).name;
+      if (s.occCounts[(size_t)o] > 0) here += (here.empty() ? "" : ", ") + nm + util::fmt(" %d", s.occCounts[(size_t)o]);
+      else none += (none.empty() ? "" : ", ") + nm;
+    }
+    y += 6;
+    const float bottom = p.y + p.height - 90;
+    if (y + 40 < bottom) {
+      ui::labelf(x, y, 17, ui::th.accent2, "Trades of the guild in %s  (%d members)", s.name.c_str(), s.jobCounts[(size_t)guildJob_]);
+      y += 24;
+      std::string text = here;
+      if (!none.empty()) text += (here.empty() ? "" : ".  ") + std::string("None here: ") + none;
+      // keep to the room that is left; the list of every trade is long in some guilds
+      const size_t fits = (size_t)std::max(0.f, (bottom - y) / 19.f) * (size_t)(cw / 7.4f);
+      if (text.size() > fits) {
+        text = text.substr(0, fits > 20 ? fits - 20 : 0);
+        text = text.substr(0, text.rfind(", ")) + "...";
+      }
+      ui::wrapText(text.c_str(), {x, y, cw, bottom - y}, 15, ui::th.dim, 1.25f);
     }
   }
   // message + close
@@ -1237,13 +1282,13 @@ void App::drawMarketPanel(ScreenSize screen) {
   const Settlement& st = sim_.world.settlements[(size_t)b.settlement];
   const ResourceDef& rd = sim_.econ.def(std::max(0, (int)b.stallRes));
   ui::dim({0, 0, W, H}, 0.35f);
-  float w = std::min(700.f, W - 40), h = std::min(560.f, H - 40);
+  float w = std::min(820.f, W - 40), h = std::min(680.f, H - 40);
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
   ui::panelTitle(p, util::fmt("%s  -  %s market", b.name.c_str(), st.name.c_str()).c_str());
   float x = p.x + 24, y = p.y + 52, cw = p.width - 48;
 
   ui::labelf(x, y, 18, ui::th.text, "%s stall   ·   %.0f in stock   ·   %.0f coins each", rd.name.c_str(),
-             b.stallRes >= 0 && b.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)b.stallRes] : 0.f, rd.price);
+             b.stallRes >= 0 && b.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)b.stallRes] : 0.f, sim_.priceOf(b.settlement, b.stallRes));
   y += 26;
   ui::wrapText(rd.food ? "Fresh from the town's farms and boats. One unit makes a meal for your satchel."
                        : "Trade goods from the town's workshops. Bought wares are stowed in your pack.",
@@ -1266,9 +1311,8 @@ void App::drawMarketPanel(ScreenSize screen) {
     }
   }
 
-  if (ui::button({x, y, 300, 40}, util::fmt("Buy 1 %s   -   %.0f coins", rd.name.c_str(), rd.price).c_str())) {
+  if (ui::button({x, y, 300, 40}, util::fmt("Buy 1 %s   -   %.0f coins", rd.name.c_str(), sim_.priceOf(b.settlement, b.stallRes)).c_str())) {
     sim_.playerBuy(marketStall_, &marketMsg_);
-    marketMsg_ = marketMsg_;
   }
   y += 50;
   if (pl.meals > 0) {
@@ -1281,19 +1325,29 @@ void App::drawMarketPanel(ScreenSize screen) {
     ui::wrapText(marketMsg_.c_str(), {x, y, cw, 22}, 16, ui::th.accent2, 1.25f);
   }
 
-  // the whole square's board of wares: every stall's price and stock at a glance
-  y = p.y + p.height - 178;
-  ui::label("On the other stalls of the market square", x, y, 16, ui::th.accent2);
-  y += 24;
-  for (int bi : st.marketStalls) {
-    if (bi < 0 || bi >= (int)sim_.world.buildings.size()) continue;
-    const Building& sb = sim_.world.buildings[(size_t)bi];
-    if (sb.stallRes < 0) continue;
-    const ResourceDef& r2 = sim_.econ.def(sb.stallRes);
-    bool here = bi == marketStall_;
-    ui::labelf(x, y, 15, here ? ui::th.accent : ui::th.dim, "%s %-14s  stock %4.0f   %.0f coins", here ? ">" : " ", r2.name.c_str(),
-               sb.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)sb.stallRes] : 0.f, r2.price);
-    y += 20;
+  // everything on sale in the town, with today's price against the usual one
+  std::vector<int> wares;
+  for (int r = 0; r < sim_.econ.count(); ++r)
+    if (!sim_.econ.def(r).service && r < (int)st.marketStock.size() && st.marketStock[(size_t)r] >= 1.f) wares.push_back(r);
+  const int perPage = 14, pages = std::max(1, ((int)wares.size() + perPage - 1) / perPage);
+  marketPage_ = std::clamp(marketPage_, 0, pages - 1);
+  y = p.y + p.height - 312;
+  ui::labelf(x, y + 4, 16, ui::th.accent2, "Also sold in the square  (%d wares, page %d of %d)", (int)wares.size(), marketPage_ + 1, pages);
+  if (ui::button({x + cw - 150, y, 72, 26}, "Back", marketPage_ > 0)) --marketPage_;
+  if (ui::button({x + cw - 72, y, 72, 26}, "More", marketPage_ + 1 < pages)) ++marketPage_;
+  y += 34;
+  const float colW = (cw - 16) * 0.5f;
+  for (int k = 0; k < perPage; ++k) {
+    const size_t i = (size_t)(marketPage_ * perPage + k);
+    if (i >= wares.size()) break;
+    const int res = wares[i];
+    const float cx = x + (float)(k / 7) * (colW + 16), cy = y + (float)(k % 7) * 31.f;
+    const float price = sim_.priceOf(b.settlement, res), mul = st.priceMul[(size_t)res];
+    const Color c = mul > 1.15f ? Color{232, 150, 110, 255} : (mul < 0.85f ? ui::th.good : ui::th.dim);
+    ui::label(sim_.econ.def(res).name.c_str(), cx, cy + 4, 15, res == b.stallRes ? ui::th.accent : ui::th.text);
+    ui::labelf(cx + 158, cy + 4, 15, c, "%.1f (%+.0f%%)", price, (mul - 1.f) * 100.f);
+    ui::labelf(cx + 254, cy + 4, 14, ui::th.dim, "x%.0f", st.marketStock[(size_t)res]);
+    if (ui::button({cx + colW - 56, cy, 56, 26}, "Buy", pl.coin + 1e-6 >= price)) sim_.playerBuyWare(res, &marketMsg_);
   }
   if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [E]")) modal_ = Modal::None;
 }
@@ -1382,16 +1436,17 @@ void App::drawHelp(ScreenSize screen) {
       "  safety (security), belonging, esteem (rank/standing/skill), self-actualisation (purpose). Only the lowest level with a\n"
       "  need in deficit contributes goals; those goals are adopted into the agent's GOAL goal base. Higher goals wait their turn.\n\n"
       "JOBS, GUILDS AND STRUCTURES (assets/jobs/*.xml)\n"
-      "  government, army, police, fire, farm, blacksmith, carpenter, wizard, necromancer, explorer, adventurer. Each job has a\n"
-      "  guild with ranks and the structures (laid out in XML, reachable only by XML-defined criteria) that gate promotion. At a\n"
+      "  Some 350 trades in 42 guilds, from spinsters and fullers to notaries and lute-players - and an underworld of thieves,\n"
+      "  bandits, pirates and worse. Each guild has ranks and the structures that gate promotion. At a\n"
       "  guild hall door press [E]: join, deliver commissions for standing, work shifts for coin and skill, request promotion,\n"
       "  commission structures - a Grand Forge, Chancery or Observatory unlocks the next rank for you and for every NPC. Every\n"
       "  hall has a jobs board [B]: accept a posting, buy the trade goods it asks for at a market stall, and deliver them at the\n"
       "  hall door for coin and standing.\n\n"
       "ECONOMY\n"
-      "  Markets start with a full granary (about 40 days of food). After that the world must feed itself: farmers grow grain,\n"
-      "  vegetables, fish and meat; carpenters fell timber and saw planks; smiths mine iron and forge tools and weapons; wizards and\n"
-      "  necromancers buy grain and potions to brew their goods. Villagers buy food at the market with wages, keep a larder at\n"
+      "  Markets start with a full granary (about 40 days of food). After that the world must feed and clothe itself. Clothes,\n"
+      "  candles, pots and tools wear out, and whoever needs a new one looks for it at the market; makers buy what they work\n"
+      "  with there too. What runs short gets dearer, and people leave poorly paid trades for those that are short of hands.\n"
+      "  Many trades work at home or outdoors and need only their tool. Villagers buy food at the market with wages, keep a larder at\n"
       "  home, and the town provides poor relief only when someone truly cannot afford a meal.\n\n"
       "MULTI-CORE\n"
       "  World generation, terrain meshing, the per-minute agent simulation (per-chunk effect buffers merged deterministically) and\n"

@@ -74,7 +74,7 @@ struct Building {
   bool solid = true;
   bool playerBuilt = false;
   int doorNode = -1;           // settlement street-graph node
-  int8_t stallRes = -1;        // resource sold here when kind == BK_stall
+  int16_t stallRes = -1;       // resource sold here when kind == BK_stall
   float doorX = 0, doorY = 0;
 };
 
@@ -91,13 +91,18 @@ struct Settlement {
   float radius = 150;        // built-up radius, metres
   int population = 0;
   float flattenHeight = 0;   // target terrain height at centre
-  std::vector<int> jobCounts;      // residents per job
+  std::vector<int> jobCounts;      // residents per guild
+  std::vector<int> occCounts;      // residents per occupation
   std::vector<int> structureCount; // workplaces built per job
   std::vector<int> guildHall;      // building index per job, or -1
   std::vector<int> marketStalls;   // building indices of the plaza market stalls
   std::vector<StreetNode> streets;
   Vec2 plaza, port, dock, spawn;
   std::vector<float> marketStock;  // per resource
+  // Emergent market state, per resource. The price asked is def.price * priceMul.
+  std::vector<float> priceMul;     // 1 = list price; rises when stock runs short of demand
+  std::vector<float> demandToday, demandAvg;  // units asked for today / smoothed per day
+  std::vector<float> supplyToday, supplyAvg;  // units brought to market
   double marketCoin = 0, treasury = 0, taxRevenue = 0, reliefPaid = 0;
   double foodProducedToday = 0, foodConsumedToday = 0;
   int reliefToday = 0, births = 0, deaths = 0;
@@ -169,7 +174,7 @@ struct WorldStats {
   double initialFoodUnits = 0;
   int foodDays = 0;
   double genMs = 0;
-  double initialStock[16] = {};
+  std::vector<double> initialStock;  // per resource
   std::string summary() const;
 };
 

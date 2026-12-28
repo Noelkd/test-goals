@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<job id="bandits" name="Bandit" colour="#5a5f3c" share="0.0052" wage="6" civic="false" agent="underworld" underworld="true"
+     description="Home to bandits, highwaymans and brigands, and 2 more trades.">
+  <guild id="bandits_guild" name="Greenwood Outlaws" join-fee="8" commission-item="hides" commission-qty="3" commission-standing="7"
+         hall-sprite="lodge" hall-name="Outlaw Camp">
+    <ranks>
+      <rank name="Member" standing="0" fee="0" skill="0"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="bandits_workshop"/>
+      <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="bandits_workshop_great"/>
+      <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="bandits_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="bandits_workshop" name="Hideout" sprite="lodge" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="bandits_workshop_great" name="Great Hideout" sprite="lodge" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="bandits_hall" name="Outlaw Camp" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="bandit" name="Bandit" at="forest" headcount="1.047" tool="weapons" loot="7" shift="night"/>
+    <occupation id="highwayman" name="Highwayman" at="forest" headcount="1.047" tool="horses" inputs="hay:1.5" loot="9" shift="night"/>
+    <occupation id="brigand" name="Brigand" at="forest" headcount="1.047" tool="weapons" loot="7" shift="night"/>
+    <occupation id="outlaw" name="Outlaw" at="forest" headcount="1.047" tool="bows" inputs="arrows:1.5" loot="6" shift="night"/>
+    <occupation id="cattle_rustler" name="Cattle Rustler" at="forest" headcount="1.047" tool="rope" outputs="hides:1.5,meat:0.9"/>
+  </occupations>
+  <board>
+    <posting id="bandits_supplies" title="Weapons wanted" item="weapons" qty="1" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

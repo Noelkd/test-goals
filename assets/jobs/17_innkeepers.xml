@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<job id="innkeepers" name="Innkeeper" colour="#c08457" share="0.0015" wage="6" civic="false" agent="townsfolk"
+     description="Home to innkeepers, innholders and hostelers, and 1 more trades.">
+  <guild id="innkeepers_guild" name="Innkeepers' Guild" join-fee="5" commission-item="candles" commission-qty="10" commission-standing="7"
+         hall-sprite="tavern" hall-name="Innkeepers' Guild Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="innkeepers_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="innkeepers_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="innkeepers_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="innkeepers_workshop" name="Inn" sprite="tavern" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="innkeepers_workshop_great" name="Great Inn" sprite="tavern" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="innkeepers_hall" name="Innkeepers' Guild Hall" sprite="tavern" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="innkeeper" name="Innkeeper" at="tavern" headcount="0.377" inputs="ale:2.5,bedding:0.167" outputs="lodging:5" shift="late"/>
+    <occupation id="innholder" name="Innholder" at="tavern" headcount="0.377" inputs="ale:2.5,bread:2" outputs="lodging:5" shift="late"/>
+    <occupation id="hosteler" name="Hosteler" at="tavern" headcount="0.377" inputs="hay:3,ale:2.5" outputs="lodging:5" shift="late" aka="hostelers,ostilers"/>
+    <occupation id="herbergeour" name="Herbergeour" at="tavern" headcount="0.377" inputs="bread:4" outputs="lodging:5" shift="late"/>
+  </occupations>
+  <board>
+    <posting id="innkeepers_supplies" title="Ale wanted" item="ale" qty="10" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

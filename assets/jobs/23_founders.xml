@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<job id="founders" name="Founder" colour="#b07f3c" share="0.0063" wage="6" civic="false" agent="townsfolk"
+     description="Home to founders, braziers and latoners, and 13 more trades.">
+  <guild id="founders_guild" name="Founders' Company" join-fee="5" commission-item="cauldron" commission-qty="1" commission-standing="7"
+         hall-sprite="guild_hall_smith" hall-name="Founders' Company Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="founders_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="founders_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="founders_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="founders_workshop" name="Foundry" sprite="forge" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="founders_workshop_great" name="Great Foundry" sprite="forge" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="founders_hall" name="Founders' Company Hall" sprite="guild_hall_smith" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="founder" name="Founder" at="workshop" headcount="0.291" tool="tools" inputs="copper:0.6,coal:3" outputs="cauldron:1.07"/>
+    <occupation id="brazier" name="Brazier" at="workshop" headcount="0.291" tool="tools" inputs="copper:0.6,tin:0.6" outputs="brass:1.88"/>
+    <occupation id="latoner" name="Latoner" at="workshop" headcount="0.291" tool="tools" inputs="copper:0.6,tin:0.6" outputs="brass:1.88"/>
+    <occupation id="batour" name="Batour" at="workshop" headcount="0.291" tool="tools" inputs="copper:1.2" outputs="brass:1.88"/>
+    <occupation id="coppersmith" name="Coppersmith" at="workshop" headcount="0.291" tool="tools" inputs="copper:0.6,coal:3" outputs="cauldron:1.07"/>
+    <occupation id="pewterer" name="Pewterer" at="workshop" headcount="0.421" tool="tools" inputs="tin:0.6,lead:0.75" outputs="tableware:1.88"/>
+    <occupation id="potter" name="Potter" at="workshop" headcount="0.291" tool="tools" inputs="clay:3,brass:0.375" outputs="cauldron:1.07"/>
+    <occupation id="tinker" name="Tinker" at="street" headcount="0.352" tool="tools" inputs="tin:1.2" outputs="repairs:7.5"/>
+    <occupation id="plumber" name="Plumber" at="street" headcount="0.291" tool="tools" inputs="lead:1.5" outputs="building:0.6"/>
+    <occupation id="pinner" name="Pinner" at="home" headcount="0.479" tool="tools" inputs="wire:1" outputs="pins:15"/>
+    <occupation id="wiredrawer" name="Wiredrawer" at="home" headcount="0.622" tool="tools" inputs="copper:1.2" outputs="wire:2.5"/>
+    <occupation id="wireseller" name="Wireseller" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="buckler" name="Buckler" at="workshop" headcount="0.291" tool="tools" inputs="brass:0.75" outputs="buckles:5"/>
+    <occupation id="chapemaker" name="Chapemaker" at="home" headcount="0.291" tool="tools" inputs="brass:0.75" outputs="buckles:5"/>
+    <occupation id="lanternmaker" name="Lanternmaker" at="home" headcount="0.297" tool="tools" inputs="horn:1.5,brass:0.375" outputs="lanterns:2.5"/>
+    <occupation id="clockmaker" name="Clockmaker" at="workshop" headcount="0.291" tool="tools" inputs="brass:0.525,wire:0.7" outputs="clocks:0.116"/>
+  </occupations>
+  <board>
+    <posting id="founders_supplies" title="Copper wanted" item="copper" qty="2" reward-coin="17" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

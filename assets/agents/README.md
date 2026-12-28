@@ -1,6 +1,7 @@
 # Agent programs
 
-One XML file per job. Each file is hot-reloadable: edit and save, or press `F5` in game.
+One XML file per guild, or a shared one: `townsfolk.xml` and `underworld.xml` serve every guild whose job file
+says `agent="townsfolk"` / `agent="underworld"`. Each file is hot-reloadable: edit and save, or press `F5` in game.
 
 Sections:
 

@@ -871,7 +871,7 @@ struct Gen {
     bd.capacity = sp.capacity;
     bd.kind = sp.kind;
     bd.solid = sp.solid;
-    bd.stallRes = (int8_t)sp.res;
+    bd.stallRes = (int16_t)sp.res;
     float ddx = std::cos(rot), ddy = std::sin(rot);
     bd.doorX = pos.x + ddx * (sp.d * 0.5f + sp.doorOffset);
     bd.doorY = pos.y + ddy * (sp.d * 0.5f + sp.doorOffset);
@@ -958,6 +958,8 @@ struct Gen {
     return slots;
   }
 
+  static constexpr int kHallMembers = 4;  // residents a guild needs before a town has a hall for it
+
   void placeBuildings() {
     int J = jobs.count();
     int farmJob = jobs.index("farm");
@@ -1015,7 +1017,7 @@ struct Gen {
           else {
             std::vector<int> goods;
             for (int r = 0; r < econ.count(); ++r)
-              if (!econ.def(r).food) goods.push_back(r);
+              if (!econ.def(r).food && !econ.def(r).service) goods.push_back(r);
             if (!goods.empty()) chosen = goods[(size_t)((i - nFoods) % (int)goods.size())];
             else chosen = econ.foods()[(size_t)((i - nFoods) % nFoods)];
           }
@@ -1044,73 +1046,6 @@ struct Gen {
       // --- Guild halls (every guild with members, the government's hall is the town hall)
       int K = s.isCity ? 8 : 6;
       std::vector<Slot> slots = makeSlots(s, baseAngle, K, Rp);
-      std::vector<Slot> guildSlots;
-      for (int j = 0; j < J; ++j) {
-        if (s.jobCounts[(size_t)j] <= 0) continue;
-        if (!s.isCity && s.jobCounts[(size_t)j] < 2) continue;
-        if (s.guildHall[(size_t)j] >= 0) continue;  // government meets in the town hall placed above
-        const JobDef& job = jobs.at(j);
-        const StructureDef* hall = job.guildHall();
-        if (!hall) continue;
-        Spec sp{hall->id, job.guildHallSprite, job.guildName + " Hall", hall->width, hall->depth, hall->height, j, BK_guildhall, std::max(hall->capacity, 4), true};
-        sp.doorOffset = 1.2f;
-        int placedBi = -1;
-        for (int t = 0; t < 40 && placedBi < 0; ++t) {
-          float ang = baseAngle + 0.35f + (float)t * 6.2831853f / 40.f;
-          // skip the north sector reserved for the town hall
-          float da = std::fabs(std::remainder(ang - northAng, 6.2831853f));
-          if (da < 0.42f) continue;
-          float rr = Rp + sp.d * 0.5f + (s.isCity ? 17.f : 11.f) + (t / 20) * 9.f;
-          Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
-          placedBi = tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
-        }
-        if (placedBi < 0) placedBi = tryPlace(sid, slots[(size_t)r.irange(0, (int)slots.size() - 1)].pos, slots[(size_t)r.irange(0, 20)].rot, sp, B_Town, s.radius * 1.02f, false);
-        if (placedBi >= 0) s.guildHall[(size_t)j] = placedBi;
-        else log.warn(util::fmt("%s: no room for guild hall %s", s.name.c_str(), job.guildName.c_str()));
-      }
-      (void)guildSlots;
-
-      // --- Workplaces (non-farm jobs)
-      std::vector<Spec> workSpecs, extraSpecs;
-      for (int j = 0; j < J; ++j) {
-        if (j == farmJob) continue;
-        int workers = s.jobCounts[(size_t)j];
-        if (workers <= 0) continue;
-        const JobDef& job = jobs.at(j);
-        // The workplace is the first non-public structure. If that is the guild hall itself, the
-        // members work in the hall (barracks, tower, town hall...) and no separate site is raised.
-        const StructureDef* ws = nullptr;
-        int wsIdx = -1;
-        for (int k = 0; k < (int)job.structures.size(); ++k) {
-          if (!job.structures[k].publicBuilding) {
-            ws = &job.structures[k];
-            wsIdx = k;
-            break;
-          }
-        }
-        if (!ws) continue;
-        if (ws->guildHall) {
-          s.structureCount[(size_t)j] = 1;
-        } else {
-          int cap = std::max(1, ws->capacity);
-          int count = (workers + cap - 1) / cap;
-          s.structureCount[(size_t)j] = count;
-          for (int c = 0; c < count; ++c) {
-            Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, j, BK_workplace, cap, true};
-            workSpecs.push_back(sp);
-          }
-        }
-        // The city already supports the first tier of guild improvements; the highest tier
-        // can only be commissioned by a ranking guild member (the player).
-        if (s.isCity) {
-          for (int k = wsIdx + 1; k < (int)job.structures.size(); ++k) {
-            const StructureDef& st = job.structures[k];
-            if (st.publicBuilding || st.guildHall || st.minRank > 1) continue;
-            Spec sp{st.id, st.sprite, st.name, st.width, st.depth, st.height, j, BK_workplace, std::max(1, st.capacity), true};
-            extraSpecs.push_back(sp);
-          }
-        }
-      }
       size_t slotIdx = 0;
       auto nextSlot = [&]() -> const Slot* {
         while (slotIdx < slots.size()) {
@@ -1140,6 +1075,77 @@ struct Gen {
         }
         return false;
       };
+      for (int j = 0; j < J; ++j) {
+        if (s.jobCounts[(size_t)j] <= 0) continue;
+        if (s.jobCounts[(size_t)j] < kHallMembers) continue;  // too few to keep a hall; they meet on the square
+        if (s.guildHall[(size_t)j] >= 0) continue;  // government meets in the town hall placed above
+        const JobDef& job = jobs.at(j);
+        const StructureDef* hall = job.guildHall();
+        if (!hall) continue;
+        Spec sp{hall->id, job.guildHallSprite, job.guildName + " Hall", hall->width, hall->depth, hall->height, j, BK_guildhall, std::max(hall->capacity, 4), true};
+        sp.doorOffset = 1.2f;
+        int placedBi = -1;
+        for (int t = 0; t < 40 && placedBi < 0; ++t) {
+          float ang = baseAngle + 0.35f + (float)t * 6.2831853f / 40.f;
+          // skip the north sector reserved for the town hall
+          float da = std::fabs(std::remainder(ang - northAng, 6.2831853f));
+          if (da < 0.42f) continue;
+          float rr = Rp + sp.d * 0.5f + (s.isCity ? 17.f : 11.f) + (t / 20) * 9.f;
+          Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+          placedBi = tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
+        }
+        if (placedBi < 0 && placeFromSlots(sp)) placedBi = (int)w.buildings.size() - 1;
+        if (placedBi >= 0) s.guildHall[(size_t)j] = placedBi;
+        else log.warn(util::fmt("%s: no room for guild hall %s", s.name.c_str(), job.guildName.c_str()));
+      }
+
+      // --- Workplaces (non-farm jobs)
+      std::vector<Spec> workSpecs, extraSpecs;
+      for (int j = 0; j < J; ++j) {
+        if (j == farmJob) continue;
+        if (s.jobCounts[(size_t)j] <= 0) continue;
+        const JobDef& job = jobs.at(j);
+        // only the trades that need a workshop get one; the rest work at home, outdoors or in public buildings
+        int workers = 0;
+        for (int o = job.occFirst; o < job.occFirst + job.occCount; ++o)
+          if (jobs.occ(o).at == AT_workshop) workers += s.occCounts[(size_t)o];
+        const bool established = s.guildHall[(size_t)j] >= 0;
+        if (s.isCity && established) workers = std::max(workers, 1);  // the guild's own workshop, open to its ranks
+        if (workers <= 0) continue;
+        // The workplace is the first non-public structure. If that is the guild hall itself, the
+        // members work in the hall (barracks, tower, town hall...) and no separate site is raised.
+        const StructureDef* ws = nullptr;
+        int wsIdx = -1;
+        for (int k = 0; k < (int)job.structures.size(); ++k) {
+          if (!job.structures[k].publicBuilding) {
+            ws = &job.structures[k];
+            wsIdx = k;
+            break;
+          }
+        }
+        if (!ws) continue;
+        if (ws->guildHall) {
+          s.structureCount[(size_t)j] = 1;
+        } else {
+          int cap = std::max(1, ws->capacity);
+          int count = (workers + cap - 1) / cap;
+          s.structureCount[(size_t)j] = count;
+          for (int c = 0; c < count; ++c) {
+            Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, j, BK_workplace, cap, true};
+            workSpecs.push_back(sp);
+          }
+        }
+        // The city already supports the first tier of guild improvements; the highest tier
+        // can only be commissioned by a ranking guild member (the player).
+        if (s.isCity && established) {
+          for (int k = wsIdx + 1; k < (int)job.structures.size(); ++k) {
+            const StructureDef& st = job.structures[k];
+            if (st.publicBuilding || st.guildHall || st.minRank > 1) continue;
+            Spec sp{st.id, st.sprite, st.name, st.width, st.depth, st.height, j, BK_workplace, std::max(1, st.capacity), true};
+            extraSpecs.push_back(sp);
+          }
+        }
+      }
       int workFailed = 0;
       for (auto& sp : workSpecs)
         if (!placeFromSlots(sp)) ++workFailed;
@@ -1183,7 +1189,10 @@ struct Gen {
           }
         if (ws) {
           int cap = std::max(1, ws->capacity);
-          int need = (s.jobCounts[(size_t)farmJob] + cap - 1) / cap;
+          int hands = 0;
+          for (int o = fj.occFirst; o < fj.occFirst + fj.occCount; ++o)
+            if (jobs.occ(o).at == AT_workshop) hands += s.occCounts[(size_t)o];
+          int need = (hands + cap - 1) / cap;
           Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, farmJob, BK_farmhouse, cap, true};
           sp.doorOffset = 1.5f;
           // gather farm cells owned by this settlement, pseudo-shuffled
@@ -1273,46 +1282,55 @@ struct Gen {
 // ================================================================ public API
 
 void allocatePopulation(World& w, const Jobs& jobs, const Economy& econ, Rng& rng, util::Log& log) {
-  int J = jobs.count();
+  const int J = jobs.count(), O = jobs.occCount();
   double totalPop = 0;
+  // The fraction of a person left over in one town is carried to the next, so that rare trades turn up
+  // somewhere on the island in the right numbers instead of being rounded away everywhere.
+  std::vector<double> carry((size_t)O, 0.0);
+  std::vector<int> world((size_t)O, 0);
+  int staple = 0;  // the commonest trade evens out the rounding
+  for (int o = 0; o < O; ++o)
+    if (jobs.occ(o).share > jobs.occ(staple).share) staple = o;
+  int cityId = -1;
   for (auto& s : w.settlements) {
+    if (s.isCity) cityId = s.id;
     s.jobCounts.assign((size_t)J, 0);
     s.structureCount.assign((size_t)J, 0);
     s.guildHall.assign((size_t)J, -1);
-    std::vector<float> rem((size_t)J, 0.f);
+    s.occCounts.assign((size_t)O, 0);
     int assigned = 0;
-    for (int j = 0; j < J; ++j) {
-      float exact = jobs.at(j).populationShare * (float)s.population;
-      int fl = (int)std::floor(exact);
-      s.jobCounts[(size_t)j] = fl;
-      rem[(size_t)j] = exact - (float)fl;
-      assigned += fl;
+    for (int o = 0; o < O; ++o) {
+      const double exact = (double)jobs.occ(o).share * s.population + carry[(size_t)o];
+      const int n = std::max(0, (int)std::floor(exact + 0.5));
+      carry[(size_t)o] = exact - n;
+      s.occCounts[(size_t)o] = n;
+      assigned += n;
     }
-    std::vector<int> order((size_t)J);
-    for (int j = 0; j < J; ++j) order[(size_t)j] = j;
-    std::sort(order.begin(), order.end(), [&](int a, int b) { return rem[(size_t)a] > rem[(size_t)b]; });
-    for (int k = 0; k < s.population - assigned; ++k) s.jobCounts[(size_t)order[(size_t)(k % J)]]++;
-    // make sure significant guilds in a settlement have at least two members
-    for (int j = 0; j < J; ++j) {
-      if (s.isCity && s.jobCounts[(size_t)j] == 0) s.jobCounts[(size_t)j] = 1;
-      if (s.jobCounts[(size_t)j] == 1 && jobs.at(j).populationShare * s.population >= 1.2f) {
-        int donor = -1;
-        for (int d = 0; d < J; ++d)
-          if (s.jobCounts[(size_t)d] > 3) {
-            donor = d;
-            break;
-          }
-        if (donor >= 0 && donor != j) {
-          s.jobCounts[(size_t)donor]--;
-          s.jobCounts[(size_t)j]++;
-        }
+    s.occCounts[(size_t)staple] += s.population - assigned;
+    for (int o = 0; s.occCounts[(size_t)staple] < 0; o = (o + 1) % O)  // tiny towns: take from whoever has people
+      if (o != staple && s.occCounts[(size_t)o] > 0) {
+        s.occCounts[(size_t)o]--;
+        s.occCounts[(size_t)staple]++;
       }
-    }
+    for (int o = 0; o < O; ++o) world[(size_t)o] += s.occCounts[(size_t)o];
     totalPop += s.population;
   }
+  // Nobody is left out: a trade too rare for any town still has one follower in the city.
+  if (cityId >= 0) {
+    Settlement& c = w.settlements[(size_t)cityId];
+    for (int o = 0; o < O; ++o) {
+      if (world[(size_t)o] > 0 || jobs.occ(o).share <= 0) continue;
+      const int donor = (int)(std::max_element(c.occCounts.begin(), c.occCounts.end()) - c.occCounts.begin());
+      if (c.occCounts[(size_t)donor] < 2) break;
+      c.occCounts[(size_t)donor]--;
+      c.occCounts[(size_t)o]++;
+    }
+  }
+  for (auto& s : w.settlements)
+    for (int o = 0; o < O; ++o) s.jobCounts[(size_t)jobs.occ(o).guild] += s.occCounts[(size_t)o];
   (void)econ;
   (void)rng;
-  log.info(util::fmt("Population allocated: %.0f residents across %d settlements", totalPop, (int)w.settlements.size()));
+  log.info(util::fmt("Population allocated: %.0f residents, %d trades in %d guilds, %d settlements", totalPop, O, J, (int)w.settlements.size()));
 }
 
 void initMarkets(World& w, const Jobs& jobs, const Economy& econ, WorldStats* so) {
@@ -1323,6 +1341,8 @@ void initMarkets(World& w, const Jobs& jobs, const Economy& econ, WorldStats* so
   std::vector<double> totalStock((size_t)R, 0.0);
   for (auto& s : w.settlements) {
     s.marketStock.assign((size_t)R, 0.f);
+    s.priceMul.assign((size_t)R, 1.f);
+    for (auto* v : {&s.demandToday, &s.demandAvg, &s.supplyToday, &s.supplyAvg}) v->assign((size_t)R, 0.f);
     float pop = (float)s.population;
     float foodUnits = pop * w.params.initialFoodDays;
     float shareSum = 0;
@@ -1352,7 +1372,7 @@ void initMarkets(World& w, const Jobs& jobs, const Economy& econ, WorldStats* so
     so->population = (int)totalPop;
     so->initialFoodUnits = totalFood;
     so->foodDays = (int)std::floor(std::min(minDays, 9999.0));
-    for (int r = 0; r < R && r < 16; ++r) so->initialStock[r] = totalStock[(size_t)r];
+    so->initialStock = totalStock;
   }
 }
 

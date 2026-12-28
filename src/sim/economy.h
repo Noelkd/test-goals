@@ -12,6 +12,12 @@ struct ResourceDef {
   float stockPerCapita = 0; // non-food initial stock per resident
   float initialShare = 0;   // food: share of the initial food pool
   bool food = false;
+  // demand: how long one lasts a villager (0 = nobody buys it for themselves) and what share of people use it
+  float lifeDays = 0, want = 0;
+  float toolDays = 0;       // working days before it wears out when used as a tool of a trade
+  float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
+  bool service = false;     // perishes: what is offered and not used is soon lost
+  float foodValue() const { return food ? nutrition : larder; }
 };
 
 class Economy {
@@ -33,10 +39,13 @@ class Economy {
   float sleepHours = 8.0f;
   float reliefReserve = 0.5f;  // coins an agent keeps before buying food
 
-  int foodUnitsPerDayIndex = -1;  // unused placeholder
+  const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life
+  int haulage = -1;  // service used up carrying goods between towns
+  int retail = -1;   // service used up selling goods over the counter
 
  private:
   std::vector<ResourceDef> res_;
   std::vector<int> foods_;
+  std::vector<int> wants_;
   std::unordered_map<std::string, int> idx_;
 };

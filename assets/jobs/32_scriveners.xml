@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<job id="scriveners" name="Scrivener" colour="#5f6f8f" share="0.0036" wage="6" civic="false" agent="townsfolk"
+     description="Home to scriveners, scribes and court-hand writers, and 6 more trades.">
+  <guild id="scriveners_guild" name="Scriveners' and Stationers' Company" join-fee="5" commission-item="books" commission-qty="1" commission-standing="7"
+         hall-sprite="library" hall-name="Scriveners' and Stationers' Company Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="scriveners_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="scriveners_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="scriveners_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="scriveners_workshop" name="Scriveners Workshop" sprite="library" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="scriveners_workshop_great" name="Great Scriveners Workshop" sprite="library" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="scriveners_hall" name="Scriveners' and Stationers' Company Hall" sprite="library" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="scrivener" name="Scrivener" at="home" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
+    <occupation id="scribe" name="Scribe" at="home" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="books:0.429"/>
+    <occupation id="court_hand_writer" name="Court-Hand Writer" at="home" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
+    <occupation id="limner" name="Limner" at="home" headcount="0.291" tool="quills" inputs="parchment:0.75,dyestuff:0.6" outputs="books:0.429"/>
+    <occupation id="bookbinder" name="Bookbinder" at="workshop" headcount="0.291" tool="needles" inputs="parchment:0.75,leather:0.429" outputs="books:0.429"/>
+    <occupation id="bookseller" name="Bookseller" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="printer" name="Printer" at="workshop" headcount="0.291" tool="tools" inputs="parchment:1.5" outputs="books:0.429"/>
+    <occupation id="stationer" name="Stationer" at="market" headcount="0.291" tool="knives" inputs="feathers:3" outputs="quills:15"/>
+    <occupation id="tableter" name="Tableter" at="home" headcount="0.291" tool="knives" inputs="wax:0.6,wood:1" outputs="books:0.429"/>
+  </occupations>
+  <board>
+    <posting id="scriveners_supplies" title="Parchment wanted" item="parchment" qty="3" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

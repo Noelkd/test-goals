@@ -1,6 +1,7 @@
 #include "sim/jobs.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <unordered_map>
 
@@ -35,14 +36,39 @@ int Jobs::index(std::string_view id) const {
   return -1;
 }
 
+const char* workAtText(uint8_t at) {
+  static const char* n[AT_COUNT] = {"in the workshop", "at home", "by the water", "in the woods", "at the market",
+                                    "in the streets", "at the tavern", "at the temple", "at the healer's", "at the guild hall"};
+  return at < AT_COUNT ? n[at] : "?";
+}
+
+static std::string lowered(std::string_view s) {
+  std::string o(s);
+  for (char& c : o) c = (char)std::tolower((unsigned char)c);
+  return o;
+}
+
+int Jobs::occIndex(std::string_view id) const {
+  const std::string want = lowered(id);
+  for (size_t i = 0; i < occs.size(); ++i)
+    if (occs[i].id == want || lowered(occs[i].name) == want) return (int)i;
+  for (size_t i = 0; i < occs.size(); ++i)
+    for (auto& a : occs[i].aka)
+      if (lowered(a) == want) return (int)i;
+  return -1;
+}
+
 bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& err) {
   std::string dir = util::pathJoin(assetsDir, "jobs");
   auto files = util::listDir(dir, ".xml");
+  for (auto& f : util::listDir(util::pathJoin(dir, "underworld"), ".xml")) files.push_back(f);
   if (files.empty()) {
     err = "no job xml files in " + dir;
     return false;
   }
   std::vector<JobDef> out;
+  std::unordered_map<std::string, std::vector<Occupation>> occsOf;  // by guild (job) id
+  std::unordered_map<std::string, std::string> occSeen;             // occupation id -> file
   std::string sig;
   for (auto& path : files) {
     std::string raw;
@@ -62,6 +88,13 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
     j.baseWage = std::strtof(root.attr("wage", "6").c_str(), nullptr);
     j.populationShare = std::strtof(root.attr("share", "0").c_str(), nullptr);
     j.civic = root.attr("civic", "false") == "true";
+    j.appointed = root.attr("appointed", "false") == "true";
+    j.underworld = root.attr("underworld", "false") == "true";
+    j.agentProgram = root.attr("agent");
+    if (occsOf.count(j.id)) {
+      err = path + ": duplicate job id '" + j.id + "'";
+      return false;
+    }
     if (j.id.empty()) {
       err = path + ": <job> needs an id";
       return false;
@@ -120,6 +153,64 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         j.structures.push_back(s);
       }
     }
+    auto parseItems = [&](const std::string& what, const std::string& spec, std::vector<Recipe::Item>& dst) -> bool {
+      for (auto& part : util::split(spec, ',')) {
+        std::string p = util::trim(part);
+        if (p.empty()) continue;
+        auto kv = util::split(p, ':');
+        std::string rid2 = util::trim(kv[0]);
+        float qty = kv.size() > 1 ? std::strtof(kv[1].c_str(), nullptr) : 1.0f;
+        int ri = econ.index(rid2);
+        if (ri < 0) {
+          err = path + ": " + what + " references unknown resource '" + rid2 + "'";
+          return false;
+        }
+        if (!(qty > 0.f)) {
+          err = path + ": " + what + " needs a quantity above 0 for '" + rid2 + "'";
+          return false;
+        }
+        dst.push_back({ri, qty});
+      }
+      return true;
+    };
+    std::vector<Occupation>& occ = occsOf[j.id];
+    double heads = 0;
+    if (auto* os = root.child("occupations")) {
+      for (auto* od : os->childrenOf("occupation")) {
+        Occupation o;
+        o.id = od->attr("id");
+        o.name = od->attr("name", o.id);
+        if (o.id.empty() || occSeen.count(o.id)) {
+          err = path + ": " + (o.id.empty() ? std::string("<occupation> without id") : "occupation '" + o.id + "' is already defined in " + occSeen[o.id]);
+          return false;
+        }
+        occSeen[o.id] = path;
+        static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
+        static const char* kShift[] = {"day", "early", "late", "night", "rota"};
+        auto pick = [&](const char* attr, const char* def, const char* const* names, int n, uint8_t& dst) {
+          const std::string v = od->attr(attr, def);
+          for (int i = 0; i < n; ++i)
+            if (v == names[i]) return dst = (uint8_t)i, true;
+          err = path + ": occupation " + o.id + " has unknown " + attr + "=\"" + v + "\"";
+          return false;
+        };
+        if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 5, o.shift)) return false;
+        const std::string tool = od->attr("tool");
+        o.tool = tool.empty() ? -1 : econ.index(tool);
+        if (!tool.empty() && (o.tool < 0 || econ.def(o.tool).toolDays <= 0)) {
+          err = path + ": occupation " + o.id + " uses '" + tool + "', which is not a resource with tool-days";
+          return false;
+        }
+        if (!parseItems("occupation " + o.id, od->attr("inputs"), o.inputs)) return false;
+        if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
+        o.loot = std::strtof(od->attr("loot", "0").c_str(), nullptr);
+        o.share = std::max(0.f, std::strtof(od->attr("headcount", "1").c_str(), nullptr));
+        for (auto& k : util::split(od->attr("aka"), ','))
+          if (!util::trim(k).empty()) o.aka.push_back(util::trim(k));
+        heads += o.share;
+        occ.push_back(std::move(o));
+      }
+    }
     if (auto* ps = root.child("production")) {
       for (auto* rd : ps->childrenOf("recipe")) {
         Recipe r;
@@ -128,24 +219,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         r.structure = rd->attr("structure");
         r.verb = rd->attr("verb", "works");
         r.perDay = std::strtof(rd->attr("per-day", "1").c_str(), nullptr);
-        auto parseItems = [&](const std::string& spec, std::vector<Recipe::Item>& dst) -> bool {
-          for (auto& part : util::split(spec, ',')) {
-            std::string p = util::trim(part);
-            if (p.empty()) continue;
-            auto kv = util::split(p, ':');
-            std::string rid2 = util::trim(kv[0]);
-            float qty = kv.size() > 1 ? std::strtof(kv[1].c_str(), nullptr) : 1.0f;
-            int ri = econ.index(rid2);
-            if (ri < 0) {
-              err = path + ": recipe " + r.id + " references unknown resource '" + rid2 + "'";
-              return false;
-            }
-            dst.push_back({ri, qty});
-          }
-          return true;
-        };
-        if (!parseItems(rd->attr("inputs"), r.inputs)) return false;
-        if (!parseItems(rd->attr("outputs"), r.outputs)) return false;
+        if (!parseItems("recipe " + r.id, rd->attr("inputs"), r.inputs)) return false;
+        if (!parseItems("recipe " + r.id, rd->attr("outputs"), r.outputs)) return false;
         j.recipes.push_back(r);
       }
     }
@@ -189,10 +264,29 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
       err = path + ": job " + j.id + " needs a structure with guild-hall=\"true\"";
       return false;
     }
-    if (j.recipes.empty()) {
-      err = path + ": job " + j.id + " needs at least one <recipe>";
+    // A guild written without <occupations> gets one occupation per recipe.
+    if (occ.empty())
+      for (auto& r : j.recipes) {
+        Occupation o;
+        o.id = j.id + "_" + r.id;
+        o.name = j.name;
+        o.inputs = r.inputs;
+        o.outputs = r.outputs;
+        for (auto& i : o.inputs) i.qty *= r.perDay;
+        for (auto& i : o.outputs) i.qty *= r.perDay;
+        o.share = 1;
+        heads += 1;
+        occ.push_back(std::move(o));
+      }
+    if (occ.empty()) {
+      err = path + ": job " + j.id + " needs at least one <occupation> or <recipe>";
       return false;
     }
+    if (heads <= 0) {
+      err = path + ": occupations of " + j.id + " have no headcount";
+      return false;
+    }
+    for (auto& o : occ) o.share = (float)(o.share / heads);
     for (auto& r : j.recipes)
       if (r.structure.empty()) r.structure = j.guildHall()->id;
     out.push_back(std::move(j));
@@ -207,6 +301,17 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
   }
   for (auto& j : out) j.populationShare = (float)(j.populationShare / share);
   jobs = std::move(out);
+  occs.clear();
+  for (int g = 0; g < (int)jobs.size(); ++g) {
+    JobDef& j = jobs[(size_t)g];
+    j.occFirst = (int)occs.size();
+    for (auto& o : occsOf[j.id]) {
+      o.guild = g;
+      o.share *= j.populationShare;
+      occs.push_back(std::move(o));
+    }
+    j.occCount = (int)occs.size() - j.occFirst;
+  }
   signature = sig;
   return true;
 }

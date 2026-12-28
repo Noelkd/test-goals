@@ -53,7 +53,9 @@ enum ExecVerb : uint8_t {
 struct Agent {
   uint32_t id = 0;
   std::string name;
-  uint8_t job = 0, rank = 0, settlement = 0, recipe = 0, spriteSet = 0;
+  uint16_t job = 0;   // guild (index into Jobs::jobs)
+  uint16_t occ = 0;   // occupation (index into Jobs::occs)
+  uint8_t rank = 0, settlement = 0, spriteSet = 0;
   int homeB = -1, workB = -1;
   bool alive = true;
 
@@ -77,6 +79,15 @@ struct Agent {
   uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
   bool patrolDuty = false;  // police who walk a beat instead of manning the station
 
+  // trade: outdoor and market trades have a pitch of their own instead of a building (workB == -1)
+  Vec2 pitch;
+  float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
+  bool toolAsked = false;   // the need for a new tool has been counted as demand
+  std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
+  static constexpr uint8_t kNoUse = 255;
+  int32_t lastShopDay = -1;
+  int32_t tradeSince = -1000;  // day the current trade was taken up
+
   // needs
   float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
   float belonging = 55, purpose = 15;
@@ -98,6 +109,9 @@ struct DayStats {
   float avgHunger = 0, avgHealth = 0, avgSecurity = 0, avgBelonging = 0, avgEsteem = 0, avgPurpose = 0;
   float avgCoin = 0, order = 0;
   int promotions = 0;
+  int tradeChanges = 0;     // villagers who took up another trade
+  float goodsSold = 0;      // coin spent on goods, services and tools
+  float hauled = 0;         // coin value of goods carried between towns
 };
 
 struct SimEvent {
@@ -118,8 +132,7 @@ struct Player {
   int rank = 0;
   float standing = 0, skill = 0;
   int32_t lastShiftMinute = -100000;
-  static constexpr int kMaxJobs = 48;
-  std::array<bool, kMaxJobs> joined{};  // guild membership per job index (loader allows up to kMaxJobs)
+  std::vector<char> joined;  // guild membership per guild index
   // the player's own belly and satchel
   float hunger = 25.f;  // 0 fed .. 100 starving
   int meals = 0;        // bought meals carried in the satchel
@@ -172,6 +185,9 @@ class Sim {
   int aliveCount() const { return aliveCount_; }
   const Agent* nearestAgent(float x, float y, float maxDist, float* distOut = nullptr) const;
   int workersOf(int settlement, int job) const;
+  float priceOf(int settlement, int res) const;  // coins asked for one unit there today
+  float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
+  bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
   int structuresIn(int settlement, const std::string& structureId) const;
   float foodDays(int settlement) const;
   int agentJobAt(int agentIdx) const { return agents[(size_t)agentIdx].job; }
@@ -200,6 +216,7 @@ class Sim {
   bool playerBuyResource(int res, float qty, std::string* msg);  // bulk purchase at the town market
   std::string promotionBlocker(int job) const;
   bool playerBuy(int stallBuildingIdx, std::string* msg);  // buy one unit at a market stall
+  bool playerBuyWare(int res, std::string* msg);           // one unit of anything sold in the town the player is in
   bool playerEat(std::string* msg);                         // eat a meal from the satchel
   // jobs board: accept a posting, deliver its wares at the guild hall, or abandon it
   bool playerAcceptJob(int job, const std::string& postingId, std::string* msg);
@@ -220,7 +237,9 @@ class Sim {
 
  private:
   struct ThreadDelta {
-    std::vector<float> stock;          // settlements * R
+    int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in
+    std::vector<float> stock;          // settlements * R (only sid0 .. sid0 + sidN are used)
+    std::vector<float> demand, supply; // same layout
     std::vector<double> marketCoin;    // per settlement
     std::vector<double> treasury;      // per settlement
     std::vector<double> foodProd;      // food units produced
@@ -230,6 +249,7 @@ class Sim {
     std::vector<int> deaths;
     std::vector<float> order;          // public safety contribution
     int meals = 0, promotions = 0;
+    double sold = 0;
   };
 
   struct MbNeed {
@@ -265,6 +285,15 @@ class Sim {
   void doEat(Agent& a, ThreadDelta& td, int32_t m);
   void doBuyFood(Agent& a, ThreadDelta& td);
   void doWork(Agent& a, ThreadDelta& td, int32_t m);
+  void doShop(Agent& a, ThreadDelta& td);
+  void wearOut(Agent& a);           // a day's wear on what the agent owns
+  void choosePitch(Agent& a, uint32_t salt);
+  void findPitches();
+  void setWorkplace(Agent& a);
+  void settlePrices();
+  float foodTarget(const Settlement& s, int food) const;
+  void tradeBetweenTowns();
+  void changeTrades();
   void die(Agent& a, ThreadDelta& td);
   bool tryPromoteNPC(Agent& a, ThreadDelta& td);
 
@@ -299,6 +328,10 @@ class Sim {
   int promotionsTotal_ = 0;
 
   // rolled-over accumulators for the current day
+  double daySold_ = 0, dayHauled_ = 0;
+  int dayTradeChanges_ = 0;
+  std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell
+  std::vector<std::vector<int>> workplaces_;      // settlement * guilds -> workplace buildings
   int dayPromotions_ = 0, dayDeaths_ = 0, dayRelief_ = 0, dayMeals_ = 0;
   double dayFoodProd_ = 0, dayFoodCons_ = 0;
   bool dayStarted_ = false;

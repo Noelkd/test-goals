@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<job id="fishmongers" name="Fisher" colour="#5f93ad" share="0.0786" wage="6" civic="false" agent="townsfolk"
+     description="Home to fishers, fishmongers and stockfishmongers, and 3 more trades.">
+  <guild id="fishmongers_guild" name="Fishmongers' Guild" join-fee="5" commission-item="stockfish" commission-qty="3" commission-standing="7"
+         hall-sprite="guild_hall_timber" hall-name="Fishmongers' Guild Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="fishmongers_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="fishmongers_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="fishmongers_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="fishmongers_workshop" name="Fish House" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="fishmongers_workshop_great" name="Great Fish House" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="fishmongers_hall" name="Fishmongers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="fisher" name="Fisher" at="water" headcount="71.853" tool="nets" outputs="fish:2"/>
+    <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5" aka="pessoner"/>
+    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5"/>
+    <occupation id="netmaker" name="Netmaker" at="home" headcount="0.291" tool="needles" inputs="hemp:3" outputs="nets:1.88" aka="netmaker (netter)"/>
+    <occupation id="saltstondere" name="Saltstondere" at="water" headcount="2.694" tool="baskets" outputs="salt:3"/>
+    <occupation id="salter" name="Salter" at="water" headcount="1.616" tool="cauldron" inputs="coal:6" outputs="salt:5"/>
+  </occupations>
+  <board>
+    <posting id="fishmongers_supplies" title="Fishing Nets wanted" item="nets" qty="2" reward-coin="25" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

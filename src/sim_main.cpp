@@ -1,6 +1,6 @@
 // Headless world generator + long-run simulation runner.
 // Usage: test_goals_sim [--seed N] [--size N] [--days N] [--out DIR] [--assets DIR] [--params FILE]
-//                       [--threads N] [--jobs] [--quiet] [--strict] [--params-out FILE]
+//                       [--threads N] [--jobs] [--market] [--quiet] [--strict] [--params-out FILE]
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +25,7 @@ static void usage() {
       "  --threads N      worker threads (default: hardware concurrency)\n"
       "  --jobs           print the loaded job/guild/structure table and exit\n"
       "  --day-by-day     print one row per simulated day\n"
+      "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --strict         exit 2 unless the run is healthy (no deaths, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
 }
@@ -34,7 +35,7 @@ int main(int argc, char** argv) {
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
   std::string outDir, assets, paramsFile, paramsOut;
-  bool printJobs = false, strict = false, quiet = false, dayByDay = false;
+  bool printJobs = false, market = false, strict = false, quiet = false, dayByDay = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -47,6 +48,7 @@ int main(int argc, char** argv) {
     else if (a == "--params") paramsFile = next();
     else if (a == "--params-out") paramsOut = next();
     else if (a == "--jobs") printJobs = true;
+    else if (a == "--market") market = true;
     else if (a == "--strict") strict = true;
     else if (a == "--quiet") quiet = true;
     else if (a == "--day-by-day") dayByDay = true;
@@ -65,11 +67,20 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (printJobs) {
-    std::printf("Economy: %d resources (%d foods)\nJobs: %d\n", sim.econ.count(), (int)sim.econ.foods().size(), sim.jobs.count());
+    std::printf("Economy: %d resources (%d foods)\nJobs: %d in %d guilds\n", sim.econ.count(), (int)sim.econ.foods().size(), sim.jobs.occCount(),
+                sim.jobs.count());
     for (int j = 0; j < sim.jobs.count(); ++j) {
       const JobDef& jd = sim.jobs.at(j);
       std::printf("\n[%d] %s (%s) share=%.1f%% wage=%.1f civic=%d guild=\"%s\" ranks=%d\n", j, jd.name.c_str(), jd.id.c_str(),
                   jd.populationShare * 100.f, jd.baseWage, (int)jd.civic, jd.guildName.c_str(), (int)jd.guild.ranks.size());
+      for (int o = jd.occFirst; o < jd.occFirst + jd.occCount; ++o) {
+        const Occupation& oc = sim.jobs.occ(o);
+        std::string io;
+        for (auto& i : oc.inputs) io += (io.empty() ? "" : " + ") + sim.econ.def(i.res).name;
+        if (!oc.outputs.empty()) io += " ->";
+        for (auto& i : oc.outputs) io += " " + sim.econ.def(i.res).name;
+        std::printf("    job %-22s %-20s tool=%-10s %s\n", oc.name.c_str(), workAtText(oc.at), oc.tool >= 0 ? sim.econ.def(oc.tool).id.c_str() : "-", io.c_str());
+      }
       for (auto& r : jd.structures)
         std::printf("    structure %-14s cap=%d  %s%s\n", r.id.c_str(), r.capacity, r.guildHall ? "[guild hall]" : "", r.publicBuilding ? "[public]" : "");
       for (size_t k = 0; k < jd.guild.ranks.size(); ++k) {
@@ -165,6 +176,26 @@ int main(int argc, char** argv) {
       double fu = 0;
       for (int f : sim.econ.foods()) fu += (double)st.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
       std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, st.safety);
+    }
+    if (market) {
+      std::printf("\n%-14s %6s %9s %9s %9s\n", "resource", "price", "stock", "asked/d", "made/d");
+      for (int r = 0; r < sim.econ.count(); ++r) {
+        double st = 0, dm = 0, sp = 0, pm = 0;
+        for (auto& t : sim.world.settlements) {
+          st += t.marketStock[(size_t)r];
+          dm += t.demandAvg[(size_t)r];
+          sp += t.supplyAvg[(size_t)r];
+          pm += t.priceMul[(size_t)r] * t.population;
+        }
+        std::printf("%-14s %5.2fx %9.1f %9.2f %9.2f\n", sim.econ.def(r).id.c_str(), pm / std::max(1, s.population), st, dm, sp);
+      }
+      std::printf("\nworkers per trade:");
+      for (int o = 0; o < sim.jobs.occCount(); ++o) {
+        int c = 0;
+        for (auto& t : sim.world.settlements) c += t.occCounts[(size_t)o];
+        std::printf(" %s=%d", sim.jobs.occ(o).id.c_str(), c);
+      }
+      std::printf("\nlast day: %d changed trade, %.0f coins of goods sold, %.0f coins of goods hauled\n", s.tradeChanges, s.goodsSold, s.hauled);
     }
     bool healthy = s.population == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
     std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");

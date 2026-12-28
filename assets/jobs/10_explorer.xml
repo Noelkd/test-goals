@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="explorer" name="Explorer" colour="#3f9a8f" share="0.013" wage="6.5" civic="true"
+<job id="explorer" name="Explorer" colour="#3f9a8f" share="0.0093" wage="6.5" civic="false"
      description="Charts the island's roads and wilds and sells maps to travellers.">
   <guild id="wayfarers_league" name="Wayfarers' League" join-fee="6" commission-item="maps" commission-qty="1" commission-standing="8"
          hall-sprite="lodge">
@@ -16,9 +16,9 @@
     <structure id="outpost" name="Outpost" sprite="watchtower" width="9" depth="9" height="14" capacity="2" cost-coin="130" cost-wood="14" cost-iron="3" min-rank="1"/>
     <structure id="grand_lodge" name="Grand Lodge" sprite="lodge" width="16" depth="11" height="10" capacity="4" cost-coin="230" cost-wood="24" cost-planks="12" cost-maps="4" min-rank="2"/>
   </structures>
-  <production>
-    <recipe id="chart_survey" name="Chart the Land" structure="lodge" verb="charts the land" inputs="" outputs="maps:0.5" per-day="1"/>
-  </production>
+  <occupations>
+    <occupation id="explorer" name="Explorer" at="workshop" headcount="9.311" tool="tools" outputs="maps:1.12"/>
+  </occupations>
   <board>
     <posting id="charts_for_expedition" title="Charts for the expedition" item="maps" qty="1" reward-coin="14" reward-standing="5"
              description="The lodge is planning the next survey and needs a good chart of the coast."/>

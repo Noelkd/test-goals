@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<job id="servants" name="Servant" colour="#a0a48c" share="0.0033" wage="6" civic="false" agent="townsfolk"
+     description="Home to servants and launderers.">
+  <guild id="servants_guild" name="Household Servants' Fellowship" join-fee="5" commission-item="soap" commission-qty="7" commission-standing="7"
+         hall-sprite="guild_hall_timber" hall-name="Household Servants' Fellowship Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="servants_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="servants_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="servants_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="servants_workshop" name="Household Servants Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="servants_workshop_great" name="Great Household Servants Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="servants_hall" name="Household Servants' Fellowship Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="servant" name="Servant" at="home" headcount="1.015" outputs="housework:4.5"/>
+    <occupation id="launderer" name="Launderer" at="water" headcount="2.329" tool="baskets" inputs="soap:4" outputs="laundry:15"/>
+  </occupations>
+  <board>
+    <posting id="servants_supplies" title="Baskets wanted" item="baskets" qty="4" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

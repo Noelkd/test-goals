@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- Shared GOAL agent for every guild whose job file says agent="underworld". Hot-reloadable. -->
+<agent id="underworld" job="underworld" label="Underworld">
+  <percept-rules>
+    <include file="../common/percept_rules.xml"/>
+  </percept-rules>
+  <rules>
+    <include file="../common/rules.xml"/>
+  </rules>
+  <program>
+    <line>if G(socialize) and not G(work) and P(at(tavern)) then a(socialize)</line>
+    <line>if G(socialize) and not G(work) and not P(at(tavern)) then a(go(tavern))</line>
+    <line>if G(train) and not G(work) and P(at(work)) then a(train)</line>
+    <line>if G(advance_guild) and P(at(work)) then a(request_advance)</line>
+    <include file="../common/program.xml"/>
+  </program>
+</agent>

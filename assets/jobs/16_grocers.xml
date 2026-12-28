@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<job id="grocers" name="Grocer" colour="#7f9a4a" share="0.0297" wage="6" civic="false" agent="townsfolk"
+     description="Home to grocers, pepperers and spicers, and 9 more trades.">
+  <guild id="grocers_guild" name="Grocers' Guild" join-fee="5" commission-item="spices" commission-qty="1" commission-standing="7"
+         hall-sprite="guild_hall" hall-name="Grocers' Guild Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="grocers_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="grocers_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="grocers_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="grocers_workshop" name="Grocers Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="grocers_workshop_great" name="Great Grocers Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="grocers_hall" name="Grocers' Guild Hall" sprite="guild_hall" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="grocer" name="Grocer" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="pepperer" name="Pepperer" at="market" headcount="1.466" outputs="spices:1.12"/>
+    <occupation id="spicer" name="Spicer" at="market" headcount="2.933" outputs="spices:0.562,dyestuff:0.9"/>
+    <occupation id="apothecary" name="Apothecary" at="workshop" headcount="2.161" tool="cauldron" inputs="spices:0.75" outputs="potions:1.07"/>
+    <occupation id="fruiterer" name="Fruiterer" at="market" headcount="4.845" tool="baskets" outputs="fruit:9"/>
+    <occupation id="cornmonger" name="Cornmonger" at="market" headcount="1.239" tool="sacks" outputs="retail:4.5"/>
+    <occupation id="blader" name="Blader" at="market" headcount="1.184" tool="sacks" inputs="grain:3" outputs="malt:5"/>
+    <occupation id="oatmonger" name="Oatmonger" at="market" headcount="5.289" tool="sacks" outputs="hay:9"/>
+    <occupation id="haymonger" name="Haymonger" at="market" headcount="5.289" tool="carts" outputs="hay:9"/>
+    <occupation id="coal_merchant" name="Coal-Merchant" at="market" headcount="1.239" tool="carts" outputs="retail:4.5"/>
+    <occupation id="huckster" name="Huckster" at="street" headcount="1.759" tool="baskets" inputs="fruit:3,bread:2" outputs="hot_meals:7.5"/>
+    <occupation id="manciple" name="Manciple" at="market" headcount="1.015" outputs="housework:4.5"/>
+  </occupations>
+  <board>
+    <posting id="grocers_supplies" title="Pots and Cauldrons wanted" item="cauldron" qty="1" reward-coin="23" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

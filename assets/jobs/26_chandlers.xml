@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<job id="chandlers" name="Chandler" colour="#e0c98a" share="0.0099" wage="6" civic="false" agent="townsfolk"
+     description="Home to chandlers, tallowchandlers and waxchandlers, and 5 more trades.">
+  <guild id="chandlers_guild" name="Chandlers' Guild" join-fee="5" commission-item="candles" commission-qty="10" commission-standing="7"
+         hall-sprite="guild_hall_timber" hall-name="Chandlers' Guild Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="chandlers_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="chandlers_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="chandlers_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="chandlers_workshop" name="Chandlers Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="chandlers_workshop_great" name="Great Chandlers Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="chandlers_hall" name="Chandlers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="chandler" name="Chandler" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="tallowchandler" name="Tallowchandler" at="workshop" headcount="2.400" tool="cauldron" inputs="tallow:3" outputs="candles:15"/>
+    <occupation id="waxchandler" name="Waxchandler" at="workshop" headcount="2.400" tool="cauldron" inputs="wax:1.2" outputs="candles:15"/>
+    <occupation id="sopere" name="Sopere" at="workshop" headcount="2.689" tool="cauldron" inputs="tallow:3" outputs="soap:10"/>
+    <occupation id="basketmaker" name="Basketmaker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
+    <occupation id="pannier_maker" name="Pannier-Maker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
+    <occupation id="roper" name="Roper" at="street" headcount="0.291" tool="tools" inputs="hemp:3" outputs="rope:3.75"/>
+    <occupation id="corder" name="Corder" at="market" headcount="0.291" inputs="hemp:3" outputs="rope:3.75"/>
+  </occupations>
+  <board>
+    <posting id="chandlers_supplies" title="Tallow wanted" item="tallow" qty="6" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

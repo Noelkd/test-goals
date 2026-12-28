@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="adventurer" name="Adventurer" colour="#d6a03a" share="0.018" wage="6.5" civic="true"
+<job id="adventurer" name="Adventurer" colour="#d6a03a" share="0.0116" wage="6.5" civic="false"
      description="Takes contracts from the Free Company hall and returns with trinkets and tales.">
   <guild id="free_company" name="Free Company" join-fee="6" commission-item="trinkets" commission-qty="1" commission-standing="8"
          hall-sprite="adventurers_hall">
@@ -16,9 +16,9 @@
     <structure id="trophy_hall" name="Trophy Hall" sprite="trophy_hall" width="13" depth="10" height="9" capacity="2" cost-coin="150" cost-wood="14" cost-planks="10" cost-weapons="2" min-rank="1"/>
     <structure id="hall_of_heroes" name="Hall of Heroes" sprite="adventurers_hall" width="16" depth="11" height="12" capacity="3" cost-coin="260" cost-wood="20" cost-planks="16" cost-trinkets="0" min-rank="2"/>
   </structures>
-  <production>
-    <recipe id="take_contract" name="Take a Contract" structure="guild_hall" verb="runs a contract" inputs="" outputs="trinkets:0.9" per-day="1"/>
-  </production>
+  <occupations>
+    <occupation id="adventurer" name="Adventurer" at="workshop" headcount="11.639" tool="weapons" outputs="trinkets:1"/>
+  </occupations>
   <board>
     <posting id="potions_for_road" title="Potions for the road" item="potions" qty="1" reward-coin="18" reward-standing="5"
              description="An adventurer heading into the hills will pay well for a potion to carry."/>

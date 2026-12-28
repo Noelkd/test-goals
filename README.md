@@ -8,7 +8,9 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
-- 11 jobs with guild ranks and structures (`assets/jobs/*.xml`): government, army, police, fire, farm, blacksmith, carpenter, wizard, necromancer, explorer, adventurer
+- 355 trades in 42 guilds (`assets/jobs/*.xml`), including every occupation listed by the [Medieval Londoners](https://medievallondoners.ace.fordham.edu/occupations/) project, plus an underworld (`assets/jobs/underworld/*.xml`): thieves, assassins, bandits, pirates, smugglers, swindlers and brothels
+- 154 raw materials, goods, tools and services. Nothing is scripted to sell: things wear out, villagers and makers ask for more, prices follow shortage and plenty, goods travel between towns, and people change trades
+- Cottage and outdoor trades (spinning, weaving, sewing, fishing, felling, portering...) need only their tool; workshops are for the trades that really had one
 - Food and goods are stocked at world gen; after that the island feeds itself. Market stalls ring every plaza (one per food plus trade goods); bought food fills your satchel, bought goods go in your pack
 - Guild ladder for the player: join, work, deliver commissions, commission structures, get promoted
 - Jobs board in every guild hall: accept delivery postings, buy the wares at market stalls, deliver for coin and standing

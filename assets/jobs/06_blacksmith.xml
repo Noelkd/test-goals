@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="blacksmith" name="Blacksmith" colour="#b06a3b" share="0.060" wage="6.5" civic="true"
+<job id="blacksmith" name="Blacksmith" colour="#b06a3b" share="0.0171" wage="6.5" civic="true"
      description="Smelts iron from the hills and forges tools and weapons at the forge.">
   <guild id="order_of_the_anvil" name="Order of the Anvil" join-fee="8" commission-item="iron" commission-qty="2" commission-standing="7"
          hall-sprite="guild_hall_smith">
@@ -16,11 +16,24 @@
     <structure id="crucible" name="Crucible" sprite="grand_forge" width="15" depth="12" height="13" capacity="3" cost-coin="260" cost-wood="20" cost-iron="20" cost-tools="4" min-rank="2"/>
     <structure id="guild_hall" name="Hall of the Anvil" sprite="guild_hall_smith" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="18" cost-iron="4" guild-hall="true" min-rank="3"/>
   </structures>
-  <production>
-    <recipe id="mine_iron" name="Mine Iron" structure="forge" verb="mines iron ore" inputs="" outputs="iron:5.5" per-day="1"/>
-    <recipe id="forge_tools" name="Forge Tools" structure="forge" verb="forges tools" inputs="iron:1.3,wood:0.5" outputs="tools:1.1" per-day="1"/>
-    <recipe id="forge_weapons" name="Forge Weapons" structure="forge" verb="forges weapons" inputs="iron:1.4,wood:0.6" outputs="weapons:0.95" per-day="1"/>
-  </production>
+  <occupations>
+    <occupation id="blacksmith" name="Blacksmith" at="workshop" headcount="2.226" tool="tools" inputs="iron:0.75,coal:3" outputs="tools:1.5" aka="blackmith,smith,ferrour"/>
+    <occupation id="weaponsmith" name="Weaponsmith" at="workshop" headcount="0.291" tool="tools" inputs="iron:0.75,coal:3" outputs="weapons:1.25"/>
+    <occupation id="iron_miner" name="Iron Miner" at="forest" headcount="1.843" tool="tools" outputs="iron:5.5"/>
+    <occupation id="copper_miner" name="Copper Miner" at="forest" headcount="1.132" tool="tools" outputs="copper:1.8"/>
+    <occupation id="tin_miner" name="Tin Miner" at="forest" headcount="0.569" tool="tools" outputs="tin:1.8"/>
+    <occupation id="lead_miner" name="Lead Miner" at="forest" headcount="0.431" tool="tools" outputs="lead:2.25"/>
+    <occupation id="silver_miner" name="Silver Miner" at="forest" headcount="1.067" tool="tools" outputs="precious:0.36"/>
+    <occupation id="collier" name="Collier" at="forest" headcount="5.860" tool="tools" outputs="coal:9"/>
+    <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5" outputs="hardware:3.75"/>
+    <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5" outputs="hardware:3.75"/>
+    <occupation id="farrier" name="Farrier" at="workshop" headcount="0.291" tool="tools" inputs="iron:1.5" outputs="farriery:5"/>
+    <occupation id="marshal" name="Marshal" at="street" headcount="0.291" tool="tools" inputs="iron:0.75,hay:3" outputs="farriery:5"/>
+    <occupation id="locksmith" name="Locksmith" at="workshop" headcount="0.291" tool="tools" inputs="iron:0.75,brass:0.375" outputs="locks:2.14" aka="lockier"/>
+    <occupation id="needler" name="Needler" at="home" headcount="0.291" tool="tools" inputs="wire:1" outputs="needles:15"/>
+    <occupation id="grinder" name="Grinder" at="street" headcount="0.586" tool="tools" outputs="repairs:4.5"/>
+  </occupations>
   <board>
     <posting id="iron_for_forge" title="Iron for the forge" item="iron" qty="3" reward-coin="24" reward-standing="6"
              description="The forges are short of ore; deliver three iron to the guild hall."/>

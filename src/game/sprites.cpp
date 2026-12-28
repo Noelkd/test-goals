@@ -434,7 +434,85 @@ void drawTree(Art& a, const std::string& kind, Rng& rng) {
   }
 }
 
-void drawNpc(Art& a, const std::string& job, int workFrame = -1) {
+// The tool of a trade: carried at the side, raised (frame 0) or in use (frame 1).
+template <class F>
+void drawTool(F&& Bx, const std::string& tool, int frame) {
+  const Color steel = Cc(158, 164, 174), wood = pal::timberL, dark = pal::timberD, spark = Cc(255, 226, 120), paper = Cc(236, 224, 190);
+  const bool up = frame == 0, down = frame == 1;
+  if (tool == "tools") {
+    if (up) { Bx(15, 36, 1, 11, wood); Bx(13, 47, 5, 3, steel); }
+    else if (down) { Bx(15, 23, 1, 11, wood); Bx(13, 20, 5, 3, steel); Bx(12, 18, 1, 1, spark); Bx(18, 19, 1, 1, spark); }
+    else { Bx(15, 10, 1, 20, wood); Bx(13, 29, 5, 3, steel); }
+  } else if (tool == "knives") {
+    const int y = up ? 34 : (down ? 21 : 14);
+    Bx(15, y, 1, 3, dark); Bx(15, y + 3, 1, 7, steel);
+    if (down) Bx(11, 20, 8, 1, wood);
+  } else if (tool == "needles") {
+    Bx(10, up ? 22 : 20, 7, 6, Cc(222, 206, 180)); Bx(10, up ? 22 : 20, 7, 1, Cc(180, 150, 120));
+    Bx(up ? 17 : 14, up ? 33 : 24, 1, 3, steel);
+  } else if (tool == "spindle") {
+    Bx(15, 20, 1, 24, wood); Bx(14, 38, 3, 7, Cc(236, 230, 214)); Bx(down ? 18 : 17, down ? 10 : 18, 1, down ? 20 : 12, Cc(236, 230, 214)); Bx(down ? 17 : 16, down ? 8 : 16, 3, 3, dark);
+  } else if (tool == "loom") {
+    if (frame < 0) { Bx(14, 14, 3, 12, Cc(206, 190, 160)); Bx(14, 26, 3, 1, dark); }
+    else {
+      Bx(12, 4, 1, 34, dark); Bx(20, 4, 1, 34, dark); Bx(12, 37, 9, 1, dark);
+      Bx(13, 8, 7, 29, Cc(214, 204, 180)); Bx(13, 8, 7, 9, Cc(140, 112, 160)); Bx(up ? 13 : 18, 18, 2, 1, wood);
+    }
+  } else if (tool == "nets") {
+    Bx(15, 8, 1, 40, wood);
+    const int y = down ? 4 : 40;
+    for (int k = 0; k < 4; ++k) { Bx(15 + k * 2, y, 1, 9, Cc(190, 186, 170)); Bx(15, y + k * 3, 8, 1, Cc(190, 186, 170)); }
+    if (down) Bx(18, y + 4, 3, 2, Cc(120, 170, 200));
+  } else if (tool == "cauldron") {
+    if (frame < 0) { Bx(13, 8, 6, 6, Cc(60, 58, 62)); Bx(13, 14, 1, 4, steel); Bx(18, 14, 1, 4, steel); }
+    else {
+      Bx(12, 3, 9, 8, Cc(60, 58, 62)); Bx(11, 11, 11, 1, Cc(90, 88, 92)); Bx(13, 0, 2, 3, Cc(232, 130, 60)); Bx(17, 0, 2, 3, Cc(250, 190, 80));
+      Bx(up ? 15 : 18, 11, 1, 16, wood); Bx(up ? 14 : 17, up ? 30 : 32, 2, 2, Cc(220, 224, 230));
+    }
+  } else if (tool == "books") {
+    const int y = frame < 0 ? 20 : 24;
+    Bx(11, y, 7, 6, Cc(126, 60, 54)); Bx(12, y + 1, 5, 4, paper); Bx(14, y, 1, 6, Cc(90, 40, 40));
+    if (down) Bx(15, y + 7, 2, 1, spark);
+  } else if (tool == "quills") {
+    const int y = frame < 0 ? 20 : 22;
+    Bx(11, y, 6, 7, paper); Bx(12, y + 4, 4, 1, Cc(90, 84, 80)); Bx(12, y + 2, 3, 1, Cc(90, 84, 80));
+    Bx(down ? 16 : 14, y + 5, 1, 6, Cc(248, 248, 252));
+  } else if (tool == "instruments") {
+    Bx(9, 20, 6, 7, Cc(178, 112, 58)); Bx(11, 22, 2, 2, Cc(60, 40, 30)); Bx(15, 25, 5, 2, dark);
+    if (frame >= 0) { Bx(up ? 17 : 19, up ? 38 : 34, 1, 4, pal::gold); Bx(up ? 16 : 18, up ? 38 : 34, 1, 1, pal::gold); }
+  } else if (tool == "boats") {
+    Bx(15, 4, 1, 40, wood); Bx(14, down ? 0 : 2, 3, 8, dark);
+    if (down) { Bx(12, 0, 2, 1, Cc(150, 200, 240)); Bx(18, 1, 2, 1, Cc(150, 200, 240)); }
+  } else if (tool == "carts") {
+    Bx(13, 12, 9, 6, wood); Bx(13, 18, 9, 1, dark); Bx(17, 6, 4, 4, dark); Bx(18, 7, 2, 2, wood); Bx(14, 19, 6, down ? 3 : 4, Cc(200, 180, 130));
+  } else if (tool == "sacks") {
+    Bx(12, frame < 0 ? 26 : 28, 7, 10, Cc(196, 172, 124)); Bx(14, frame < 0 ? 36 : 38, 3, 2, Cc(150, 126, 84));
+    if (down) Bx(14, 24, 1, 3, Cc(230, 214, 170));
+  } else if (tool == "barrels") {
+    Bx(13, 9, 6, 8, wood); Bx(13, 11, 6, 1, steel); Bx(13, 15, 6, 1, steel); if (down) Bx(15, 6, 1, 3, Cc(150, 200, 240));
+  } else if (tool == "baskets") {
+    Bx(12, 14, 8, 5, Cc(184, 146, 84)); Bx(13, 19, 6, 2, up ? Cc(200, 90, 70) : Cc(150, 180, 90)); Bx(12, 21, 1, 3, Cc(150, 116, 66)); Bx(19, 21, 1, 3, Cc(150, 116, 66));
+  } else if (tool == "cards") {
+    Bx(12, 24, 4, 4, wood); Bx(up ? 17 : 15, 25, 4, 4, dark); Bx(13, 28, 6, 1, Cc(236, 230, 214));
+  } else if (tool == "bows") {
+    Bx(16, 14, 1, 26, wood); Bx(15, 12, 1, 2, wood); Bx(15, 40, 1, 2, wood); Bx(up ? 13 : 15, 14, 1, 26, Cc(230, 228, 220)); if (up) Bx(13, 27, 8, 1, steel);
+  } else if (tool == "weapons") {
+    if (up) { Bx(15, 36, 1, 14, steel); Bx(14, 34, 3, 2, dark); }
+    else { Bx(15, 20, 1, 16, steel); Bx(14, 19, 3, 2, dark); }
+  } else if (tool == "rope") {
+    Bx(12, 18, 6, 7, Cc(190, 160, 110)); Bx(14, 20, 2, 3, dark); if (frame >= 0) Bx(15, up ? 25 : 8, 1, 12, Cc(190, 160, 110));
+  } else if (tool == "dyestuff") {
+    Bx(15, up ? 34 : 22, 1, 9, wood); Bx(14, up ? 43 : 31, 3, 3, up ? Cc(196, 70, 70) : Cc(70, 110, 190)); Bx(12, 8, 5, 5, Cc(120, 90, 150));
+  } else if (tool == "horses") {
+    Bx(15, 18, 1, 16, dark); Bx(16, 18, 4, 1, Cc(150, 116, 66)); Bx(20, 12, 1, 7, Cc(150, 116, 66));
+  } else if (tool == "lanterns") {
+    Bx(14, up ? 34 : 14, 4, 6, dark); Bx(15, up ? 35 : 15, 2, 4, spark);
+  } else if (frame >= 0) {  // bare hands: gestures
+    Bx(up ? 15 : 17, up ? 38 : 24, 2, 2, pal::gold);
+  }
+}
+
+void drawNpc(Art& a, const std::string& job, int workFrame = -1, const NpcLook* look = nullptr) {
   // 2-px pixel blocks; figure is 16 blocks wide and 46 tall, feet at BASE.
   const int u = 2;
   auto Bx = [&](int x, int y, int w, int h, Color c) { a.R(CX + (x - 8) * u, BASE - (y + h) * u, w * u, h * u, c); };
@@ -452,6 +530,28 @@ void drawNpc(Art& a, const std::string& job, int workFrame = -1) {
   else if (job == "police") { tunic = Cc(64, 92, 150); hat = Cc(48, 64, 110); legs = Cc(50, 52, 62); accent = Cc(200, 206, 216); }
   else if (job == "fire") { tunic = Cc(186, 84, 54); hat = Cc(200, 168, 72); legs = Cc(60, 52, 50); accent = Cc(230, 200, 110); }
   else if (job == "player") { tunic = Cc(52, 104, 132); hat = Cc(60, 46, 36); legs = Cc(70, 60, 52); cape = true; accent = Cc(232, 196, 120); }
+
+  int hatStyle = 0;
+  if (look) {
+    const uint64_t h = hash64(std::hash<std::string>{}(look->id));
+    const float shade = 0.80f + 0.36f * (float)(h & 255u) / 255.f;
+    auto sh = [&](unsigned char v) { return (int)std::min(255.f, (float)v * shade); };
+    tunic = Cc(sh(look->cloth.r), sh(look->cloth.g), sh(look->cloth.b));
+    static const unsigned char kLegs[6][3] = {{74, 66, 60}, {96, 82, 60}, {60, 58, 66}, {88, 62, 50}, {64, 74, 62}, {104, 92, 78}};
+    static const unsigned char kHats[7][3] = {{206, 190, 160}, {112, 78, 50}, {60, 54, 52}, {150, 62, 54}, {70, 92, 120}, {92, 112, 70}, {214, 184, 112}};
+    static const unsigned char kHair[5][3] = {{92, 62, 40}, {54, 42, 36}, {150, 104, 58}, {196, 160, 96}, {150, 146, 142}};
+    const unsigned char* l = kLegs[(h >> 8) % 6];
+    const unsigned char* t = kHats[(h >> 16) % 7];
+    const unsigned char* k = kHair[(h >> 24) % 5];
+    legs = Cc(l[0], l[1], l[2]);
+    hat = Cc(t[0], t[1], t[2]);
+    hair = Cc(k[0], k[1], k[2]);
+    hatStyle = 1 + (int)((h >> 32) % 5);  // cap, straw, hood, coif, bare
+    if (look->guild == "farm" || (look->outdoors && hatStyle == 5)) { hatStyle = 2; hat = Cc(214, 184, 112); }
+    dressRobe = ((h >> 40) % 5) < 2 || look->guild == "clergy" || look->guild == "lawyers" || look->guild == "physicians";
+    apron = !dressRobe && (look->tool == "tools" || look->tool == "knives" || look->tool == "cauldron");
+    if (look->guild == "clergy") hatStyle = look->tool == "quills" ? 5 : 3, hat = darken(tunic, 0.8f);
+  }
 
   // legs / robe
   if (dressRobe) {
@@ -501,7 +601,13 @@ void drawNpc(Art& a, const std::string& job, int workFrame = -1) {
   Bx(4, 41, 8, 2, hair);
   Bx(3, 36, 1, 6, hair);
   // hats
-  if (hatOn) {
+  if (look) {
+    if (hatStyle == 1) { Bx(3, 42, 10, 3, hat); Bx(2, 42, 12, 1, darken(hat, 0.7f)); }
+    else if (hatStyle == 2) { Bx(1, 43, 14, 2, hat); Bx(4, 43, 8, 4, darken(hat, 0.92f)); }
+    else if (hatStyle == 3) { Bx(3, 41, 10, 5, hat); Bx(2, 33, 2, 11, hat); Bx(12, 33, 2, 11, darken(hat, 0.85f)); }
+    else if (hatStyle == 4) { Bx(3, 41, 10, 4, Cc(236, 230, 218)); Bx(3, 35, 1, 7, Cc(220, 212, 198)); Bx(12, 35, 1, 7, Cc(206, 198, 184)); }
+    else { Bx(3, 41, 10, 4, hair); Bx(12, 35, 1, 7, hair); }
+  } else if (hatOn) {
     if (job == "wizard") {
       Bx(3, 43, 10, 2, hat);
       a.Tri((float)(CX - 12), (float)(BASE - 45 * u), (float)(CX + 12), (float)(BASE - 45 * u), (float)(CX + 3), (float)(BASE - 58 * u), hat);
@@ -524,6 +630,10 @@ void drawNpc(Art& a, const std::string& job, int workFrame = -1) {
       Bx(3, 42, 10, 3, hat);
       Bx(2, 42, 12, 1, darken(hat, 0.7f));
     }
+  }
+  if (look) {
+    drawTool(Bx, look->tool, workFrame);
+    return;
   }
   // work pose: the tool moves between the two frames, with sparks/dust on the down stroke
   if (workFrame >= 0) {
@@ -766,12 +876,16 @@ const char* kSpriteNames[] = {
 
 }  // namespace
 
-bool SpriteAtlas::build() {
+bool SpriteAtlas::build(const std::vector<NpcLook>& looks) {
   names_.clear();
   byName_.clear();
   infos_.clear();
   for (auto* n : kSpriteNames) names_.push_back(n);
-  cols = 8;
+  const size_t firstLook = names_.size();
+  for (auto& l : looks)
+    for (const char* f : {"", "_w1", "_w2"}) names_.push_back("occ_" + l.id + f);
+  // close to square, so that hundreds of trades still fit a 4096-pixel texture
+  cols = std::clamp((int)std::ceil(std::sqrt((double)names_.size() * 128.0 / 96.0)), 8, 42);
   rows = ((int)names_.size() + cols - 1) / cols;
   slotW = 96;
   slotH = 128;
@@ -779,7 +893,8 @@ bool SpriteAtlas::build() {
   for (size_t i = 0; i < names_.size(); ++i) {
     Art a;
     Rng rng = Rng::fromSeed(hash64(i * 7919 + 13), 3);
-    drawSprite(names_[i], a, rng);
+    if (i >= firstLook) drawNpc(a, "", (int)((i - firstLook) % 3) - 1, &looks[(i - firstLook) / 3]);
+    else drawSprite(names_[i], a, rng);
     int col = (int)(i % cols), row = (int)(i / cols);
     ImageDraw(&atlas, a.im, {0, 0, (float)slotW, (float)slotH}, {(float)col * slotW, (float)row * slotH, (float)slotW, (float)slotH}, WHITE);
     Rectangle bb = GetImageAlphaBorder(a.im, 2.0f);

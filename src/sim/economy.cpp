@@ -16,6 +16,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   }
   res_.clear();
   foods_.clear();
+  wants_.clear();
   idx_.clear();
   for (auto* r : root.childrenOf("resource")) {
     ResourceDef d;
@@ -32,6 +33,15 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.initialShare = std::strtof(r->attr("initial-share", "0").c_str(), nullptr);
     d.food = r->attr("category", "") == "food" || d.nutrition > 0;
     if (d.food && d.nutrition <= 0) d.nutrition = 1.0f;
+    d.lifeDays = std::strtof(r->attr("life-days", "0").c_str(), nullptr);
+    d.want = std::strtof(r->attr("want", "0").c_str(), nullptr);
+    d.toolDays = std::strtof(r->attr("tool-days", "0").c_str(), nullptr);
+    d.larder = std::strtof(r->attr("larder", "0").c_str(), nullptr);
+    d.service = d.category == "service";
+    if (!(d.price > 0.f)) {
+      err = path + ": resource " + d.id + " needs a price above 0";
+      return false;
+    }
     if (idx_.count(d.id)) {
       err = path + ": duplicate resource " + d.id;
       return false;
@@ -44,7 +54,10 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     return false;
   }
   for (int i = 0; i < (int)res_.size(); ++i)
-    if (res_[i].food) foods_.push_back(i);
+    if (res_[i].food)
+      foods_.push_back(i);
+    else if (res_[i].lifeDays > 0 && res_[i].want > 0)
+      wants_.push_back(i);
   std::sort(foods_.begin(), foods_.end(), [&](int a, int b) {
     return res_[a].price / res_[a].nutrition < res_[b].price / res_[b].nutrition;
   });
@@ -52,6 +65,8 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     err = path + ": no food resources";
     return false;
   }
+  haulage = index("haulage");
+  retail = index("retail");
   if (auto* t = root.child("tuning")) {
     mealFoodUnits = std::strtof(t->attr("meal-food-units", "0.5").c_str(), nullptr);
     larderCap = std::strtof(t->attr("larder-cap", "6").c_str(), nullptr);

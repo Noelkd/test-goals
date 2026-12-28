@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<job id="pirates" name="Pirate" colour="#6a3f3f" share="0.0027" wage="6" civic="false" agent="underworld" underworld="true"
+     description="Home to pirates, corsairs and wreckers.">
+  <guild id="pirates_guild" name="Brethren of the Coast" join-fee="8" commission-item="stolen_goods" commission-qty="2" commission-standing="7"
+         hall-sprite="lodge" hall-name="Pirate Cove House">
+    <ranks>
+      <rank name="Member" standing="0" fee="0" skill="0"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="pirates_workshop"/>
+      <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="pirates_workshop_great"/>
+      <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="pirates_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="pirates_workshop" name="Hideout" sprite="lodge" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="pirates_workshop_great" name="Great Hideout" sprite="lodge" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="pirates_hall" name="Pirate Cove House" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="pirate" name="Pirate" at="water" headcount="1.047" tool="boats" loot="9" shift="night"/>
+    <occupation id="corsair" name="Corsair" at="water" headcount="1.047" tool="weapons" inputs="rope:0.375" loot="8" shift="night"/>
+    <occupation id="wrecker" name="Wrecker" at="water" headcount="0.647" tool="lanterns" outputs="stolen_goods:0.9,planks:0.75"/>
+  </occupations>
+  <board>
+    <posting id="pirates_supplies" title="Boats wanted" item="boats" qty="1" reward-coin="129" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

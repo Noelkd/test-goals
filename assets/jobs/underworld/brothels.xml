@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<job id="brothels" name="Courtesan" colour="#a8405a" share="0.0013" wage="6" civic="false" agent="underworld" underworld="true"
+     description="Home to brothel keepers, sex workers and procurers.">
+  <guild id="brothels_guild" name="Sisterhood of the Red Lantern" join-fee="8" commission-item="soap" commission-qty="7" commission-standing="7"
+         hall-sprite="tavern" hall-name="Red Lantern House">
+    <ranks>
+      <rank name="Member" standing="0" fee="0" skill="0"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="brothels_workshop"/>
+      <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="brothels_workshop_great"/>
+      <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="brothels_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="brothels_workshop" name="Brothel" sprite="tavern" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="brothels_workshop_great" name="Great Brothel" sprite="tavern" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="brothels_hall" name="Red Lantern House" sprite="tavern" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="brothel_keeper" name="Brothel Keeper" at="workshop" headcount="0.295" inputs="wine:1" outputs="company:3.75" shift="late"/>
+    <occupation id="sex_worker" name="Sex Worker" at="workshop" headcount="0.491" outputs="company:2.25" shift="late"/>
+    <occupation id="procurer" name="Procurer" at="tavern" headcount="0.491" outputs="company:2.25" shift="late"/>
+  </occupations>
+  <board>
+    <posting id="brothels_supplies" title="Wine wanted" item="wine" qty="2" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

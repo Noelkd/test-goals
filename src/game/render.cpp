@@ -348,20 +348,17 @@ void WorldRenderer::setWorld(const World& w, const Jobs* jobs) {
   buildTerrain();
   spriteIndex_.clear();
   spriteCapWarned_ = false;
-  // Capacities follow the XML job table instead of a hard-coded 16.
-  int jobCount = jobs ? jobs->count() : 0;
-  if (jobCount == 0 && !w.settlements.empty()) jobCount = (int)w.settlements[0].jobCounts.size();
-  npcSprite_.assign((size_t)jobCount, -1);
-  workSprite_.assign((size_t)jobCount, std::array<int, 2>{-1, -1});
-  if (jobs) {
-    for (int j = 0; j < jobs->count(); ++j) {
-      const std::string& id = jobs->at(j).id;
-      npcSprite_[(size_t)j] = atlas_->find("npc_" + id);
-      workSprite_[(size_t)j][0] = atlas_->find("npc_" + id + "_w1");
-      workSprite_[(size_t)j][1] = atlas_->find("npc_" + id + "_w2");
-      if (npcSprite_[(size_t)j] < 0)
-        std::fprintf(stderr, "[render] warning: sprite atlas has no npc_%s for job '%s' (using fallback)\n", id.c_str(), id.c_str());
-    }
+  // one idle and two working sprites per occupation, sized by the XML tables
+  const int occs = jobs ? jobs->occCount() : 0;
+  npcSprite_.assign((size_t)occs, -1);
+  workSprite_.assign((size_t)occs, std::array<int, 2>{-1, -1});
+  for (int o = 0; o < occs; ++o) {
+    // a few guilds wear a uniform; everybody else is dressed by trade
+    std::string base = "occ_" + jobs->occ(o).id;
+    if (atlas_->find(base) < 0) base = "npc_" + jobs->at(jobs->occ(o).guild).id;
+    if (atlas_->find(base) < 0) base = "npc_farm";
+    npcSprite_[(size_t)o] = atlas_->find(base);
+    workSprite_[(size_t)o] = {atlas_->find(base + "_w1"), atlas_->find(base + "_w2")};
   }
   idxOak_ = atlas_->find("tree_oak");
   idxPine_ = atlas_->find("tree_pine");
@@ -1034,37 +1031,26 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
 
   // NPCs
   {
-    const int jobCount = sim.jobs.count();
     for (auto& a : sim.agents) {
       if (!a.alive) continue;
       float dx = a.x - camx, dz = a.y - camz;
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
       if (a.activity == ACT_sleep) continue;
-      const int jb = std::min<int>(a.job, jobCount - 1);
-      int sp = -1;
-      if (a.job < npcSprite_.size()) sp = npcSprite_[a.job];
-      if (sp < 0) {
-        sp = atlas_->find("npc_" + sim.jobs.at(jb).id);
-        if (sp < 0) sp = atlas_->find("npc_farm");
-        if (a.job < npcSprite_.size()) npcSprite_[a.job] = sp;
-      }
+      if (a.occ >= npcSprite_.size()) continue;
+      int sp = npcSprite_[a.occ];
       if (sp < 0) continue;
-      if (a.activity == ACT_work && a.loc == LOC_work && jb < (int)workSprite_.size()) {
+      if (a.activity == ACT_work && a.loc == LOC_work) {
         // working figures swing their tools: two frames, each worker a little out of phase
-        if (workSprite_[(size_t)jb][0] < 0) {
-          workSprite_[(size_t)jb][0] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w1");
-          workSprite_[(size_t)jb][1] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w2");
-        }
-        int fr = (int)(timeSec * 2.6f + a.id * 0.53f) & 1;
-        if (workSprite_[(size_t)jb][fr] >= 0) sp = workSprite_[(size_t)jb][fr];
+        const int fr = (int)(timeSec * 2.6f + a.id * 0.53f) & 1;
+        if (workSprite_[a.occ][(size_t)fr] >= 0) sp = workSprite_[a.occ][(size_t)fr];
       }
       const SpriteInfo& si = atlas_->info(sp);
       float hgt = 1.78f;
       float bob = (a.activity == ACT_walk) ? std::fabs(std::sin(timeSec * 7.f + a.id * 0.7f)) * 0.08f : 0.f;
       static const float tints[6] = {1.0f, 0.92f, 1.06f, 0.86f, 1.0f, 0.96f};
       float am = tints[a.spriteSet % 6];
-      int rr = (int)(255 * std::min(1.f, am + 0.02f)), gg = (int)(246 * am), bl = (int)(236 * am);
+      int rr = (int)(255 * std::min(1.f, am + 0.02f)), gg = std::min(255, (int)(246 * am)), bl = std::min(255, (int)(236 * am));
       float ground = w.heightAt(a.x, a.y) - 0.02f;
       if (lamp(ground + bob, hgt, hgt * si.aspect, sp, a.x, a.y, rr, gg, bl, tune.npcRadius + 10.f, 0.6f)) ++npcsDrawn;
       // speech bubble while chatting; both speakers of a conversation share one colour

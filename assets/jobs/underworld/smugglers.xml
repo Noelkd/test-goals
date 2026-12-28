@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<job id="smugglers" name="Smuggler" colour="#4d5a66" share="0.0024" wage="6" civic="false" agent="underworld" underworld="true"
+     description="Home to smugglers, black marketeers and moonrakers.">
+  <guild id="smugglers_guild" name="Smugglers' Ring" join-fee="8" commission-item="contraband" commission-qty="1" commission-standing="7"
+         hall-sprite="lodge" hall-name="Smugglers' Cellar">
+    <ranks>
+      <rank name="Member" standing="0" fee="0" skill="0"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="smugglers_workshop"/>
+      <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="smugglers_workshop_great"/>
+      <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="smugglers_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="smugglers_workshop" name="Hideout" sprite="lodge" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="smugglers_workshop_great" name="Great Hideout" sprite="lodge" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="smugglers_hall" name="Smugglers' Cellar" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="smuggler" name="Smuggler" at="water" headcount="0.451" tool="boats" outputs="contraband:1.29" shift="night"/>
+    <occupation id="black_marketeer" name="Black Marketeer" at="market" headcount="1.047" outputs="retail:4.5"/>
+    <occupation id="moonraker" name="Moonraker" at="water" headcount="0.901" tool="barrels" outputs="contraband:0.643,wine:0.75" shift="night"/>
+  </occupations>
+  <board>
+    <posting id="smugglers_supplies" title="Boats wanted" item="boats" qty="1" reward-coin="129" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

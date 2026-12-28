@@ -1,7 +1,9 @@
 #pragma once
 // Jobs, guilds, ranks, structures and production recipes loaded from assets/jobs/*.xml.
 // Everything here is hot-reloadable.
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class Economy;
@@ -48,6 +50,25 @@ struct BoardPosting {
   int minRank = 0;
 };
 
+// Where a trade is carried on. Only `workshop` needs a building of the guild's own: home trades (spinning,
+// weaving, sewing...) and outdoor ones (fishing, felling, portering...) need nothing but their tool.
+enum WorkAt : uint8_t { AT_workshop = 0, AT_home, AT_water, AT_forest, AT_market, AT_street, AT_tavern, AT_temple, AT_healer, AT_hall, AT_COUNT };
+const char* workAtText(uint8_t at);  // "at home", "by the water"...
+enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota };
+
+// A job a villager can hold. Guilds (JobDef) group any number of them.
+struct Occupation {
+  std::string id, name;
+  int guild = 0;               // index of the JobDef it belongs to
+  uint8_t at = AT_workshop;
+  uint8_t shift = SHIFT_day;
+  int tool = -1;               // resource worn out by the work, -1 = bare hands
+  std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
+  float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
+  float share = 0;             // starting share of the population
+  std::vector<std::string> aka;  // other names for the same trade
+};
+
 struct JobDef {
   std::string id, name, guildId, guildName, colour, description, commissionItem;
   std::string guildHallSprite = "guild_hall";
@@ -55,6 +76,10 @@ struct JobDef {
   float populationShare = 0;
   float baseWage = 6;
   bool civic = false;
+  bool appointed = false;   // office holders and the watch: nobody drifts in or out of these posts
+  bool underworld = false;  // unsavoury trades
+  std::string agentProgram;  // shared GOAL program to use when the guild has none of its own
+  int occFirst = 0, occCount = 0;  // its occupations: Jobs::occs[occFirst .. occFirst + occCount)
   std::vector<Recipe> recipes;
   std::vector<StructureDef> structures;
   std::vector<BoardPosting> board;
@@ -73,6 +98,11 @@ class Jobs {
   int index(std::string_view id) const;
   const JobDef& at(int i) const { return jobs[(size_t)i]; }
 
+  int occIndex(std::string_view id) const;  // by id, name or alias; -1 unknown
+  int occCount() const { return (int)occs.size(); }
+  const Occupation& occ(int i) const { return occs[(size_t)i]; }
+
   std::vector<JobDef> jobs;
+  std::vector<Occupation> occs;  // grouped by guild, in guild order
   std::string signature;  // changes whenever the loaded files change (for hot reload detection)
 };

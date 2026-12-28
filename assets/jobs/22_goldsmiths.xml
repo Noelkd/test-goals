@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<job id="goldsmiths" name="Goldsmith" colour="#d9b13b" share="0.0026" wage="6" civic="false" agent="townsfolk"
+     description="Home to goldsmiths, goldbeaters and jewelers, and 6 more trades.">
+  <guild id="goldsmiths_guild" name="Goldsmiths' Company" join-fee="5" commission-item="jewellery" commission-qty="1" commission-standing="7"
+         hall-sprite="guild_hall" hall-name="Goldsmiths' Company Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="goldsmiths_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="goldsmiths_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="goldsmiths_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="goldsmiths_workshop" name="Goldsmiths Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="goldsmiths_workshop_great" name="Great Goldsmiths Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="goldsmiths_hall" name="Goldsmiths' Company Hall" sprite="guild_hall" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="goldsmith" name="Goldsmith" at="workshop" headcount="0.291" tool="tools" inputs="precious:0.336" outputs="jewellery:0.29"/>
+    <occupation id="goldbeater" name="Goldbeater" at="workshop" headcount="0.291" tool="tools" inputs="precious:0.336" outputs="jewellery:0.29"/>
+    <occupation id="jeweler" name="Jeweler" at="workshop" headcount="0.291" tool="tools" inputs="precious:0.168,gems:0.14" outputs="jewellery:0.29"/>
+    <occupation id="gem_merchant" name="Gem Merchant" at="market" headcount="0.291" outputs="gems:0.3"/>
+    <occupation id="enameler" name="Enameler" at="workshop" headcount="0.291" tool="tools" inputs="copper:0.84,glass:0.525" outputs="jewellery:0.29" aka="enameller"/>
+    <occupation id="moneyer" name="Moneyer" at="workshop" headcount="0.291" tool="tools" inputs="precious:0.24" outputs="coinage:3" aka="coiner,minter"/>
+    <occupation id="hanaper" name="Hanaper" at="home" headcount="0.291" tool="knives" inputs="osiers:3,precious:0.12" outputs="cups:5"/>
+    <occupation id="seal_maker" name="Seal-Maker" at="home" headcount="0.291" tool="tools" inputs="wax:0.84,brass:0.525" outputs="jewellery:0.29"/>
+    <occupation id="paternoster" name="Paternoster" at="home" headcount="0.291" tool="knives" inputs="horn:3" outputs="beads:3.75"/>
+  </occupations>
+  <board>
+    <posting id="goldsmiths_supplies" title="Gold and Silver wanted" item="precious" qty="1" reward-coin="38" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>

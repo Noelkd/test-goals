@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="police" name="Watchman" colour="#4a6fa5" share="0.030" wage="6.5" civic="true"
+<job id="police" name="Watchman" colour="#4a6fa5" share="0.0326" wage="6.5" civic="true" appointed="true"
      description="The City Watch keeps order, guards the jail and walks the night beat.">
   <guild id="city_watch" name="City Watch" join-fee="5" commission-item="tools" commission-qty="1" commission-standing="7"
          hall-sprite="watch_house">
@@ -16,9 +16,9 @@
     <structure id="guard_post" name="Guard Post" sprite="watchtower" width="8" depth="8" height="20" capacity="1" cost-coin="125" cost-wood="18" cost-iron="4" min-rank="1"/>
     <structure id="watch_keep" name="Watch Keep" sprite="watch_keep" width="12" depth="12" height="18" capacity="3" cost-coin="240" cost-wood="24" cost-iron="10" min-rank="2"/>
   </structures>
-  <production>
-    <recipe id="keep_watch" name="Keep the Watch" structure="watch_house" verb="keeps the watch" inputs="" outputs="" per-day="0"/>
-  </production>
+  <occupations>
+    <occupation id="watchman" name="Watchman" at="workshop" headcount="29.3" tool="weapons" shift="rota"/>
+  </occupations>
   <board>
     <posting id="iron_for_watch_house" title="Iron for the watch-house" item="iron" qty="2" reward-coin="14" reward-standing="4"
              description="The watch-house needs iron for shackles, lamps and the repair of the station."/>

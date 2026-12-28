@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<job id="tailors" name="Tailor" colour="#9a6fb0" share="0.0219" wage="6" civic="false" agent="townsfolk"
+     description="Home to tailors, merchant taylors and free sewers, and 27 more trades.">
+  <guild id="tailors_guild" name="Tailors' Guild" join-fee="5" commission-item="garments" commission-qty="1" commission-standing="7"
+         hall-sprite="guild_hall_timber" hall-name="Tailors' Guild Hall">
+    <ranks>
+      <rank name="Apprentice" standing="0" fee="0" skill="0"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="tailors_workshop"/>
+      <rank name="Master" standing="60" fee="24" skill="46" requires-structure="tailors_workshop_great"/>
+      <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="tailors_workshop_great"/>
+    </ranks>
+  </guild>
+  <structures>
+    <structure id="tailors_workshop" name="Tailors Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="tailors_workshop_great" name="Great Tailors Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="tailors_hall" name="Tailors' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+  </structures>
+  <occupations>
+    <occupation id="tailor" name="Tailor" at="home" headcount="2.163" tool="needles" inputs="cloth:0.5" outputs="garments:0.6"/>
+    <occupation id="merchant_taylor" name="Merchant Taylor" at="workshop" headcount="2.163" tool="needles" inputs="cloth:0.25,furs:0.25" outputs="garments:0.6"/>
+    <occupation id="free_sewer" name="Free Sewer" at="home" headcount="2.163" tool="needles" inputs="cloth:0.5" outputs="garments:0.6"/>
+    <occupation id="shapster" name="Shapster" at="home" headcount="2.163" tool="needles" inputs="linen:0.667" outputs="garments:0.6"/>
+    <occupation id="hosier" name="Hosier" at="home" headcount="1.365" tool="needles" inputs="yarn:1.5" outputs="hose:2.14"/>
+    <occupation id="chaucer" name="Chaucer" at="home" headcount="1.365" tool="needles" inputs="cloth:0.25,leather:0.429" outputs="hose:2.14"/>
+    <occupation id="hatter" name="Hatter" at="workshop" headcount="0.291" tool="needles" inputs="felt:1" outputs="hats:2.14"/>
+    <occupation id="capper" name="Capper" at="home" headcount="0.291" tool="needles" inputs="yarn:1.5" outputs="hats:2.14"/>
+    <occupation id="hurer" name="Hurer" at="home" headcount="0.291" tool="needles" inputs="wool:3" outputs="hats:2.14"/>
+    <occupation id="chapeler" name="Chapeler" at="home" headcount="0.291" tool="needles" inputs="felt:0.5,feathers:1.5" outputs="hats:2.14"/>
+    <occupation id="hooder" name="Hooder" at="home" headcount="0.291" tool="needles" inputs="cloth:0.5" outputs="hats:2.14"/>
+    <occupation id="whimpler" name="Whimpler" at="home" headcount="0.291" tool="needles" inputs="linen:0.667" outputs="veils:3"/>
+    <occupation id="callere" name="Callere" at="home" headcount="0.291" tool="needles" inputs="silk_thread:0.3" outputs="veils:3"/>
+    <occupation id="broiderer" name="Broiderer" at="home" headcount="0.291" tool="needles" inputs="silk_thread:0.15,linen:0.333" outputs="embroidery:0.5"/>
+    <occupation id="embroiderer" name="Embroiderer" at="home" headcount="0.291" tool="needles" inputs="silk_thread:0.15,cloth:0.25" outputs="embroidery:0.5"/>
+    <occupation id="peller" name="Peller" at="home" headcount="0.291" tool="needles" inputs="silk_thread:0.3" outputs="embroidery:0.5"/>
+    <occupation id="lacer" name="Lacer" at="home" headcount="0.291" tool="needles" inputs="linen_yarn:1.5" outputs="laces:15"/>
+    <occupation id="pointmaker" name="Pointmaker" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,wire:0.5" outputs="laces:15"/>
+    <occupation id="quilter" name="Quilter" at="home" headcount="0.291" tool="needles" inputs="cloth:0.25,wool:1.5" outputs="bedding:0.833"/>
+    <occupation id="stuffer" name="Stuffer" at="home" headcount="0.291" tool="sacks" inputs="wool:1.5,linen:0.333" outputs="bedding:0.833"/>
+    <occupation id="mattress_maker" name="Mattress Maker" at="home" headcount="0.291" tool="needles" inputs="linen:0.333,feathers:1.5" outputs="bedding:0.833"/>
+    <occupation id="bedmaker" name="Bedmaker" at="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,rope:0.75" outputs="furniture:0.682"/>
+    <occupation id="upholster" name="Upholster" at="workshop" headcount="0.386" tool="needles" inputs="cloth:0.25,planks:0.5" outputs="furniture:0.682"/>
+    <occupation id="upholder" name="Upholder" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="fripperer" name="Fripperer" at="market" headcount="0.548" tool="needles" outputs="old_clothes:1.5"/>
+    <occupation id="botcher" name="Botcher" at="home" headcount="1.173" tool="needles" outputs="repairs:2.25,old_clothes:0.75"/>
+    <occupation id="teldemaker" name="Teldemaker" at="home" headcount="1.549" tool="loom" inputs="linen_yarn:1.5" outputs="linen:1.67"/>
+    <occupation id="tentmaker" name="Tentmaker" at="workshop" headcount="0.291" tool="needles" inputs="linen:0.333,rope:0.75" outputs="tents:0.5"/>
+    <occupation id="linen_armourer" name="Linen Armourer" at="workshop" headcount="0.291" tool="needles" inputs="linen:0.467,wool:2.1" outputs="armour:0.348"/>
+    <occupation id="sacker" name="Sacker" at="home" headcount="0.291" tool="needles" inputs="hemp:3" outputs="sacks:7.5"/>
+  </occupations>
+  <board>
+    <posting id="tailors_supplies" title="Finished Cloth wanted" item="cloth" qty="1" reward-coin="20" reward-standing="5"
+             description="The guild's stores are running low and there is work waiting."/>
+  </board>
+</job>
