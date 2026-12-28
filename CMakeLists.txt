@@ -26,6 +26,7 @@ add_library(goalsim STATIC
   src/world/worldgen.cpp
   src/world/town.cpp
   src/sim/sim.cpp
+  src/sim/nobility.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
   src/wild/wildlife.cpp
@@ -89,6 +90,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/app.cpp
     src/game/combat_view.cpp
     src/game/talk.cpp
+    src/game/court_view.cpp
     src/game/sound_view.cpp
     src/game/render.cpp
     src/game/sprites.cpp

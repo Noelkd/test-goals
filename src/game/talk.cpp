@@ -44,9 +44,10 @@ void App::drawTalkPanel(ScreenSize screen) {
   const JobDef& jd = sim_.jobs.at(a.job);
   const float w = std::min(1040.f, screen.w - 32), h = 364;
   const Rectangle p{(screen.w - w) * 0.5f, screen.h - h - 16, w, h};
-  ui::panelTitle(p, a.name.c_str());
+  const std::string name = sim_.nobility.styled(sim_, a);
+  ui::panelTitle(p, name.c_str());
   const std::string who = util::fmt("%s  ·  %s, %s", sim_.jobs.occ(a.occ).name.c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
-  ui::label(who.c_str(), p.x + 32 + ui::textW(a.name.c_str(), 20), p.y + 13, 16, ui::th.dim);
+  ui::label(who.c_str(), p.x + 32 + ui::textW(name.c_str(), 20), p.y + 13, 16, ui::th.dim);
   const std::string purse = util::fmt("%d coins", (int)sim_.player.coin);
   ui::label(purse.c_str(), p.x + w - 20 - ui::textW(purse.c_str(), 17), p.y + 12, 17, ui::th.accent);
 

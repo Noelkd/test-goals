@@ -702,6 +702,7 @@ static const BEntry kB[] = {
     {"tavern", "timberframe", "timberframe_front", 150, 74, 60, 0, 0.60f, 1.00f},
     {"healer", "whitewash", "whitewash_front", 78, 110, 82, 0, 0.58f, 1.00f},
     {"temple", "stone", "stone_front", 190, 150, 66, 1, 0.50f, 1.18f},
+    {"manor", "stone", "stone_front", 104, 58, 52, 0, 0.62f, 1.15f},
     {"town_hall", "stone", "stone_front", 92, 100, 116, 1, 0.46f, 1.15f},
     {"courthouse", "stone", "stone_front", 92, 100, 116, 0, 0.45f, 1.10f},
     {"chancery", "plaster", "plaster_front", 108, 84, 140, 0, 0.58f, 1.05f},
@@ -971,7 +972,34 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     boxSides(hw - 0.5f, hw - 0.2f, hd - 0.2f, hd + 2.2f, topY - 0.3f, topY, tWood, Color{120, 94, 68, 255});
     boxSides(hw - 0.45f, hw - 0.25f, hd + 2.0f, hd + 2.2f, y0 + 2.2f, topY - 0.3f, tFlat, Color{96, 82, 64, 255});
   }
-  if (b.kind == BK_workplace || b.kind == BK_guildhall) {
+  if (b.livery) {
+    // a noble house: turrets on the front corners, its colours beside the door and on the roof
+    const Color col{(unsigned char)(b.livery >> 16), (unsigned char)(b.livery >> 8), (unsigned char)b.livery, 255}, gold{206, 170, 92, 255};
+    const float foot = open ? floorLevel(b, 1) - 0.5f : yF + 3.f, top = topY + 2.4f, r = 1.05f;
+    for (int side = -1; side <= 1; side += 2) {
+      const float u = side * (hw - 0.75f), v = hd + 0.55f;
+      boxSides(u - r * 0.55f, u + r * 0.55f, hd - 0.02f, v + r * 0.4f, foot - 0.7f, foot, tStone, Color{170, 164, 156, 255});
+      boxSides(u - r, u + r, hd - 0.02f, v + r, foot, top, tStone, white);
+      wm.quad(P(u - r, foot, hd), P(u + r, foot, hd), P(u + r, foot, v + r), P(u - r, foot, v + r), tStone, Color{120, 116, 110, 255});  // from below
+      boxSides(u - 0.14f, u + 0.14f, v + r, v + r + 0.03f, topY - 0.6f, topY + 0.6f, tFlat, Color{40, 38, 42, 255});              // arrow slit
+      const float e = r + 0.25f;
+      const Vector3 apex = P(u, top + 2.7f, v), c0 = P(u - e, top, v + e), c1 = P(u + e, top, v + e), c2 = P(u + e, top, v - e), c3 = P(u - e, top, v - e);
+      rm.quad(c0, c1, apex, apex, {0, 0, 1, 1}, sp.roof, 1.f, 1.2f), rm.quad(c1, c2, apex, apex, {0, 0, 1, 1}, sp.roof, 1.f, 1.2f);
+      rm.quad(c2, c3, apex, apex, {0, 0, 1, 1}, sp.roof, 1.f, 1.2f), rm.quad(c3, c0, apex, apex, {0, 0, 1, 1}, sp.roof, 1.f, 1.2f);
+      const float bu = side * (doorHalf(b) + 1.35f + (hw - 4.f) * 0.12f), hang = topY - 0.5f, low = yF + 1.9f;
+      boxSides(bu - 0.62f, bu + 0.62f, hd + 0.05f, hd + 0.11f, low, hang, tFlat, col);
+      boxSides(bu - 0.62f, bu + 0.62f, hd + 0.04f, hd + 0.13f, low, low + 0.14f, tFlat, gold);
+      boxSides(bu - 0.22f, bu + 0.22f, hd + 0.04f, hd + 0.13f, (low + hang) * 0.5f, (low + hang) * 0.5f + 0.44f, tFlat, gold);
+      boxSides(bu - 0.72f, bu + 0.72f, hd, hd + 0.14f, hang, hang + 0.1f, tWood, Color{110, 84, 62, 255});
+    }
+    const float ridge = topY + std::min(hw, hd) * 1.1f * sp.roofH + 1.2f;
+    boxSides(-0.06f, 0.06f, -0.06f, 0.06f, ridge - 0.2f, ridge + 4.2f, tWood, Color{120, 92, 66, 255});
+    for (int back = 0; back < 2; ++back) {
+      const Vector3 q[4] = {P(0.06f, ridge + 2.7f, 0.f), P(2.3f, ridge + 2.9f, 0.25f), P(2.3f, ridge + 4.f, 0.25f), P(0.06f, ridge + 4.1f, 0.f)};
+      if (back) wm.quad(q[1], q[0], q[3], q[2], tFlat, col);
+      else wm.quad(q[0], q[1], q[2], q[3], tFlat, col);
+    }
+  } else if (b.kind == BK_workplace || b.kind == BK_guildhall) {
     // hanging trade sign beside the door, coloured by guild
     static const Color kJobCol[11] = {{214, 196, 128, 255}, {176, 70, 58, 255}, {84, 110, 170, 255}, {204, 110, 62, 255}, {130, 160, 92, 255},
                                       {168, 140, 110, 255}, {164, 128, 86, 255}, {120, 104, 190, 255}, {96, 110, 96, 255}, {86, 142, 124, 255}, {196, 134, 78, 255}};
@@ -1770,6 +1798,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       FigureRenderer::Person p;
       p.look = a.occ;
       p.seed = a.id;
+      const int house = sim.nobility.houseOf(a);
+      if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
       p.pos = {px, ground, pz};
       p.distance = std::sqrt(d2);
       p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);
@@ -1859,6 +1889,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     FigureRenderer::Person p;
     p.look = a.occ;
     p.seed = a.id;
+    const int house = sim.nobility.houseOf(a);
+    if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
     p.distance = dist(f.pos, {camx, camz});
     if (p.distance > tune.npcRadius || (int)a.occ >= figures_.lookCount()) continue;
     // on the back, the feet where they stood

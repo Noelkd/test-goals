@@ -1326,6 +1326,20 @@ void allocatePopulation(World& w, const Jobs& jobs, const Economy& econ, Rng& rn
       s.occCounts[(size_t)o]++;
     }
   }
+  // Posts that every town has, whatever its size, are filled from the commonest trades, one from each in turn.
+  for (auto& s : w.settlements) {
+    std::vector<int> common((size_t)O);
+    for (int o = 0; o < O; ++o) common[(size_t)o] = o;
+    std::stable_sort(common.begin(), common.end(), [&](int l, int r) { return s.occCounts[(size_t)l] > s.occCounts[(size_t)r]; });
+    size_t next = 0;
+    for (int o = 0; o < O; ++o)
+      for (int k = s.isCity ? jobs.occ(o).perCity : jobs.occ(o).perTown; k > 0; --k) {
+        const size_t donor = (size_t)common[next++ % std::min<size_t>(8, common.size())];
+        if (s.occCounts[donor] < 2) continue;
+        s.occCounts[donor]--;
+        s.occCounts[(size_t)o]++;
+      }
+  }
   for (auto& s : w.settlements)
     for (int o = 0; o < O; ++o) s.jobCounts[(size_t)jobs.occ(o).guild] += s.occCounts[(size_t)o];
   (void)econ;
