@@ -248,7 +248,7 @@ void Nobility::checkRulers(Sim& sim) {
     }
     const Person& p = sim.families.person(next);
     const bool here = p.town == (int)i && p.agent >= 0;
-    if (here ? sim.agents[(size_t)p.agent].travelPhase == 0 && !sim.agents[(size_t)p.agent].inCombat : now % Sim::kMinutesPerDay == 0 || (p.town == (int)i && p.house < 0)) {
+    if (here ? sim.agents[(size_t)p.agent].travelPhase == 0 && !sim.agents[(size_t)p.agent].inCombat && !sim.agents[(size_t)p.agent].spell : now % Sim::kMinutesPerDay == 0 || (p.town == (int)i && p.house < 0)) {
       if (p.house != s.house) sim.joinHouse(next, (int)i, true);
       if (here) crown(sim, (int)i, p.agent);
     }

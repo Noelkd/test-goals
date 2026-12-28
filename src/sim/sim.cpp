@@ -434,6 +434,8 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   resetDayAccumulators();
   nobility.raise(*this);
   spawnAgents();
+  diplomacy.reset(world.params.seed);
+  tidings.clear();
   nobility.found(*this);
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
@@ -1063,6 +1065,21 @@ void Sim::killAgent(Agent& a) {
   ++dayDeaths_;
   aliveCount_.fetch_sub(1);
   world.settlements[a.settlement].deaths++;
+}
+
+void Sim::entomb(Agent& a) {
+  a.spell = Agent::Entombed;
+  a.moving = false;
+  a.path.clear();
+  a.pathIdx = 0;
+  a.moveTo = LOC_none;
+  a.travelDest = -1, a.travelPhase = 0;
+  a.chatUntil = 0, a.chatWith = 0;
+  a.loc = LOC_home, a.locBuilding = a.homeB, a.room = -1;
+  a.activity = ACT_sleep;
+  if (a.homeB < 0) return;
+  a.x = world.buildings[(size_t)a.homeB].doorX, a.y = world.buildings[(size_t)a.homeB].doorY;
+  placeIndoors(a);
 }
 
 bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
@@ -1883,7 +1900,7 @@ void Sim::streetChats(int32_t m) {
       const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
       if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
     }
-    if (!a.alive || a.inCombat || a.travelPhase != 0 || a.chatUntil > m) continue;
+    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.chatUntil > m) continue;
     const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
     const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;
     if (!walking && !atSquare) continue;
@@ -1967,7 +1984,7 @@ void Sim::tick() {
     size_t e = std::min(agents.size(), b + (size_t)chunkSize_);
     for (size_t i = b; i < e; ++i) {
       Agent& a = agents[i];
-      if (!a.alive || a.inCombat) continue;
+      if (!a.alive || a.inCombat || a.spell) continue;
       agentTick(a, td, m, hour, night, inShift(a, hour), day);
     }
   });
@@ -2014,6 +2031,7 @@ void Sim::tick() {
 }
 
 void Sim::finishDay() {
+  diplomacy.passDay(minute_);
   DayStats d;
   familyNight(d);
   shareLanterns();

@@ -6,11 +6,13 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "audio/soundscape.h"
 #include "combat/skirmish.h"
 #include "game/render.h"
+#include "myth/realm.h"
 #include "game/sprites.h"
 #include "raylib.h"
 #include "sim/crowd.h"
@@ -27,6 +29,7 @@ struct AppOptions {
   bool autoGenerate = false;  // generate and play immediately
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
+  std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
   bool manor = false;         // ... or before the manor of the town
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
@@ -46,7 +49,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Court };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court };
 
   struct GenJob {
     std::thread thread;
@@ -98,6 +101,11 @@ class App {
   void leaveTalk();
   void updateTalk();
   void drawTalkPanel(ScreenSize screen);
+  struct TalkLine { bool player; std::string text; };
+  struct TalkChoice { std::string text; bool enabled, primary; };
+  // The panel of any conversation; returns the choice that was clicked, or -1.
+  int talkPanel(ScreenSize screen, const std::string& name, const std::string& who, const std::vector<TalkLine>& log, const std::vector<TalkChoice>& choices, PersonId person = kNoPerson);  // person: a villager, with a family to look at
+  void lookAtSpeaker(Vec2 at, float ground, float height);
   void drawTalkMark();
   void drawErrandLine();
   void drawErrandMark(Rectangle map, Vec2 origin, float scale);  // origin: world position of the map's corner
@@ -156,6 +164,17 @@ class App {
   void drawWildlife();        // hands them to the renderer; before drawWorld
   void startAtPlace(const std::string& what);  // places.cpp
   void startAtAnimal(const std::string& kind);
+  // goblins, orcs, dwarves and beasts (myth_view.cpp)
+  void drawMyth();            // hands them and their camps to the renderer; after poseFighters, before drawWorld
+  bool startParley();
+  void updateParley();
+  void drawParley(ScreenSize screen);
+  bool drawBeingCard(ScreenSize screen);
+  void drawCamps(Rectangle map, float scale);
+  void startAtMyth(const std::string& race);
+  myth::Realm realm_;
+  myth::Parley parley_;
+  std::unordered_map<size_t, float> strides_;  // of the unicorns
   wild::Wildlife wild_;
   wild::Birds birds_;
   combat::Skirmish combat_;
