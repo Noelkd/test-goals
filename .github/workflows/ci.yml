@@ -69,14 +69,17 @@ jobs:
           fi
           curl -sSfL --retry 3 -o "$f.$ext" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$f.$ext"
           echo "$sum  $f.$ext" | sha256sum -c -
-          if [ "$ext" = zip ]; then unzip -q "$f.$ext"; else tar xf "$f.$ext"; fi
+          cmake -E tar xf "$f.$ext"
           if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD/$f"; else echo "$PWD/$f"; fi >> "$GITHUB_PATH"
 
       - name: Set up MSVC
         if: runner.os == 'Windows' && steps.passed.outputs.cache-hit != 'true'
         shell: cmd
         run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
+          for /f "usebackq delims=" %%i in (`.\vswhere.exe -latest -products * -property installationPath`) do set "VS=%%i"
+          popd
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           for %%v in (INCLUDE LIB LIBPATH) do call echo %%v=%%%%v%%>> "%GITHUB_ENV%"
           where cl > cl.txt
           set /p CL_EXE=<cl.txt
