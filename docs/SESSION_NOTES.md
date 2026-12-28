@@ -213,8 +213,14 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `WorldRenderer::animate` keeps a `Motion` per person on screen: walking speed, stride and facing come from how far they moved
   since the last frame, and poses are blended. Positions, facing and beds come from the `Crowd` bodies;
   what the agent does is only shown once `Body::arrived`. A step of over 3 m in a frame (20 m for walkers) counts as a teleport.
-* Draw distances are all in `RenderTuning` (`render.h`); `treeRadius`, `buildingRadius` and `terrainFar` belong with the fog, which
-  hides their edge. Smaller limits live with their code: `FoliageRenderer::kNear` and the 60 m / 160 m in `FigureRenderer::add`.
+* Draw distances are all in `RenderTuning` (`render.h`). Everything that stands still reaches 1750 m, the end of the fog; people
+  1000 m, animals up to 600 m (`BeastRenderer::radius`, woken at `Wildlife::kWake`). Each kind has a simpler far version:
+  * trees: `FoliageRenderer::kNear` (200 m), with a dither dissolve over `kBlend` metres in which both shapes are drawn;
+  * grass and corn: single plants thin out from 40 m to `grassRadius`, and cards a few metres wide (`FoliageRenderer::Card`) grow in
+    their place, out to `fieldRadius`. `sowField` makes them once per 280 m square, a few squares per frame; its density and tints
+    follow `plantTufts`, and the ground under corn has the colour of corn (`buildMapTexture`), so keep the three in step;
+  * people: `FigureRenderer::addPlain` beyond `kPlain` (150 m), one small mesh drawn for all in a single call.
+* The crowd reaches as far as people are drawn, but hunting animals only go for villagers near the player (`Wildlife::kNearby`).
 * `foliage.*`: trees, bushes, rocks, grass and corn, instanced, in a near and a far version (200 m). `add` once per plant and frame,
   then `upload`. `WorldRenderer` plants them in square patches (`trees_`, `tufts_`) that are made once, kept while near and skipped
   when out of view; `rebuildBuildings` clears them. Each tuft of grass has its own reach (40 m to `grassRadius`), so grass thins

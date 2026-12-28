@@ -494,7 +494,7 @@ void BeastRenderer::begin(const Vector3& cam, const Vector3& forward, float time
 void BeastRenderer::add(const Animal& a, const World& w) {
   const float dx = a.f.pos.x - cam_.x, dz = a.f.pos.y - cam_.z, d = std::sqrt(dx * dx + dz * dz);
   // a hare cannot be made out as far away as a bear
-  const float far = std::min(radius, 70.f + 260.f * kind(a.species).height);
+  const float far = std::min(radius, 100.f + 500.f * kind(a.species).height);
   if (d > far) return;
   Memory& mem = memory_[a.id];
   const BeastPose want = poseFor(a, time_);

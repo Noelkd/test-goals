@@ -93,11 +93,13 @@ class FigureRenderer {
   FigureAct workAct(int look) const { return outfit(look).work; }
   int carry(int look) const { return outfit(look).carry; }
 
-  void begin(const Vector3& cam) { cam_ = cam; people_.clear(); }
+  void begin(const Vector3& cam) { cam_ = cam; people_.clear(), plain_.clear(); }
   Vector3 add(const Person& p);  // returns where the grip of the right hand is
+  static constexpr float kPlain = 150.f;    // beyond this distance addPlain() will do
+  void addPlain(const Person& p, float stride);  // somebody far away, all drawn in one go; stride: of the walk, 0 when standing
   void drawShadow(const SceneLight& s, int cascade);
   void draw(const SceneLight& s);
-  int drawn() const { return (int)people_.size(); }
+  int drawn() const { return (int)(people_.size() + plain_.size()); }
 
  private:
   struct Outfit {
@@ -120,11 +122,19 @@ class FigureRenderer {
     float distance = 0;
   };
   const Outfit& outfit(int look) const { return outfits_[(size_t)(look + 1 < (int)outfits_.size() ? look + 1 : 0)]; }
+  struct Dress { Vector3 pal[8]; bool woman = false; int hair = 0, face = 0; float scale = 1; };
+  Dress dress(int look, uint32_t seed) const;
+  struct Plain { float x, y, z, scale, c, s, stride, gown; Color cloth, legs, skin, top; };
   const Mesh* bodyFor(const Outfit& o, bool woman, int hair, int face, bool far);
   void drawList(LitShader& sh, int cascade = -1);  // cascade >= 0: into that shadow map
 
   std::vector<Outfit> outfits_;  // [0] is the player
   std::vector<Queued> people_;
+  std::vector<Plain> plain_;
+  Mesh plainMesh_{};
+  unsigned int plainVbo_ = 0;
+  int plainRoom_ = 0;
+  LitShader plainShader_;
   std::unordered_map<uint32_t, Mesh> bodies_;
   std::vector<Mesh> tools_;
   int lanternTool_ = -1;

@@ -25,9 +25,23 @@ class FoliageRenderer {
   void drawShadow(const SceneLight& s, int cascade);
   void draw(const SceneLight& s);
 
+  // Crops and meadows seen from afar: upright cards a few metres wide, sown once for a square of ground. They grow
+  // where the single plants of add() thin out, so the two never leave a gap.
+  struct Card { float x, y, z, height, ax, az, tint, kind; };  // from the field's origin; half the width along the ground; Card::kindOf()
+  static float kindOf(Plant p, float random) { return (p == PL_corn ? 1.f : 0.f) + 0.98f * random; }
+  struct Field {
+    unsigned int vao = 0, vbo = 0;
+    int count = 0;
+    Vector3 origin{};
+    float low = 0, high = 0;  // heights in the world
+  };
+  static Field sow(const std::vector<Card>& cards, const Vector3& origin);
+  static void clear(Field& f);
+  void drawFields(const SceneLight& s, const std::vector<const Field*>& fields, float reach);
+
  private:
   static constexpr int kVariants = 3;
-  static constexpr float kNear = 200.f;  // full detail within this distance
+  static constexpr float kNear = 200.f, kBlend = 25.f;  // full detail within this distance, then a dissolve into the simple shape
   struct Instance { float x, y, z, scale, c, s, tint, sway; };
   struct Shape {
     Mesh mesh{};
@@ -38,6 +52,7 @@ class FoliageRenderer {
   void drawAll(int parts, bool shadow);
   std::vector<Shape> shapes_;     // [plant * kVariants + variant] near, then the same again for far
   Texture2D tex_{};
-  LitShader lit_, depth_;
+  LitShader lit_, depth_, field_;
+  int fieldAt_ = -1, fieldReach_ = -1;
   Vector3 cam_{};
 };

@@ -300,12 +300,15 @@ const char* kPlantVS =
     "layout(location=9) in vec4 plantAt;\n"     // relative to the camera, and height
     "layout(location=10) in vec4 plantTurn;\n"  // cos and sin of the yaw, tint, strength of the wind
     "uniform float uTime;\n"
+    "flat out float vPart;\n"  // see kPlantFS
     "void main(){\n"
+    "  vPart = floor(plantTurn.w + 0.5);\n"
+    "  float sway = plantTurn.w - vPart;\n"
     "  vec3 p = vertexPosition * plantAt.w;\n"
     "  p = vec3(p.x * plantTurn.x - p.z * plantTurn.y, p.y, p.x * plantTurn.y + p.z * plantTurn.x);\n"
     "  vec2 w = plantAt.xz + mod(uCam.xz, 1024.0);\n"
     "  float gust = sin(uTime * 1.3 + w.x * 0.11 + w.y * 0.07) + 0.5 * sin(uTime * 2.9 + w.x * 0.31 + p.x * 2.0);\n"
-    "  p.xz += vec2(0.8, 0.5) * gust * vertexColor.a * plantTurn.w;\n"
+    "  p.xz += vec2(0.8, 0.5) * gust * vertexColor.a * sway;\n"
     "  vRel = plantAt.xyz + p;\n"
     "  vNormal = vec3(vertexNormal.x * plantTurn.x - vertexNormal.z * plantTurn.y, vertexNormal.y, vertexNormal.x * plantTurn.y + vertexNormal.z * plantTurn.x);\n"
     "  vUv = vertexTexCoord;\n"
@@ -314,14 +317,50 @@ const char* kPlantVS =
     "}\n";
 
 const char* kPlantFS =
+    // Two shapes of one plant share the pixels while one dissolves into the other: n > 0 has the first n of every 16, n < 0 the rest.
+    "flat in float vPart;\n"
+    "const float kDither[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);\n"
     "void main(){\n"
     "  vec4 t = texture(texture0, vUv);\n"
     "  if (t.a < 0.5) discard;\n"
+    "  if (vPart != 0.0) {\n"
+    "    ivec2 q = ivec2(gl_FragCoord.xy) & 3;\n"
+    "    float k = kDither[q.y * 4 + q.x];\n"
+    "    if (vPart > 0.0 ? k >= vPart : k < -vPart) discard;\n"
+    "  }\n"
     "  vec3 n = normalize(vNormal);\n"
     "  float leaf = step(0.02, vColor.a);\n"
     "  float d = mix(max(dot(n, uSunDir), 0.0), dot(n, uSunDir) * 0.45 + 0.55, leaf);\n"  // light passes through leaves
     "  vec3 l = mix(uGround, uSky, n.y * 0.5 + 0.5) + uSun * max(d, 0.0) * shadowAt(vRel, n * (1.0 + 3.0 * leaf)) + lampsOn(n, vRel, 0.6);\n"
     "  finalColor = vec4(finish(t.rgb * vColor.rgb * l, vRel), 1.0);\n"
+    "}\n";
+
+// A card of a field, made from the vertex number alone.
+const char* kFieldVS =
+    "layout(location=9) in vec4 cardAt;\n"     // relative to the origin of the field, and height
+    "layout(location=10) in vec4 cardTurn;\n"  // half its width along the ground, tint, 0..1 grass or 1..2 corn
+    "uniform vec3 uFieldAt;\n"                 // the origin relative to the camera
+    "uniform float uTime, uReach;\n"
+    "flat out float vPart;\n"
+    "void main(){\n"
+    "  vPart = 0.0;\n"
+    "  int i = gl_VertexID;\n"
+    "  vec2 k = vec2(i == 1 || i == 2 || i == 4 ? 1.0 : 0.0, i == 2 || i == 4 || i == 5 ? 1.0 : 0.0);\n"
+    "  bool corn = cardTurn.w >= 1.0;\n"
+    "  float own = fract(cardTurn.w);\n"
+    "  vec3 at = uFieldAt + cardAt.xyz;\n"
+    "  float from = corn ? 55.0 + 30.0 * own : 42.0 + 48.0 * own;\n"  // grows where the single plants thin out
+    "  float far = length(at.xz);\n"
+    "  float up = cardAt.w * smoothstep(from, from + 20.0, far) * (1.0 - smoothstep(uReach * 0.82, uReach, far));\n"  // sinks into the ground at the edge of sight
+    "  vec2 w = at.xz + mod(uCam.xz, 1024.0);\n"
+    "  float gust = sin(uTime * 1.3 + w.x * 0.11 + w.y * 0.07) + 0.5 * sin(uTime * 2.9 + w.x * 0.31);\n"
+    "  vRel = at + vec3(cardTurn.x * (k.x * 2.0 - 1.0), k.y * up - 0.04, cardTurn.y * (k.x * 2.0 - 1.0));\n"
+    "  vRel.xz += vec2(0.8, 0.5) * gust * k.y * 0.06;\n"
+    "  vNormal = vec3(0.0, 1.0, 0.0);\n"
+    "  vec2 uv = mix(vec2(0.004), vec2(0.996), vec2(own < 0.5 ? k.x : 1.0 - k.x, 1.0 - k.y));\n"
+    "  vUv = (uv + vec2(corn ? CORN : GRASS)) / GRID;\n"
+    "  vColor = vec4(vec3(cardTurn.z * mix(0.62, 1.0, k.y)), 1.0);\n"
+    "  gl_Position = up < 0.02 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vRel, 1.0);\n"
     "}\n";
 
 const char* kPlantDepthFS =
@@ -373,6 +412,16 @@ bool FoliageRenderer::init(std::string* err) {
     if (err) *err = "plant shader compilation failed";
     return false;
   }
+  std::string fieldVS = kFieldVS;
+  auto fill = [&](const std::string& name, int a, int b) {
+    fieldVS.replace(fieldVS.find(name), name.size(), "vec2(" + std::to_string(a) + ".0, " + std::to_string(b) + ".0)");
+  };
+  fill("CORN", C_corn % kCols, C_corn / kCols), fill("GRASS", C_grass % kCols, C_grass / kCols), fill("GRID", kCols, kRows);
+  if (!field_.load(fieldVS, kPlantFS)) {
+    if (err) *err = "field shader compilation failed";
+    return false;
+  }
+  fieldAt_ = field_.loc("uFieldAt"), fieldReach_ = field_.loc("uReach");
   Image im = GenImageColor(kCols * kCell, kRows * kCell, BLANK);
   paintCells(im);
   tex_ = loadTiledTexture(im, true);
@@ -399,6 +448,7 @@ void FoliageRenderer::unload() {
   tex_ = {};
   lit_.unload();
   depth_.unload();
+  field_.unload();
 }
 
 void FoliageRenderer::begin(const Vector3& cam) {
@@ -409,10 +459,16 @@ void FoliageRenderer::begin(const Vector3& cam) {
 
 void FoliageRenderer::add(Plant p, const Vector3& base, float height, float yaw, float tint, uint32_t variant) {
   const float x = base.x - cam_.x, y = base.y - cam_.y, z = base.z - cam_.z, d = std::sqrt(x * x + z * z);
-  Shape& s = shapes_[(size_t)((d < kNear ? 0 : PL_COUNT * kVariants) + p * kVariants + (int)(variant % kVariants))];
   static const float kSway[PL_COUNT] = {0.05f, 0.05f, 0.07f, 0, 0.025f, 0, 0.05f, 0.07f};
   const int part = d < ShadowMaps::radius(0) + height ? 0 : (d < ShadowMaps::radius(1) + height ? 1 : 2);
-  s.at[part].push_back({x, y, z, height, std::cos(yaw), std::sin(yaw), tint, kSway[p]});
+  auto put = [&](bool far, int share) {  // share: of the pixels, see kPlantFS
+    Shape& s = shapes_[(size_t)((far ? PL_COUNT * kVariants : 0) + p * kVariants + (int)(variant % kVariants))];
+    s.at[part].push_back({x, y, z, height, std::cos(yaw), std::sin(yaw), tint, kSway[p] + (float)share});
+  };
+  const int share = (int)std::lround((kNear + kBlend - d) / kBlend * 16.f);
+  if (share >= 16) return put(false, 0);
+  if (share <= 0) return put(true, 0);
+  put(false, share), put(true, -share);
 }
 
 void FoliageRenderer::upload() {
@@ -464,4 +520,47 @@ void FoliageRenderer::drawShadow(const SceneLight& s, int cascade) {
 void FoliageRenderer::draw(const SceneLight& s) {
   lit_.use(s);
   drawAll(3, false);
+}
+
+// ---------------------------------------------------------------- fields
+
+FoliageRenderer::Field FoliageRenderer::sow(const std::vector<Card>& cards, const Vector3& origin) {
+  Field f;
+  f.origin = origin, f.count = (int)cards.size();
+  if (cards.empty()) return f;
+  f.low = f.high = origin.y + cards[0].y;
+  for (const Card& c : cards) f.low = std::min(f.low, origin.y + c.y), f.high = std::max(f.high, origin.y + c.y + c.height);
+  f.vao = rlLoadVertexArray();
+  rlEnableVertexArray(f.vao);
+  f.vbo = rlLoadVertexBuffer(cards.data(), (int)(cards.size() * sizeof(Card)), false);
+  for (int k = 0; k < 2; ++k) {
+    const unsigned int loc = (unsigned int)(k ? kInstTurn : kInstPos);
+    rlSetVertexAttribute(loc, 4, RL_FLOAT, false, (int)sizeof(Card), k * 16);
+    rlEnableVertexAttribute(loc);
+    rlSetVertexAttributeDivisor(loc, 1);
+  }
+  rlDisableVertexArray();
+  return f;
+}
+
+void FoliageRenderer::clear(Field& f) {
+  if (f.vbo) rlUnloadVertexBuffer(f.vbo);
+  if (f.vao) rlUnloadVertexArray(f.vao);
+  f = {};
+}
+
+void FoliageRenderer::drawFields(const SceneLight& s, const std::vector<const Field*>& fields, float reach) {
+  field_.use(s);
+  rlSetUniform(fieldReach_, &reach, SHADER_UNIFORM_FLOAT, 1);
+  rlActiveTextureSlot(0);
+  rlEnableTexture(tex_.id);
+  for (const Field* f : fields) {
+    const Vector3 at = Vector3Subtract(f->origin, s.cam);
+    rlSetUniform(fieldAt_, &at, SHADER_UNIFORM_VEC3, 1);
+    rlEnableVertexArray(f->vao);
+    rlDrawVertexArrayInstanced(0, 6, f->count);
+  }
+  rlDisableVertexArray();
+  rlDisableTexture();
+  rlDisableShader();
 }

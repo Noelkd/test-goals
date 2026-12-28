@@ -198,14 +198,15 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
     }
 
   // ---- outdoors
+  constexpr float kSeen = 1750.f;  // as far as the houses, see RenderTuning
   for (auto& t : w.settlements) {
-    if (dist(t.center, {cam.x, cam.z}) > t.radius * 1.6f + 700.f) continue;
+    if (dist(t.center, {cam.x, cam.z}) > t.radius * 1.6f + kSeen) continue;
     for (size_t i = 0; i < t.lanterns.size(); ++i) {
       const float on = lit_[(size_t)lanternTag(t.id, (int)i)];
       if (on < 0.01f) continue;
       const Vec2 at = t.lanterns[i].pos;
       const float d = dist(at, {cam.x, cam.z});
-      if (d > 700.f) continue;
+      if (d > kSeen) continue;
       const float seed = hashFloat((int)i, t.id, 7301), f = flicker(seed * 40.f, 0.05f) * on;
       Lamp l;
       l.pos = {at.x, w.surfaceAt(at.x, at.y) + kLanternHeight, at.y};
@@ -213,7 +214,7 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
       l.reach = 16.f;
       l.rank = d;
       if (d < 150.f) out_.push_back(l);
-      const float wide = std::max(1.5f, d * 0.021f), haze = (0.25f + 0.45f * dark_) * f * smooth(700.f, 500.f, d);
+      const float wide = std::max(1.5f, d * 0.021f), haze = (0.25f + 0.45f * dark_) * f * smooth(kSeen, kSeen * 0.75f, d);
       flames_.push_back({l.pos, Vector3Scale({1.0f, 0.62f, 0.27f}, haze), wide, wide, 0.f, seed});
       if (d < 45.f) flames_.push_back({Vector3Add(l.pos, {0, -0.02f, 0}), {f, f, f}, 0.10f, 0.19f, 1.f, seed * 90.f});
     }

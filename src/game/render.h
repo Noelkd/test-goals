@@ -19,13 +19,15 @@
 
 // How far things are drawn, in metres.
 struct RenderTuning {
-  float treeRadius = 1500.f;     // the fog has swallowed nearly everything there
-  float grassRadius = 110.f;     // all of it up to 40 m, then thinning out
+  float treeRadius = 1750.f;     // where the fog has swallowed everything
+  float grassRadius = 110.f;     // single plants: all up to 40 m, then thinning out
+  float fieldRadius = 1750.f;    // meadows and crops as a whole, see FoliageRenderer::Card
   float buildingRadius = 1750.f;
   float interiorRadius = 60.f;   // furnished rooms and the people in them; beyond, the door is shut
-  float doorRadius = 900.f;
-  float smokeRadius = 900.f;
-  float npcRadius = 320.f;
+  float doorRadius = 1750.f;
+  float smokeRadius = 1750.f;
+  float npcRadius = 1000.f;      // a person is a pixel or two there
+  float bubbleRadius = 320.f;    // speech bubbles
   float terrainFar = 1750.f;
   float fogNear = 260.f;
 };
@@ -127,6 +129,11 @@ class WorldRenderer {
   PatchMap trees_, tufts_;          // around the camera: trees, bushes and boulders; grass, corn and stones
   void plantTrees(Patch& out, int px, int py) const;
   void plantTufts(Patch& out, int px, int py) const;
+  std::unordered_map<int64_t, FoliageRenderer::Field> fields_;  // the same ground from afar, by square
+  FoliageRenderer::Field sowField(int px, int py) const;
+  void growFields(const Vector3& cam);
+  void clearFields();
+  std::vector<int> smoky_;          // buildings with a smoking chimney
   std::unordered_map<uint32_t, Motion> motion_;
   Motion playerMotion_;
   float lastTime_ = 0;
