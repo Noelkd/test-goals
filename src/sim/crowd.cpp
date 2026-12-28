@@ -41,6 +41,31 @@ void Crowd::update(const Sim& sim, float minutes) {
   for (auto& b : bodies_) walk(sim, b, minutes);
 }
 
+void Crowd::hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking) {
+  if (slot_.size() != sim.agents.size()) reset(sim);
+  if (agent < 0 || agent >= (int)slot_.size()) return;
+  if (slot_[(size_t)agent] < 0) enter(sim, agent, pos);
+  Body& b = bodies_[(size_t)slot_[(size_t)agent]];
+  b.held = true;
+  b.pos = pos;
+  b.yaw = yaw;
+  b.walking = walking;
+  b.arrived = b.lying = b.settingOff = false;
+  b.route.clear();
+  b.next = b.outFrom = b.outTo = 0;
+  b.chatWith = -1;
+  b.chatUntil = clock_;
+  b.building = sim.world.insideOf(pos.x, pos.y, &b.room);
+  if (b.building < 0) b.room = -1;
+}
+
+void Crowd::letGo(int agent) {
+  if (agent < 0 || agent >= (int)slot_.size() || slot_[(size_t)agent] < 0) return;
+  Body& b = bodies_[(size_t)slot_[(size_t)agent]];
+  b.held = b.walking = false;
+  b.waitUntil = clock_ + 1.0;
+}
+
 // Where an agent who is not under way is to be seen. The simulation puts everybody at the market on the same
 // few points; people stand around them.
 Vec2 Crowd::standingSpot(const Sim& sim, const Agent& a) const {
@@ -87,7 +112,7 @@ void Crowd::sync(const Sim& sim) {
   for (size_t i = 0; i < bodies_.size();) {
     const Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (a.alive && (dist2(b.pos, pl) <= far2 || dist2({a.x, a.y}, pl) <= r2)) {
+    if (a.alive && (b.held || dist2(b.pos, pl) <= far2 || dist2({a.x, a.y}, pl) <= r2)) {
       ++i;
       continue;
     }
@@ -111,7 +136,7 @@ void Crowd::sync(const Sim& sim) {
 }
 
 void Crowd::plan(const Sim& sim, Body& b) {
-  if (!b.route.empty()) return;  // finish this walk first
+  if (b.held || !b.route.empty()) return;  // finish this walk first
   const World& w = sim.world;
   const Agent& a = sim.agents[(size_t)b.agent];
   // where to: the agent's place, or the end of its way
@@ -196,6 +221,7 @@ void Crowd::plan(const Sim& sim, Body& b) {
 }
 
 void Crowd::walk(const Sim& sim, Body& b, float minutes) {
+  if (b.held) return;
   b.walking = false;
   const Agent& a = sim.agents[(size_t)b.agent];
   if (a.chatUntil > sim.minute() && a.chatWith == 0) {  // the player is talking to them
@@ -239,7 +265,7 @@ void Crowd::chats(const Sim& sim) {
   for (size_t i = 0; i < bodies_.size(); ++i) {
     Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
+    if (b.held || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
     const bool sociable = b.arrived ? (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep
                                     : !b.route.empty() && b.building < 0;
     if (!sociable) continue;

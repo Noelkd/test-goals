@@ -10,6 +10,7 @@
 #include "core/rng.h"
 #include "core/util.h"
 #include "game/ui.h"
+#include "rlgl.h"
 
 namespace {
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
@@ -62,6 +63,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--params") opt_.paramsFile = next();
     else if (a == "--seed") { opt_.seed = (uint32_t)std::strtoul(next().c_str(), nullptr, 10); opt_.hasSeed = true; }
     else if (a == "--play") opt_.autoGenerate = true;
+    else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
     else if (a == "--height") opt_.height = std::atoi(next().c_str());
@@ -72,6 +74,7 @@ int App::run(int argc, char** argv) {
           "  --params FILE   world params xml to load in the editor\n"
           "  --seed N        world seed\n"
           "  --play          skip the editor: generate a world and start at the port town\n"
+          "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
           "  --width N --height N   window size\n");
       return 0;
@@ -569,6 +572,7 @@ void App::enterGame() {
   scene_ = Scene::Game;
   modal_ = Modal::None;
   renderer_.setWorld(sim_.world);
+  combat_.reset(sim_);
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
   crowd_.reset(sim_);
@@ -588,6 +592,7 @@ void App::enterGame() {
   haveStats_ = true;
   stats_ = sim_.worldStats;
   updateCamera();
+  if (opt_.fight && !demo_) startAtOutlaw();
   lastBuildingCount_ = sim_.world.buildings.size();
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
@@ -717,6 +722,14 @@ void App::updateCamera() {
     }
     camera_.position = pos;
     camera_.target = {head.x + dir.x * 3.f, head.y + dir.y * 3.f - 0.15f, head.z + dir.z * 3.f};
+    if (pl.weaponDrawn && !cameraClose_) {  // over the shoulder, so that one's own back does not hide the enemy
+      const float sx = -std::sin(pl.yaw) * 1.1f, sz = std::cos(pl.yaw) * 1.1f;
+      if (!w.blocked(pos.x + sx, pos.z + sz, 0.15f, false)) {
+        camera_.position.x += sx, camera_.position.z += sz;
+        camera_.target.x += sx, camera_.target.z += sz;
+        if (in < 0) camera_.position.y += 0.8f;
+      }
+    }
     camera_.fovy = 64.f;
   }
 }
@@ -747,6 +760,7 @@ void App::updatePlayer(float dt) {
   float speed = sprint ? 9.2f : 4.8f;
   if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
+  speed *= combat_.playerSpeed();
   if (len > 0.001f) {
     dx /= len;
     dz /= len;
@@ -847,7 +861,10 @@ void App::updateGame(float dt) {
       while (i < 5 && sp[i] != speed_) ++i;
       speed_ = sp[std::min(5, i + 1)];
     }
-    if (modal_ != Modal::Talk) updatePlayer(dt);  // a conversation has set the camera
+    if (modal_ != Modal::Talk) {  // a conversation has set the camera
+      updatePlayer(dt);
+      updateCombat(dt);
+    }
   } else if (modal_ == Modal::Board) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_B)) setModal(Modal::Guild);
   } else if (modal_ == Modal::Guild) {
@@ -887,9 +904,12 @@ void App::drawGame() {
   float df = dayFactor();
   ClearBackground({0, 0, 0, 255});  // clears colour AND the depth buffer for the 3D pass
   renderer_.drawSky(camera_, (float)GetTime(), df, hour);
+  rlSetClipPlanes(0.4, 4000.0);  // as drawWorld(), so that weapons are hidden by the same walls
   BeginMode3D(camera_);
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
+  poseFighters();
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
+  drawCombat3D(drawPlayer);
   EndMode3D();
 
   // night wash (very light) + vignette
@@ -958,7 +978,7 @@ void App::drawAgentCard(ScreenSize screen) {
   float d = 0;
   const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y));
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
-  if (!a) return;
+  if (!a || !a->alive) return;
   float w = 440, h = 198;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
@@ -1020,7 +1040,7 @@ void App::drawHud() {
     for (int i = 0; i < 6; ++i) {
       Rectangle r{x + i * (bw + 4), y, bw, bh};
       bool active = speed_ == sp[i];
-      if (ui::button(r, i == 0 ? "II" : (i == 5 ? "32x" : util::fmt("%dx", sp[i]).c_str()), true, active)) speed_ = sp[i];
+      if (ui::button(r, i == 0 ? "II" : (i == 5 ? "32x" : util::fmt("%dx", sp[i]).c_str()), true, active) && !cursorLocked_) speed_ = sp[i];
     }
     ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
   }
@@ -1097,7 +1117,8 @@ void App::drawHud() {
                   {220, 226, 240, 190}, 1);
     }
   }
-  drawAgentCard({W, H});
+  if (combat_.fighters().empty()) drawAgentCard({W, H});
+  drawCombatHud({W, H});
 }
 
 void App::drawGuildPanel(ScreenSize screen) {
@@ -1580,6 +1601,8 @@ void App::drawHelp(ScreenSize screen) {
       "CONTROLS\n"
       "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
       "  E  talk to the villager in front of you, or use a guild hall door / market stall (F: always the hall or stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
+      "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
+      "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"

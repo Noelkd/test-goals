@@ -26,6 +26,8 @@ add_library(goalsim STATIC
   src/world/worldgen.cpp
   src/world/town.cpp
   src/sim/sim.cpp
+  src/combat/duel.cpp
+  src/combat/skirmish.cpp
   src/sim/crowd.cpp
 )
 target_include_directories(goalsim PUBLIC src)
@@ -67,6 +69,7 @@ if(TEST_GOALS_BUILD_GAME)
   add_executable(test_goals
     src/game/main.cpp
     src/game/app.cpp
+    src/game/combat_view.cpp
     src/game/talk.cpp
     src/game/render.cpp
     src/game/sprites.cpp

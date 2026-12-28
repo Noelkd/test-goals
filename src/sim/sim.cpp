@@ -1021,6 +1021,15 @@ void Sim::die(Agent& a, ThreadDelta& td) {
   world.settlements[a.settlement].deaths++;
 }
 
+void Sim::killAgent(Agent& a) {
+  if (!a.alive) return;
+  a.alive = false;
+  a.moving = false;
+  ++dayDeaths_;
+  aliveCount_.fetch_sub(1);
+  world.settlements[a.settlement].deaths++;
+}
+
 bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
   if (!canAdvanceNPC(a)) return false;
   a.rank++;
@@ -1734,7 +1743,7 @@ void Sim::streetChats(int32_t m) {
       const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
       if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
     }
-    if (!a.alive || a.travelPhase != 0 || a.chatUntil > m) continue;
+    if (!a.alive || a.inCombat || a.travelPhase != 0 || a.chatUntil > m) continue;
     const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
     const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;
     if (!walking && !atSquare) continue;
@@ -1817,7 +1826,7 @@ void Sim::tick() {
     size_t e = std::min(agents.size(), b + (size_t)chunkSize_);
     for (size_t i = b; i < e; ++i) {
       Agent& a = agents[i];
-      if (!a.alive) continue;
+      if (!a.alive || a.inCombat) continue;
       agentTick(a, td, m, hour, night, inShift(a, hour), day);
     }
   });
@@ -1853,6 +1862,8 @@ void Sim::tick() {
 
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
+  if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
+  player.bounty = std::max(0.f, player.bounty - 1.f / 60.f);                          // and crimes are forgotten, slowly
 
   minute_++;
   ticksRun_++;
@@ -2288,6 +2299,7 @@ bool Sim::playerEat(std::string* msg) {
   if (player.hunger < 12.f) return say("You are not hungry."), false;
   player.meals -= 1;
   player.hunger = std::max(0.f, player.hunger - 55.f);
+  player.health = std::min(100.f, player.health + 15.f);
   return say("You eat a good meal."), true;
 }
 

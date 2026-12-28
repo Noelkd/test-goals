@@ -23,6 +23,8 @@ const BoneDef kBones[FB_COUNT] = {
     {FB_pelvis, {0, 0.92f, -0.088f}}, {FB_thighL, {0, 0.50f, -0.092f}}, {FB_shinL, {-0.012f, 0.085f, -0.095f}},
 };
 
+const Vector3 kGrip{0.f, 0.845f, 0.212f};  // the middle of the right fist
+
 Vector3 xform(const Matrix& m, Vector3 v) { return Vector3Transform(v, m); }
 
 float ease(float t) { return t * t * (3.f - 2.f * t); }
@@ -815,6 +817,30 @@ void figureBones(const FigurePose& p, Matrix out[FB_COUNT]) {
   for (int b = 0; b < FB_COUNT; ++b) out[b].m13 += up;
 }
 
+void poseSwordArm(FigurePose& p, Vector3 hand, float turn, bool standing) {
+  auto& j = p.j;
+  j[FB_pelvis].twist = 0.3f * turn;
+  j[FB_chest] = {0.10f, 0.f, 0.7f * turn};
+  j[FB_head] = {0.f, 0.f, -0.9f * turn};  // eyes on the enemy
+  j[FB_armL] = {0.45f, 0.15f, 0.30f}, j[FB_foreL].swing = 1.30f, j[FB_handL].swing = 0;
+  if (standing) {  // one foot forward, knees bent
+    j[FB_thighL] = {0.42f, 0.06f, 0.f}, j[FB_shinL].swing = -0.45f, j[FB_footL].swing = 0.05f;
+    j[FB_thighR] = {-0.22f, 0.10f, 0.25f}, j[FB_shinR].swing = -0.32f, j[FB_footR].swing = 0.35f;
+  }
+  // The elbow is bent until the hand is as far from the shoulder as the target, the shoulder raises the arm to
+  // the right height, and its twist turns it to the right side.
+  Matrix bones[FB_COUNT];
+  figureBones(p, bones);
+  const Vector3 s = kBones[FB_armR].pivot, e = kBones[FB_foreR].pivot;
+  const Vector3 to = Vector3Subtract(Vector3Transform(hand, MatrixInvert(bones[FB_chest])), s);
+  const float d = std::max(0.05f, Vector3Length(to)), upper = s.y - e.y, fore = e.y - kGrip.y;
+  const float bend = std::acos(std::clamp((d * d - upper * upper - fore * fore) / (2.f * upper * fore), -0.85f, 0.998f));
+  const float hx = fore * std::sin(bend), hy = upper + fore * std::cos(bend);  // the hand below the shoulder, arm hanging
+  j[FB_foreR] = {bend, 0.f, 0.f};
+  j[FB_armR] = {std::acos(std::clamp(-to.y / d, -1.f, 1.f)) - std::atan2(hx, hy), 0.f, -std::atan2(to.z, to.x)};
+  j[FB_handR] = {};
+}
+
 // ---------------------------------------------------------------- renderer
 
 bool FigureRenderer::init(std::string* err) {
@@ -942,7 +968,7 @@ const Mesh* FigureRenderer::bodyFor(const Outfit& o, bool woman, int hair, int f
   return &it->second;
 }
 
-void FigureRenderer::add(const Person& p) {
+Vector3 FigureRenderer::add(const Person& p) {
   const Outfit& o = outfit(p.look);
   const uint64_t h = hash64(p.seed * 2654435761ull + 17);
   const bool player = p.look < 0;
@@ -964,7 +990,7 @@ void FigureRenderer::add(const Person& p) {
   q.pal[S_leather] = rgb(88, 62, 44), q.pal[S_accent] = o.accent, q.pal[S_trim] = o.trim;
 
   figureBones(p.pose, q.bones);
-  if (p.lying)  // only the head shows above the covers: fold the rest away at the neck
+  if (p.lying && !p.sprawled)  // only the head shows above the covers: fold the rest away at the neck
     for (int b = 0; b < FB_COUNT; ++b)
       if (b != FB_head) q.bones[b] = MatrixMultiply(q.bones[b], MatrixMultiply(MatrixTranslate(0, -1.55f, 0), MatrixMultiply(MatrixScale(0.02f, 0.02f, 0.02f), MatrixTranslate(0, 1.55f, 0))));
   const float scale = player ? 1.02f : (woman ? 0.94f : 1.f) * (0.95f + 0.10f * (float)((h >> 40) & 63) / 63.f);
@@ -985,6 +1011,7 @@ void FigureRenderer::add(const Person& p) {
   }
   for (Matrix& b : q.bones) b = MatrixMultiply(b, w);
   people_.push_back(q);
+  return Vector3Add(xform(q.bones[FB_handR], kGrip), cam_);
 }
 
 void FigureRenderer::drawList(LitShader& sh, bool shadow) {

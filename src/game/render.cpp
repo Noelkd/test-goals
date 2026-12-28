@@ -1282,6 +1282,14 @@ void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m
   p.yaw = a.yaw;
 }
 
+Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const Motion& a) {
+  p.yaw = f.yaw;
+  p.toolInHand = false;  // App draws the weapon in the hand
+  poseSwordArm(p.pose, f.hand, f.turn, a.speed <= 0.25f);
+  f.drawn = p.visible;
+  return f.grip = figures_.add(p);
+}
+
 void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   if (!ready_ || !world_) return;
   const World& w = *world_;
@@ -1436,6 +1444,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       float dx = px - camx, dz = pz - camz;
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
+      if (a.inCombat && a.lying) continue;  // knocked out in a fight: one of `downed`
       if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
       const bool indoors = body.building >= 0;
       if (body.lying && !indoors) continue;
@@ -1480,7 +1489,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         p.yaw = b.rot + (back ? 0.f : PI);
       }
       animate(motion_[a.id], p, m, body.yaw, dt, body.walking);
-      figures_.add(p);
+      auto fight = fighting.find(body.agent);
+      if (fight != fighting.end()) addFighter(p, fight->second, motion_[a.id]);
+      else figures_.add(p);
       ++npcsDrawn;
       if (body.lying) continue;
       // speech bubble while chatting; both speakers of a conversation share one colour
@@ -1510,6 +1521,28 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
+  for (const Downed& f : downed) {
+    const Agent& a = sim.agents[(size_t)f.agent];
+    FigureRenderer::Person p;
+    p.look = a.occ;
+    p.seed = a.id;
+    p.distance = dist(f.pos, {camx, camz});
+    if (p.distance > tune.npcRadius || (int)a.occ >= figures_.lookCount()) continue;
+    // on the back, the feet where they stood
+    const Vec2 head{f.pos.x - std::cos(f.yaw) * 1.3f, f.pos.y - std::sin(f.yaw) * 1.3f};
+    p.pos = {head.x, w.groundAt(f.pos.x, f.pos.y) + 0.13f, head.y};
+    p.yaw = f.yaw;
+    p.lying = p.sprawled = true;
+    p.toolInHand = false;
+    FigureMotion m;
+    m.act = FigureAct::Lie;
+    p.pose = poseFor(m);
+    p.pose.j[FB_armR] = {0.1f, 0.9f, 0.f}, p.pose.j[FB_armL] = {0.1f, 0.5f, 0.f};
+    p.pose.j[FB_thighL].side = 0.25f, p.pose.j[FB_thighR].side = 0.12f;
+    figures_.add(p);
+    ++npcsDrawn;
+  }
+
   // the player, seen from behind; in first person only the shadow
   {
     FigureRenderer::Person p;
@@ -1527,7 +1560,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         p.pose.j[side ? FB_armL : FB_armR] = {0.25f, 0.55f, 0.f};
       }
     }
-    figures_.add(p);
+    auto fight = fighting.find(-1);
+    if (fight != fighting.end()) addFighter(p, fight->second, playerMotion_);
+    else figures_.add(p);
   }
 
   // smoke drifting from forge and engine-house chimneys

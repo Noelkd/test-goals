@@ -23,6 +23,7 @@ struct Body {
   bool walking = false;
   bool arrived = false;         // at the very place where the agent is: what the agent does can be seen
   bool lying = false;           // in bed
+  bool held = false;            // moved by somebody else (a fight), see Crowd::hold()
   int building = -1, room = -1; // the rooms they are in, -1 outdoors
   int chatWith = -1;            // agent index of the one they are talking to, or -1
 
@@ -43,6 +44,9 @@ class Crowd {
   // stands still and faces Agent::chatYaw; update(sim, 0) turns them while the game is paused.
   // Walk everybody on by this much sim time (a minute is a real second at normal speed). Call it every frame.
   void update(const Sim& sim, float minutes);
+  // Take over somebody's body, frame by frame, until letGo(): then they walk on from where they were left.
+  void hold(const Sim& sim, int agent, Vec2 pos, float yaw, bool walking);
+  void letGo(int agent);
   // Put everybody straight where their agents are: after a new world, a teleport or a jump in time.
   void reset(const Sim& sim);
 

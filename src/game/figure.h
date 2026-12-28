@@ -61,6 +61,9 @@ struct FigureMotion {
 };
 
 FigurePose poseFor(const FigureMotion& m);
+// A fighter's upper body: the right hand is brought to a point (model space), the left arm kept up in guard.
+// turn: how far the shoulders go round with the blow, positive to the right. Call it after everything else is posed.
+void poseSwordArm(FigurePose& p, Vector3 hand, float turn, bool standing);
 float strideAdvance(float metres, float speed);  // walk cycle covered by a distance
 // Bone matrices for a pose, from the rest pose to model space.
 void figureBones(const FigurePose& p, Matrix out[FB_COUNT]);
@@ -74,6 +77,7 @@ class FigureRenderer {
     float yaw = 0;
     FigurePose pose;
     bool lying = false;
+    bool sprawled = false;   // lying in the open: the whole body shows, not just the head above the covers
     bool toolInHand = true;
     bool visible = true;     // false: only its shadow is needed
     bool indoors = false;
@@ -88,7 +92,7 @@ class FigureRenderer {
   int carry(int look) const { return outfit(look).carry; }
 
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(); }
-  void add(const Person& p);
+  Vector3 add(const Person& p);  // returns where the grip of the right hand is
   void drawShadow(const SceneLight& s, int cascade);
   void draw(const SceneLight& s, bool camInside);
   int drawn() const { return (int)people_.size(); }

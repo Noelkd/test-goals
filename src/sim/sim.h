@@ -81,6 +81,7 @@ struct Agent {
   int32_t chatUntil = 0;
   float chatYaw = 0;
   uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
+  bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
   bool patrolDuty = false;  // police who walk a beat instead of manning the station
 
   // trade: outdoor and market trades have a pitch of their own instead of a building (workB == -1)
@@ -144,6 +145,11 @@ struct Player {
   // jobs board: one active posting at a time
   int activeJob = -1;
   std::string activePosting;
+  // fighting (src/combat)
+  float health = 100;        // 0 knocked out .. 100
+  uint8_t weapon = 1;        // combat::WeaponId; everyone has a cudgel
+  bool weaponDrawn = false;
+  float bounty = 0;          // coins the watch wants from them for crimes
   // people: whom the player has talked to (by agent id), and the favour promised to one of them
   std::unordered_map<uint32_t, Acquaintance> known;
   Errand errand;
@@ -211,6 +217,7 @@ class Sim {
   void streetChats(int32_t m);
   int pickStall(Agent& a, bool foodOnly) const;
   void startPatrolLeg(Agent& a);
+  void killAgent(Agent& a);  // a violent death, outside tick()
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
 

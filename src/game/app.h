@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "combat/skirmish.h"
 #include "game/render.h"
 #include "game/sprites.h"
 #include "raylib.h"
@@ -20,6 +21,7 @@ struct AppOptions {
   uint32_t seed = 0;
   bool hasSeed = false;
   bool autoGenerate = false;  // generate and play immediately
+  bool fight = false;         // ... and start face to face with an outlaw
   int width = 1440, height = 860;
 };
 
@@ -121,6 +123,19 @@ class App {
   std::string seasonName() const;
   const Building* nearestGuildHall(float maxDist) const;
   void demoStep(float dt);
+  // fighting (combat_view.cpp)
+  void updateCombat(float dt);
+  void poseFighters();  // tells the renderer how they hold themselves
+  void drawCombat3D(bool playerVisible);
+  void drawCombatHud(ScreenSize screen);
+  void startAtOutlaw();
+  combat::Skirmish combat_;
+  combat::Dir fightDir_ = combat::DIR_right;
+  Vector2 mousePush_{0, 0};
+  float hurt_ = 0, parry_ = 0;  // fading flashes
+  Vec2 lurkAt_;
+  float lurkDist_ = -1;
+  double lastLurkScan_ = -1;
 
   // state
   AppOptions opt_;

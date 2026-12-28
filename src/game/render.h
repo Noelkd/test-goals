@@ -40,6 +40,18 @@ class WorldRenderer {
   int mapPixels() const { return mapSize_; }
   void adoptPreview(const std::vector<uint8_t>& rgb, int size);  // show a generated map while the editor is open
 
+  // People in a fight, by agent index (-1: the player); set before drawWorld.
+  struct FightPose {
+    Vector3 hand{};     // where the right hand should be: x ahead, y up, z to the right
+    float turn = 0;     // of the shoulders
+    float yaw = 0;
+    Vector3 grip{};     // set by drawWorld: where the hand really is in the world
+    bool drawn = false;
+  };
+  std::unordered_map<int, FightPose> fighting;
+  struct Downed { int agent; Vec2 pos; float yaw; };
+  std::vector<Downed> downed;  // lying on the ground, dead or knocked out
+
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;
   RenderTuning tune;
 
@@ -54,6 +66,7 @@ class WorldRenderer {
     bool seen = false;
     FigurePose pose;
   };
+  Vector3 addFighter(FigureRenderer::Person& p, FightPose& f, const Motion& a);
   void animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking = false);
   void buildDetailTexture();
   bool buildTerrain();

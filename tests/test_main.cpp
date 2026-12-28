@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "combat/skirmish.h"
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
@@ -2073,6 +2074,294 @@ TEST(player_guild_progression) {
     }
   CHECK_EQ(added, 2);
   sim.advance(10);
+}
+
+// ------------------------------------------------------------------ fighting
+static combat::Fighter fighterAt(float x, float yaw, uint8_t weapon) {
+  combat::Fighter f;
+  f.pos = {x, 0};
+  f.yaw = yaw;
+  f.weapon = weapon;
+  f.skill = 0;
+  return f;
+}
+
+TEST(combat_blocks_match_directions) {
+  using namespace combat;
+  // two swordsmen face to face: only the mirrored side stops a side swing
+  for (int atk = 0; atk < DIR_COUNT; ++atk)
+    for (int blk = 0; blk < DIR_COUNT; ++blk) {
+      Fighter a = fighterAt(0, 0, WP_sword), b = fighterAt(1.6f, 3.14159f, WP_sword);
+      CHECK(startAttack(a, (Dir)atk));
+      CHECK(startBlock(b, (Dir)blk));
+      const Blow r = strike(a, b, 0.5f);
+      const bool should = (atk == DIR_right && blk == DIR_left) || (atk == DIR_left && blk == DIR_right) || (atk == blk && atk >= DIR_over);
+      CHECK_EQ(r.outcome == OUT_blocked, should);
+      CHECK_EQ(b.health == 100.f, should);
+      CHECK_EQ(a.phase == PH_stagger, should);   // a blocked arm is thrown back
+      CHECK_EQ(b.phase == PH_stagger, !should);  // and a clean hit interrupts whoever takes it
+    }
+  // a guard does not cover the back
+  Fighter a = fighterAt(0, 0, WP_sword), b = fighterAt(1.6f, 0, WP_sword);
+  startAttack(a, DIR_over);
+  startBlock(b, DIR_over);
+  CHECK_EQ((int)strike(a, b, 0.5f).outcome, (int)OUT_hit);
+  // fists only soften steel, but stop fists
+  Fighter c = fighterAt(0, 0, WP_sword), d = fighterAt(1.2f, 3.14159f, WP_fists);
+  startAttack(c, DIR_over);
+  startBlock(d, DIR_over);
+  CHECK_EQ((int)strike(c, d, 0.5f).outcome, (int)OUT_glanced);
+  Fighter e = fighterAt(0, 0, WP_fists), g = fighterAt(1.2f, 3.14159f, WP_fists);
+  startAttack(e, DIR_over);
+  startBlock(g, DIR_over);
+  CHECK_EQ((int)strike(e, g, 0.5f).outcome, (int)OUT_blocked);
+}
+
+TEST(combat_swing_timing_and_reach) {
+  using namespace combat;
+  const float dt = 1.f / 60.f;
+  // returns the seconds from the start of the swing to touching `target`, or -1
+  auto swingAt = [&](Dir d, Vec2 target) {
+    Fighter f = fighterAt(0, 0, WP_sword);
+    startAttack(f, d);
+    releaseAttack(f);
+    float drawn = 0;
+    while (f.phase == PH_windup) advance(f, dt), drawn += dt;
+    CHECK(drawn >= weapon(WP_sword).windup - dt);
+    while (f.phase == PH_swing) {
+      const float t = f.t;
+      if (sweeps(f, t, t + dt, target)) return t;
+      advance(f, dt);
+    }
+    CHECK_EQ((int)f.phase, (int)PH_recover);
+    CHECK(!startAttack(f, d) && !startBlock(f, d));  // open until the arm is back
+    return -1.f;
+  };
+  for (int d = 0; d < DIR_COUNT; ++d) {
+    CHECK(swingAt((Dir)d, {1.8f, 0}) >= 0.f);   // ahead, in reach
+    CHECK(swingAt((Dir)d, {3.2f, 0}) < 0.f);    // out of reach
+    CHECK(swingAt((Dir)d, {-1.2f, 0}) < 0.f);   // behind
+  }
+  // a swing from the right reaches those on the right first (y grows to the right of yaw 0)
+  const float r = swingAt(DIR_right, {1.2f, 1.2f}), l = swingAt(DIR_right, {1.2f, -1.2f});
+  CHECK(r >= 0.f && l > r);
+  CHECK(swingAt(DIR_left, {1.2f, -1.2f}) < swingAt(DIR_left, {1.2f, 1.2f}));
+  CHECK(swingAt(DIR_over, {1.2f, 1.2f}) < 0.f);  // an overhead blow only lands straight ahead
+  // held back until released, and blocking calls it off
+  Fighter f = fighterAt(0, 0, WP_sword);
+  startAttack(f, DIR_left);
+  for (int i = 0; i < 120; ++i) advance(f, dt);
+  CHECK_EQ((int)f.phase, (int)PH_windup);
+  CHECK(startBlock(f, DIR_right));
+  endBlock(f);
+  CHECK_EQ((int)f.phase, (int)PH_idle);
+}
+
+TEST(combat_damage_and_mouse) {
+  using namespace combat;
+  auto hit = [](float speed, float armour, Dir d) {
+    Fighter a = fighterAt(0, 0, WP_sword), b = fighterAt(1.6f, 3.14159f, WP_sword);
+    a.vel = {speed, 0};
+    b.armour = armour;
+    startAttack(a, d);
+    return strike(a, b, 0.5f).damage;
+  };
+  CHECK(hit(4.f, 0, DIR_left) > hit(0, 0, DIR_left));   // charging in
+  CHECK(hit(-4.f, 0, DIR_left) < hit(0, 0, DIR_left));  // backing off
+  CHECK(hit(0, 0.4f, DIR_left) < hit(0, 0, DIR_left));
+  CHECK(hit(0, 0, DIR_over) > hit(0, 0, DIR_left));
+  Fighter a = fighterAt(0, 0, WP_sword), b = fighterAt(1.6f, 3.14159f, WP_sword);
+  b.health = 5;
+  startAttack(a, DIR_over);
+  CHECK(strike(a, b, 0.f).felled);
+  CHECK(b.health == 0.f && b.phase == PH_down);
+  CHECK(!startAttack(b, DIR_over));
+  CHECK_EQ((int)dirFromMouse(20, 3, DIR_over), (int)DIR_right);
+  CHECK_EQ((int)dirFromMouse(-20, 3, DIR_over), (int)DIR_left);
+  CHECK_EQ((int)dirFromMouse(2, -20, DIR_left), (int)DIR_over);
+  CHECK_EQ((int)dirFromMouse(2, 20, DIR_left), (int)DIR_thrust);
+  CHECK_EQ((int)dirFromMouse(1, 1, DIR_left), (int)DIR_left);  // a still mouse keeps the side
+}
+
+TEST(combat_on_the_island) {
+  using namespace combat;
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(777), &err));
+  Skirmish sk;
+  Crowd crowd;
+  sk.reset(sim);
+  sim.setHour(19);
+  sim.advance(100);
+  const float dt = 1.f / 30.f;
+  Player& pl = sim.player;
+  const int swords = sim.econ.index("weapons");
+  auto texts = [&] {
+    std::string s;
+    for (auto& e : sk.takeEvents()) s += e.text + "\n";
+    return s;
+  };
+  // a player who guards the right side and strikes back; `guard` false: stands and takes it
+  auto play = [&](bool guard, int agent, float seconds) {
+    PlayerInput in;
+    int swing = 0;
+    float held = 0;
+    for (float t = 0; t < seconds; t += dt) {
+      const Combatant* c = sk.find(agent);
+      if (!c || c->f.phase == PH_down) break;
+      in = PlayerInput{};
+      if (guard) {
+        const Vec2 to = c->f.pos - pl.pos;
+        const float d = dist(c->f.pos, pl.pos);
+        pl.yaw = std::atan2(to.y, to.x);
+        if (d > 1.7f) pl.pos = pl.pos + to * (std::min(4.f * dt, d - 1.7f) / d);
+        const bool danger = (c->f.phase == PH_windup || c->f.phase == PH_swing) && d < 3.f;
+        if (danger && sk.player().phase != PH_swing) {
+          in.blockHeld = true;
+          in.dir = blockFor(c->f.dir);
+          held = 0;
+        } else if (sk.player().phase == PH_idle || sk.player().phase == PH_block) {
+          in.attackPressed = in.attackHeld = true;
+          in.dir = (Dir)(swing++ % DIR_COUNT);
+          held = 0.1f;
+        } else {
+          held -= dt;
+          in.attackHeld = held > 0.f;
+        }
+      }
+      sk.update(sim, crowd, in, dt);
+      if (!guard && pl.health == 40.f) break;
+    }
+  };
+
+  // ---- an outlaw in the woods attacks on sight
+  int o = sk.lurkingOutlaw(sim, crowd, 1e9f);
+  CHECK(o >= 0);
+  if (o < 0) return;
+  for (auto& a : sim.agents)  // one at a time
+    if (&a != &sim.agents[(size_t)o] && dist({a.x, a.y}, {sim.agents[(size_t)o].x, sim.agents[(size_t)o].y}) < 100.f) a.x += 400.f;
+  pl.pos = {sim.agents[(size_t)o].x + 10.f, sim.agents[(size_t)o].y};
+  crowd.reset(sim);
+  sk.update(sim, crowd, PlayerInput{}, dt);
+  CHECK(sk.find(o) != nullptr);
+  CHECK_EQ(sk.threats(), 1);
+  CHECK(sim.agents[(size_t)o].inCombat);
+  // neither the simulation nor the crowd moves a fighter
+  const Vec2 at = sk.find(o)->f.pos;
+  const float ax = sim.agents[(size_t)o].x;
+  for (int i = 0; i < 5; ++i) sim.tick(), crowd.update(sim, 1.f);
+  CHECK(sim.agents[(size_t)o].x == ax);
+  if (const Body* b = crowd.bodyOf(o)) {  // and there is no talking to somebody who swings a sword
+    const Player was = pl;
+    pl.pos = {b->pos.x + 1.5f, b->pos.y};
+    pl.yaw = 3.14159f;
+    CHECK(sim.villagerInFront(crowd) != b);
+    pl = was;
+  }
+  CHECK(crowd.bodyOf(o) && crowd.bodyOf(o)->held && dist(crowd.bodyOf(o)->pos, at) < 0.01f);
+
+  // ---- standing still loses: robbed, not killed, and brought to town
+  pl.coin = 100;
+  const int32_t before = sim.minute();
+  play(false, o, 90.f);
+  CHECK(texts().find("robbed") != std::string::npos);
+  CHECK(pl.coin == 50.0);
+  CHECK(pl.health == 40.f);
+  CHECK(sim.minute() >= before + 360);
+  CHECK(sk.fighters().empty());
+  CHECK(!sim.agents[(size_t)o].inCombat);
+
+  // ---- blocking the right side and striking back wins
+  pl.goods[(size_t)swords] = 1;
+  pl.weapon = WP_sword;
+  pl.weaponDrawn = true;
+  int won = 0;
+  for (int k = 0; k < 3; ++k) {
+    sk.reset(sim);
+    sim.setHour(19);
+    sim.advance(100);
+    o = sk.lurkingOutlaw(sim, crowd, 1e9f);
+    CHECK(o >= 0);
+    if (o < 0) break;
+    pl.health = 100;
+    pl.pos = {sim.agents[(size_t)o].x + 3.f, sim.agents[(size_t)o].y};
+    crowd.reset(sim);
+    const int alive = sim.aliveCount();
+    sk.engage(sim, crowd, o, kPlayer);
+    play(true, o, 90.f);
+    const Combatant* left = sk.find(o);
+    if (left && left->fleeing) ++won;  // beaten, if not dead
+    if (!sim.agents[(size_t)o].alive) {
+      ++won;
+      CHECK_EQ(sim.aliveCount(), alive - 1);
+    }
+  }
+  std::printf("    won %d of 3, health left %.0f\n", won, pl.health);
+  CHECK(won >= 2);
+  CHECK(pl.bounty == 0.f);  // outlaws are fair game
+
+  // ---- striking an innocent is a crime, and the watch comes
+  sk.reset(sim);
+  sim.setHour(12);
+  sim.advance(30);
+  // set the scene on open ground by the square, whatever these people were doing
+  const Settlement& town = sim.world.settlements[(size_t)sim.world.portIndex];
+  Vec2 scene = town.plaza;
+  auto open = [&](Vec2 p) {
+    for (float x = -1.f; x <= 9.f; x += 0.25f)
+      if (sim.world.blocked(p.x + x, p.y, 0.5f)) return false;
+    return true;
+  };
+  for (int k = 0; k < 400 && !open(scene); ++k)
+    scene = {town.plaza.x + std::cos((float)k * 0.7f) * 0.1f * (float)k, town.plaza.y + std::sin((float)k * 0.7f) * 0.1f * (float)k};
+  CHECK(open(scene));
+  auto someone = [&](const char* job, Vec2 at) {
+    for (size_t i = 0; i < sim.agents.size(); ++i) {
+      Agent& a = sim.agents[i];
+      if (!a.alive || a.settlement != town.id || sim.jobs.at(a.job).id != job) continue;
+      a.x = at.x, a.y = at.y;
+      a.room = -1, a.locBuilding = -1, a.loc = LOC_none, a.activity = ACT_idle, a.lying = false;
+      a.moving = false, a.travelPhase = 0, a.path.clear();
+      return (int)i;
+    }
+    return -1;
+  };
+  pl.pos = {scene.x + 3.f, scene.y};
+  const int guard = someone("police", scene), victim = someone("farm", {pl.pos.x + 1.2f, pl.pos.y});
+  CHECK(victim >= 0 && guard >= 0);
+  if (victim < 0 || guard < 0) return;
+  crowd.reset(sim);
+  pl.yaw = 0;
+  pl.weapon = WP_cudgel;
+  pl.weaponDrawn = true;
+  texts();
+  for (int i = 0; i < 90 && pl.bounty <= 0.f; ++i) {
+    PlayerInput in;
+    in.dir = DIR_over;
+    in.attackPressed = i == 0;
+    sk.update(sim, crowd, in, dt);
+  }
+  CHECK(pl.bounty > 0.f);
+  CHECK(sk.find(victim) && sk.find(victim)->fleeing);
+  for (int i = 0; i < 20; ++i) sk.update(sim, crowd, PlayerInput{}, dt);
+  CHECK(sk.find(guard) && sk.find(guard)->target == kPlayer);
+
+  // ---- and it takes the player's side against outlaws
+  sk.reset(sim);
+  pl.bounty = 0;
+  const int thug = someone("bandits", {scene.x + 6.f, scene.y});
+  CHECK(thug >= 0);
+  if (thug < 0) return;
+  pl.pos = {scene.x + 8.f, scene.y};
+  crowd.reset(sim);
+  sk.engage(sim, crowd, thug, kPlayer);
+  for (int i = 0; i < 10; ++i) sk.update(sim, crowd, PlayerInput{}, dt);
+  CHECK(sk.find(guard) && sk.find(guard)->target == thug);
+  sk.endAll(sim, crowd);
+  CHECK(!crowd.bodyOf(thug) || !crowd.bodyOf(thug)->held);
+  sim.advance(300);  // everyone takes up their day again
+  for (auto& a : sim.agents) CHECK(!a.inCombat);
 }
 
 int main(int argc, char** argv) {

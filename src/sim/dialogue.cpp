@@ -226,7 +226,7 @@ const Body* Sim::villagerInFront(const Crowd& crowd) const {
   const Body* best = nullptr;
   float bs = 1e30f;
   for (auto& b : crowd.bodies()) {
-    if (b.lying || b.building != in || !agents[(size_t)b.agent].alive) continue;
+    if (b.lying || b.building != in || !agents[(size_t)b.agent].alive || agents[(size_t)b.agent].inCombat) continue;
     const float d = dist(pl.pos, b.pos);
     if (d > kTalkReach) continue;
     const float along = d > 0.01f ? ((b.pos.x - pl.pos.x) * fx + (b.pos.y - pl.pos.y) * fy) / d : 1.f;
