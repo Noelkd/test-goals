@@ -14,8 +14,8 @@ enum SoundId : uint8_t {
   // beds: they run in a circle for as long as the game does, louder or softer
   SND_wind = 0, SND_sea, SND_river, SND_leaves, SND_crickets, SND_murmur, SND_fire,
   SND_BEDS,
-  // the countryside and the town
-  SND_songbird = SND_BEDS, SND_owl, SND_gull, SND_rooster, SND_bell, SND_voice, SND_anvil, SND_hammer, SND_saw, SND_chisel,
+  // the town
+  SND_bell = SND_BEDS, SND_voice, SND_anvil, SND_hammer, SND_saw, SND_chisel,
   // fighting
   SND_swish, SND_swishHeavy, SND_clang, SND_knock, SND_cut, SND_thump, SND_fall, SND_grunt, SND_draw, SND_sheathe, SND_rustle,
   SND_COUNT

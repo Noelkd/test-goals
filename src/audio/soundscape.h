@@ -1,5 +1,5 @@
 #pragma once
-// Decides what is heard on the island: the beds of wind, sea, woods and crowds by place and hour, birds, bells and
+// Decides what is heard on the island: the beds of wind, sea, woods and crowds by place and hour, bells and
 // people at work around the player, and every blow of a fight. It only watches; the mixer makes the noise.
 #include <cstdint>
 #include <unordered_map>
@@ -31,12 +31,10 @@ class Soundscape {
  private:
   struct Worker { float next = 0; int left = 0; bool near = false; };
   void beds(Mixer& mix, const Sim& sim, float day, float dt);
-  void wildlife(Mixer& mix, const Sim& sim, float hour, float day, float dt);
   void people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt);
   void bells(Mixer& mix, const Sim& sim, float speed);
   void fight(Mixer& mix, const Sim& sim, combat::Skirmish& fights, bool jumped);
   bool now(float perSecond, float dt) { return rng_.f() < perSecond * dt; }
-  Vec2 somewhere(Vec2 at, float from, float to);
   float muffleTo(int building) const { return building == here_.building ? 0.f : 0.6f; }
 
   Rng rng_;

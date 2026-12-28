@@ -76,20 +76,6 @@ void thud(Samples& s, float at, float hz, float decay, float gain) {
   }
 }
 
-// A whistled note gliding between two pitches; warble shakes it. Birds are made of these.
-float whistle(Samples& s, float at, float len, float from, float to, float gain, float warbleHz = 0, float warble = 0, float edge = 0.1f) {
-  const int n = samples(len), i0 = samples(at);
-  float ph = 0;
-  for (int i = 0; i < n; ++i) {
-    const float k = (float)i / (float)n, t = (float)i / (float)kRate;
-    const float hz = from + (to - from) * smooth(k) + warble * std::sin(kTau * warbleHz * t);
-    ph += kTau * hz / (float)kRate;
-    const float env = std::sin(k * 3.14159f);
-    put(s, i0 + i, gain * std::sqrt(std::max(0.f, env)) * (std::sin(ph) + edge * std::sin(2.f * ph)));
-  }
-  return at + len;
-}
-
 // Slow ups and downs, 0..1, that come round again after `n` samples.
 struct Swell {
   float ph[4], w[4], gain[4], sum = 0;
@@ -321,73 +307,6 @@ Samples fireBed(Rng& r) {
   return s;
 }
 
-// ---- birds
-Samples songbird(int kind, Rng& r) {
-  Samples s = blank(2.6f);
-  float t = 0.01f;
-  if (kind == 0) {  // falling whistles, faster and faster
-    const float hz = r.range(3600.f, 4300.f);
-    for (int k = 0; k < 9; ++k) t = whistle(s, t, 0.13f - 0.008f * (float)k, hz * (1.12f - 0.03f * (float)k), hz * (0.8f - 0.03f * (float)k), 1.f) + 0.05f;
-  } else if (kind == 1) {  // two notes, over and over
-    const float hz = r.range(3300.f, 3900.f);
-    for (int k = 0, n = r.irange(3, 5); k < n; ++k) {
-      t = whistle(s, t, 0.12f, hz * 1.3f, hz * 1.27f, 0.9f) + 0.03f;
-      t = whistle(s, t, 0.16f, hz, hz * 0.97f, 1.f) + 0.07f;
-    }
-  } else if (kind == 2) {  // a slow, rich song that ends in a twitter
-    for (int k = 0, n = r.irange(4, 6); k < n; ++k)
-      t = whistle(s, t, r.range(0.12f, 0.26f), r.range(1700.f, 2500.f), r.range(1700.f, 2600.f), 1.f, r.range(14.f, 24.f), 60.f, 0.2f) + r.range(0.03f, 0.08f);
-    for (int k = 0; k < 6; ++k) t = whistle(s, t, 0.035f, r.range(4200.f, 5400.f), r.range(3400.f, 5000.f), 0.35f) + 0.018f;
-  } else {  // a trill
-    const float hz = r.range(4300.f, 5200.f);
-    t = whistle(s, t, 0.18f, hz * 0.8f, hz * 0.86f, 0.7f) + 0.05f;
-    whistle(s, t, r.range(0.7f, 1.1f), hz, hz * 0.93f, 1.f, 24.f, 420.f);
-  }
-  return s;
-}
-
-Samples owl(Rng& r) {
-  Samples s = blank(3.3f);
-  const float hz = r.range(330.f, 390.f);
-  const float at[] = {0.05f, 1.15f, 1.5f, 1.85f}, len[] = {0.62f, 0.2f, 0.22f, 1.1f};
-  for (int k = 0; k < 4; ++k) whistle(s, at[k], len[k], hz * 1.04f, hz * 0.95f, k == 1 || k == 2 ? 0.6f : 1.f, 6.f, k == 3 ? 7.f : 0.f, 0.12f);
-  return s;
-}
-
-Samples gull(Rng& r) {
-  Samples s = blank(2.4f);
-  float t = 0.02f;
-  Resonator m;
-  m.set(1900.f, 1.4f);
-  for (int k = 0, n = r.irange(2, 5); k < n; ++k) {
-    const float len = r.range(0.28f, 0.42f), hz = r.range(820.f, 980.f);
-    const int m0 = samples(t), c = samples(len);
-    float ph = 0;
-    for (int i = 0; i < c; ++i) {
-      const float u = (float)i / (float)c, f = hz * (0.85f + 0.42f * smooth(u / 0.2f) - 0.4f * u);
-      ph += f / (float)kRate;
-      ph -= std::floor(ph);
-      // a rough, throaty tone rich in overtones
-      float v = 0;
-      for (int o = 1; o <= 6; ++o) v += std::sin(kTau * ph * (float)o) / std::sqrt((float)o);
-      put(s, m0 + i, std::sin(u * 3.14159f) * m(v * (0.85f + 0.15f * noise(r))));
-    }
-    t += len + r.range(0.04f, 0.12f);
-  }
-  return s;
-}
-
-Samples rooster(Rng& r) {
-  Vowel a{650, 1500, 2600}, o{750, 1250, 2700}, u{500, 1150, 2500};
-  Samples s;
-  auto say = [&](Vowel v, float len, float p0, float p1) {
-    Samples c = voice({v}, {len}, p0, p1, 1.5f, 0.12f, r);
-    s.insert(s.end(), c.begin(), c.end() - samples(0.03f));
-  };
-  say(a, 0.16f, 430.f, 480.f), say(u, 0.13f, 520.f, 560.f), say(o, 0.3f, 640.f, 760.f), say(u, 0.95f, 740.f, 430.f);
-  return s;
-}
-
 // ---- things that are struck
 Samples bell(Rng& r) {
   Samples s = blank(7.f);
@@ -520,7 +439,7 @@ Samples grunt(int k, Rng& r) {
 }  // namespace
 
 const char* soundName(uint8_t id) {
-  static const char* n[] = {"wind", "sea", "river", "leaves", "crickets", "murmur", "fire", "songbird", "owl", "gull", "rooster", "bell", "voice",
+  static const char* n[] = {"wind", "sea", "river", "leaves", "crickets", "murmur", "fire", "bell", "voice",
                             "anvil", "hammer", "saw", "chisel", "swish", "swish_heavy", "clang", "knock", "cut", "thump", "fall", "grunt", "draw",
                             "sheathe", "rustle"};
   static_assert(sizeof(n) / sizeof(n[0]) == SND_COUNT);
@@ -540,10 +459,6 @@ Bank makeBank(uint64_t seed) {
     setLevel(s, 0.1f, true);
     b.clips[id].push_back(std::move(s));
   };
-  make(SND_songbird, 8, [](int k, Rng& r) { return songbird(k & 3, r); });
-  make(SND_owl, 2, [](int, Rng& r) { return owl(r); });
-  make(SND_gull, 4, [](int, Rng& r) { return gull(r); });
-  make(SND_rooster, 1, [](int, Rng& r) { return rooster(r); });
   make(SND_bell, 1, [](int, Rng& r) { return bell(r); });
   make(SND_voice, 14, [](int, Rng& r) { return phrase(r); });
   make(SND_anvil, 4, [](int, Rng& r) { return anvil(r); });

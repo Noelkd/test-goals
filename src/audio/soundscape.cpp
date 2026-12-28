@@ -77,11 +77,6 @@ void Soundscape::silence(Mixer& mix) {
   for (int i = 0; i < SND_BEDS; ++i) mix.setBed((SoundId)i, 0.f);
 }
 
-Vec2 Soundscape::somewhere(Vec2 at, float from, float to) {
-  const float a = rng_.range(0.f, 6.2831853f), d = rng_.range(from, to);
-  return {at.x + std::cos(a) * d, at.y + std::sin(a) * d};
-}
-
 void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish& fights, float dt, float speed) {
   const Player& pl = sim.player;
   const bool jumped = !started_ || dist(pl.pos, last_) > 12.f;
@@ -97,7 +92,6 @@ void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish
   const float day = clamp01((hour - 4.7f) / 1.5f) * clamp01((20.8f - hour) / 1.5f);
   if (!started_) minute_ = sim.minute();
   beds(mix, sim, day, dt);
-  wildlife(mix, sim, hour, day, dt);
   people(mix, sim, crowd, dt);
   bells(mix, sim, speed);
   fight(mix, sim, fights, jumped);
@@ -131,19 +125,6 @@ void Soundscape::beds(Mixer& mix, const Sim& sim, float day, float dt) {
     seconds = church ? 2.4f : std::min(0.9f, 0.25f + b.w * b.d / 300.f);
   }
   mix.setRoom(wet, seconds);
-}
-
-void Soundscape::wildlife(Mixer& mix, const Sim& sim, float hour, float day, float dt) {
-  const Surroundings& s = here_;
-  const Vec2 at = sim.player.pos;
-  const float wall = s.building >= 0 ? 0.8f : 0.f;
-  const bool winter = sim.season() == 3;
-  const float dawn = hour > 4.7f && hour < 8.f ? 2.f : 1.f;
-  if (now(day * dawn * (winter ? 0.25f : 1.f) * (0.03f + 0.5f * s.woods + 0.16f * s.fields + 0.05f * s.town), dt))
-    mix.play({SND_songbird, somewhere(at, 8, 55), rng_.range(0.25f, 0.45f), 12, 110, rng_.range(0.92f, 1.08f), wall});
-  if (now((1.f - day) * 0.06f * s.woods, dt)) mix.play({SND_owl, somewhere(at, 25, 80), 0.6f, 25, 200, rng_.range(0.94f, 1.05f), wall});
-  if (s.sea > 0.2f && now(day * 0.13f * s.sea, dt)) mix.play({SND_gull, somewhere(at, 15, 70), rng_.range(0.3f, 0.5f), 18, 160, rng_.range(0.9f, 1.1f), wall});
-  if (hour > 4.8f && hour < 6.8f && now(0.1f * s.town, dt)) mix.play({SND_rooster, somewhere(at, 30, 90), 0.55f, 25, 200, rng_.range(0.92f, 1.08f), wall});
 }
 
 // Street talk and stallholders, too far off to follow, and tools at work, each from where it is done.

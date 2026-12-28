@@ -19,7 +19,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Sword fights in the manner of Mount & Blade: push the mouse to a side to swing from it, block the side the blow comes from, feint and riposte. Outlaws wait in the woods after dark, the town watch helps against them, and comes for you if you strike an innocent
 - Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, windows lit at night, forests, corn fields and rivers
 - Talk to any villager who is awake: ask about their work, how they are, the town and the latest rumours, trade with them, and do small favours for coin. What they say depends on their trade, needs, town and how well they know you (`assets/dialogue/villagers.xml`)
-- Ambient sound and the sounds of fighting, all computed in code: sea, rivers, wind and woods, birds by day, crickets and owls by night, the murmur of the square, smiths and carpenters at work, temple bells, hearths, and steel, wood and flesh when blows land. Sounds come from where they are made. The volume is in the `Esc` menu
+- Ambient sound and the sounds of fighting, all computed in code: sea, rivers, wind and woods, crickets by night, the murmur of the square, smiths and carpenters at work, temple bells, hearths, and steel, wood and flesh when blows land. Sounds come from where they are made. The volume is in the `Esc` menu
 - WASD + mouse, first / third person toggle, day/night, map overlay
 - Multithreaded simulation and world generation
 
