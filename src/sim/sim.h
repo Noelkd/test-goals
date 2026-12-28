@@ -355,6 +355,8 @@ class Sim {
   void takeSlot(int agent, PersonId id, int occ);
   void vacate(int agent, int32_t day);
   void fillPlaces(int32_t day);
+  bool tooOldFor(PersonId id, int occ) const;  // soldiers, the watch, the fire brigade and those who roam
+  void retire();                         // the old among them change places with somebody young
   void setHome(PersonId id, int home);
   void settleCouple(PersonId stays, PersonId comes);
   int roomiestHome(int town) const;

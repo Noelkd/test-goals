@@ -52,11 +52,12 @@ void App::drawFamilyTree(ScreenSize screen) {
     BeginScissorMode((int)x + 2, (int)y, (int)bw - 4, (int)boxH);
     const std::string kin = self ? "" : f.kinship(tree_, id);
     ui::label(q.name().c_str(), x + 9, y + 6, 17, q.alive() ? (self ? ui::th.accent : ui::th.text) : ui::th.dim);
-    const std::string years = q.cause != DC_none ? util::fmt("died %s, at %d", deathCauseText(q.cause), (int)f.age(id))
+    const std::string years = q.cause != DC_none ? util::fmt("died at %d", (int)f.age(id))
                               : q.gone           ? "left the island"
                                                  : util::fmt("%d years", (int)f.age(id));
     ui::label(kin.empty() ? years.c_str() : (kin + ", " + years).c_str(), x + 9, y + 28, 14, ui::th.dim);
     std::string about = q.trade >= 0 ? sim_.jobs.occ(q.trade).name : (f.grown(id) ? "" : "a child");
+    if (q.cause != DC_none) about = (q.trade >= 0 ? about + ", " : std::string()) + deathCauseText(q.cause);
     if (q.alive()) about += (about.empty() ? "" : ", ") + sim_.world.settlements[(size_t)q.town].name;
     ui::label(about.c_str(), x + 9, y + 47, 14, ui::th.faint);
     if (q.maiden != q.surname) ui::label(("born " + q.maiden).c_str(), x + 9, y + 64, 13, ui::th.faint);

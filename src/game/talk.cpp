@@ -50,13 +50,13 @@ void App::drawTalkPanel(ScreenSize screen) {
   const std::string who = util::fmt("%s  ·  %s, %s", sim_.jobs.occ(a.occ).name.c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
   ui::label(who.c_str(), p.x + 32 + ui::textW(a.name.c_str(), 20), p.y + 13, 16, ui::th.dim);
   const std::string kin = familyLine(a.person);
-  ui::label(kin.c_str(), p.x + 20, p.y + 34, 15, ui::th.dim);
+  ui::label(kin.c_str(), p.x + 20, p.y + 48, 15, ui::th.dim);
   const std::string purse = util::fmt("%d coins", (int)sim_.player.coin);
   ui::label(purse.c_str(), p.x + w - 20 - ui::textW(purse.c_str(), 17), p.y + 12, 17, ui::th.accent);
 
   // what has been said, the newest at the bottom
   const float topicsW = 372;
-  const Rectangle log{p.x + 20, p.y + 58, w - topicsW - 56, h - 72};
+  const Rectangle log{p.x + 20, p.y + 76, w - topicsW - 56, h - 90};
   const float size = 18, gap = 1.25f;
   float y = log.y + log.height;
   for (size_t i = talk_.log.size(); i-- > 0;) {
@@ -80,7 +80,7 @@ void App::drawTalkPanel(ScreenSize screen) {
     const bool primary = o.act == TalkAct::Deliver || o.act == TalkAct::Accept;
     if (ui::button({x, p.y + 50 + (float)i * rowH, topicsW, rowH - 4}, text.c_str(), o.enabled, primary)) chosen = (int)i;
   }
-  if (ui::button({p.x + w - topicsW - 156, p.y + 8, 124, 28}, "T  Family tree", true, false) && !tree_) openTree(a.person);
+  if (ui::button({p.x + w - topicsW - 160, p.y + 44, 124, 26}, "T  Family tree", true, false) && !tree_) openTree(a.person);
   if (chosen >= 0 && !tree_) sim_.talkChoose(talk_, (size_t)chosen);
   if (!talk_.open) leaveTalk();
 }

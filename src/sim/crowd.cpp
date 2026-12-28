@@ -30,7 +30,8 @@ void Crowd::reset(const Sim& sim) {
   slot_.assign(sim.agents.size(), -1);
   last_.resize(sim.agents.size());
   lastFloor_.resize(sim.agents.size());
-  for (size_t i = 0; i < sim.agents.size(); ++i) last_[i] = {sim.agents[i].x, sim.agents[i].y}, lastFloor_[i] = (uint8_t)sim.floorOf(sim.agents[i]);
+  who_.resize(sim.agents.size());
+  for (size_t i = 0; i < sim.agents.size(); ++i) last_[i] = {sim.agents[i].x, sim.agents[i].y}, lastFloor_[i] = (uint8_t)sim.floorOf(sim.agents[i]), who_[i] = sim.agents[i].person;
   clock_ = 0;
   sync(sim);
   // those put on the same spot make room before anybody sees them
@@ -346,7 +347,8 @@ void Crowd::sync(const Sim& sim) {
   for (size_t i = 0; i < sim.agents.size(); ++i) {
     const Agent& a = sim.agents[i];
     const Vec2 now{a.x, a.y};
-    if (a.alive && slot_[i] < 0 && dist2(now, pl) <= r2) enter(sim, (int)i, last_[i], lastFloor_[i]);
+    if (a.alive && slot_[i] < 0 && dist2(now, pl) <= r2) enter(sim, (int)i, who_[i] == a.person ? last_[i] : now, who_[i] == a.person ? lastFloor_[i] : (uint8_t)sim.floorOf(a));
+    who_[i] = a.person;  // somebody else may have taken the place of the dead: they do not rise again
     last_[i] = now;
     lastFloor_[i] = (uint8_t)sim.floorOf(a);
   }

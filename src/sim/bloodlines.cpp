@@ -12,6 +12,30 @@ bool Sim::suits(const Person& p, int occ) const {
   return !o.celibate || p.celibate || (p.spouse == kNoPerson && p.children.empty());
 }
 
+bool Sim::tooOldFor(PersonId id, int occ) const {
+  const std::string& g = jobs.at(jobs.occ(occ).guild).id;
+  return families.age(id) >= 58.f && (g == "army" || g == "police" || g == "fire" || g == "adventurer" || g == "explorer");
+}
+
+void Sim::retire() {
+  Rng r = Rng::fromSeed(world.params.seed + (uint64_t)minute_, 6064);
+  for (auto& a : agents) {
+    if (!a.alive || a.travelPhase != 0 || a.inCombat || !tooOldFor(a.person, a.occ)) continue;
+    for (int k = 0; k < 200; ++k) {
+      Agent& b = agents[(size_t)(r.next() % agents.size())];
+      const JobDef& g = jobs.at(b.job);
+      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || g.appointed || g.underworld || tooOldFor(a.person, b.occ)) continue;
+      const Person &p = families.person(a.person), &q = families.person(b.person);
+      if (families.age(q.id) < 18.f || families.age(q.id) > 35.f || q.celibate || !suits(p, b.occ) || !suits(q, a.occ)) continue;
+      const int was = a.occ;
+      changeTrade(a, b.occ);
+      changeTrade(b, was);
+      for (Agent* x : {&a, &b}) x->patrolDuty = jobs.at(x->job).id == "police" ? x->rng.f() < 0.68f : jobs.occ(x->occ).shift == SHIFT_lamps;
+      break;
+    }
+  }
+}
+
 // ============================================================ homes
 
 // Couples share a bed; everybody else gets one of their own while there are any.
@@ -58,6 +82,8 @@ void Sim::setHome(PersonId id, int home) {
       a.loc = LOC_none;
       a.activity = ACT_idle;
       a.busyUntil = 0;
+      a.room = -1;
+      a.lying = false;
     }
     if (a.workB == was) setWorkplace(a);
   }
@@ -240,6 +266,7 @@ void Sim::foundFamilies() {
       int slot = -1;
       for (PersonId parent : {p.father, p.mother}) {
         const int t = families.person(parent).trade;
+        if (t >= 0 && tooOldFor(id, t)) continue;
         if (slot >= 0 || t < 0 || !rng.chance(0.6f)) continue;
         auto& v = byOcc[(size_t)t];
         while (!v.empty() && agents[(size_t)v.back()].person != kNoPerson) v.pop_back();
@@ -249,6 +276,8 @@ void Sim::foundFamilies() {
       if (slot < 0) {
         slot = rest[cursor];
         for (size_t k = cursor; k < std::min(rest.size(), cursor + 12) && families.age(id) < 28.f && agents[(size_t)slot].rank >= 2; ++k)  // masters are not boys
+          if (agents[(size_t)rest[k]].person == kNoPerson) slot = rest[k];
+        for (size_t k = cursor; k < std::min(rest.size(), cursor + 60) && tooOldFor(id, agents[(size_t)slot].occ); ++k)
           if (agents[(size_t)rest[k]].person == kNoPerson) slot = rest[k];
       }
       employ(slot, id);
@@ -282,7 +311,8 @@ void Sim::vacate(int agent, int32_t day) {
   Agent& a = agents[(size_t)agent];
   if (a.alive) aliveCount_.fetch_sub(1);
   a.alive = false;
-  a.moving = false;
+  a.moving = a.lying = false;
+  a.room = -1;
   a.chatUntil = 0;
   a.coin = a.larder = 0;
   a.vacantSince = day;
@@ -345,6 +375,7 @@ void Sim::familyNight(DayStats& d) {
     }
   }
   fillPlaces(day);
+  retire();
   for (auto& n : families.news()) d.arrivals += n.kind == FamilyNews::Arrival, d.departures += n.kind == FamilyNews::Departure;
   for (auto& s : world.settlements)
     for (PersonId id : families.living(s.id)) d.children += !families.grown(id);
@@ -458,8 +489,13 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   }
   n.toolWear = n.rng.f() * 0.95f;
   n.tradeSince = day;
-  const bool family = families.person(p.father).trade == occ || families.person(p.mother).trade == occ;  // grew up with it
-  n.skill = 12.f + n.rng.f() * 10.f + (family ? 12.f : 0.f);
+  n.skill = 12.f + n.rng.f() * 10.f;
+  float taught = 0;  // whoever grew up with the trade has learned much of it from father or mother
+  for (PersonId parent : {p.father, p.mother}) {
+    const Person& q = families.person(parent);
+    if (q.trade == occ) taught = std::max(taught, q.agent >= 0 ? agents[(size_t)q.agent].skill * 0.6f : 24.f);
+  }
+  n.skill = std::max(n.skill, taught);
   n.coin = p.purse;
   p.purse = 0;
   for (PersonId parent : {p.father, p.mother}) {  // something to start with
