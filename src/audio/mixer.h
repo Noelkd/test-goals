@@ -23,6 +23,7 @@ struct Shot {
   float rate = 1;        // faster is higher
   float muffle = 0;      // 0 in the open .. 1 behind walls
   float delay = 0;       // seconds
+  float up = 0;          // metres above the listener
   int take = -1;         // which of its takes, or any
 };
 

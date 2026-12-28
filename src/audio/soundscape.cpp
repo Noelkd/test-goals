@@ -83,6 +83,7 @@ void Soundscape::silence(Mixer& mix) {
 }
 
 void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish& fights, float dt, float speed) {
+  birdRest_ -= dt;
   const Player& pl = sim.player;
   const bool jumped = !started_ || dist(pl.pos, last_) > 12.f;
   last_ = pl.pos;
@@ -172,6 +173,26 @@ void Soundscape::people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt
   }
 }
 
+void Soundscape::birds(Mixer& mix, const Sim& sim, const std::vector<wild::BirdCall>& calls) {
+  struct Call { SoundId id, alarm; float gain, near, range; };
+  static const Call kCalls[wild::BI_COUNT] = {
+      {SND_songbird, SND_songbirdAlarm, 0.35f, 7, 60}, {SND_crow, SND_crowAlarm, 0.45f, 9, 90}, {SND_gull, SND_gull, 0.4f, 10, 90},
+      {SND_owl, SND_owl, 0.5f, 12, 100},             {SND_hen, SND_henAlarm, 0.3f, 3, 25},    {SND_rooster, SND_rooster, 0.5f, 12, 150}};
+  for (const wild::BirdCall& c : calls) {
+    const Call& k = kCalls[c.kind];
+    // of those too far off to watch, one at a time is enough
+    if (dist(c.pos, sim.player.pos) > 15.f) {
+      if (birdRest_ > 0.f || dist(c.pos, sim.player.pos) > k.range) continue;
+      birdRest_ = rng_.range(3.f, 8.f);
+    }
+    // every bird keeps its own pitch, and a songbird its own song
+    Shot s{c.alarm ? k.alarm : k.id, c.pos, k.gain, k.near, k.range, (0.93f + 0.02f * (float)(c.bird % 8)) * rng_.range(0.99f, 1.01f), here_.building >= 0 ? 0.8f : 0.f};
+    s.up = c.y - sim.player.y;
+    if (s.id == SND_songbird) s.take = (int)(c.bird / 8 % 4) + 4 * rng_.irange(0, 1);
+    mix.play(s);
+  }
+}
+
 // The temple rings at six, at noon and at six.
 void Soundscape::bells(Mixer& mix, const Sim& sim, float speed) {
   const int32_t was = minute_;
@@ -219,7 +240,7 @@ void Soundscape::fight(Mixer& mix, const Sim& sim, Skirmish& fights, bool jumped
       else mix.play({SND_knock, c.at, 0.9f, 3, 70, rate});
       continue;
     }
-    mix.play({steel(c.weapon) ? SND_cut : SND_thump, c.at, c.weapon == WP_fists ? 0.65f : 0.9f, 3, 50, rate * (c.weapon == WP_fists ? 1.2f : 1.f)});
+    mix.play({!weapon(c.weapon).blunt ? SND_cut : SND_thump, c.at, c.weapon == WP_fists ? 0.65f : 0.9f, 3, 50, rate * (c.weapon == WP_fists ? 1.2f : 1.f)});
     if (c.victim != kNobody && (c.felled || rng_.chance(0.6f))) {  // the same person always has the same voice; the player has a deep one
       Shot s{SND_grunt, c.at, 0.45f, 3, 45, rng_.range(0.95f, 1.05f), 0, 0.05f};
       s.take = c.victim == kPlayer ? 2 * rng_.irange(0, 3) : c.victim % 8;

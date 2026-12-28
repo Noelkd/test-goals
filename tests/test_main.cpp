@@ -3057,6 +3057,65 @@ TEST(soundscape_follows_place_and_hour) {
   CHECK(mix.bedGain(SND_wind) < outside);
 }
 
+TEST(birds_are_heard_where_they_are) {
+  using namespace audio;
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Crowd crowd;
+  combat::Skirmish sk;
+  sk.reset(sim);
+  Player& pl = sim.player;
+  while (sim.hour() != 10) sim.tick();
+  pl.yaw = 0;
+  auto hear = [&](wild::BirdCall c, SoundId want) {
+    Mixer mix;
+    mix.setBank(testBank());
+    Soundscape scape;
+    std::vector<float> out(2 * 44100);
+    scape.update(mix, sim, crowd, sk, 1.f / 60.f, 1);
+    Soundscape::silence(mix);
+    mix.render(out.data(), 4410);
+    scape.birds(mix, sim, {c});
+    CHECK_EQ(mix.played(want), 1);
+    mix.render(out.data(), 44100);
+    double l = 0, r = 0;
+    for (size_t i = 0; i < out.size(); i += 2) l += out[i] * out[i], r += out[i + 1] * out[i + 1];
+    return std::pair<double, double>{l, r};
+  };
+  const SoundId kCalm[] = {SND_songbird, SND_crow, SND_gull, SND_owl, SND_hen, SND_rooster}, kAlarm[] = {SND_songbirdAlarm, SND_crowAlarm, SND_gull, SND_owl, SND_henAlarm, SND_rooster};
+  for (uint8_t k = 0; k < wild::BI_COUNT; ++k) {
+    const wild::BirdCall right{7, (wild::BirdKind)k, {pl.pos.x, pl.pos.y + 15.f}, pl.y, false};
+    wild::BirdCall left = right, high = right, scared = right;
+    left.pos.y = pl.pos.y - 15.f, high.y = pl.y + 45.f, scared.alarm = true;
+    const auto a = hear(right, kCalm[k]), b = hear(left, kCalm[k]), c = hear(high, kCalm[k]);
+    CHECK(a.second > 2 * a.first);
+    CHECK(b.first > 2 * b.second);
+    CHECK(c.first + c.second < 0.6 * (a.first + a.second));
+    hear(scared, kAlarm[k]);
+  }
+  // a wood full of birds is not a din: far ones take turns, near ones are all heard
+  {
+    Mixer mix;
+    mix.setBank(testBank());
+    Soundscape scape;
+    std::vector<float> out(2 * 735);
+    for (int i = 0; i < 3600; ++i) {
+      scape.update(mix, sim, crowd, sk, 1.f / 60.f, 1);
+      if (i % 20 == 0) scape.birds(mix, sim, {{(uint32_t)i, wild::BI_songbird, {pl.pos.x + 40.f, pl.pos.y}, pl.y, false}});
+      if (i % 600 == 0) scape.birds(mix, sim, {{(uint32_t)i, wild::BI_songbird, {pl.pos.x + 8.f, pl.pos.y}, pl.y, false}});
+      mix.render(out.data(), 735);
+    }
+    const int n = mix.played(SND_songbird);
+    CHECK(n >= 6 + 6 && n <= 6 + 21);
+  }
+  // nobody makes bird calls but the birds
+  Mixer mix;
+  mix.setBank(testBank());
+  Soundscape scape;
+  for (int i = 0; i < 1200; ++i) scape.update(mix, sim, crowd, sk, 1.f / 60.f, 1);
+  for (int id = SND_songbird; id <= SND_rooster; ++id) CHECK_EQ(mix.played((SoundId)id), 0);
+}
+
 TEST(blows_are_heard) {
   using namespace audio;
   using namespace combat;

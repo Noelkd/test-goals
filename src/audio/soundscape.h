@@ -7,6 +7,7 @@
 
 #include "audio/mixer.h"
 #include "combat/skirmish.h"
+#include "wild/birds.h"
 
 namespace audio {
 
@@ -26,6 +27,8 @@ class Soundscape {
   void reset();       // after a new world
   // Once a frame, after the fight. speed: sim minutes per second.
   void update(Mixer& mix, const Sim& sim, const Crowd& crowd, combat::Skirmish& fights, float dt, float speed);
+  // The calls of this frame, each from the bird that makes it. After update().
+  void birds(Mixer& mix, const Sim& sim, const std::vector<wild::BirdCall>& calls);
   static void silence(Mixer& mix);
 
  private:
@@ -44,6 +47,7 @@ class Soundscape {
   bool started_ = false;
   float bustle_ = 0, look_ = 0, gust_ = 0.5f, gustTo_ = 0.5f;
   int32_t minute_ = 0;
+  float birdRest_ = 0;                           // seconds until another far bird is heard
   std::unordered_map<int, Worker> workers_;      // agents one can hear working
   std::vector<const Body*> talkers_;
   std::unordered_map<int, uint8_t> phases_;      // of the fighters, last frame

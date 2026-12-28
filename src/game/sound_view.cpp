@@ -37,8 +37,12 @@ void App::closeSound() {
 
 void App::updateSound(float dt) {
   if (soundBank_.valid() && soundBank_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) mixer_.setBank(soundBank_.get());
-  if (scene_ == Scene::Game) soundscape_.update(mixer_, sim_, crowd_, combat_, dt, (float)speed_);
-  else audio::Soundscape::silence(mixer_);
+  if (scene_ == Scene::Game) {
+    soundscape_.update(mixer_, sim_, crowd_, combat_, dt, (float)speed_);
+    soundscape_.birds(mixer_, sim_, birds_.takeCalls());
+  } else {
+    audio::Soundscape::silence(mixer_);
+  }
   if (volumeChanged_ && modal_ != Modal::Pause) {
     volumeChanged_ = false;
     util::writeTextFile(soundFile(), util::fmt("<sound volume=\"%.0f\"/>\n", volume_));
