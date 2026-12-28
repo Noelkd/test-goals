@@ -11,6 +11,11 @@ using namespace combat;
 namespace {
 float clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
 float falloff(float d, float half) { return 1.f / (1.f + d * d / (half * half)); }
+// 1 at `full` metres and nearer, and nothing at all from `none` on
+float within(float d, float full, float none) {
+  const float k = clamp01((none - d) / (none - full));
+  return k * k;
+}
 bool steel(uint8_t weapon) { return weapon == WP_knife || weapon == WP_sword; }
 
 // The sound a trade makes, or SND_COUNT
@@ -46,8 +51,8 @@ Surroundings lookAround(const World& w, Vec2 at) {
       if (b == B_Forest) s.woods += k, s.toWoods = s.toWoods + way * k;
       if (b == B_Grass || b == B_Farm) s.fields += k;
     }
-  if (seaSum > 0) s.sea = falloff(sea, 75.f), s.toSea = s.toSea * (1.f / seaSum);
-  if (riverSum > 0) s.river = falloff(river, 24.f), s.toRiver = s.toRiver * (1.f / riverSum);
+  if (seaSum > 0) s.sea = within(sea, 15.f, 130.f), s.toSea = s.toSea * (1.f / seaSum);
+  if (riverSum > 0) s.river = within(river, 5.f, 60.f), s.toRiver = s.toRiver * (1.f / riverSum);
   if (s.woods > 0) s.toWoods = s.toWoods * (1.f / s.woods);
   s.woods = clamp01(s.woods / land * 1.3f), s.fields = clamp01(s.fields / land * 1.2f);
   for (const Settlement& t : w.settlements) s.town = std::max(s.town, clamp01((t.radius * 1.25f - dist(at, t.center)) / (t.radius * 0.35f)));
@@ -68,7 +73,7 @@ float bustleAt(const Sim& sim, const Crowd& crowd, Vec2 at, int building) {
     const bool company = b.chatWith >= 0 || (b.arrived && (act == ACT_social || act == ACT_eat || act == ACT_drink));
     sum += falloff(dist(b.pos, at), 10.f) * (b.building == building ? 1.f : 0.2f) * (company ? 1.f : 0.3f);
   }
-  return 1.f - std::exp(-sum / 5.f);
+  return 1.f - std::exp(-std::max(0.f, sum - 0.5f) / 5.f);  // a few passers-by are not a crowd
 }
 
 void Soundscape::reset() { *this = Soundscape{}; }
@@ -92,6 +97,7 @@ void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish
   const float day = clamp01((hour - 4.7f) / 1.5f) * clamp01((20.8f - hour) / 1.5f);
   if (!started_) minute_ = sim.minute();
   beds(mix, sim, day, dt);
+  insects(mix, sim, day, dt);
   people(mix, sim, crowd, dt);
   bells(mix, sim, speed);
   fight(mix, sim, fights, jumped);
@@ -101,19 +107,17 @@ void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish
 void Soundscape::beds(Mixer& mix, const Sim& sim, float day, float dt) {
   const Surroundings& s = here_;
   const bool winter = sim.season() == 3, indoors = s.building >= 0;
-  // the wind comes and goes
+  // the wind changes slowly: anything faster sounds like waves
   if (std::fabs(gust_ - gustTo_) < 0.05f) gustTo_ = rng_.f();
-  gust_ += std::clamp(gustTo_ - gust_, -0.12f * dt, 0.12f * dt);
+  gust_ += std::clamp(gustTo_ - gust_, -0.02f * dt, 0.02f * dt);
   const float height = clamp01(sim.world.heightAt(sim.player.pos.x, sim.player.pos.y) / 250.f);
   const float open = 1.f - std::max(0.6f * s.woods, 0.7f * s.town);
   const float out = indoors ? 0.35f : 1.f, wall = indoors ? 0.8f : 0.f;
-  const float wind = (0.14f + 0.26f * open + 0.4f * height + 0.12f * s.sea) * (0.45f + 0.9f * gust_) * (winter ? 1.4f : 1.f);
+  const float wind = (0.04f + 0.1f * open + 0.25f * height) * (0.75f + 0.5f * gust_) * (winter ? 1.4f : 1.f);
   mix.setBed(SND_wind, out * wind, wall);
   mix.setBed(SND_sea, out * 0.8f * s.sea, std::max(wall, 0.35f * (1.f - s.sea)), s.toSea, 1.f);
   mix.setBed(SND_river, out * 0.7f * s.river, wall, s.toRiver, 1.f);
-  mix.setBed(SND_leaves, out * s.woods * (0.16f + 0.38f * gust_) * (winter ? 0.4f : 1.f), wall, s.toWoods, 1.f);
-  static const float kChirps[4] = {0.5f, 1.f, 0.6f, 0.f};  // spring, summer, autumn, winter
-  mix.setBed(SND_crickets, out * 0.8f * (1.f - day) * kChirps[sim.season() & 3] * clamp01(0.7f * s.fields + 0.6f * s.woods + 0.08f), wall);
+  mix.setBed(SND_leaves, out * s.woods * (0.12f + 0.12f * gust_) * (winter ? 0.4f : 1.f), wall, s.toWoods, 1.f);
   mix.setBed(SND_murmur, 0.75f * bustle_, 0);
   mix.setBed(SND_fire, 0.6f * s.hearth, 0);
 
@@ -125,6 +129,14 @@ void Soundscape::beds(Mixer& mix, const Sim& sim, float day, float dt) {
     seconds = church ? 2.4f : std::min(0.9f, 0.25f + b.w * b.d / 300.f);
   }
   mix.setRoom(wet, seconds);
+}
+
+// Now and then one cricket in the grass, on warm nights.
+void Soundscape::insects(Mixer& mix, const Sim& sim, float day, float dt) {
+  static const float kWarm[4] = {0.6f, 1.f, 0.6f, 0.f};  // spring, summer, autumn, winter
+  if (here_.building >= 0 || !now(0.07f * (1.f - day) * kWarm[sim.season() & 3] * here_.fields, dt)) return;
+  const float a = rng_.range(0.f, 6.2831853f), d = rng_.range(8.f, 25.f);
+  mix.play({SND_cricket, {sim.player.pos.x + std::cos(a) * d, sim.player.pos.y + std::sin(a) * d}, 0.12f, 8, 45, rng_.range(0.95f, 1.05f)});
 }
 
 // Street talk and stallholders, too far off to follow, and tools at work, each from where it is done.
@@ -141,7 +153,7 @@ void Soundscape::people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt
     if (id == SND_COUNT) continue;
     auto it = workers_.find(b.agent);
     if (it == workers_.end()) {
-      if (workers_.size() >= 4) continue;  // more at once would only be a din
+      if (workers_.size() >= 2) continue;  // more at once would only be a din
       it = workers_.emplace(b.agent, Worker{rng_.range(0.f, 3.f), rng_.irange(4, 9)}).first;
     }
     Worker& w = it->second;
@@ -151,24 +163,24 @@ void Soundscape::people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt
     // a run of strokes, then a look at the work
     const bool rest = --w.left <= 0;
     if (rest) w.left = id == SND_saw ? rng_.irange(1, 3) : rng_.irange(4, 10);
-    w.next = rest ? rng_.range(3.f, 8.f) : (id == SND_saw ? 2.5f : (id == SND_anvil ? rng_.range(0.62f, 0.7f) : rng_.range(0.4f, 0.5f)));
+    w.next = rest ? rng_.range(8.f, 20.f) : (id == SND_saw ? 2.5f : (id == SND_anvil ? rng_.range(0.62f, 0.7f) : rng_.range(0.4f, 0.5f)));
   }
   for (auto it = workers_.begin(); it != workers_.end();) it = it->second.near ? std::next(it) : workers_.erase(it);
-  if (!talkers_.empty() && now(0.25f + 0.09f * (float)std::min<size_t>(8, talkers_.size()), dt)) {
+  if (!talkers_.empty() && now(0.06f + 0.05f * (float)std::min<size_t>(8, talkers_.size()), dt)) {
     const Body& b = *talkers_[(size_t)rng_.irange(0, (int)talkers_.size() - 1)];
     mix.play({SND_voice, b.pos, 0.3f, 2.5f, 30, rng_.range(0.93f, 1.07f)});
   }
 }
 
-// The temple rings every three hours from six to nine at night.
+// The temple rings at six, at noon and at six.
 void Soundscape::bells(Mixer& mix, const Sim& sim, float speed) {
   const int32_t was = minute_;
   minute_ = sim.minute();
   if (minute_ <= was || minute_ - was > 15 || speed > 8.f) return;  // time was skipped, or flies
-  if (minute_ / 180 == was / 180 || sim.hour() < 6 || sim.hour() > 21) return;
+  if (minute_ / 360 == was / 360 || sim.hour() < 6) return;
   const Building* t = sim.world.findPublic(sim.player.settlement, "temple");
   if (!t) return;
-  for (int k = 0; k < 3; ++k) mix.play({SND_bell, {t->x, t->y}, 0.6f, 35, 1100, 1, here_.building >= 0 && here_.building != t->id ? 0.7f : 0.f, 2.4f * (float)k});
+  for (int k = 0; k < 3; ++k) mix.play({SND_bell, {t->x, t->y}, 0.5f, 30, 450, 1, here_.building >= 0 && here_.building != t->id ? 0.7f : 0.f, 2.4f * (float)k});
 }
 
 void Soundscape::fight(Mixer& mix, const Sim& sim, Skirmish& fights, bool jumped) {

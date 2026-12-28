@@ -76,6 +76,12 @@ void thud(Samples& s, float at, float hz, float decay, float gain) {
   }
 }
 
+// One pulse of a pure tone.
+void pip(Samples& s, float at, float len, float hz) {
+  const int n = samples(len), i0 = samples(at);
+  for (int i = 0; i < n; ++i) put(s, i0 + i, std::sin(3.14159f * (float)i / (float)n) * std::sin(kTau * hz * (float)i / (float)kRate));
+}
+
 // Slow ups and downs, 0..1, that come round again after `n` samples.
 struct Swell {
   float ph[4], w[4], gain[4], sum = 0;
@@ -183,20 +189,17 @@ Samples phrase(Rng& r) {  // somebody saying something, too far off to follow
 }
 
 // ---- the beds
+// Steady on purpose: noise that swells every few seconds is heard as surf, however far the sea is.
 Samples windBed(Rng& r) {
-  const int n = samples(17.f), x = samples(2.f);
-  Swell pitch(n, 2, r), force(n, 3, r);
+  const int n = samples(23.f), x = samples(2.f);
+  Swell pitch(n, 1, r);
   Samples s((size_t)(n + x));
-  Resonator a, b;
-  OnePole low(140.f);
+  Resonator a;
+  OnePole low(110.f), dull(700.f);
   for (int i = 0; i < n + x; ++i) {
-    if (i % 64 == 0) {
-      const float p = pitch.at(i);
-      a.set(170.f + 330.f * p, 1.1f);
-      b.set(520.f + 700.f * p, 2.2f);
-    }
-    const float f = force.at(i), w = noise(r);
-    s[(size_t)i] = (0.35f + 0.65f * f) * (a(w) + 0.35f * f * b(w)) + 0.4f * low.low(w);
+    const float p = pitch.at(i), w = noise(r);
+    if (i % 64 == 0) a.set(190.f + 110.f * p, 0.9f);
+    s[(size_t)i] = dull.low(a(w)) + 0.3f * low.low(w);
   }
   return closeCircle(std::move(s), x);
 }
@@ -245,34 +248,20 @@ Samples riverBed(Rng& r) {
   return s;
 }
 
-Samples leavesBed(Rng& r) {
-  const int n = samples(19.f), x = samples(1.5f);
-  Swell gust(n, 3, r), flutter(n, 60, r);
-  Samples s((size_t)(n + x));
-  OnePole h(900.f), l(5200.f), l2(7000.f);
-  for (int i = 0; i < n + x; ++i) {
-    const float g = gust.at(i);
-    s[(size_t)i] = (0.12f + 0.88f * g * g) * (0.6f + 0.4f * flutter.at(i)) * l2.low(l.low(h.high(noise(r))));
-  }
-  return closeCircle(std::move(s), x);
+Samples leavesBed(Rng& r) {  // thousands of leaves touching, not a hiss
+  const float len = 19.f;
+  Samples s = blank(len);
+  for (int k = 0; k < 5200; ++k)
+    burst(s, r.range(0.f, len - 0.001f), r.range(0.0015f, 0.007f), 0.05f + 0.6f * std::pow(r.f(), 4.f), 1100.f, r.range(2600.f, 6500.f), r, true);
+  return s;
 }
 
-Samples cricketBed(Rng& r) {
-  const int n = samples(13.f);
-  Samples s((size_t)n, 0.f);
-  for (int c = 0; c < 9; ++c) {
-    const float hz = r.range(3900.f, 4900.f), g = c < 2 ? 1.f : r.range(0.12f, 0.5f), trill = r.range(26.f, 34.f);
-    const int calls = r.irange(12, 20), pulses = r.irange(3, 4), i0 = r.irange(0, n - 1);
-    for (int k = 0; k < calls; ++k) {
-      if (r.chance(0.12f)) continue;
-      const int at = i0 + (int)((double)n * k / calls) + samples(r.range(0.f, 0.03f));
-      for (int p = 0; p < pulses; ++p) {
-        const int m = samples(0.017f), a = at + samples((float)p / trill);
-        for (int i = 0; i < m; ++i)
-          put(s, a + i, g * std::sin(3.14159f * (float)i / (float)m) * std::sin(kTau * hz * (float)i / (float)kRate), true);
-      }
-    }
-  }
+Samples cricket(Rng& r) {  // one insect: a chirp or two
+  Samples s = blank(1.5f);
+  const float hz = r.range(3700.f, 4500.f), trill = r.range(27.f, 33.f);
+  float t = 0.01f;
+  for (int c = 0, n = r.irange(1, 2); c < n; ++c, t += r.range(0.45f, 0.6f))
+    for (int p = 0; p < 4; ++p) pip(s, t + (float)p / trill, 0.018f, hz);
   return s;
 }
 
@@ -439,7 +428,7 @@ Samples grunt(int k, Rng& r) {
 }  // namespace
 
 const char* soundName(uint8_t id) {
-  static const char* n[] = {"wind", "sea", "river", "leaves", "crickets", "murmur", "fire", "bell", "voice",
+  static const char* n[] = {"wind", "sea", "river", "leaves", "murmur", "fire", "cricket", "bell", "voice",
                             "anvil", "hammer", "saw", "chisel", "swish", "swish_heavy", "clang", "knock", "cut", "thump", "fall", "grunt", "draw",
                             "sheathe", "rustle"};
   static_assert(sizeof(n) / sizeof(n[0]) == SND_COUNT);
@@ -459,6 +448,7 @@ Bank makeBank(uint64_t seed) {
     setLevel(s, 0.1f, true);
     b.clips[id].push_back(std::move(s));
   };
+  make(SND_cricket, 5, [](int, Rng& r) { return cricket(r); });
   make(SND_bell, 1, [](int, Rng& r) { return bell(r); });
   make(SND_voice, 14, [](int, Rng& r) { return phrase(r); });
   make(SND_anvil, 4, [](int, Rng& r) { return anvil(r); });
@@ -484,7 +474,6 @@ Bank makeBank(uint64_t seed) {
   bed(SND_sea, seaBed);
   bed(SND_river, riverBed);
   bed(SND_leaves, leavesBed);
-  bed(SND_crickets, cricketBed);
   bed(SND_murmur, [&](Rng& r) { return murmurBed(b.clips[SND_voice], r); });
   bed(SND_fire, fireBed);
   return b;
