@@ -534,7 +534,7 @@ void Wildlife::think(Scene& s, Animal& a, float dt) {
 
 void Wildlife::bite(Scene& s, Animal& a, float t0, float t1) {
   Fighter* prey = a.prey == kPlayer ? (safe_ ? nullptr : &s.player) : s.fight.villager(a.prey);
-  if (!prey || prey->phase == PH_down || !sweeps(a.f, t0, t1, prey->pos) || !clearLine(s.sim.world, a.f.pos, prey->pos)) return;
+  if (!prey || prey->phase == PH_down || !sweeps(a.f, t0, t1, prey->pos) || !clearLine(s.sim.world, a.f.pos, prey->pos, 0, prey->floor)) return;
   const Blow b = strike(a.f, *prey, rng_.f());
   s.fight.clash(a.f, *prey, a.prey, b);
   if (a.prey != kPlayer) {
@@ -552,7 +552,7 @@ bool Wildlife::sweptBy(const World& w, const Animal& a, const Fighter& by, float
   bool hit = false;
   for (float along : {0.8f, 0.f, -0.8f}) {
     const Vec2 p = a.f.pos + heading(a.f.yaw) * (along * kind(a.species).bodyHalf * a.size);
-    if (dist(p, by.pos) >= *within || !sweeps(by, t0, t1, p) || !clearLine(w, by.pos, p)) continue;
+    if (dist(p, by.pos) >= *within || !sweeps(by, t0, t1, p) || !clearLine(w, by.pos, p, by.floor)) continue;
     *within = dist(p, by.pos);
     hit = true;
   }

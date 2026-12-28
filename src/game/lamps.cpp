@@ -56,6 +56,10 @@ float smooth(float a, float b, float x) {
 
 }  // namespace
 
+bool upstairsShown(const Building& b, const Vector3& cam) {
+  return b.twoFloors() && dist({b.x, b.y}, {cam.x, cam.z}) < 0.5f * std::sqrt(b.w * b.w + b.d * b.d) + 9.f;
+}
+
 std::vector<RoomLamp> lampsInside(const Building& b) {
   std::vector<RoomLamp> out;
   const bool forge = b.spriteName == "forge" || b.spriteName == "grand_forge";
@@ -81,7 +85,7 @@ std::vector<RoomLamp> lampsInside(const Building& b) {
     const bool alongU = m.u1 - m.u0 > m.v1 - m.v0;
     for (int k = 0; k < n; ++k) {
       const float t = ((float)k + 0.5f) / (float)n;
-      out.push_back({LampKind::Hanging, r, alongU ? Lerp(m.u0, m.u1, t) : (m.u0 + m.u1) * 0.5f, alongU ? (m.v0 + m.v1) * 0.5f : Lerp(m.v0, m.v1, t), std::min(ceilingHeight(b) - 0.52f, 2.75f)});
+      out.push_back({LampKind::Hanging, r, alongU ? Lerp(m.u0, m.u1, t) : (m.u0 + m.u1) * 0.5f, alongU ? (m.v0 + m.v1) * 0.5f : Lerp(m.v0, m.v1, t), std::min(ceilingHeight(b, m.floor) - 0.52f, 2.75f)});
     }
   }
   return out;
@@ -130,7 +134,7 @@ void Lamps::unload() {
 
 void Lamps::setWorld(const World& w) {
   world_ = &w;
-  int tags = (int)w.buildings.size() + 1;
+  int tags = (int)w.buildings.size() * 2 + 1;
   firstLantern_.clear();
   for (auto& s : w.settlements) {
     firstLantern_.push_back(tags);
@@ -139,7 +143,7 @@ void Lamps::setWorld(const World& w) {
   if ((int)lit_.size() == tags) return;
   lit_.assign((size_t)tags, 0.f);
   lit_[0] = 1.f;
-  lastUp_.assign(w.buildings.size(), INT32_MIN / 2);
+  lastUp_.assign(w.buildings.size() * 2, INT32_MIN / 2);
   minute_ = -1;
   if (litTex_.id) UnloadTexture(litTex_);
   const int rows = tags / kLitWidth + 1;
@@ -154,7 +158,7 @@ float Lamps::flicker(float seed, float depth) const {
   return 1.f + depth * (0.5f * std::sin(t * 9.1f) + 0.3f * std::sin(t * 14.7f + 1.3f) + 0.35f * std::sin(t * 3.7f + seed));
 }
 
-void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int camBuilding, const SceneLight& s, float dt) {
+void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int camBuilding, int camFloor, const SceneLight& s, float dt) {
   const World& w = *world_;
   cam_ = cam, time_ = s.time, dark_ = s.night;
   out_.clear(), in_.clear(), flames_.clear();
@@ -167,16 +171,19 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
     minute_ = sim.minute();
     if (jumped) std::fill(lastUp_.begin(), lastUp_.end(), INT32_MIN / 2);
     const bool evening = sim.hour() >= 17 || sim.hour() < 8;
+    auto up = [&](int building, int floor) { lastUp_[(size_t)buildingTag(building, floor) - 1] = minute_; };
     body_.assign(sim.agents.size(), 0);
     for (auto& b : crowd.bodies()) {
       body_[(size_t)b.agent] = 1;
-      if (b.building >= 0 && !b.lying) lastUp_[(size_t)b.building] = minute_;
+      if (b.building >= 0 && !b.lying) up(b.building, b.floor);
     }
     for (size_t i = 0; i < sim.agents.size(); ++i) {
       const Agent& a = sim.agents[i];
       if (!a.alive || a.activity == ACT_sleep) continue;
-      if (!body_[i] && a.room >= 0 && a.locBuilding >= 0) lastUp_[(size_t)a.locBuilding] = minute_;
-      if (evening && a.homeB >= 0) lastUp_[(size_t)a.homeB] = minute_;  // a light is left on for those still out
+      if (!body_[i] && a.room >= 0 && a.locBuilding >= 0) up(a.locBuilding, sim.floorOf(a));
+      if (!evening || a.homeB < 0) continue;
+      up(a.homeB, 0);  // a light is left on for those still out
+      if (sim.hour() >= 17 && hash2(a.homeB, 0, 7304) % 5 < 2) up(a.homeB, 1);  // and in some houses in the bedroom
     }
   }
   const float k = jumped ? 1.f : std::min(1.f, dt * 2.2f);
@@ -219,19 +226,22 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
   for (int bi : ids) {
     const Building& b = w.buildings[(size_t)bi];
     if (b.rooms.empty()) continue;
-    const float on = lit_[(size_t)buildingTag(bi)], d = dist({b.x, b.y}, {cam.x, cam.z});
-    if (on > 0.02f && dark_ > 0.05f) {  // through the windows and the door
+    const float d = dist({b.x, b.y}, {cam.x, cam.z}), out = std::max(lit_[(size_t)buildingTag(bi)], 0.45f * lit_[(size_t)buildingTag(bi, 1)]);
+    if (out > 0.02f && dark_ > 0.05f) {  // through the windows and the door
       const Vec2 p = b.toWorld(0.f, b.d * 0.5f + 1.3f);
       Lamp l;
       l.pos = {p.x, b.floorY + 1.4f, p.y};
-      l.col = Vector3Scale({1.15f, 0.70f, 0.32f}, on * dark_);
+      l.col = Vector3Scale({1.15f, 0.70f, 0.32f}, out * dark_);
       l.reach = 3.f + b.w * 0.42f;
       splat(l, 1.f);
     }
     if (d > 64.f) continue;  // no room further off is drawn
     int n = 0;
+    const bool upstairs = upstairsShown(b, cam);
     for (const RoomLamp& r : lampsInside(b)) {
       const Room& m = b.rooms[(size_t)r.room];
+      if (m.floor > 0 && !upstairs) continue;
+      const float on = lit_[(size_t)buildingTag(bi, m.floor)], y0 = floorLevel(b, m.floor);
       const Vec2 p = b.toWorld(r.u, r.v), mid = b.toWorld((m.u0 + m.u1) * 0.5f, (m.v0 + m.v1) * 0.5f);
       const float seed = hashFloat(bi, n++, 7302);
       const bool fire = r.kind == LampKind::Hearth || r.kind == LampKind::Forge;
@@ -240,24 +250,25 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
       const float f = level * flicker(seed * 40.f, fire ? 0.13f : 0.06f);
       if (level < 0.01f) continue;
       Lamp l;
-      l.pos = {p.x, b.floorY + r.y + (fire ? 0.25f : 0.05f), p.y};
+      l.pos = {p.x, y0 + r.y + (fire ? 0.25f : 0.05f), p.y};
       l.col = Vector3Scale(fire ? kFire : kCandle, f * (r.kind == LampKind::Forge ? 1.35f : 1.f));
       l.reach = r.always ? 12.f : (fire ? 10.f : 8.5f);
       l.building = bi;
       l.room = {std::cos(b.rot), std::sin(b.rot), (m.u1 - m.u0) * 0.5f, (m.v1 - m.v0) * 0.5f};
-      l.at = {mid.x, mid.y};
-      l.rank = dist(p, {cam.x, cam.z}) * (bi == camBuilding ? 0.25f : 1.f);
+      l.at = {mid.x, mid.y, y0, y0 + ceilingHeight(b, m.floor)};
+      const bool here = bi == camBuilding && m.floor == camFloor;
+      l.rank = dist(p, {cam.x, cam.z}) * (here ? 0.25f : 1.f) + (here ? 0.f : 3.f);
       in_.push_back(l);
       if (fire) {
         const float big = r.kind == LampKind::Forge ? 1.35f : 1.f;
         for (int q = -1; q <= 1; ++q) {
           const Vec2 c = b.toWorld(r.u + (float)q * 0.21f * big, r.v);
           const float h = (q ? 0.42f : 0.62f) * big * (0.35f + 0.65f * on);
-          flames_.push_back({{c.x, b.floorY + 0.46f + h * 0.5f, c.y}, Vector3Scale({1, 1, 1}, 0.5f + 0.5f * on), 0.34f * big, h, 1.f, seed * 90.f + (float)q * 3.f});
+          flames_.push_back({{c.x, y0 + 0.46f + h * 0.5f, c.y}, Vector3Scale({1, 1, 1}, 0.5f + 0.5f * on), 0.34f * big, h, 1.f, seed * 90.f + (float)q * 3.f});
         }
         flames_.push_back({l.pos, Vector3Scale({0.62f, 0.28f, 0.08f}, 0.5f * f), 1.9f * big, 1.6f * big, 0.f, seed});
       } else {
-        const Vector3 at{p.x, b.floorY + r.y, p.y};
+        const Vector3 at{p.x, y0 + r.y, p.y};
         flames_.push_back({at, Vector3Scale({1, 1, 1}, std::min(1.f, std::max(on, r.always ? 1.f : 0.f) * 1.2f)), 0.055f, 0.12f, 1.f, seed * 90.f});
         flames_.push_back({at, Vector3Scale({0.75f, 0.45f, 0.17f}, 0.55f * f), 0.75f, 0.75f, 0.f, seed});
       }
@@ -315,7 +326,7 @@ void Lamps::finish(SceneLight& s, const Vector3& forward) {
       s.lampPos[k] = {rel.x, rel.y, rel.z, l.reach};
       s.lampCol[k] = Vector3Scale(l.col, own);
       s.lampRoom[k] = l.room;
-      s.lampAt[k] = {l.at.x - s.cam.x, l.at.y - s.cam.z};
+      s.lampAt[k] = {l.at.x - s.cam.x, l.at.y - s.cam.z, l.at.z - s.cam.y, l.at.w - s.cam.y};
       if (own < 1.f) splat(l, 1.f - own);
     }
     if (!set)
@@ -380,6 +391,7 @@ Vector3 Lamps::lightAt(const SceneLight& s, const Vector3& p, bool indoors) cons
   const int a = indoors ? kLamps : 0, b = a + s.lampCount[indoors ? 1 : 0];
   for (int i = a; i < b; ++i) {
     const Vector4& q = s.lampPos[i];
+    if (indoors && (rel.y < s.lampAt[i].z || rel.y > s.lampAt[i].w)) continue;  // on another floor
     const float d2 = Vector3DistanceSqr(rel, {q.x, q.y, q.z}), k = 1.f - d2 / (q.w * q.w);
     if (k > 0.f) l = Vector3Add(l, Vector3Scale(s.lampCol[i], 0.6f * k * k / (1.f + 25.f * d2 / (q.w * q.w))));
   }

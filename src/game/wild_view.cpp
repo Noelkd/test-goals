@@ -26,7 +26,7 @@ void App::startAtAnimal(const std::string& what) {
   sim_.setHour(s == wild::SP_wolf ? 21 : 10);
   Player& pl = sim_.player;
   const float away = wild::kind((uint8_t)s).notice * 2.f + 6.f;
-  pl.pos = home;
+  pl.pos = home, pl.floor = 0;
   for (int k = 0; k < 24; ++k) {
     const float ang = (float)k * 0.7f;
     const Vec2 p{home.x + std::cos(ang) * away, home.y + std::sin(ang) * away};

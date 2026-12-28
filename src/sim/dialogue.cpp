@@ -226,7 +226,7 @@ const Body* Sim::villagerInFront(const Crowd& crowd) const {
   const Body* best = nullptr;
   float bs = 1e30f;
   for (auto& b : crowd.bodies()) {
-    if (b.lying || b.building != in || !agents[(size_t)b.agent].alive || agents[(size_t)b.agent].inCombat) continue;
+    if (b.lying || b.building != in || b.floor != pl.floor || !agents[(size_t)b.agent].alive || agents[(size_t)b.agent].inCombat) continue;
     const float d = dist(pl.pos, b.pos);
     if (d > kTalkReach) continue;
     const float along = d > 0.01f ? ((b.pos.x - pl.pos.x) * fx + (b.pos.y - pl.pos.y) * fy) / d : 1.f;
@@ -445,7 +445,7 @@ bool Sim::startTalk(const Body& who, Conversation& c) {
   if (who.agent < 0 || (size_t)who.agent >= agents.size()) return false;
   const uint32_t agent = (uint32_t)who.agent;
   Agent& a = agents[agent];
-  if (!a.alive || who.lying || dist(player.pos, who.pos) > kTalkReach + 0.5f) return false;
+  if (!a.alive || who.lying || who.floor != player.floor || dist(player.pos, who.pos) > kTalkReach + 0.5f) return false;
   errandLapsed(nullptr);
   c.open = true;
   c.agent = agent;

@@ -27,7 +27,7 @@ SoundId soundOfTrade(const std::string& guild, int agent) {
 }
 }  // namespace
 
-Surroundings lookAround(const World& w, Vec2 at) {
+Surroundings lookAround(const World& w, Vec2 at, int floor) {
   Surroundings s;
   constexpr int kCells = 9;
   const int cx = w.toCell(at.x), cy = w.toCell(at.y);
@@ -56,22 +56,23 @@ Surroundings lookAround(const World& w, Vec2 at) {
   if (s.woods > 0) s.toWoods = s.toWoods * (1.f / s.woods);
   s.woods = clamp01(s.woods / land * 1.3f), s.fields = clamp01(s.fields / land * 1.2f);
   for (const Settlement& t : w.settlements) s.town = std::max(s.town, clamp01((t.radius * 1.25f - dist(at, t.center)) / (t.radius * 0.35f)));
-  s.building = w.insideOf(at.x, at.y, &s.room);
+  s.building = w.insideOf(at.x, at.y, &s.room, floor);
+  s.floor = floor;
   if (s.building >= 0) {
     const Building& b = w.buildings[(size_t)s.building];
     for (const Furniture& f : b.furniture)
-      if (f.type == FU_hearth) s.hearth = std::max(s.hearth, falloff(dist(at, b.toWorld(f.u, f.v)), 3.5f) * (f.room == s.room ? 1.f : 0.4f));
+      if (f.type == FU_hearth) s.hearth = std::max(s.hearth, falloff(dist(at, b.toWorld(f.u, f.v)), 3.5f) * (f.room == s.room ? 1.f : (b.rooms[f.room].floor == floor ? 0.4f : 0.2f)));
   }
   return s;
 }
 
-float bustleAt(const Sim& sim, const Crowd& crowd, Vec2 at, int building) {
+float bustleAt(const Sim& sim, const Crowd& crowd, Vec2 at, int building, int floor) {
   float sum = 0;
   for (const Body& b : crowd.bodies()) {
     if (b.lying || std::fabs(b.pos.x - at.x) > 60.f || std::fabs(b.pos.y - at.y) > 60.f) continue;
     const uint8_t act = sim.agents[(size_t)b.agent].activity;
     const bool company = b.chatWith >= 0 || (b.arrived && (act == ACT_social || act == ACT_eat || act == ACT_drink));
-    sum += falloff(dist(b.pos, at), 10.f) * (b.building == building ? 1.f : 0.2f) * (company ? 1.f : 0.3f);
+    sum += falloff(dist(b.pos, at), 10.f) * (b.building != building ? 0.2f : (b.floor == floor ? 1.f : 0.35f)) * (company ? 1.f : 0.3f);
   }
   return 1.f - std::exp(-std::max(0.f, sum - 0.5f) / 5.f);  // a few passers-by are not a crowd
 }
@@ -91,8 +92,8 @@ void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish
   look_ -= dt;
   if (look_ <= 0.f || jumped) {
     look_ = 0.2f;
-    here_ = lookAround(sim.world, pl.pos);
-    bustle_ = bustleAt(sim, crowd, pl.pos, here_.building);
+    here_ = lookAround(sim.world, pl.pos, pl.floor);
+    bustle_ = bustleAt(sim, crowd, pl.pos, here_.building, pl.floor);
   }
   const float hour = (float)sim.hour() + (float)sim.minuteOfHour() / 60.f;
   const float day = clamp01((hour - 4.7f) / 1.5f) * clamp01((20.8f - hour) / 1.5f);
@@ -148,7 +149,7 @@ void Soundscape::people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt
   for (const Body& b : crowd.bodies()) {
     if (b.lying || b.held || std::fabs(b.pos.x - at.x) > 60.f || std::fabs(b.pos.y - at.y) > 60.f) continue;
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (b.building == here_.building && dist(b.pos, at) < 22.f && (b.chatWith >= 0 || (b.arrived && (a.activity == ACT_social || (a.activity == ACT_work && b.building < 0 && here_.town > 0.5f))))) talkers_.push_back(&b);
+    if (b.building == here_.building && b.floor == here_.floor && dist(b.pos, at) < 22.f && (b.chatWith >= 0 || (b.arrived && (a.activity == ACT_social || (a.activity == ACT_work && b.building < 0 && here_.town > 0.5f))))) talkers_.push_back(&b);
     if (!b.arrived || a.activity != ACT_work) continue;
     const SoundId id = soundOfTrade(sim.jobs.at(a.job).id, b.agent);
     if (id == SND_COUNT) continue;
@@ -160,7 +161,7 @@ void Soundscape::people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt
     Worker& w = it->second;
     w.near = true;
     if ((w.next -= dt) > 0.f) continue;
-    mix.play({id, b.pos, id == SND_saw ? 0.25f : 0.5f, 3.5f, 60, rng_.range(0.96f, 1.04f), muffleTo(b.building)});
+    mix.play({id, b.pos, id == SND_saw ? 0.25f : 0.5f, 3.5f, 60, rng_.range(0.96f, 1.04f), muffleTo(b)});
     // a run of strokes, then a look at the work
     const bool rest = --w.left <= 0;
     if (rest) w.left = id == SND_saw ? rng_.irange(1, 3) : rng_.irange(4, 10);

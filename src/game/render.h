@@ -59,7 +59,7 @@ class WorldRenderer {
     bool drawn = false;
   };
   std::unordered_map<int, FightPose> fighting;
-  struct Downed { int agent; Vec2 pos; float yaw; };
+  struct Downed { int agent; Vec2 pos; float yaw; int floor = 0; };
   std::vector<Downed> downed;  // lying on the ground, dead or knocked out
 
   BeastRenderer beasts;  // wild animals; whoever owns them adds them before drawWorld

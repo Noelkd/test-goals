@@ -719,23 +719,30 @@ void App::updateCamera() {
     const World& w = sim_.world;
     const int in = w.insideOf(pl.pos.x, pl.pos.y);
     float d = 0.3f;
-    while (d < 5.8f && !w.blocked(head.x - dir.x * (d + 0.15f), head.z - dir.z * (d + 0.15f), 0.12f, false)) d += 0.15f;
+    int floor = pl.floor;  // where the camera is, which may be further up or down the stairs
+    while (d < 5.8f && !w.blocked(head.x - dir.x * (d + 0.15f), head.z - dir.z * (d + 0.15f), 0.12f, false, floor)) {
+      d += 0.15f;
+      floor = w.floorAt(head.x - dir.x * d, head.z - dir.z * d, floor);
+    }
     cameraClose_ = d < 1.1f;
-    if (cameraClose_) d = 0.05f;
+    if (cameraClose_) d = 0.05f, floor = pl.floor;
     const float lift = std::min(1.0f, d * 0.17f);
     Vector3 pos{head.x - dir.x * d, head.y - dir.y * d + lift, head.z - dir.z * d};
-    float th = w.groundAt(pos.x, pos.z);
+    float th = w.groundAt(pos.x, pos.z, floor);
     if (pos.y < th + 0.5f) pos.y = th + 0.5f;
     if (pos.y < 0.9f) pos.y = 0.9f;
     if (in >= 0) {
       const Building& b = w.buildings[(size_t)in];
-      pos.y = std::min(pos.y, b.floorY + ceilingHeight(b) - 0.3f);
+      const Vec2 l = b.toLocal(pos.x, pos.z);
+      const Stairs& st = b.stairs;
+      if (b.twoFloors() && l.x > st.u0 && l.x < st.u1 && l.y > st.v0) floor = 1;  // over the stairs it is open to the upper ceiling
+      pos.y = std::min(pos.y, floorLevel(b, floor) + ceilingHeight(b, floor) - 0.3f);
     }
     camera_.position = pos;
     camera_.target = {head.x + dir.x * 3.f, head.y + dir.y * 3.f - 0.15f, head.z + dir.z * 3.f};
     if (pl.weaponDrawn && !cameraClose_) {  // over the shoulder, so that one's own back does not hide the enemy
       const float sx = -std::sin(pl.yaw) * 1.1f, sz = std::cos(pl.yaw) * 1.1f;
-      if (!w.blocked(pos.x + sx, pos.z + sz, 0.15f, false)) {
+      if (!w.blocked(pos.x + sx, pos.z + sz, 0.15f, false, floor)) {
         camera_.position.x += sx, camera_.position.z += sz;
         camera_.target.x += sx, camera_.target.z += sz;
         if (in < 0) camera_.position.y += 0.8f;
@@ -767,7 +774,7 @@ void App::updatePlayer(float dt) {
   float rx = -fz, rz = fx;
   float dx = fx * f + rx * s, dz = fz * f + rz * s;
   float len = std::sqrt(dx * dx + dz * dz);
-  float groundH = w.groundAt(pl.pos.x, pl.pos.y);
+  float groundH = w.groundAt(pl.pos.x, pl.pos.y, pl.floor);
   float speed = sprint ? 9.2f : 4.8f;
   if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
@@ -784,7 +791,7 @@ void App::updatePlayer(float dt) {
       const float kBody = 0.28f;
       // someone already caught in a wall or a chair may always walk out of it
       auto blocked = [&](float x, float z) {
-        if (w.blocked(x, z, kBody)) return true;
+        if (w.blocked(x, z, kBody, true, pl.floor)) return true;
         if (pl.settlement < 0) return false;
         const std::vector<StreetLantern>& posts = w.settlements[(size_t)pl.settlement].lanterns;
         return std::any_of(posts.begin(), posts.end(), [&](const StreetLantern& l) { return dist2(l.pos, {x, z}) < 0.4f * 0.4f; });
@@ -801,8 +808,9 @@ void App::updatePlayer(float dt) {
       }
     }
   }
+  pl.floor = w.floorAt(pl.pos.x, pl.pos.y, pl.floor);
   // jump / gravity
-  groundH = w.groundAt(pl.pos.x, pl.pos.y);
+  groundH = w.groundAt(pl.pos.x, pl.pos.y, pl.floor);
   if (IsKeyPressed(KEY_SPACE) && pl.onGround) {
     pl.velY = 5.6f;
     pl.onGround = false;
@@ -995,7 +1003,7 @@ void App::drawIntro(ScreenSize screen) {
 
 void App::drawAgentCard(ScreenSize screen) {
   float d = 0;
-  const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y));
+  const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y), sim_.player.floor);
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (!a || !a->alive) return;
   float w = 440, h = 198;
@@ -1294,21 +1302,27 @@ void App::drawGuildPanel(ScreenSize screen) {
   if (modal_ == Modal::None) return;
 }
 
-// Indoors: the rooms of the building and who is in each.
+// Indoors: the rooms on this floor and who is in each, and how many people are on the other one.
 void App::drawRoomPanel() {
   const Player& pl = sim_.player;
   int here = -1;
-  const int bi = sim_.world.insideOf(pl.pos.x, pl.pos.y, &here);
+  const int bi = sim_.world.insideOf(pl.pos.x, pl.pos.y, &here, pl.floor);
   if (bi < 0) return;
   const Building& b = sim_.world.buildings[(size_t)bi];
   std::vector<std::vector<const Body*>> in(b.rooms.size());
-  int total = 0;
-  for (auto& p : crowd_.bodies())
-    if (p.building == bi && p.room >= 0 && p.room < (int)in.size()) in[(size_t)p.room].push_back(&p), ++total;
+  int total = 0, elsewhere = 0, roomsElsewhere = 0;
+  for (auto& p : crowd_.bodies()) {
+    if (p.building != bi || p.room < 0 || p.room >= (int)in.size()) continue;
+    ++total;
+    if (b.rooms[(size_t)p.room].floor == pl.floor) in[(size_t)p.room].push_back(&p);
+    else ++elsewhere;
+  }
+  for (auto& r : b.rooms) roomsElsewhere += r.floor != pl.floor;
   const size_t kShown = 3;
-  float h = 62;
-  for (auto& v : in) h += 25.f + 18.f * (float)(std::min(v.size(), kShown) + (v.size() > kShown ? 1 : 0));
-  Rectangle r{16, pl.errand.kind != Errand::None ? 162.f : 118.f, 330, h};  // below the errand line
+  float h = roomsElsewhere ? 87.f : 62.f;
+  for (size_t i = 0; i < in.size(); ++i)
+    if (b.rooms[i].floor == pl.floor) h += 25.f + 18.f * (float)(std::min(in[i].size(), kShown) + (in[i].size() > kShown ? 1 : 0));
+  Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon
   if (r.y + r.height > (float)GetScreenHeight() - 350.f) r.x = (float)GetScreenWidth() - r.width - 16;  // keep clear of the cards on the left
   ui::panel(r);
   std::string title = b.name;
@@ -1317,6 +1331,7 @@ void App::drawRoomPanel() {
   ui::labelf(r.x + 14, r.y + 33, 15, ui::th.dim, "%d %s here", total, total == 1 ? "person" : "people");
   float y = r.y + 58;
   for (size_t i = 0; i < in.size(); ++i) {
+    if (b.rooms[i].floor != pl.floor) continue;
     ui::label((roomName(b, (int)i) + ((int)i == here ? "  (you are here)" : "")).c_str(), r.x + 14, y, 16, (int)i == here ? ui::th.accent2 : ui::th.text);
     y += 20;
     for (size_t k = 0; k < in[i].size() && k < kShown; ++k, y += 18) {
@@ -1326,6 +1341,9 @@ void App::drawRoomPanel() {
     if (in[i].size() > kShown) ui::labelf(r.x + 28, y, 14, ui::th.faint, "and %d more", (int)(in[i].size() - kShown)), y += 18;
     y += 5;
   }
+  if (roomsElsewhere)
+    ui::labelf(r.x + 14, y, 16, ui::th.dim, "%s: %d %s, %d %s", pl.floor ? "Downstairs" : "Upstairs", roomsElsewhere, roomsElsewhere == 1 ? "room" : "rooms", elsewhere,
+               elsewhere == 1 ? "person" : "people");
 }
 
 void App::drawTownPlan(Rectangle map) {
@@ -1625,7 +1643,7 @@ void App::drawHelp(ScreenSize screen) {
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
-      "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them.\n\n"
+      "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
       "  Programs live in assets/agents/*.xml and include shared fragments from assets/common/. Edit any XML file, save, and the\n"
@@ -1714,9 +1732,10 @@ void App::demoStep(float dt) {
   Player& pl = sim_.player;
   const World& w = sim_.world;
   auto shot = [&](const char* name) { pendingShot_ = util::pathJoin(demoDir_, name); pendingShotT_ = 0.14f; TRACE("[trace] shot %s chunks=%d sprites=%d trees=%d buildings=%d npcs=%d cam=(%.1f,%.1f,%.1f)\n", name, renderer_.chunksDrawn, renderer_.spritesDrawn, renderer_.treesDrawn, renderer_.buildingsDrawn, renderer_.npcsDrawn, camera_.position.x, camera_.position.y, camera_.position.z); };
-  auto teleport = [&](Vec2 p, float yaw, float pitch) {
+  auto teleport = [&](Vec2 p, float yaw, float pitch, int floor = 0) {
     pl.pos = p;
-    playerY_ = w.groundAt(p.x, p.y);
+    pl.floor = floor;
+    playerY_ = w.groundAt(p.x, p.y, floor);
     pl.y = playerY_;
     pl.velY = 0;
     pl.yaw = yaw;
@@ -1919,15 +1938,48 @@ void App::demoStep(float dt) {
         teleport(p, std::atan2(q.y - p.y, q.x - p.x), 0.05f);
         pl.thirdPerson = false;
       } else {
-        const Room& rm = b->rooms[k == 2 ? b->rooms.size() - 1 : 0];
+        size_t room = 0;
+        if (k == 2)
+          while (room + 1 < b->rooms.size() && (b->rooms[room].type != RM_chamber || b->rooms[room].floor == 0)) ++room;
+        const Room& rm = b->rooms[room];
         const Vec2 p = k == 2 ? b->toWorld((rm.u0 + rm.u1) * 0.5f, rm.v1 - 0.35f) : b->toWorld(0.f, rm.v1 - 0.5f);
         const Vec2 q = b->toWorld((rm.u0 + rm.u1) * 0.5f, rm.v0);
-        teleport(p, std::atan2(q.y - p.y, q.x - p.x), k == 2 ? -0.35f : -0.12f);
+        teleport(p, std::atan2(q.y - p.y, q.x - p.x), k == 2 ? -0.35f : -0.12f, rm.floor);
         pl.thirdPerson = false;
       }
       shot(kNames[k]);
     }
-    demoStep_ = k == 5 ? 27 : demoStep_ + 1;
+    demoStep_ = k == 5 ? 30 : demoStep_ + 1;
+    demoReal_ = 0;
+  } else if (demoStep_ >= 30 && demoStep_ <= 33 && demoReal_ > 0.8f) {
+    // the stairs of a house from the front room, on the way up, and from the landing; then the street in the evening
+    static const char* kNames[] = {"22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png"};
+    const int k = demoStep_ - 30;
+    const Settlement& s = w.settlements[(size_t)pl.settlement];
+    const Building* b = nullptr;
+    float best = 1e30f;
+    for (auto& c : w.buildings) {
+      const float d = std::fabs(dist({c.x, c.y}, s.center) - s.radius * 0.45f);
+      if (c.settlement == s.id && c.structureId == "house_large" && c.twoFloors() && d < best) best = d, b = &c;
+    }
+    if (b && k == 3) {
+      sim_.setHour(20);
+      for (int i = 0; i < 50; ++i) sim_.tick();
+      const Vec2 p = b->toWorld(-7.f, b->d * 0.5f + 3.2f), q = b->toWorld(12.f, b->d * 0.5f - 1.f);
+      teleport(p, std::atan2(q.y - p.y, q.x - p.x), 0.12f);
+      pl.thirdPerson = false;
+      shot(kNames[k]);
+    } else if (b) {
+      const Stairs& st = b->stairs;
+      const float side = (float)st.side;
+      const Vec2 from[] = {{-side * std::min(b->w * 0.5f - 0.9f, 2.2f), st.v0 + 0.9f}, {st.mid(), st.v1 + (st.v0 - st.v1) * 0.35f}, {st.inner() - side * 0.55f, b->d * 0.5f - 0.8f}};
+      const Vec2 to[] = {{st.inner(), st.v1 - 0.9f}, {st.mid(), st.v0}, {st.inner() - side * 0.2f, st.v0 - 1.f}};
+      const Vec2 p = b->toWorld(from[k].x, from[k].y), q = b->toWorld(to[k].x, to[k].y);
+      pl.thirdPerson = k == 1;
+      teleport(p, std::atan2(q.y - p.y, q.x - p.x), k == 2 ? -0.3f : (k == 1 ? 0.1f : 0.05f), k == 2 ? 1 : 0);
+      shot(kNames[k]);
+    }
+    demoStep_ = k == 3 ? 27 : demoStep_ + 1;
     demoReal_ = 0;
   } else if (demoStep_ == 27 && demoReal_ > 0.8f) {
     // a conversation in the street
@@ -1947,7 +1999,7 @@ void App::demoStep(float dt) {
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
                           "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
-                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png"}) {
+                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

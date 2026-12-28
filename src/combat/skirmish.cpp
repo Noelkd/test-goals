@@ -31,14 +31,15 @@ uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
 }
 }  // namespace
 
-bool clearLine(const World& w, const Vec2& a, const Vec2& b) {
+bool clearLine(const World& w, const Vec2& a, const Vec2& b, int floorA, int floorB) {
   const float d = dist(a, b);
   const int n = (int)(d / 0.25f);
   for (int i = 1; i < n; ++i) {
     const Vec2 p = a + (b - a) * ((float)i / (float)n);
-    if (w.blocked(p.x, p.y, 0.05f, false)) return false;
+    floorA = w.floorAt(p.x, p.y, floorA);
+    if (w.blocked(p.x, p.y, 0.05f, false, floorA)) return false;
   }
-  return true;
+  return w.floorAt(b.x, b.y, floorA) == floorB;
 }
 
 // ============================================================ who is who
@@ -179,6 +180,7 @@ Combatant* Skirmish::engage(Sim& sim, Crowd& crowd, int agent, int target) {
   const Body* b = crowd.bodyOf(agent);
   c.f.pos = b ? b->pos : Vec2{a.x, a.y};
   c.f.yaw = b ? b->yaw : a.yaw;
+  c.f.floor = b ? b->floor : sim.floorOf(a);
   c.f.health = std::max(1.f, a.health);
   c.f.skill = std::clamp(a.skill + 8.f * (float)a.rank, 0.f, 100.f);
   c.f.weapon = weaponOf(sim, a, c.side);
@@ -191,7 +193,7 @@ Combatant* Skirmish::engage(Sim& sim, Crowd& crowd, int agent, int target) {
   a.chatWith = 0;
   a.lying = false;
   a.activity = ACT_walk;
-  crowd.hold(sim, agent, c.f.pos, c.f.yaw, false);
+  crowd.hold(sim, agent, c.f.pos, c.f.yaw, false, c.f.floor);
   them_.push_back(c);
   return &them_.back();
 }
@@ -276,11 +278,13 @@ void Skirmish::walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt) {
   const World& w = sim.world;
   const Vec2 old = c.f.pos;
   const Vec2 mv = dir * (speed * dt / len);
-  const bool stuck = w.blocked(old.x, old.y, kBodyRadius);
-  auto ok = [&](float x, float y) { return w.heightAt(x, y) > 0.1f && (stuck || !w.blocked(x, y, kBodyRadius)); };
+  const int floor = c.f.floor;
+  const bool stuck = w.blocked(old.x, old.y, kBodyRadius, true, floor);
+  auto ok = [&](float x, float y) { return w.heightAt(x, y) > 0.1f && (stuck || !w.blocked(x, y, kBodyRadius, true, w.floorAt(x, y, floor))); };
   if (ok(old.x + mv.x, old.y + mv.y)) c.f.pos = old + mv;
   else if (ok(old.x + mv.x, old.y)) c.f.pos.x += mv.x;
   else if (ok(old.x, old.y + mv.y)) c.f.pos.y += mv.y;
+  c.f.floor = w.floorAt(c.f.pos.x, c.f.pos.y, floor);
   c.f.vel = (c.f.pos - old) * (1.f / dt);
 }
 
@@ -315,7 +319,8 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
 
   const Vec2 to = foe->pos - f.pos;
   const float d = std::max(0.01f, std::sqrt(to.x * to.x + to.y * to.y));
-  const Vec2 ahead = to * (1.f / d), side{-ahead.y, ahead.x};
+  Vec2 ahead = to * (1.f / d);
+  const Vec2 side{-ahead.y, ahead.x};
 
   if (c.fleeing) {
     endBlock(f);
@@ -341,10 +346,41 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   const bool myTurn = busy < kAttackersAtOnce || f.phase == PH_windup;
   const float want = myTurn ? w.reach * 0.88f : w.reach + 1.8f;
 
+  // indoors, or after somebody who went in, the way may lead through doors and up the stairs
+  bool roundabout = false;
+  const World& world = sim.world;
+  const int in = world.insideOf(foe->pos.x, foe->pos.y), from = world.insideOf(f.pos.x, f.pos.y);
+  if ((in >= 0 || from >= 0) && !clearLine(world, f.pos, foe->pos, f.floor, foe->floor)) {
+    const Building& b = world.buildings[(size_t)(from >= 0 ? from : in)];
+    std::vector<Vec2> way;
+    if (from >= 0 && in != from) world.indoorRoute(b, f.pos, {b.doorX, b.doorY}, way, f.floor);
+    else if (dist(f.pos, {b.doorX, b.doorY}) < 4.f || from >= 0) world.indoorRoute(b, f.pos, foe->pos, way, f.floor, foe->floor);
+    else way.push_back({b.doorX, b.doorY});
+    // make for the furthest point of the way that they can walk straight to
+    auto open = [&](const Vec2& p, int there) {
+      const int n = 1 + (int)(dist(p, f.pos) / 0.2f);
+      int floor = f.floor;
+      for (int i = 1; i <= n; ++i) {
+        const Vec2 q = f.pos + (p - f.pos) * ((float)i / (float)n);
+        floor = world.floorAt(q.x, q.y, floor);
+        if (world.blocked(q.x, q.y, kBodyRadius, true, floor)) return false;
+      }
+      return floor == there;
+    };
+    size_t to = way.size();
+    int floor = f.floor;
+    for (size_t k = 0; k < way.size() && k < 12; ++k) {
+      floor = world.floorAt(way[k].x, way[k].y, floor);
+      if (dist(way[k], f.pos) > 0.05f && (to == way.size() || open(way[k], floor))) to = k;
+    }
+    if (to < way.size()) ahead = (way[to] - f.pos) * (1.f / dist(way[to], f.pos)), roundabout = true;
+  }
+
   // ---- feet
   Vec2 go{0, 0};
   float speed = kStep;
-  if (d > want + 0.15f) go = ahead, speed = d > want + 2.5f ? kRun : kStep * 1.35f;
+  if (roundabout) go = ahead, speed = kStep * 1.35f;
+  else if (d > want + 0.15f) go = ahead, speed = d > want + 2.5f ? kRun : kStep * 1.35f;
   else if (d < want - 0.45f) go = ahead * -1.f;
   else go = side * c.strafe, speed = kStep * 0.5f;
   if (f.phase == PH_stagger) speed = 0;
@@ -451,7 +487,7 @@ void Skirmish::layLow(Sim& sim, Combatant& v, bool blunt) {
     a.lying = true;
     return;
   }
-  fallen_.push_back({v.f.pos, v.f.yaw, 0.f, v.agent});
+  fallen_.push_back({v.f.pos, v.f.yaw, 0.f, v.agent, v.f.floor});
   sim.killAgent(a);
 }
 
@@ -469,7 +505,7 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
     const bool enemy = c && (c->target == kPlayer || c->side == SIDE_outlaw);
     if (!enemy && (fighting || (c && c->side == SIDE_law))) continue;
     const Vec2 p = c ? c->f.pos : b.pos;
-    if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p)) bd = dist(p, me_.pos), hit = b.agent;
+    if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p, me_.floor, c ? c->f.floor : b.floor)) bd = dist(p, me_.pos), hit = b.agent;
   }
   if (beasts_ && beasts_->struck(sim, *this, me_, t0, t1, bd, events_)) return;
   if (hit == kNobody) return;
@@ -499,7 +535,7 @@ void Skirmish::npcSwing(Sim& sim, Combatant& c, float t0, float t1) {
     return;
   }
   Fighter* foe = fighterOf(c.target);
-  if (!foe || foe->phase == PH_down || !sweeps(c.f, t0, t1, foe->pos) || !clearLine(sim.world, c.f.pos, foe->pos)) return;
+  if (!foe || foe->phase == PH_down || !sweeps(c.f, t0, t1, foe->pos) || !clearLine(sim.world, c.f.pos, foe->pos, c.f.floor, foe->floor)) return;
   const bool blunt = weapon(c.f.weapon).blunt;
   const Blow b = strike(c.f, *foe, rng_.f());
   clash(c.f, *foe, c.target, b);
@@ -538,6 +574,7 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
     say(Event::Bad, util::fmt("You are beaten senseless and robbed of %d coins. Someone has carried you to the healer in %s.", (int)lost, s.name.c_str()));
   }
   pl.pos = wake ? Vec2{wake->doorX, wake->doorY} : s.plaza;
+  pl.floor = 0;
   pl.y = sim.world.groundAt(pl.pos.x, pl.pos.y);
   pl.weaponDrawn = false;
   me_ = Fighter{};
@@ -584,6 +621,7 @@ void Skirmish::update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt) {
   hasLast_ = true;
   me_.pos = pl.pos;
   me_.yaw = pl.yaw;
+  me_.floor = pl.floor;
   me_.health = pl.health;
   me_.skill = std::clamp(pl.skill, 0.f, 100.f);
   me_.armour = kPlayerToughness + (goodsOf(sim, "armour") > 0 ? 0.3f : 0.f);
@@ -622,7 +660,7 @@ void Skirmish::update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt) {
     Agent& a = sim.agents[(size_t)c.agent];
     const bool down = c.f.phase == PH_down;
     a.health = c.f.health;
-    crowd.hold(sim, c.agent, c.f.pos, c.f.yaw, !down && c.f.vel.x * c.f.vel.x + c.f.vel.y * c.f.vel.y > 0.5f);
+    crowd.hold(sim, c.agent, c.f.pos, c.f.yaw, !down && c.f.vel.x * c.f.vel.x + c.f.vel.y * c.f.vel.y > 0.5f, c.f.floor);
     bool done = !a.alive || (!down && c.bored > 20.f);
     if (down && a.alive && c.downFor > kKnockedOut) {
       c.f.health = 20.f;

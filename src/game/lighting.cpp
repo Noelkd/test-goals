@@ -37,7 +37,8 @@ const char* kCommonFS =
     "uniform vec3 uDusk, uMist;\n"
     "uniform vec4 uLampPos[32], uLampRoom[32];\n"
     "uniform vec3 uLampCol[32];\n"
-    "uniform vec2 uLampAt[32], uGlowAt;\n"
+    "uniform vec4 uLampAt[32];\n"
+    "uniform vec2 uGlowAt;\n"
     "uniform ivec2 uLampCount;\n"
     "uniform sampler2D uGlowMap;\n"
     "uniform mat4 uShadow[2];\n"
@@ -74,8 +75,9 @@ const char* kCommonFS =
     "    float len = length(d) + 0.001, e = k * k / (1.0 + 25.0 * q2) * clamp((dot(n, d) / len + soft) / (1.0 + soft), 0.0, 1.0);\n"
     "    if (in_) {\n"
     "      vec4 r = uLampRoom[i];\n"
-    "      vec2 q = rel.xz - uLampAt[i], o = abs(vec2(q.y * r.x - q.x * r.y, q.x * r.x + q.y * r.y)) - r.zw;\n"
+    "      vec2 q = rel.xz - uLampAt[i].xy, o = abs(vec2(q.y * r.x - q.x * r.y, q.x * r.x + q.y * r.y)) - r.zw;\n"
     "      e *= 1.0 - smoothstep(0.1, 1.4, max(o.x, o.y));\n"  // a little falls through the doorways
+    "      e *= 1.0 - smoothstep(0.05, 0.22, max(uLampAt[i].z - rel.y, rel.y - uLampAt[i].w));\n"  // and none through the floor
     "    }\n"
     "    sum += uLampCol[i] * e;\n"
     "  }\n"
@@ -196,7 +198,7 @@ void LitShader::use(const SceneLight& s, int cascade, bool indoors) const {
   rlSetUniform(lampPos, s.lampPos, SHADER_UNIFORM_VEC4, 2 * kLamps);
   rlSetUniform(lampCol, s.lampCol, SHADER_UNIFORM_VEC3, 2 * kLamps);
   rlSetUniform(lampRoom, s.lampRoom, SHADER_UNIFORM_VEC4, 2 * kLamps);
-  rlSetUniform(lampAt, s.lampAt, SHADER_UNIFORM_VEC2, 2 * kLamps);
+  rlSetUniform(lampAt, s.lampAt, SHADER_UNIFORM_VEC4, 2 * kLamps);
   rlSetUniform(glowAt, &s.glowAt, SHADER_UNIFORM_VEC2, 1);
 }
 

@@ -966,6 +966,12 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   placeIndoors(a);
 }
 
+int Sim::floorOf(const Agent& a) const {
+  if (a.room < 0 || a.locBuilding < 0) return 0;
+  const Building& b = world.buildings[(size_t)a.locBuilding];
+  return a.room < (int)b.rooms.size() ? b.rooms[(size_t)a.room].floor : 0;
+}
+
 int Sim::roomFor(const Agent& a, const Building& b) const {
   // one of the building's rooms of the first type it has; people spread over several of a kind
   auto pick = [&](std::initializer_list<uint8_t> types, uint32_t key) {

@@ -62,7 +62,7 @@ enum BuildingKind : uint8_t { BK_home = 0, BK_workplace, BK_guildhall, BK_public
 
 enum RoomType : uint8_t {
   RM_hall = 0, RM_kitchen, RM_chamber, RM_shop, RM_workroom, RM_store, RM_office, RM_council,
-  RM_taproom, RM_nave, RM_ward, RM_dormitory, RM_cell, RM_COUNT
+  RM_taproom, RM_nave, RM_ward, RM_dormitory, RM_cell, RM_landing, RM_COUNT
 };
 enum FurnitureType : uint8_t {
   FU_bed = 0, FU_table, FU_bench, FU_chest, FU_hearth, FU_barrel, FU_shelf, FU_counter, FU_workbench, FU_sack, FU_desk, FU_altar
@@ -72,9 +72,21 @@ enum FurnitureType : uint8_t {
 struct Room {
   uint8_t type = RM_hall;
   float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+  int floor = 0;  // 0 the ground floor, 1 upstairs
 };
 struct Partition {  // a wall between rooms, with a doorway from gap0 to gap1 along it (none if equal)
   float u0 = 0, v0 = 0, u1 = 0, v1 = 0, gap0 = 0, gap1 = 0;
+  int floor = 0;
+};
+// One straight flight along a side wall, climbing from v1, near the street, back to v0. Above it, and above the
+// place in front of its foot, the upper floor is open. Without stairs (v1 == v0) there is no upper floor.
+struct Stairs {
+  float u0 = 0, u1 = 0, v0 = 0, v1 = 0;
+  int side = 1;  // which end of the front it is at: 1 where u is positive
+  float inner() const { return side > 0 ? u0 : u1; }  // the edge with the banister
+  float mid() const { return (u0 + u1) * 0.5f; }
+  bool holds(const Vec2& l) const { return v1 > v0 && l.x >= u0 && l.x <= u1 && l.y >= v0 && l.y <= v1; }
+  float climbed(const Vec2& l) const { return (v1 - l.y) / (v1 - v0); }  // 0 at the foot .. 1 at the top
 };
 struct Furniture {
   uint8_t type = FU_table, room = 0;
@@ -98,10 +110,12 @@ struct Building {
   int16_t stallRes = -1;       // resource sold here when kind == BK_stall
   float doorX = 0, doorY = 0;
   float baseY = 0, floorY = 0;       // foot of the walls, level of the floor
+  Stairs stairs;
   std::vector<Room> rooms;           // empty when there is no inside; rooms[0] is behind the front door
   std::vector<Partition> partitions;
   std::vector<Furniture> furniture;
 
+  bool twoFloors() const { return stairs.v1 > stairs.v0; }
   Vec2 toWorld(float u, float v) const { return {x - std::sin(rot) * u + std::cos(rot) * v, y + std::cos(rot) * u + std::sin(rot) * v}; }
   Vec2 toLocal(float wx, float wy) const {  // returns {u, v}
     const float dx = wx - x, dy = wy - y;
@@ -109,11 +123,21 @@ struct Building {
   }
 };
 inline float doorHalf(const Building& b) { return b.w < 8.f ? 0.7f : (b.w < 12.f ? 0.85f : 1.1f); }
-// Height of the ground-floor rooms; halls and churches are taller than houses.
-inline float ceilingHeight(const Building& b) { return b.kind == BK_home || b.kind == BK_farmhouse ? 2.55f : std::fmin(b.h * 0.8f, 3.6f); }
+constexpr float kSlab = 0.25f;  // from a ceiling to the floor above it
+// Height of the rooms on a floor; halls and churches are taller than houses.
+inline float ceilingHeight(const Building& b, int floor = 0) {
+  const bool house = b.kind == BK_home || b.kind == BK_farmhouse;
+  if (floor == 0) return house ? 2.55f : std::fmin(b.h * 0.8f, 3.3f);
+  return house ? std::fmin(std::fmax(b.h * 0.34f, 2.3f), 2.7f) : std::fmin(std::fmax(b.h * 0.3f, 2.6f), 3.2f);
+}
+inline float floorLevel(const Building& b, int floor) { return floor > 0 ? b.floorY + ceilingHeight(b) + kSlab : b.floorY; }
+// The eaves of a building with rooms.
+inline float wallTop(const Building& b) { const int top = b.twoFloors() ? 1 : 0; return floorLevel(b, top) + ceilingHeight(b, top) + kSlab; }
+// Which floor somebody is on after moving to (u, v): halfway up the stairs they change floors, anywhere else they stay.
+inline int floorAfter(const Building& b, const Vec2& l, int floor) { return b.stairs.holds(l) ? (b.stairs.climbed(l) > 0.5f ? 1 : 0) : floor; }
 std::string roomName(const Building& b, int room);
 // Does a body of this radius at (u, v) touch the walls, or the furniture, of a building with rooms?
-bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture = true);
+bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture = true, int floor = 0);
 
 struct StreetNode {
   Vec2 p;
@@ -204,20 +228,25 @@ struct World {
   // Bilinear terrain height in metres at world position (metres).
   float heightAt(float wx, float wy) const;
   // Height of the drawn ground (the triangles of the terrain mesh), and of what one stands on:
-  // the floor inside a building, the ground outside.
+  // the floor or the stairs inside a building, the ground outside. `floor` is the one they are on, here and below:
+  // 0 on the ground floor and outdoors, 1 upstairs.
   float surfaceAt(float wx, float wy) const;
-  float groundAt(float wx, float wy) const;
+  float groundAt(float wx, float wy, int floor = 0) const;
   // The building whose rooms contain the point, or -1; the room is written to *room.
-  int insideOf(float wx, float wy, int* room = nullptr) const;
+  int insideOf(float wx, float wy, int* room = nullptr, int floor = 0) const;
+  // The floor of somebody who has moved here from close by, where they were on `floor`.
+  int floorAt(float wx, float wy, int floor) const;
+  bool onStairs(float wx, float wy) const;
   // Walls, furniture and closed buildings stop somebody of this radius from standing here.
-  bool blocked(float wx, float wy, float radius, bool furniture = true) const;
+  bool blocked(float wx, float wy, float radius, bool furniture = true, int floor = 0) const;
   bool clearLine(Vec2 a, Vec2 b) const;  // nothing in the way of somebody walking straight from a to b
   void straighten(std::vector<Vec2>& way, size_t from = 0) const;  // leaves out corners after `from` that can be cut
   // A free place to stand in a room; the same key always gives the same place.
   Vec2 roomSpot(const Building& b, int room, uint32_t key) const;
   // Appends the way from one point to another in or just outside a building with rooms: through the
-  // front door and the doorways between the rooms, ending at `to`.
-  void indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>& out) const;
+  // front door, the doorways between the rooms and the stairs, ending at `to`. There is a point just inside each
+  // end of the stairs, so that floorAt() at every point keeps track of the floor.
+  void indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>& out, int fromFloor = 0, int toFloor = 0) const;
   // Analytic-ish slope 0..1 at cell.
   float slopeAt(int x, int y) const;
   Vec2 cellCenter(int x, int y) const { return {(x + 0.5f) * cell, (y + 0.5f) * cell}; }

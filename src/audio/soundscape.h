@@ -15,12 +15,12 @@ namespace audio {
 struct Surroundings {
   float sea = 0, river = 0, woods = 0, fields = 0, town = 0;
   Vec2 toSea, toRiver, toWoods;                       // which way it lies; short when it is on all sides
-  int building = -1, room = -1;
+  int building = -1, room = -1, floor = 0;
   float hearth = 0;
 };
-Surroundings lookAround(const World& w, Vec2 at);
+Surroundings lookAround(const World& w, Vec2 at, int floor = 0);
 // How loud the people around are, 0..1: those who are up, and mostly those in the same place
-float bustleAt(const Sim& sim, const Crowd& crowd, Vec2 at, int building);
+float bustleAt(const Sim& sim, const Crowd& crowd, Vec2 at, int building, int floor = 0);
 
 class Soundscape {
  public:
@@ -39,7 +39,7 @@ class Soundscape {
   void bells(Mixer& mix, const Sim& sim, float speed);
   void fight(Mixer& mix, const Sim& sim, combat::Skirmish& fights, bool jumped);
   bool now(float perSecond, float dt) { return rng_.f() < perSecond * dt; }
-  float muffleTo(int building) const { return building == here_.building ? 0.f : 0.6f; }
+  float muffleTo(const Body& b) const { return b.building != here_.building ? 0.6f : (b.floor != here_.floor ? 0.45f : 0.f); }
 
   Rng rng_;
   Surroundings here_;

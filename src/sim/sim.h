@@ -132,6 +132,7 @@ struct SimEvent {
 struct Player {
   Vec2 pos;
   float y = 0, yaw = 0, pitch = 0;
+  int floor = 0;  // 1 upstairs in a building, else 0
   bool thirdPerson = true;
   float velY = 0;
   bool onGround = true;
@@ -203,6 +204,7 @@ class Sim {
   std::vector<SimEvent> events() const;
   void logEvent(int level, const std::string& text);
   int aliveCount() const { return aliveCount_; }
+  int floorOf(const Agent& a) const;  // of the room they are in, 0 outdoors
   const std::string& householdName(int homeB) const;
   int workersOf(int settlement, int job) const;
   float priceOf(int settlement, int res) const;  // coins asked for one unit there today
