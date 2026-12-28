@@ -108,7 +108,10 @@ const char* kCommonFS =
     "}\n"
     "float airBetween(vec3 rel){\n"
     "  float dist = length(rel);\n"
-    "  float f = clamp((dist - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);\n"
+    // the haze lies low: it thins out from 50 m above the sea, so that mountains stand out of it
+    "  float lo = max(uCam.y - 50.0, 0.0) * 0.01, hi = max(rel.y + uCam.y - 50.0, 0.0) * 0.01, up = hi - lo;\n"
+    "  float thick = abs(up) < 0.01 ? exp(-lo) : (exp(-lo) - exp(-hi)) / up;\n"
+    "  float f = clamp((dist * max(thick, 0.13) - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);\n"
     "  f = 1.0 - (1.0 - f) * (1.0 - f);\n"
     "  if (uInside.x > 0.0) return f;\n"
     "  float low = clamp(1.0 - (rel.y + uCam.y - uMist.y) / uMist.z, 0.0, 1.0);\n"  // mist lies on the ground

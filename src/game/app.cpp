@@ -65,6 +65,9 @@ int App::run(int argc, char** argv) {
     else if (a == "--play") opt_.autoGenerate = true;
     else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
+    else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
+    else if (a == "--hour") opt_.hour = std::atoi(next().c_str());
+    else if (a == "--shot") opt_.shot = next();
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
     else if (a == "--height") opt_.height = std::atoi(next().c_str());
@@ -77,6 +80,8 @@ int App::run(int argc, char** argv) {
           "  --play          skip the editor: generate a world and start at the port town\n"
           "  --fight         like --play, but start face to face with an outlaw, sword in hand\n"
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
+          "  --at PLACE      like --play, but start at hills, plain, mountain, summit, gorge, cave or chamber (in a cave),\n"
+          "                  or at X,Z,YAW,PITCH; --hour N sets the time, --shot FILE takes a picture there and exits\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
           "  --width N --height N   window size\n");
       return 0;
@@ -94,6 +99,10 @@ int App::run(int argc, char** argv) {
     BeginDrawing();
     draw();
     EndDrawing();
+    if (!opt_.shot.empty() && scene_ == Scene::Game && ++shotFrames_ > 12) {  // everything around has been made by then
+      TakeScreenshot(opt_.shot.c_str());
+      quit_ = true;
+    }
     if (!pendingShot_.empty() && pendingShotGo_) {
       TakeScreenshot(pendingShot_.c_str());
       pendingShot_.clear();
@@ -604,6 +613,7 @@ void App::enterGame() {
   updateCamera();
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
+  else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
   lastBuildingCount_ = sim_.world.buildings.size();
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
@@ -682,7 +692,7 @@ int App::stallNearPlayer() {
 }
 
 void App::interact() {
-  if (startTalk() || interactPlace()) return;
+  if (sim_.player.cave < 0 && (startTalk() || interactPlace())) return;
   toast("Nobody to talk to here. Walk up to a villager, a guild hall door or a market stall.", 0);
 }
 
@@ -720,7 +730,9 @@ void App::updateCamera() {
     const int in = w.insideOf(pl.pos.x, pl.pos.y);
     float d = 0.3f;
     int floor = pl.floor;  // where the camera is, which may be further up or down the stairs
+    const float feet = playerY_ + 0.3f;
     while (d < 5.8f && !w.blocked(head.x - dir.x * (d + 0.15f), head.z - dir.z * (d + 0.15f), 0.12f, false, floor)) {
+      if (pl.cave >= 0 && w.rockAt(head.x - dir.x * (d + 0.15f), head.z - dir.z * (d + 0.15f), feet, 0.9f)) break;
       d += 0.15f;
       floor = w.floorAt(head.x - dir.x * d, head.z - dir.z * d, floor);
     }
@@ -728,9 +740,11 @@ void App::updateCamera() {
     if (cameraClose_) d = 0.05f, floor = pl.floor;
     const float lift = std::min(1.0f, d * 0.17f);
     Vector3 pos{head.x - dir.x * d, head.y - dir.y * d + lift, head.z - dir.z * d};
-    float th = w.groundAt(pos.x, pos.z, floor);
+    int cave = -1;
+    float th = w.standingAt(pos.x, pos.z, pl.cave >= 0 ? head.y : pos.y, floor, &cave);
     if (pos.y < th + 0.5f) pos.y = th + 0.5f;
     if (pos.y < 0.9f) pos.y = 0.9f;
+    if (cave >= 0) pos.y = std::max(th + 0.5f, std::min(pos.y, w.caves[(size_t)cave].at(pos.x, pos.z).roof - 0.75f));
     if (in >= 0) {
       const Building& b = w.buildings[(size_t)in];
       const Vec2 l = b.toLocal(pos.x, pos.z);
@@ -742,15 +756,17 @@ void App::updateCamera() {
     camera_.target = {head.x + dir.x * 3.f, head.y + dir.y * 3.f - 0.15f, head.z + dir.z * 3.f};
     if (pl.weaponDrawn && !cameraClose_) {  // over the shoulder, so that one's own back does not hide the enemy
       const float sx = -std::sin(pl.yaw) * 1.1f, sz = std::cos(pl.yaw) * 1.1f;
-      if (!w.blocked(pos.x + sx, pos.z + sz, 0.15f, false, floor)) {
+      if (!w.blocked(pos.x + sx, pos.z + sz, 0.15f, false, floor) && (pl.cave < 0 || !w.rockAt(pos.x + sx, pos.z + sz, feet, 0.9f))) {
         camera_.position.x += sx, camera_.position.z += sz;
         camera_.target.x += sx, camera_.target.z += sz;
-        if (in < 0) camera_.position.y += 0.8f;
+        if (in < 0 && pl.cave < 0) camera_.position.y += 0.8f;
       }
     }
     camera_.fovy = 64.f;
   }
 }
+
+constexpr float kSteepest = 1.0f;  // rise over run that one can still walk up
 
 void App::updatePlayer(float dt) {
   Player& pl = sim_.player;
@@ -774,7 +790,7 @@ void App::updatePlayer(float dt) {
   float rx = -fz, rz = fx;
   float dx = fx * f + rx * s, dz = fz * f + rz * s;
   float len = std::sqrt(dx * dx + dz * dz);
-  float groundH = w.groundAt(pl.pos.x, pl.pos.y, pl.floor);
+  float groundH = w.standingAt(pl.pos.x, pl.pos.y, playerY_, pl.floor);
   float speed = sprint ? 9.2f : 4.8f;
   if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
@@ -782,6 +798,10 @@ void App::updatePlayer(float dt) {
   if (len > 0.001f) {
     dx /= len;
     dz /= len;
+    if (pl.cave < 0 && w.insideOf(pl.pos.x, pl.pos.y) < 0) {  // uphill is slow going
+      const float rise = w.surfaceAt(pl.pos.x + dx, pl.pos.y + dz) - w.surfaceAt(pl.pos.x, pl.pos.y);
+      speed /= 1.f + 0.9f * std::max(0.f, rise - 0.08f);
+    }
     float nx = pl.pos.x + dx * speed * dt, nz = pl.pos.y + dz * speed * dt;
     float pad = 24.f, ws = w.worldSizeMeters() - pad;
     nx = clampf(nx, pad, ws);
@@ -792,12 +812,18 @@ void App::updatePlayer(float dt) {
       // someone already caught in a wall or a chair may always walk out of it
       auto blocked = [&](float x, float z) {
         if (w.blocked(x, z, kBody, true, pl.floor)) return true;
+        if (w.rockAt(x, z, playerY_, kBody + 0.3f)) return true;
         if (pl.settlement < 0) return false;
         const std::vector<StreetLantern>& posts = w.settlements[(size_t)pl.settlement].lanterns;
         return std::any_of(posts.begin(), posts.end(), [&](const StreetLantern& l) { return dist2(l.pos, {x, z}) < 0.4f * 0.4f; });
       };
       const bool stuck = blocked(pl.pos.x, pl.pos.y);
-      auto free = [&](float x, float z) { return stuck || !blocked(x, z); };
+      const float from = w.surfaceAt(pl.pos.x, pl.pos.y);
+      auto cliff = [&](float x, float z) {  // too steep to climb; down is always possible
+        const float step = dist(pl.pos, {x, z}), up = w.surfaceAt(x, z);
+        return pl.cave < 0 && playerY_ < up && playerY_ > from - 0.3f && up - from > kSteepest * step;
+      };
+      auto free = [&](float x, float z) { return stuck || (!blocked(x, z) && !cliff(x, z)); };
       if (free(nx, nz)) {
         pl.pos.x = nx;
         pl.pos.y = nz;
@@ -810,13 +836,20 @@ void App::updatePlayer(float dt) {
   }
   pl.floor = w.floorAt(pl.pos.x, pl.pos.y, pl.floor);
   // jump / gravity
-  groundH = w.groundAt(pl.pos.x, pl.pos.y, pl.floor);
+  const int wasIn = pl.cave;
+  groundH = w.standingAt(pl.pos.x, pl.pos.y, playerY_, pl.floor, &pl.cave);
+  if (pl.cave >= 0 && pl.cave != wasIn && pl.cave != lastCave_) toast(w.caves[(size_t)pl.cave].name, 0);
+  if (pl.cave >= 0) lastCave_ = pl.cave;
   if (IsKeyPressed(KEY_SPACE) && pl.onGround) {
     pl.velY = 5.6f;
     pl.onGround = false;
   }
   pl.velY -= 16.f * dt;
   playerY_ += pl.velY * dt;
+  if (pl.cave >= 0) {  // mind the head
+    const float top = w.caves[(size_t)pl.cave].at(pl.pos.x, pl.pos.y).roof - 1.85f;
+    if (playerY_ > std::max(top, groundH)) playerY_ = std::max(top, groundH), pl.velY = std::min(pl.velY, 0.f);
+  }
   if (playerY_ <= groundH || (pl.onGround && playerY_ - groundH < 0.6f)) {  // steps down do not count as falling
     playerY_ = groundH;
     pl.velY = 0;
@@ -930,7 +963,7 @@ void App::drawGame() {
   float df = dayFactor();
   ClearBackground({0, 0, 0, 255});  // clears colour AND the depth buffer for the 3D pass
   renderer_.drawSky(camera_, (float)GetTime(), df, hour);
-  rlSetClipPlanes(0.4, 4000.0);  // as drawWorld(), so that weapons are hidden by the same walls
+  rlSetClipPlanes(0.4, kNearSceneFar);  // as drawWorld(), so that weapons are hidden by the same walls
   BeginMode3D(camera_);
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
   poseFighters();
@@ -945,6 +978,7 @@ void App::drawGame() {
     DrawRectangle(0, 0, (int)W, (int)H, {8, 12, 34, a});
   }
 
+  if (!opt_.shot.empty()) return;  // only the view
   drawTalkMark();
   drawHud();
 
@@ -1002,6 +1036,7 @@ void App::drawIntro(ScreenSize screen) {
 }
 
 void App::drawAgentCard(ScreenSize screen) {
+  if (sim_.player.cave >= 0) return;  // whoever is near stands on the hill above
   float d = 0;
   const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y), sim_.player.floor);
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
@@ -1445,6 +1480,12 @@ void App::drawMapOverlay(ScreenSize screen) {
   for (auto& r : w.roads) {
     for (size_t i = 0; i + 1 < r.pts.size(); ++i) DrawLineEx(toMap(r.pts[i]), toMap(r.pts[i + 1]), 1.2f, {240, 220, 170, 70});
   }
+  for (const Cave& c : w.caves) {  // little dark arches
+    const Vector2 p = toMap({c.mouthX, c.mouthY});
+    DrawCircleSector(p, 6.5f, 180, 360, 10, {236, 222, 190, 255});
+    DrawCircleSector(p, 4.6f, 180, 360, 10, {24, 20, 18, 255});
+    if (CheckCollisionPointCircle(GetMousePosition(), p, 9)) ui::label(c.name.c_str(), p.x + 9, p.y - 12, 16, ui::th.text);
+  }
   for (auto& s : w.settlements) {
     Vector2 p = toMap(s.center);
     DrawCircleV(p, s.isCity ? 6.f : 4.f, s.isPort ? Color{120, 200, 255, 255} : Color{255, 232, 180, 255});
@@ -1454,7 +1495,7 @@ void App::drawMapOverlay(ScreenSize screen) {
   }
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
-  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; 6 settlements, forests, farms and rivers between them.",
+  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across; The dark arches are caves.",
              w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str(),
              ws / 1000.0);
 }
