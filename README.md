@@ -40,4 +40,4 @@ cmake --build build -j 16
 build/test_goals.exe
 ```
 
-Headless simulation: `build/test_goals_sim.exe --days 30`. Tests: `build/test_goals_tests.exe assets`. `build/test_goals_sim.exe --sounds DIR` writes every sound, and a few scenes on the island, to WAV files.
+Headless simulation: `build/test_goals_sim.exe --days 30`. Tests: `build/test_goals_tests.exe assets`, or `ctest --test-dir build -j 4` to run them side by side. `build/test_goals_sim.exe --sounds DIR` writes every sound, and a few scenes on the island, to WAV files.

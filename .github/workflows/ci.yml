@@ -5,28 +5,114 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to a pull request replaces the run that is still going. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
-    name: headless build + tests (${{ matrix.os }})
+    name: headless build + tests (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        # The long simulations get machines of their own (labels in CMakeLists.txt).
+        # "rest" is everything without such a label, so a new test always runs somewhere.
+        part: [long-1, long-2, rest]
+        include:
+          - { part: long-1, select: -L ^long-1$ }
+          - { part: long-2, select: -L ^long-2$ }
+          - { part: rest, select: -LE ^long- }
     runs-on: ${{ matrix.os }}
+    env:
+      CCACHE_VERSION: 4.11.3
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 100M
     steps:
       - uses: actions/checkout@v4
 
+      # Exactly these sources already passed this part on this runner image: nothing to find out.
+      # src/game is left out because this workflow does not compile the raylib client.
+      - name: Fingerprint the sources
+        id: key
+        run: echo "passed=passed-${{ matrix.os }}-$ImageVersion-${{ matrix.part }}-${{ hashFiles('CMakeLists.txt', 'src/**', '!src/game/**', 'tests/**', 'assets/**', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Look for an earlier pass
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-passed
+          key: ${{ steps.key.outputs.passed }}
+
+      - name: Restore compiled files
+        if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ matrix.os }}-
+
+      - name: Get ccache
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = Windows ]; then
+            f=ccache-$CCACHE_VERSION-windows-x86_64 ext=zip sum=bfd031cad091b7db7e68c3303be542b0f7fee7a3e716d76ec6f7e6c7ef4b3526
+          else
+            f=ccache-$CCACHE_VERSION-linux-x86_64 ext=tar.xz sum=7766991b91b3a5a177ab33fa043fe09e72c68586d5a86d20a563a05b74f119c0
+          fi
+          curl -sSfL --retry 3 -o "$f.$ext" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$f.$ext"
+          echo "$sum  $f.$ext" | sha256sum -c -
+          if [ "$ext" = zip ]; then unzip -q "$f.$ext"; else tar xf "$f.$ext"; fi
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD/$f"; else echo "$PWD/$f"; fi >> "$GITHUB_PATH"
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows' && steps.passed.outputs.cache-hit != 'true'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          for %%v in (INCLUDE LIB LIBPATH) do call echo %%v=%%%%v%%>> "%GITHUB_ENV%"
+          where cl > cl.txt
+          set /p CL_EXE=<cl.txt
+          for %%i in ("%CL_EXE%") do echo %%~dpi>> "%GITHUB_PATH%"
+          for /f "delims=" %%i in ('where rc') do echo %%~dpi>> "%GITHUB_PATH%"
+          del cl.txt
+
       - name: Configure (sim + tests, no raylib client)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTEST_GOALS_BUILD_GAME=OFF
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTEST_GOALS_BUILD_GAME=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ${{ runner.os == 'Windows' && '-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl' || '' }}
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: cmake --build build && ccache --show-stats
 
-      - name: Run test suite (Linux)
-        if: runner.os == 'Linux'
-        run: ./build/test_goals_tests assets
+      - name: Run tests
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: ctest --test-dir build --output-on-failure --no-tests=error -j 4 ${{ matrix.select }}
 
-      - name: Run test suite (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: ./build/Release/test_goals_tests.exe assets
+      - name: Save compiled files
+        if: matrix.part == 'rest' && steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Remember the pass
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: echo "${{ github.sha }}" > .ci-passed
+
+      - name: Save the pass
+        if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-passed
+          key: ${{ steps.key.outputs.passed }}

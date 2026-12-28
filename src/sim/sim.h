@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -390,6 +391,8 @@ class Sim {
   std::mutex pendingMu_;
   std::atomic<bool> reloadFlag_{false};
   std::atomic<bool> stopWatcher_{false};
+  std::mutex watcherMu_;  // with watcherCv_: wakes the watcher at once when it has to stop
+  std::condition_variable watcherCv_;
   std::thread watcher_;
   int reloadCount_ = 0;
   std::vector<RuleFile> watched_;
@@ -406,6 +409,11 @@ class Sim {
   goal::Bits primaryGoalAtoms_;
   std::vector<MbNeed> mbNeeds_;  // in Maslow level order
   std::vector<MbLevelInfo> mbLevels_;
+  // canAdvanceNPC: [settlement * rankCount_ + rankFirst_[job] + rank], see refreshStructures
+  void refreshStructures();
+  std::vector<uint8_t> structureReady_;
+  std::vector<size_t> rankFirst_;
+  size_t rankCount_ = 0, structuresSeen_ = 0;
   std::vector<uint8_t> needToMb_;  // NeedId -> index into mbNeeds_ (or 0xFF)
   uint16_t atomEarn_ = goal::kNoAtom, atomAdvance_ = goal::kNoAtom, atomTrain_ = goal::kNoAtom;
 

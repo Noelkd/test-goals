@@ -127,6 +127,36 @@ TEST(goal_conditions) {
   CHECK(!ok);
 }
 
+// The compiled form of a condition must answer as the tree does, whatever a villager believes and wants.
+TEST(goal_compiled_conditions) {
+  std::string err;
+  const char* texts[] = {"true", "false", "not true", "ca", "not ca", "G(ca) and K(cb)", "P(ca)", "P(not ca) or cb",
+                         "not (ca and (G(cb) or not P(cc)))", "(ca or cb) and (cc or not ca)", "P(ge(hunger, 45)) and not cb",
+                         "P(lt(coin, 3) or eq(hunger, 45)) or G(cc)", "not P(ne(hunger, coin)) and (ca or P(le(hunger, 45)))", "P(gt(hunger, 45) and cc)"};
+  const uint16_t atoms[] = {goal::intern("ca"), goal::intern("cb"), goal::intern("cc")};
+  const float values[] = {2.f, 3.f, 45.f, 60.f};
+  for (const char* text : texts) {
+    goal::Rule r;
+    CHECK(goal::parseRule(std::string("if ") + text + " then insert(ca)", r, false, err));
+    CHECK(!r.code.empty() || r.cond.op == goal::Cond::Op::True || r.cond.op == goal::Cond::Op::False || r.cond.op == goal::Cond::Op::Not);
+    int wrong = 0;
+    for (uint32_t bits = 0; bits < (1u << 14); ++bits) {
+      goal::Bits B, G, K;
+      goal::Percept P;
+      for (int i = 0; i < 3; ++i) {
+        goal::assign(B, atoms[i], bits >> i & 1u);
+        goal::assign(G, atoms[i], bits >> (3 + i) & 1u);
+        goal::assign(P.bits, atoms[i], bits >> (6 + i) & 1u);
+      }
+      goal::assign(K, atoms[1], bits >> 9 & 1u);
+      P.num[goal::N_hunger] = values[bits >> 10 & 3u];
+      P.num[goal::N_coin] = values[bits >> 12 & 3u];
+      wrong += r.holds(B, G, K, P) != r.cond.eval(B, G, K, &P);
+    }
+    CHECK_EQ(wrong, 0);
+  }
+}
+
 static bool compileAgentText(const std::string& xmlText, goal::Program& out, std::string& err) {
   xml::Node root;
   if (!xml::parse(xmlText, root, err)) return false;
@@ -2050,6 +2080,41 @@ TEST(guild_switching) {
 }
 
 // ------------------------------------------------------------------ player guild progression
+// The table behind canAdvanceNPC must follow the buildings, also when one goes up mid-game.
+TEST(ranks_follow_the_buildings) {
+  Sim sim(0);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(16), &err));
+  auto wrong = [&] {
+    int n = 0;
+    for (Agent a : sim.agents) {
+      const auto& ranks = sim.jobs.at(a.job).guild.ranks;
+      a.standing = a.skill = 1000.f;
+      const size_t next = (size_t)a.rank + 1;
+      const bool want = next < ranks.size() && (ranks[next].requiresStructure.empty() || sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0);
+      n += sim.canAdvanceNPC(a) != want;
+    }
+    return n;
+  };
+  CHECK_EQ(wrong(), 0);
+  // put up whatever some villager's next rank is waiting for
+  for (auto& a : sim.agents) {
+    const auto& ranks = sim.jobs.at(a.job).guild.ranks;
+    const size_t next = (size_t)a.rank + 1;
+    if (next >= ranks.size() || ranks[next].requiresStructure.empty()) continue;
+    if (sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0) continue;
+    Building b = sim.world.buildings[0];
+    b.id = (int)sim.world.buildings.size();
+    b.settlement = a.settlement;
+    b.structureId = ranks[next].requiresStructure;
+    sim.world.buildings.push_back(b);
+    sim.advance(1);
+    break;
+  }
+  CHECK_EQ(wrong(), 0);
+}
+
 TEST(player_guild_progression) {
   Sim sim(4);
   std::string err;
@@ -2623,9 +2688,11 @@ int main(int argc, char** argv) {
     return 2;
   }
   std::printf("test-goals tests (assets: %s)\n", gAssets.c_str());
-  const char* filter = argc > 2 ? argv[2] : nullptr;  // optional test-name substring filter
+  const char* filter = argc > 2 ? argv[2] : nullptr;  // optional: part of a test name, or =name for exactly one test
+  int ran = 0;
   for (auto& t : tests()) {
-    if (filter && !std::strstr(t.name, filter)) continue;
+    if (filter && (filter[0] == '=' ? std::strcmp(t.name, filter + 1) != 0 : !std::strstr(t.name, filter))) continue;
+    ++ran;
     gTest = t.name;
     int before = gFails;
     double t0 = util::nowSeconds();
@@ -2633,5 +2700,9 @@ int main(int argc, char** argv) {
     std::printf("%-36s %s (%.2fs)\n", t.name, gFails == before ? "ok" : "FAILED", util::nowSeconds() - t0);
   }
   std::printf("\n%d checks, %d failures\n", gChecks, gFails);
+  if (ran == 0) {
+    std::fprintf(stderr, "no test is called %s\n", filter ? filter : "anything");
+    return 2;
+  }
   return gFails == 0 ? 0 : 1;
 }

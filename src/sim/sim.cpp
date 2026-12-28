@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <set>
 
 #include "core/xml.h"
 
@@ -100,7 +101,11 @@ Sim::Sim(int threads) : pool(threads) {}
 Sim::~Sim() { stopWatcher(); }
 
 void Sim::stopWatcher() {
-  stopWatcher_ = true;
+  {
+    std::lock_guard<std::mutex> lk(watcherMu_);
+    stopWatcher_ = true;
+  }
+  watcherCv_.notify_all();
   if (watcher_.joinable()) watcher_.join();
 }
 
@@ -136,8 +141,10 @@ void Sim::rebuildWatched(bool record) {
 
 void Sim::watcherLoop() {
   while (!stopWatcher_) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(600));
-    if (stopWatcher_) break;
+    {
+      std::unique_lock<std::mutex> lk(watcherMu_);
+      if (watcherCv_.wait_for(lk, std::chrono::milliseconds(600), [this] { return stopWatcher_.load(); })) break;
+    }
     rebuildWatched(false);
   }
 }
@@ -287,6 +294,7 @@ bool Sim::applyReload(std::string* err) {
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
+  refreshStructures();
   for (auto& a : agents) {
     if (a.job < programs_.size() && programs_[a.job]) a.prog = programs_[a.job];
     if (a.wear.size() != econ.wants().size()) a.wear.assign(econ.wants().size(), Agent::kNoUse);  // the list of daily wants changed
@@ -406,6 +414,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   }
   world = std::move(worldNew);
   worldStats = st;
+  refreshStructures();
   minute_ = 0;
   history_.clear();
   events_.clear();
@@ -687,8 +696,26 @@ bool Sim::canAdvanceNPC(const Agent& a) const {
   if (nr >= (int)job.guild.ranks.size()) return false;
   const RankDef& rd = job.guild.ranks[(size_t)nr];
   if (a.standing < rd.standing || a.skill < rd.skill) return false;
-  if (!rd.requiresStructure.empty() && world.countStructures(a.settlement, rd.requiresStructure) == 0) return false;
-  return true;
+  return structureReady_[(size_t)a.settlement * rankCount_ + rankFirst_[a.job] + (size_t)nr] != 0;
+}
+
+// Which ranks have the building they ask for, town by town. Villagers ask every minute, buildings
+// hardly ever change: call this whenever the buildings or the guild ranks do.
+void Sim::refreshStructures() {
+  std::set<std::pair<int, std::string>> standing;
+  for (auto& b : world.buildings) standing.emplace(b.settlement, b.structureId);
+  structuresSeen_ = world.buildings.size();
+  rankFirst_.assign((size_t)jobs.count(), 0);
+  rankCount_ = 0;
+  for (int j = 0; j < jobs.count(); ++j) rankFirst_[(size_t)j] = rankCount_, rankCount_ += jobs.at(j).guild.ranks.size();
+  structureReady_.assign(world.settlements.size() * rankCount_, 0);
+  for (size_t s = 0; s < world.settlements.size(); ++s)
+    for (int j = 0; j < jobs.count(); ++j) {
+      const auto& ranks = jobs.at(j).guild.ranks;
+      for (size_t r = 0; r < ranks.size(); ++r)
+        structureReady_[s * rankCount_ + rankFirst_[(size_t)j] + r] =
+            ranks[r].requiresStructure.empty() || standing.count({(int)s, ranks[r].requiresStructure}) > 0;
+    }
 }
 
 void Sim::deriveNeedsGoals(Agent& a) const {
@@ -826,13 +853,13 @@ void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
     }
   };
   for (auto& r : pr.perceptRules)
-    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
+    if (r.holds(a.B, a.G, pr.knowledge, p)) apply(r.thenA);
   for (auto& r : pr.rules) {
-    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) apply(r.thenA);
+    if (r.holds(a.B, a.G, pr.knowledge, p)) apply(r.thenA);
     else if (!r.elseA.empty()) apply(r.elseA);
   }
   for (auto& r : pr.program) {  // GOAL action selection: first applicable line wins
-    if (r.cond.eval(a.B, a.G, pr.knowledge, &p)) {
+    if (r.holds(a.B, a.G, pr.knowledge, p)) {
       apply(r.thenA);
       break;
     }
@@ -1893,6 +1920,7 @@ void Sim::streetChats(int32_t m) {
 void Sim::tick() {
   if (agents.empty() || world.settlements.empty()) return;
   if (reloadFlag_.load()) pollReload();
+  if (structuresSeen_ != world.buildings.size()) refreshStructures();
   updatePlayerSettlement();
   double t0 = util::nowSeconds();
   const int32_t m = minute_;
@@ -2611,6 +2639,7 @@ bool Sim::playerCommission(int job, const std::string& structureId, std::string*
   b.doorNode = nearestStreetNode(s, b.doorX, b.doorY);
   town::finishBuilding(world, b);
   world.buildings.push_back(b);
+  refreshStructures();
   world.spatialAdd(b.id);
   if (b.kind == BK_workplace) workplaces_[(size_t)b.settlement * (size_t)jobs.count() + (size_t)job].push_back(b.id);
   if (sd->guildHall) s.guildHall[(size_t)job] = b.id;
