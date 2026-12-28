@@ -56,7 +56,7 @@ struct Acquaintance {
 };
 
 enum class TalkAct : uint8_t {
-  Work, Needs, Town, Rumour, Trade, Buy, Sell, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell
+  Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell
 };
 struct TalkOption {
   TalkAct act = TalkAct::Farewell;

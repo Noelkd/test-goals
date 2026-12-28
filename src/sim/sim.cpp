@@ -19,6 +19,7 @@ struct RuleSet {
   Jobs jobs;
   Maslow maslow;
   Dialogue dialogue;
+  FamilyRules family;
   std::vector<std::shared_ptr<const goal::Program>> progs;
 };
 
@@ -117,6 +118,7 @@ void Sim::rebuildWatched(bool record) {
   };
   addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
   addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));
+  addFile(util::pathJoin(assetsDir_, "family/family.xml"));
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "jobs"), ".xml")) addFile(f);
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "jobs/underworld"), ".xml")) addFile(f);
   for (auto& f : util::listDir(util::pathJoin(assetsDir_, "agents"), ".xml")) addFile(f);
@@ -165,6 +167,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.econ.load(assetsDir_, err)) return false;
   if (!rs.jobs.load(assetsDir_, rs.econ, err)) return false;
   if (!rs.maslow.load(assetsDir_, err)) return false;
+  if (!rs.family.load(assetsDir_, err)) return false;
   std::vector<std::string> warnings;
   if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
   for (auto& w : warnings) log.warn(w);
@@ -249,6 +252,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   jobs = rs->jobs;
   maslow = rs->maslow;
   dialogue = rs->dialogue;
+  families.rules = rs->family;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
@@ -291,6 +295,7 @@ bool Sim::applyReload(std::string* err) {
   jobs = rs->jobs;
   maslow = rs->maslow;
   dialogue = rs->dialogue;
+  families.rules = rs->family;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
@@ -450,17 +455,6 @@ void Sim::resetDayAccumulators() {
 
 void Sim::spawnAgents() {
   agents.clear();
-  static const char* kFirst[] = {"Aldric", "Bryn", "Cedric", "Dagna", "Edric", "Fenna", "Gareth", "Hilda", "Ivo", "Jenna",
-                                 "Kael", "Liora", "Merek", "Nessa", "Orin", "Perrin", "Quin", "Rowan", "Sable", "Tomas",
-                                 "Ulric", "Vera", "Wren", "Yorick", "Zara", "Ansel", "Bettina", "Corwin", "Delia", "Ewan",
-                                 "Freya", "Gideon", "Halcyon", "Isolde", "Jorah", "Kestrel", "Lena", "Marlow", "Nadia", "Osric",
-                                 "Petra", "Rhys", "Selene", "Tobin", "Ursula", "Vance", "Willa", "Yara", "Zephyr", "Alba"};
-  static const char* kLast[] = {"Ashdown", "Brookwater", "Carrow", "Dunmore", "Eastwick", "Fairholm", "Greymoor", "Hawksley",
-                                "Ironvale", "Jarrow", "Kingsleigh", "Larkspur", "Millbrook", "Northgate", "Oakhurst", "Pendragon",
-                                "Quillfeather", "Redfern", "Stonebridge", "Thornwood", "Underhill", "Vale", "Whitlock", "Yarrow",
-                                "Blackbriar", "Coldwater", "Duskbane", "Emberly", "Frost", "Gallowglass", "Hollowell", "Ingram"};
-  firstNames_.assign(kFirst, kFirst + sizeof(kFirst) / sizeof(kFirst[0]));
-  lastNames_.assign(kLast, kLast + sizeof(kLast) / sizeof(kLast[0]));
   Rng rng = Rng::fromSeed(world.params.seed, 9001);
   const int J = jobs.count();
   findPitches();
@@ -487,7 +481,6 @@ void Sim::spawnAgents() {
     for (int h : homes)
       for (int c = 0; c < std::max(1, world.buildings[(size_t)h].capacity); ++c) homeSlots.push_back(h);
     size_t homeCursor = (size_t)(rng.next() % homeSlots.size());
-    std::unordered_map<int, int> housed;
     for (int o = 0; o < jobs.occCount(); ++o) {
       const int j = jobs.occ(o).guild;
       const JobDef& job = jobs.at(j);
@@ -498,15 +491,9 @@ void Sim::spawnAgents() {
         a.job = (uint16_t)j;
         a.occ = (uint16_t)o;
         a.settlement = (uint8_t)sid;
-        const auto& fs = firstNames_;
-        const auto& ls = lastNames_;
-        a.name = fs[(size_t)(rng.next() % fs.size())] + " " + ls[(size_t)(rng.next() % ls.size())];
         a.rng = Rng::fromSeed(world.params.seed * 31u + a.id * 131u + 7u);
         a.spriteSet = (uint8_t)(a.rng.next() % 6);
         a.homeB = homeSlots[homeCursor++ % homeSlots.size()];
-        a.homeSlot = (uint8_t)std::min(255, housed[a.homeB]++);
-        if (world.buildings[(size_t)a.homeB].structureId != "tenement")  // a household shares its name
-          a.name = a.name.substr(0, a.name.find(' ')) + " " + householdName(a.homeB);
         setWorkplace(a);
         a.toolWear = a.rng.f() * 0.95f;  // everyone starts part-way through the life of what they own
         a.wear.resize(econ.wants().size());
@@ -544,17 +531,11 @@ void Sim::spawnAgents() {
         a.prog = programs_[(size_t)j];
         a.B = a.prog->beliefs;
         a.G = a.prog->goals;
-        const Building& hb = world.buildings[(size_t)a.homeB];
-        a.x = hb.doorX + a.rng.range(-3.f, 3.f);
-        a.y = hb.doorY + a.rng.range(-3.f, 3.f);
-        a.loc = LOC_home;
-        a.locBuilding = a.homeB;
-        a.yaw = a.rng.range(0.f, 6.283f);
-        placeIndoors(a);
         agents.push_back(std::move(a));
       }
     }
   }
+  foundFamilies();
   aliveCount_ = (int)agents.size();
   shareLanterns();
   settleLanterns();
@@ -1017,8 +998,6 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   return 0;
 }
 
-const std::string& Sim::householdName(int homeB) const { return lastNames_[hash64((uint64_t)homeB * 2057u + 3u) % lastNames_.size()]; }
-
 int Sim::bedOf(const Agent& a, const Building& b) const {
   int beds = 0;
   for (auto& f : b.furniture) beds += f.type == FU_bed;
@@ -1054,6 +1033,7 @@ void Sim::placeIndoors(Agent& a) {
 
 void Sim::die(Agent& a, ThreadDelta& td) {
   a.alive = false;
+  a.fate = DC_hardship;
   a.moving = false;
   td.deaths[a.settlement]++;
   aliveCount_.fetch_sub(1);
@@ -1063,6 +1043,7 @@ void Sim::die(Agent& a, ThreadDelta& td) {
 void Sim::killAgent(Agent& a) {
   if (!a.alive) return;
   a.alive = false;
+  a.fate = DC_violence;
   a.moving = false;
   ++dayDeaths_;
   aliveCount_.fetch_sub(1);
@@ -2009,8 +1990,9 @@ void Sim::tick() {
 }
 
 void Sim::finishDay() {
-  shareLanterns();
   DayStats d;
+  familyNight(d);
+  shareLanterns();
   d.day = minute_ / kMinutesPerDay;
   d.promotions = dayPromotions_;
   d.deaths = dayDeaths_;
@@ -2260,7 +2242,7 @@ void Sim::changeTrades() {
         const int o = (int)(a.rng.next() % (uint64_t)jobs.occCount());
         const Occupation& oc = jobs.occ(o);
         const JobDef& g = jobs.at(oc.guild);
-        if (o == a.occ || g.appointed || joined[o] > s.occCounts[(size_t)o] / 10) continue;
+        if (o == a.occ || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if ((caught && g.underworld) || (needed && !growsFood(oc))) continue;
         float v = prospects(oc);
@@ -2293,6 +2275,8 @@ bool Sim::changeTrade(Agent& a, int occ) {
   }
   a.skill = std::max(10.f, a.skill * 0.6f);
   a.tradeSince = minute_ / kMinutesPerDay;
+  families.person(a.person).trade = occ;
+  families.person(a.person).celibate = to.celibate;
   if (to.tool != oldTool) {  // the new trade's tool has to be bought
     a.toolWear = to.tool >= 0 ? 1.f : 0.f;
     a.toolAsked = to.tool >= 0;

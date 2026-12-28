@@ -205,6 +205,11 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
         o.loot = std::strtof(od->attr("loot", "0").c_str(), nullptr);
         o.share = std::max(0.f, std::strtof(od->attr("headcount", "1").c_str(), nullptr));
+        // -ess, -maid, -wife and the like are women's trades; -man and those in holy orders men's
+        auto ends = [&](const char* w) { const std::string e = w; return o.id.size() >= e.size() && o.id.compare(o.id.size() - e.size(), e.size(), e) == 0; };
+        if (ends("woman") || ends("wife") || ends("nun") || ends("nurse") || ends("maid") || ends("ress") || root.attr("id") == "brothels") o.sex = 1;
+        else if (ends("man") || ends("monk") || ends("friar") || ends("priest")) o.sex = 0;
+        o.celibate = ends("nun") || ends("monk") || ends("friar") || ends("priest");
         for (auto& k : util::split(od->attr("aka"), ','))
           if (!util::trim(k).empty()) o.aka.push_back(util::trim(k));
         heads += o.share;

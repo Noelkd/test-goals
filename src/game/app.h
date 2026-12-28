@@ -42,7 +42,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family };
 
   struct GenJob {
     std::thread thread;
@@ -98,6 +98,15 @@ class App {
   void drawErrandLine();
   void drawErrandMark(Rectangle map, Vec2 origin, float scale);  // origin: world position of the map's corner
   bool demoTalk();
+  // family tree (family_view.cpp): over a conversation, or on its own
+  void openTree(PersonId of);
+  void updateTree();
+  void drawFamilyTree(ScreenSize screen);
+  std::string familyLine(PersonId of) const;  // "42 years · married to Wren · 3 children"
+  void familyToasts();                        // what has befallen the player's acquaintances
+  PersonId tree_ = kNoPerson;
+  std::vector<PersonId> treeBack_;
+  int32_t familyDay_ = -1;
   Conversation talk_;
   void drawGame();
   void drawHud();

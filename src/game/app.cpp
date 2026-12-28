@@ -847,7 +847,7 @@ void App::updateGame(float dt) {
       showIntro_ = false;
     }
   }
-  if (IsKeyPressed(KEY_ESCAPE)) {
+  if (IsKeyPressed(KEY_ESCAPE) && !tree_) {
     if (modal_ != Modal::None) closeModal();
     else if (!showIntro_) setModal(Modal::Pause);
   }
@@ -861,6 +861,11 @@ void App::updateGame(float dt) {
       setModal(Modal::Map);
     }
     if (IsKeyPressed(KEY_H)) setModal(Modal::Help);
+    if (IsKeyPressed(KEY_T))
+      if (const Body* b = crowd_.nearest(pl.pos, 9.f, nullptr, sim_.world.insideOf(pl.pos.x, pl.pos.y), pl.floor)) {
+        setModal(Modal::Family);
+        openTree(sim_.agents[(size_t)b->agent].person);
+      }
     if (IsKeyPressed(KEY_F1)) debug_ = !debug_;
     if (IsKeyPressed(KEY_F5)) sim_.requestReload();
     if (IsKeyPressed(KEY_V)) {
@@ -902,11 +907,14 @@ void App::updateGame(float dt) {
     }
   } else if (modal_ == Modal::Talk) {
     updateTalk();
+  } else if (modal_ == Modal::Family) {
+    updateTree();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   }
   std::string lapsed;
   if (sim_.errandLapsed(&lapsed)) toast(lapsed, 1);
+  familyToasts();
   // simulate: 1 real second = 1 sim minute at 1x
   if (modal_ == Modal::None && !generating()) {
     simAccum_ += dt * (float)speed_;
@@ -956,6 +964,7 @@ void App::drawGame() {
   if (modal_ == Modal::Market) drawMarketPanel({W, H});
   if (modal_ == Modal::Board) drawBoardPanel({W, H});
   if (modal_ == Modal::Talk) drawTalkPanel({W, H});
+  if (tree_) drawFamilyTree({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -1006,7 +1015,7 @@ void App::drawAgentCard(ScreenSize screen) {
   const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y), sim_.player.floor);
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (!a || !a->alive) return;
-  float w = 440, h = 198;
+  float w = 440, h = 218;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
@@ -1016,7 +1025,8 @@ void App::drawAgentCard(ScreenSize screen) {
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
   // needs bars (two columns)
-  float bx = r.x + 14, by = r.y + 106;
+  float bx = r.x + 14, by = r.y + 126;
+  ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
   std::string how = std::string("Works ") + (jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at));
   if (oc.tool >= 0) {
@@ -1322,6 +1332,11 @@ void App::drawRoomPanel() {
   float h = roomsElsewhere ? 87.f : 62.f;
   for (size_t i = 0; i < in.size(); ++i)
     if (b.rooms[i].floor == pl.floor) h += 25.f + 18.f * (float)(std::min(in[i].size(), kShown) + (in[i].size() > kShown ? 1 : 0));
+  std::string kids;  // too young to be about on their own
+  for (PersonId id : sim_.families.atHome(bi))
+    if (!sim_.families.grown(id)) kids += (kids.empty() ? "Children: " : ", ") + util::fmt("%s (%d)", sim_.families.person(id).first.c_str(), (int)sim_.families.age(id));
+  const float kidsH = kids.empty() ? 0.f : ui::wrapHeight(kids.c_str(), 302, 15) + 6.f;
+  h += kidsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon
   if (r.y + r.height > (float)GetScreenHeight() - 350.f) r.x = (float)GetScreenWidth() - r.width - 16;  // keep clear of the cards on the left
   ui::panel(r);
@@ -1329,7 +1344,8 @@ void App::drawRoomPanel() {
   if (b.kind == BK_home) title = b.structureId == "tenement" ? "Tenement" : "The " + sim_.householdName(bi) + " household";
   ui::label(title.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
   ui::labelf(r.x + 14, r.y + 33, 15, ui::th.dim, "%d %s here", total, total == 1 ? "person" : "people");
-  float y = r.y + 58;
+  if (!kids.empty()) ui::wrapText(kids.c_str(), {r.x + 14, r.y + 55, 302, kidsH}, 15, ui::th.dim);
+  float y = r.y + 58 + kidsH;
   for (size_t i = 0; i < in.size(); ++i) {
     if (b.rooms[i].floor != pl.floor) continue;
     ui::label((roomName(b, (int)i) + ((int)i == here ? "  (you are here)" : "")).c_str(), r.x + 14, y, 16, (int)i == here ? ui::th.accent2 : ui::th.text);
@@ -1984,9 +2000,22 @@ void App::demoStep(float dt) {
   } else if (demoStep_ == 27 && demoReal_ > 0.8f) {
     // a conversation in the street
     if (demoTalk()) shot("21_talk.png");
+    demoStep_ = 28;
+    demoReal_ = 0;
+  } else if (demoStep_ == 28 && demoReal_ > 0.8f) {
+    // the family tree of somebody in the middle of life with plenty of relatives
+    for (size_t i = 1; i < sim_.families.all().size() && !tree_; ++i) {
+      const PersonId id = (PersonId)i;
+      const Person& p = sim_.families.person(id);
+      if (p.alive() && p.father && sim_.families.spouseOf(id) && p.children.size() >= 3 && p.children.size() <= 6 && sim_.families.siblingsOf(id).size() >= 2 &&
+          !sim_.families.person(p.children[0]).children.empty())
+        openTree(id);
+    }
+    if (tree_) shot("26_family_tree.png");
     demoStep_ = 10;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
+    tree_ = kNoPerson;
     leaveTalk();
     modal_ = Modal::None;
     scene_ = Scene::Editor;   // editor shows the preview of the island already generated
@@ -1999,7 +2028,7 @@ void App::demoStep(float dt) {
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
                           "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
-                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png"}) {
+                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png", "26_family_tree.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

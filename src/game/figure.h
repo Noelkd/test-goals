@@ -84,6 +84,12 @@ class FigureRenderer {
     bool visible = true;     // false: only its shadow is needed
     bool indoors = false;
     float distance = 0;      // from the camera, picks the level of detail
+    // what runs in the family, and the years
+    bool woman = false;
+    float age = 30;
+    float skin = 1;          // 0 fair .. 4 dark
+    float build = 1;         // height relative to others of their sex
+    int hair = 2;            // 0 black, dark brown, brown, auburn, light brown, 5 blond
   };
 
   bool init(std::string* err);
@@ -107,7 +113,6 @@ class FigureRenderer {
     int body = 0;       // 0 tunic, 1 robe, 2 armour
     int hat = 0;
     bool apron = false, cape = false, sword = false, pauldrons = false, boots = false;
-    int sex = -1;       // -1 anybody, 0 man, 1 woman (from the name of the trade)
     Vector3 cloth, legs, hatCol, accent, trim;
     FigureAct work = FigureAct::Hammer;
     int carry = 0;
@@ -123,7 +128,7 @@ class FigureRenderer {
   };
   const Outfit& outfit(int look) const { return outfits_[(size_t)(look + 1 < (int)outfits_.size() ? look + 1 : 0)]; }
   struct Dress { Vector3 pal[8]; bool woman = false; int hair = 0, face = 0; float scale = 1; };
-  Dress dress(int look, uint32_t seed) const;
+  Dress dress(const Person& p) const;
   struct Plain { float x, y, z, scale, c, s, stride, gown; Color cloth, legs, skin, top; };
   const Mesh* bodyFor(const Outfit& o, bool woman, int hair, int face, bool far);
   void drawList(LitShader& sh, int cascade = -1);  // cascade >= 0: into that shadow map

@@ -28,7 +28,7 @@ static void usage() {
       "  --day-by-day     print one row per simulated day\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
-      "  --strict         exit 2 unless the run is healthy (no deaths, food >= 5 days, food surplus)\n"
+      "  --strict         exit 2 unless the run is healthy (steady population, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
 }
 
@@ -166,13 +166,14 @@ int main(int argc, char** argv) {
 
   if (days > 0) {
     double ts = util::nowSeconds();
-    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order\n");
+    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order | kids | born | died | wed | came | left\n");
     for (int d = 0; d < days; ++d) {
       sim.advance(1440);
       const DayStats& s = sim.lastStats();
       if (dayByDay || (d + 1) % 5 == 0 || d == days - 1)
-        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f\n", s.day, s.population, s.foodDays,
-                    s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order);
+        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f | %4d | %4d | %4d | %3d | %4d | %4d\n", s.day, s.population, s.foodDays,
+                    s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order,
+                    s.children, s.births, s.deaths, s.weddings, s.arrivals, s.departures);
     }
     double simSec = util::nowSeconds() - ts;
     const DayStats& s = sim.lastStats();
@@ -205,7 +206,7 @@ int main(int argc, char** argv) {
       }
       std::printf("\nlast day: %d changed trade, %.0f coins of goods sold, %.0f coins of goods hauled\n", s.tradeChanges, s.goodsSold, s.hauled);
     }
-    bool healthy = s.population == alive0 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
+    bool healthy = s.population >= alive0 * 0.97 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
     std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");
     if (strict && !healthy) return 2;
   }

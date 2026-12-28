@@ -66,6 +66,8 @@ struct Occupation {
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
   float share = 0;             // starting share of the population
+  int8_t sex = -1;             // 1 only women do it, 0 only men, -1 anybody (from its name)
+  bool celibate = false;       // monks, nuns and priests do not marry
   std::vector<std::string> aka;  // other names for the same trade
 };
 

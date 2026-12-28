@@ -16,6 +16,7 @@
 #include "core/util.h"
 #include "sim/dialogue.h"
 #include "sim/economy.h"
+#include "sim/family.h"
 #include "sim/goal.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -60,6 +61,9 @@ struct Agent {
   uint8_t rank = 0, settlement = 0, spriteSet = 0;
   int homeB = -1, workB = -1;
   bool alive = true;
+  PersonId person = kNoPerson;  // who they are (Sim::families); a slot passes to somebody else after a death
+  uint8_t fate = DC_none;     // what killed them
+  int32_t vacantSince = -1;   // day the estate was settled, from when on the slot waits for a grown child
 
   float x = 0, y = 0, yaw = 0;  // moves in jumps, once a minute; what one sees near the player is a Body (sim/crowd.h)
   uint8_t loc = LOC_home;
@@ -121,6 +125,8 @@ struct DayStats {
   int tradeChanges = 0;     // villagers who took up another trade
   float goodsSold = 0;      // coin spent on goods, services and tools
   float hauled = 0;         // coin value of goods carried between towns
+  int births = 0, weddings = 0, arrivals = 0, departures = 0;
+  int children = 0;         // too young for a trade; not part of the population above
 };
 
 struct SimEvent {
@@ -205,7 +211,7 @@ class Sim {
   void logEvent(int level, const std::string& text);
   int aliveCount() const { return aliveCount_; }
   int floorOf(const Agent& a) const;  // of the room they are in, 0 outdoors
-  const std::string& householdName(int homeB) const;
+  std::string householdName(int homeB) const;
   int workersOf(int settlement, int job) const;
   float priceOf(int settlement, int res) const;  // coins asked for one unit there today
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
@@ -227,6 +233,12 @@ class Sim {
   void killAgent(Agent& a);  // a violent death, outside tick()
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
+
+  // ---- family (bloodlines.cpp)
+  PersonId personOf(int agent) const { return agent >= 0 && (size_t)agent < agents.size() ? agents[(size_t)agent].person : kNoPerson; }
+  // Marries two people; b moves in with a, to another town if need be. Until a place is free there, which takes a night
+  // or two, b has no agent. False if they cannot marry (Families::canWed).
+  bool wed(PersonId a, PersonId b);
 
   // ---- player
   Player player;
@@ -270,6 +282,7 @@ class Sim {
   Jobs jobs;
   Maslow maslow;
   Dialogue dialogue;
+  Families families;
   std::vector<Agent> agents;
   util::Log log;
 
@@ -333,12 +346,27 @@ class Sim {
   void tradeBetweenTowns();
   void changeTrades();
   void die(Agent& a, ThreadDelta& td);
+
+  // family
+  void foundFamilies();                  // gives the agents just made their names, relatives and homes
+  void familyNight(DayStats& d);         // births, deaths, weddings, inheritance, and who comes of age
+  void bequeath(PersonId id, float coin, float larder);
+  bool suits(const Person& p, int occ) const;
+  void takeSlot(int agent, PersonId id, int occ);
+  void vacate(int agent, int32_t day);
+  void fillPlaces(int32_t day);
+  void setHome(PersonId id, int home);
+  void settleCouple(PersonId stays, PersonId comes);
+  int roomiestHome(int town) const;
+  void makeBeds(int home);
+  std::vector<PersonId> movers_;         // married into another town and waiting for a place there
   bool tryPromoteNPC(Agent& a, ThreadDelta& td);
 
   // conversation
   TalkTags talkTags(const Agent& a, bool indoors) const;
   TalkVars talkVars(const Agent& a) const;
   std::string talkLine(Conversation& c, const std::string& section, const TalkVars& extra = {}, const TalkTags& also = {}) const;
+  std::string familyTalk(Conversation& c) const;
   std::string rumour(Conversation& c) const;
   void talkOptions(Conversation& c) const;
   void dropErrand();
@@ -420,6 +448,5 @@ class Sim {
   uint16_t atomEarn_ = goal::kNoAtom, atomAdvance_ = goal::kNoAtom, atomTrain_ = goal::kNoAtom;
 
   // name pools
-  std::vector<std::string> firstNames_, lastNames_;
   int settlementNoiseCursor_ = 0;
 };
