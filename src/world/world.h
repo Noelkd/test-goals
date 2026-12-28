@@ -206,6 +206,9 @@ struct World {
   bool blocked(float wx, float wy, float radius, bool furniture = true) const;
   // A free place to stand in a room; the same key always gives the same place.
   Vec2 roomSpot(const Building& b, int room, uint32_t key) const;
+  // Appends the way from one point to another in or just outside a building with rooms: through the
+  // front door and the doorways between the rooms, ending at `to`.
+  void indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>& out) const;
   // Analytic-ish slope 0..1 at cell.
   float slopeAt(int x, int y) const;
   Vec2 cellCenter(int x, int y) const { return {(x + 0.5f) * cell, (y + 0.5f) * cell}; }

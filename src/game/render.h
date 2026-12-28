@@ -8,6 +8,7 @@
 
 #include "game/sprites.h"
 #include "raylib.h"
+#include "sim/crowd.h"
 #include "sim/sim.h"
 
 struct RenderTuning {
@@ -25,7 +26,7 @@ class WorldRenderer {
   void setWorld(const World& w, const Jobs* jobs = nullptr);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
   void drawSky(int screenW, int screenH, float dayFactor, float hour);
-  void drawWorld(const Camera3D& cam, const Sim& sim, float timeSec, float dayFactor, bool drawPlayerSprite, Vec2 playerPos);
+  void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayerSprite, Vec2 playerPos);
 
   static void skyColors(float dayFactor, float hour, Color* top, Color* horizon);
   static Color fogColorFor(float dayFactor, float hour);

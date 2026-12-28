@@ -25,6 +25,7 @@ add_library(goalsim STATIC
   src/world/worldgen.cpp
   src/world/town.cpp
   src/sim/sim.cpp
+  src/sim/crowd.cpp
 )
 target_include_directories(goalsim PUBLIC src)
 target_link_libraries(goalsim PUBLIC Threads::Threads)
