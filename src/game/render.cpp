@@ -416,7 +416,6 @@ void WorldRenderer::setWorld(const World& w) {
   buildTerrain();
   spriteCapWarned_ = false;
   motion_.clear();
-  tuftsAt_ = {1e9f, 0};
   idxSmoke_[0] = atlas_->find("smoke1");
   idxSmoke_[1] = atlas_->find("smoke2");
   idxBubble_ = atlas_->find("bubble");
@@ -980,6 +979,7 @@ bool WorldRenderer::buildBuildings() {
     if (count) flush();
   }
   buildStreets();
+  trees_.clear(), tufts_.clear();  // the ground may have been built on
   nearAt_ = {1e9f, 0, 0};
   return true;
 }
@@ -1212,7 +1212,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     if (m.vboId) UnloadMesh(m);
   near_.clear();
   std::vector<int> ids;
-  world_->buildingsNear(cam.x, cam.z, 420.f, ids);
+  world_->buildingsNear(cam.x, cam.z, tune.doorRadius, ids);
   MB m;
   m.atlas = atlas_;
   const Rectangle tWood = atlas_->tileUv("wood_plain");
@@ -1220,7 +1220,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     const Building& b = world_->buildings[(size_t)bi];
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
-    if (d < 36.f) {
+    if (d < tune.interiorRadius) {
       addInterior(m, b);
     } else {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
@@ -1237,6 +1237,90 @@ void WorldRenderer::buildNear(const Vector3& cam) {
 }
 
 void WorldRenderer::rebuildBuildings() { buildBuildings(); }
+
+// ---------------------------------------------------------------- plants
+
+namespace {
+constexpr int kTreePatch = 8;        // cells along one side of a patch of trees
+constexpr int kTuftPatch = 16;       // steps along one side of a patch of grass
+constexpr float kTuftStep = 1.05f;   // metres between tufts
+constexpr float kTuftFull = 40.f;    // all the grass within this distance, less and less beyond
+}  // namespace
+
+void WorldRenderer::Patch::add(const Planted& t) {
+  low = plants.empty() ? t.y : std::min(low, t.y);
+  high = plants.empty() ? t.y + t.height : std::max(high, t.y + t.height);
+  plants.push_back(t);
+}
+
+void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
+  const World& w = *world_;
+  for (int cy = std::max(0, py * kTreePatch); cy < std::min(w.S, (py + 1) * kTreePatch); ++cy)
+    for (int cx = std::max(0, px * kTreePatch); cx < std::min(w.S, (px + 1) * kTreePatch); ++cx) {
+      size_t i = (size_t)cy * w.S + cx;
+      uint8_t bio = w.biome[i];
+      const bool stony = bio == B_Rock || bio == B_Mountain;
+      if (bio != B_Forest && bio != B_Grass && bio != B_Farm && !stony) continue;
+      Vec2 cc = w.cellCenter(cx, cy);
+      int n = 0;
+      if (bio == B_Forest) n = 5 + (int)(hash2(cx, cy, 5) & 1);
+      else if (stony) n = 2;
+      else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.80f) n = 1 + (int)(hash2(cx, cy, 6) & 1);
+      else if (bio == B_Farm && hashFloat(cx, cy, 71) > 0.93f) n = 1;
+      for (int k = 0; k < n; ++k) {
+        uint64_t hs = hash2(cx * 3 + k, cy * 7 + k * 13, 1234);
+        float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
+        float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
+        float x = cc.x + jx, z = cc.y + jz;
+        if (w.biomeAt(x, z) != bio) continue;
+        const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
+        Plant kind = PL_oak;
+        if (stony) {
+          kind = PL_rock;
+        } else if (bio == B_Farm || bio == B_Grass) {
+          kind = hashFloat(cx + k, cy, 88) < 0.6f ? PL_bush : (r < 0.7f ? PL_oak : PL_birch);
+        } else {
+          // woods of one kind, a few hundred metres across
+          const float stand = tileNoise(cx / 9.f, cy / 9.f, 4096, 77);
+          const float pine = clampf((stand - 0.35f) * 3.f, 0.08f, 0.9f);
+          if (r < 0.05f) kind = PL_dead;
+          else if (r < 0.22f) kind = PL_bush;
+          else if (hashFloat(cx * 3 + k, cy + k * 5, 4322) < pine || w.hClamp(cx, cy) > 80.f) kind = PL_pine;
+          else kind = r < 0.42f ? PL_birch : PL_oak;
+        }
+        const float ground = w.surfaceAt(x, z) - 0.05f;
+        if (ground < 0.1f) continue;
+        const float q = hashFloat(cx * 9 + k, cy * 5 + k, 4323);
+        const float hgt = kind == PL_bush ? 1.3f + 1.5f * q : (kind == PL_rock ? 0.6f + 2.4f * q * q : (kind == PL_pine ? 11.f + 9.f * q : 8.5f + 6.f * q));
+        out.add({kind, x, ground, z, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs)});
+      }
+    }
+}
+
+void WorldRenderer::plantTufts(Patch& out, int px, int py) const {
+  const World& w = *world_;
+  for (int gy = py * kTuftPatch; gy < (py + 1) * kTuftPatch; ++gy)
+    for (int gx = px * kTuftPatch; gx < (px + 1) * kTuftPatch; ++gx) {
+      const uint64_t h = hash2(gx, gy, 2024);
+      const float x = ((float)gx + (float)(h & 255) / 255.f) * kTuftStep, z = ((float)gy + (float)((h >> 8) & 255) / 255.f) * kTuftStep;
+      const uint8_t bio = w.biomeAt(x, z);
+      const float r = (float)((h >> 16) & 1023) / 1023.f, q = (float)((h >> 26) & 1023) / 1023.f, patch = tileNoise(x / 9.f, z / 9.f, 1 << 20, 31);
+      Planted t{PL_grass, x, 0, z, 0.16f + 0.42f * q * patch, 0.80f + 0.30f * patch, h};
+      if (r > 0.992f && bio != B_Beach) t.kind = PL_rock, t.height = 0.10f + 0.28f * q;
+      else if (bio == B_Grass) { if (r > 0.35f + 0.6f * patch) continue; }
+      else if (bio == B_Forest) { if (r > 0.30f) continue; }
+      else if (bio == B_Road) { if (r > 0.10f) continue; }
+      else if (bio == B_Farm) {
+        const int cx = w.toCell(x), cy = w.toCell(z);
+        if (w.farmCrop[(size_t)cy * w.S + cx] == 0) t.kind = PL_corn, t.height = 0.95f + 0.25f * q, t.tint = 0.88f + 0.2f * patch;
+        else if (r > 0.6f) continue;
+      } else continue;
+      if (w.buildingAt(x, z, 0.6f) >= 0) continue;
+      t.y = w.surfaceAt(x, z);
+      if (t.y < 0.25f) continue;
+      out.add(t);
+    }
+}
 
 // ---------------------------------------------------------------- world draw
 
@@ -1335,59 +1419,57 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     return true;
   };
 
-  // trees and bushes: iterate the cells inside the tree radius
+  // Whether a ball around a point (relative to the camera) can be on screen.
+  const Vector3 camUp = Vector3CrossProduct(right, fwd);
+  const float tanV = std::tan(cam.fovy * DEG2RAD * 0.5f), tanH = tanV * aspect, slackV = std::sqrt(1.f + tanV * tanV), slackH = std::sqrt(1.f + tanH * tanH);
+  auto inView = [&](const Vector3& c, float r) {
+    const float ahead = Vector3DotProduct(c, fwd);
+    return ahead > -r && std::fabs(Vector3DotProduct(c, right)) < ahead * tanH + r * slackH && std::fabs(Vector3DotProduct(c, camUp)) < ahead * tanV + r * slackV;
+  };
+
+  // trees, bushes and grass
   foliage_.begin(cam.position);
-  auto plant = [&](Plant kind, float x, float ground, float z, float height, float tint, uint64_t key, float reach) {
-    const float dx = x - camx, dz = z - camz, d = std::sqrt(dx * dx + dz * dz);
-    if (d > reach || (d > ShadowMaps::radius(1) && dx * fwd.x + dz * fwd.z < 0.f)) return false;
+  auto plant = [&](const Planted& t, float reach) {
+    const float dx = t.x - camx, dz = t.z - camz, d = std::sqrt(dx * dx + dz * dz);
+    if (d > reach) return false;
+    // those near by may still throw a shadow into the picture; grass has none
+    if ((d > ShadowMaps::radius(1) || t.kind == PL_grass) && !inView({dx, t.y + t.height * 0.5f - cam.position.y, dz}, t.height)) return false;
     const float grow = clampf((reach - d) / (reach * 0.12f), 0.f, 1.f);  // rises at the edge of sight instead of popping up
-    foliage_.add(kind, {x, ground, z}, height * grow, (float)(key % 6283) * 0.001f, tint, (uint32_t)(key >> 16));
+    foliage_.add(t.kind, {t.x, t.y, t.z}, t.height * grow, (float)(t.key % 6283) * 0.001f, t.tint, (uint32_t)(t.key >> 16));
     return true;
   };
-  {
-    int c0x = std::max(0, w.toCell(camx - tune.treeRadius)), c1x = std::min(w.S - 1, w.toCell(camx + tune.treeRadius));
-    int c0y = std::max(0, w.toCell(camz - tune.treeRadius)), c1y = std::min(w.S - 1, w.toCell(camz + tune.treeRadius));
-    for (int cy = c0y; cy <= c1y; ++cy)
-      for (int cx = c0x; cx <= c1x; ++cx) {
-        size_t i = (size_t)cy * w.S + cx;
-        uint8_t bio = w.biome[i];
-        const bool stony = bio == B_Rock || bio == B_Mountain;
-        if (bio != B_Forest && bio != B_Grass && bio != B_Farm && !stony) continue;
-        Vec2 cc = w.cellCenter(cx, cy);
-        int n = 0;
-        if (bio == B_Forest) n = 5 + (int)(hash2(cx, cy, 5) & 1);
-        else if (stony) n = 2;
-        else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.80f) n = 1 + (int)(hash2(cx, cy, 6) & 1);
-        else if (bio == B_Farm && hashFloat(cx, cy, 71) > 0.93f) n = 1;
-        for (int k = 0; k < n; ++k) {
-          uint64_t hs = hash2(cx * 3 + k, cy * 7 + k * 13, 1234);
-          float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
-          float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
-          float px = cc.x + jx, pz = cc.y + jz;
-          if (w.biomeAt(px, pz) != bio) continue;
-          const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
-          Plant kind = PL_oak;
-          if (stony) {
-            kind = PL_rock;
-          } else if (bio == B_Farm || bio == B_Grass) {
-            kind = hashFloat(cx + k, cy, 88) < 0.6f ? PL_bush : (r < 0.7f ? PL_oak : PL_birch);
-          } else {
-            // woods of one kind, a few hundred metres across
-            const float stand = tileNoise(cx / 9.f, cy / 9.f, 4096, 77);
-            const float pine = clampf((stand - 0.35f) * 3.f, 0.08f, 0.9f);
-            if (r < 0.05f) kind = PL_dead;
-            else if (r < 0.22f) kind = PL_bush;
-            else if (hashFloat(cx * 3 + k, cy + k * 5, 4322) < pine || w.hClamp(cx, cy) > 80.f) kind = PL_pine;
-            else kind = r < 0.42f ? PL_birch : PL_oak;
-          }
-          const float ground = w.surfaceAt(px, pz) - 0.05f;
-          if (ground < 0.1f) continue;
-          const float q = hashFloat(cx * 9 + k, cy * 5 + k, 4323);
-          const float hgt = kind == PL_bush ? 1.3f + 1.5f * q : (kind == PL_rock ? 0.6f + 2.4f * q * q : (kind == PL_pine ? 11.f + 9.f * q : 8.5f + 6.f * q));
-          if (plant(kind, px, ground, pz, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs), tune.treeRadius)) ++treesDrawn;
+  // Calls `each` for the plants of all patches in reach. Patches are planted once and kept while they are near;
+  // those just out of reach are planted ahead, one per frame.
+  auto eachPatch = [&](PatchMap& patches, float size, float reach, void (WorldRenderer::*make)(Patch&, int, int) const, auto each) {
+    const float ahead = reach + size, half = size * 0.5f;
+    bool spare = true;
+    for (int py = (int)std::floor((camz - ahead) / size); py <= (int)std::floor((camz + ahead) / size); ++py)
+      for (int px = (int)std::floor((camx - ahead) / size); px <= (int)std::floor((camx + ahead) / size); ++px) {
+        const float mx = ((float)px + 0.5f) * size - camx, mz = ((float)py + 0.5f) * size - camz;
+        const float d = std::hypot(std::max(0.f, std::fabs(mx) - half), std::max(0.f, std::fabs(mz) - half));  // to its nearest point
+        if (d > ahead) continue;
+        const int64_t key = ((int64_t)py << 32) ^ (int64_t)(uint32_t)px;
+        auto it = patches.find(key);
+        if (it == patches.end()) {
+          if (d > reach && !spare) continue;
+          if (d > reach) spare = false;
+          it = patches.emplace(key, Patch{}).first;
+          (this->*make)(it->second, px, py);
         }
+        const Patch& p = it->second;
+        if (d > reach || p.plants.empty()) continue;
+        if (d > ShadowMaps::radius(1) && !inView({mx, (p.low + p.high) * 0.5f - cam.position.y, mz}, half * 1.42f + (p.high - p.low) * 0.5f)) continue;
+        for (const Planted& t : p.plants) each(t);
       }
-  }
+    // forget those left behind
+    const float gone = ahead + size * 2.f;
+    if ((float)patches.size() > 4.f * gone * gone / (size * size))
+      for (auto it = patches.begin(); it != patches.end();) {
+        const float mx = ((float)(int32_t)(uint32_t)it->first + 0.5f) * size - camx, mz = ((float)(int32_t)((it->first ^ (int64_t)(uint32_t)it->first) >> 32) + 0.5f) * size - camz;
+        it = std::max(std::fabs(mx), std::fabs(mz)) > gone ? patches.erase(it) : std::next(it);
+      }
+  };
+  eachPatch(trees_, w.cell * kTreePatch, tune.treeRadius, &WorldRenderer::plantTrees, [&](const Planted& t) { treesDrawn += plant(t, tune.treeRadius); });
 
   // garden trees in the towns
   for (auto& s : w.settlements) {
@@ -1396,46 +1478,23 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
       const Plant kind = r < 0.6f ? PL_oak : (r < 0.8f ? PL_birch : PL_bush);
       const float hgt = kind == PL_bush ? 1.6f : 4.6f + 3.f * r;
-      if (plant(kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5), tune.treeRadius)) ++treesDrawn;
+      treesDrawn += plant({kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5)}, tune.treeRadius);
     }
   }
 
-  // grass, corn and stones underfoot; planted again after every few steps
-  if (std::hypot(camx - tuftsAt_.x, camz - tuftsAt_.y) > 4.f) {
-    tuftsAt_ = {camx, camz};
-    tufts_.clear();
-    const float step = 1.05f, reach = tune.grassRadius + 5.f;
-    for (int gy = (int)std::floor((camz - reach) / step); gy <= (int)((camz + reach) / step); ++gy)
-      for (int gx = (int)std::floor((camx - reach) / step); gx <= (int)((camx + reach) / step); ++gx) {
-        const uint64_t h = hash2(gx, gy, 2024);
-        const float x = ((float)gx + (float)(h & 255) / 255.f) * step, z = ((float)gy + (float)((h >> 8) & 255) / 255.f) * step;
-        if (std::hypot(x - camx, z - camz) > reach) continue;
-        const uint8_t bio = w.biomeAt(x, z);
-        const float r = (float)((h >> 16) & 1023) / 1023.f, q = (float)((h >> 26) & 1023) / 1023.f, patch = tileNoise(x / 9.f, z / 9.f, 1 << 20, 31);
-        Tuft t{PL_grass, x, 0, z, 0.16f + 0.42f * q * patch, 0.80f + 0.30f * patch, h};
-        if (r > 0.992f && bio != B_Beach) t.kind = PL_rock, t.height = 0.10f + 0.28f * q;
-        else if (bio == B_Grass) { if (r > 0.35f + 0.6f * patch) continue; }
-        else if (bio == B_Forest) { if (r > 0.30f) continue; }
-        else if (bio == B_Road) { if (r > 0.10f) continue; }
-        else if (bio == B_Farm) {
-          const int cx = w.toCell(x), cy = w.toCell(z);
-          if (w.farmCrop[(size_t)cy * w.S + cx] == 0) t.kind = PL_corn, t.height = 0.95f + 0.25f * q, t.tint = 0.88f + 0.2f * patch;
-          else if (r > 0.6f) continue;
-        } else continue;
-        if (w.buildingAt(x, z, 0.6f) >= 0) continue;
-        t.y = w.surfaceAt(x, z);
-        if (t.y < 0.25f) continue;
-        tufts_.push_back(t);
-      }
-  }
-  for (const Tuft& t : tufts_) plant(t.kind, t.x, t.y, t.z, t.height, t.tint, t.key, tune.grassRadius);
+  // grass, corn and stones: thinner and thinner further off, so that the meadow has no edge
+  const float tuftNear = std::min(kTuftFull, tune.grassRadius);
+  eachPatch(tufts_, kTuftStep * kTuftPatch, tune.grassRadius, &WorldRenderer::plantTufts, [&](const Planted& t) {
+    const float u = (float)((t.key >> 36) & 1023) / 1023.f;
+    plant(t, tuftNear + (tune.grassRadius - tuftNear) * (t.kind == PL_corn ? 0.5f + 0.5f * u : u));
+  });
   foliage_.upload();
 
   // villagers
   const float dt = clampf(timeSec - lastTime_, 0.f, 0.1f);
   lastTime_ = timeSec;
   figures_.begin(cam.position);
-  if (motion_.size() > 4000) motion_.clear();
+  if (motion_.size() > 12000) motion_.clear();
   {
     for (auto& body : crowd.bodies()) {
       const Agent& a = sim.agents[(size_t)body.agent];
@@ -1448,7 +1507,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
       const bool indoors = body.building >= 0;
       if (body.lying && !indoors) continue;
-      if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
+      if (indoors && d2 > tune.interiorRadius * tune.interiorRadius) continue;  // hidden by the walls
       if ((int)a.occ >= figures_.lookCount()) continue;
       const float ground = indoors ? w.buildings[(size_t)body.building].floorY : w.surfaceAt(px, pz) - 0.02f;
       const float hgt = 1.82f;
@@ -1459,7 +1518,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       p.seed = a.id;
       p.pos = {px, ground, pz};
       p.distance = std::sqrt(d2);
-      p.visible = d2 < 9.f || dx * fwd.x + dz * fwd.z > -2.f;
+      p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);
       if (!p.visible && d2 > 40.f * 40.f) continue;
       p.indoors = indoors;
       FigureMotion m;
@@ -1568,7 +1627,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   // smoke drifting from forge and engine-house chimneys
   if (idxSmoke_[0] >= 0) {
     std::vector<int> nbx;
-    w.buildingsNear(camx, camz, 420.f, nbx);
+    w.buildingsNear(camx, camz, tune.smokeRadius, nbx);
     for (int bi : nbx) {
       const Building& b = w.buildings[(size_t)bi];
       if (b.spriteName != "forge" && b.spriteName != "grand_forge" && b.spriteName != "engine_house") continue;
@@ -1584,7 +1643,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         int shade = 236 - (int)(t * 70);
         int fr = ((int)(timeSec * 3.f + k) + k) & 1;
         lamp(baseY + t * 10.5f, sz, sz, idxSmoke_[fr >= 0 ? fr : 0], cxw + (ph - 0.5f) * 1.2f + t * 2.2f, czw + (ph - 0.5f) * 0.8f - t * 0.8f, shade, shade, shade + 4,
-             440.f, 0.f);
+             tune.smokeRadius + 20.f, 0.f);
       }
     }
   }

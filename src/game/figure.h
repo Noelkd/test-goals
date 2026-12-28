@@ -115,10 +115,11 @@ class FigureRenderer {
     const Mesh* body = nullptr;
     const Mesh* tool = nullptr;
     bool visible = true, indoors = false;
+    float distance = 0;
   };
   const Outfit& outfit(int look) const { return outfits_[(size_t)(look + 1 < (int)outfits_.size() ? look + 1 : 0)]; }
   const Mesh* bodyFor(const Outfit& o, bool woman, int hair, int face, bool far);
-  void drawList(LitShader& sh, bool shadow);
+  void drawList(LitShader& sh, int cascade = -1);  // cascade >= 0: into that shadow map
 
   std::vector<Outfit> outfits_;  // [0] is the player
   std::vector<Queued> people_;
