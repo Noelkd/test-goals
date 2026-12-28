@@ -1,5 +1,6 @@
 #pragma once
-// Wild animals: deer, hares and foxes that graze and run away, and boar, wolves and bears that fight.
+// Wild animals: deer, hares and foxes that graze and run away, and boar, wolves and bears that fight
+// the player and the villagers.
 //
 // The countryside is divided into dens, squares of 160 m, most of which are home to a family of one kind. Which
 // one follows from the seed of the world, so the same wood always has the same wolves. Only the dens around the
@@ -38,7 +39,7 @@ enum Mood : uint8_t {
   MD_alert,      // head up, watching
   MD_flee,
   MD_warn,       // a boar or a bear shows that it means it
-  MD_hunt,       // after the player
+  MD_hunt,       // after the player or a villager
   MD_dead
 };
 
@@ -60,6 +61,11 @@ struct Animal {
   bool cowed = false;     // a hunter that has had enough: from now on it runs away
   Vec2 home, goal;        // goal: where it is walking or running to
   // the head of a hunter
+  int tag = 0;                    // its number in a fight is combat::kBeast - tag
+  int prey = combat::kNobody;     // whom it watches, warns or hunts: combat::kPlayer or an agent
+  int stalk = combat::kNobody;    // a villager it has left its den for
+  float range = 0;                // metres it goes from home; more on a raid
+  float fed = 0;                  // seconds during which it leaves villagers alone
   float think = 0, hold = 0, circle = 1;
   float overrun = 0;      // seconds a charging boar still runs on
 };
@@ -76,7 +82,10 @@ class Wildlife : public combat::Beasts {
   static bool night(const Sim& sim);
 
   // combat::Beasts
-  void step(Sim& sim, const Crowd& crowd, combat::Fighter& player, float dt, std::vector<combat::Event>& out) override;
+  void step(Sim& sim, Crowd& crowd, combat::Skirmish& fight, combat::Fighter& player, float dt, std::vector<combat::Event>& out) override;
+  void struckBy(Sim& sim, int agent, combat::Fighter& villager, int beast, float t0, float t1, std::vector<combat::Event>& out) override;
+  const combat::Fighter* fighter(int beast) const override;
+  int hunterOf(int agent, Vec2 at) const override;
   bool struck(Sim& sim, combat::Fighter& player, float t0, float t1, float within, std::vector<combat::Event>& out) override;
   int threats() const override;
   void calm() override;
@@ -90,20 +99,30 @@ class Wildlife : public combat::Beasts {
   struct Loss { uint32_t members = 0; int32_t minute = 0; };  // killed, one bit each
   bool family(const World& w, int dx, int dy, Family* out) const;
   void wakeDens(const Sim& sim, Vec2 at);
-  void think(Sim& sim, const Crowd& crowd, Animal& a, combat::Fighter& pl, float dt, std::vector<combat::Event>& out);
+  // One step of the fights: what the animals need to know of the people.
+  struct Scene { Sim& sim; Crowd& crowd; combat::Skirmish& fight; combat::Fighter& player; std::vector<combat::Event>& out; };
+  void think(Scene& s, Animal& a, float dt);
+  bool refuge(const World& w, Vec2 p) const;       // indoors or in a town
+  void choosePrey(Scene& s, Animal& a) const;      // the nearest of the player and the villagers
   void hunt(Sim& sim, Animal& a, const combat::Fighter& pl, float dt);
-  void bite(Sim& sim, Animal& a, combat::Fighter& pl, float t0, float t1, std::vector<combat::Event>& out);
+  void bite(Scene& s, Animal& a, float t0, float t1);
   void go(const World& w, Animal& a, Vec2 dir, float speed, float dt, float agility = 1.f);
-  void keepApart(const World& w, Animal& a, Vec2 player);
+  void keepApart(const World& w, Animal& a, Vec2 player, const combat::Fighter* prey);
+  bool sweptBy(const World& w, const Animal& a, const combat::Fighter& by, float t0, float t1, float* within) const;
+  void wounded(Sim& sim, Animal& a, bool felled, int by, Vec2 from, std::vector<combat::Event>& out);
+  void raid(Scene& s);                  // now and then a family goes looking for somebody out in the open
+  void feed(const Animal& a);           // the den leaves people alone for a while
   void mood(Animal& a, Mood m, float lasts = 0);
   void startle(Animal& a, Vec2 from);  // and the family with it
-  void provoke(Animal& a, std::vector<combat::Event>& out);
+  void provoke(Animal& a, int prey, std::vector<combat::Event>& out);
   void relax(Animal& a);
 
   std::vector<Animal> animals_;
   std::vector<int64_t> awake_;
   std::unordered_map<int64_t, Loss> losses_;
   Rng rng_;
+  int tags_ = 0;
+  float raid_ = 0;          // seconds until hunters may leave their den for a villager
   Vec2 wokeAt_{-1e9f, -1e9f};
   float scan_ = 0;
   bool safe_ = false;       // the player is indoors or in a town, where no animal follows

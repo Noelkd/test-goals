@@ -2650,6 +2650,103 @@ TEST(wild_hunters_let_go) {
   CHECK_EQ(s.sk.threats(), 0);
 }
 
+TEST(wild_hunters_go_for_villagers) {
+  using namespace wild;
+  const float dt = 1.f / 30.f;
+  const combat::PlayerInput idle;
+  // Somebody of a trade (or of none that fights) stands `away` metres from the nearest animal of a kind.
+  auto place = [](WildScene& s, Species sp, bool law, float away) {
+    s.sk.update(s.sim, s.crowd, combat::PlayerInput{}, 0.01f);
+    const Animal* near = nullptr;
+    for (auto& a : s.wild.animals())
+      if (a.species == sp && dist(a.home, s.home) < 1.f && (!near || dist(a.f.pos, s.sim.player.pos) < dist(near->f.pos, s.sim.player.pos))) near = &a;
+    if (!near) return -1;
+    for (size_t i = 0; i < s.sim.agents.size(); ++i) {
+      Agent& a = s.sim.agents[i];
+      const std::string& job = s.sim.jobs.at(a.job).id;
+      if (!a.alive || job == "bandits" || (job == "police" || job == "army") != law) continue;
+      const Vec2 at = near->f.pos - (s.sim.player.pos - near->f.pos) * (away / dist(s.sim.player.pos, near->f.pos));
+      a.x = at.x, a.y = at.y;
+      a.loc = LOC_none, a.locBuilding = -1, a.room = -1;
+      a.moving = false, a.travelPhase = 0, a.activity = ACT_idle;
+      a.health = 100;
+      s.crowd.reset(s.sim);
+      return (int)i;
+    }
+    return -1;
+  };
+  for (Species sp : {SP_boar, SP_wolf, SP_bear}) {
+    WildScene s;
+    CHECK(s.start(sp, 23, 70.f));
+    const int who = place(s, sp, false, 9.f);
+    CHECK(who >= 0);
+    if (who < 0) continue;
+    const std::string name = s.sim.agents[(size_t)who].name;
+    bool ran = false;
+    float t = 0;
+    std::string told;
+    for (; t < 60.f; t += dt) {
+      s.sk.update(s.sim, s.crowd, idle, dt);
+      told += s.texts();
+      CHECK_EQ(s.sk.threats(), 0);  // it is not the player they want
+      const combat::Combatant* c = s.sk.find(who);
+      ran = ran || (c && c->fleeing && c->target <= combat::kBeast);
+      if (!s.sim.agents[(size_t)who].alive || (c && c->f.phase == combat::PH_down)) break;
+    }
+    std::printf("  %s: villager down after %.0f s\n", kind(sp).name, t);
+    CHECK(ran);
+    CHECK(t < 60.f);
+    CHECK(told.find("after " + name) != std::string::npos || told.find("goes for " + name) != std::string::npos);
+    CHECK_EQ(s.sim.agents[(size_t)who].alive, sp == SP_boar);  // a boar only tosses them aside
+    CHECK_EQ(s.count(sp, MD_hunt), 0);
+    CHECK_EQ(s.sim.player.bounty, 0.f);
+    if (sp == SP_boar) {  // they get up again
+      for (int i = 0; i < 30 * 45; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+      const combat::Combatant* c = s.sk.find(who);
+      CHECK(!c || c->f.phase != combat::PH_down);
+      CHECK(s.sim.agents[(size_t)who].health > 0.f);
+    }
+    // the den has had enough: the next one can pass
+    const int next = place(s, sp, false, 9.f);
+    for (int i = 0; i < 30 * 5; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+    CHECK(next >= 0 && s.sk.find(next) == nullptr);
+
+    // an armed man strikes back
+    WildScene l;
+    CHECK(l.start(sp, 23, 70.f));
+    const int guard = place(l, sp, true, 9.f);
+    CHECK(guard >= 0);
+    if (guard < 0) continue;
+    bool wounded = false;
+    for (float u = 0; u < 60.f && !wounded; u += dt) {
+      l.sk.update(l.sim, l.crowd, idle, dt);
+      for (auto& a : l.wild.animals()) wounded = wounded || (a.species == sp && a.f.health < kind(sp).health);
+    }
+    CHECK(wounded);
+  }
+  // the player can draw a hunter off by striking it
+  WildScene s;
+  CHECK(s.start(SP_bear, 23, 70.f));
+  const int who = place(s, SP_bear, false, 9.f);
+  for (int i = 0; i < 30 * 10 && s.count(SP_bear, MD_hunt) == 0; ++i) s.sk.update(s.sim, s.crowd, idle, dt);
+  const combat::Combatant* c = s.sk.find(who);
+  CHECK(c && c->target <= combat::kBeast);
+  s.sim.player.weaponDrawn = true;
+  for (int i = 0; i < 30 * 20 && s.sk.threats() == 0; ++i) {
+    for (auto& a : s.wild.animals())
+      if (a.species == SP_bear && a.mood == MD_hunt) {
+        s.sim.player.pos = a.f.pos + Vec2{-1.6f, 0};
+        s.sim.player.yaw = 0;
+      }
+    combat::PlayerInput in;
+    in.attackPressed = i % 30 == 0;
+    in.attackHeld = i % 30 < 15;
+    s.sk.update(s.sim, s.crowd, in, dt);
+  }
+  CHECK(s.sk.threats() > 0);
+  CHECK_EQ(s.sim.player.bounty, 0.f);
+}
+
 TEST(wild_birds) {
   using namespace wild;
   WildScene s;

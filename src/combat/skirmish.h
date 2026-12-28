@@ -14,6 +14,7 @@
 namespace combat {
 
 constexpr int kPlayer = -1, kNobody = -2;
+constexpr int kBeast = -10;  // animals are kBeast, kBeast - 1, ... (see Beasts::fighter)
 
 enum Side : uint8_t { SIDE_outlaw = 0, SIDE_law, SIDE_folk, SIDE_beast };
 
@@ -21,7 +22,7 @@ struct Combatant {
   Fighter f;
   int agent = kNobody;      // index into Sim::agents
   Side side = SIDE_folk;
-  int target = kNobody;     // agent index or kPlayer
+  int target = kNobody;     // agent index, kPlayer or an animal
   bool fleeing = false;
   bool looted = false;
   // the head of an NPC
@@ -54,14 +55,20 @@ struct Event {
 // Does nothing solid stand between two places?
 bool clearLine(const World& w, const Vec2& a, const Vec2& b);
 
-// Creatures that are not villagers (src/wild). They share the player's fights: the blade that swings at people
-// can hit them, and they strike back at the same Fighter.
+class Skirmish;
+
+// Creatures that are not villagers (src/wild). They share the fights: the blade that swings at people can hit
+// them, and they go for the player and, through Skirmish::engage() and mauled(), for villagers.
 class Beasts {
  public:
   virtual ~Beasts() = default;
-  virtual void step(Sim& sim, const Crowd& crowd, Fighter& player, float dt, std::vector<Event>& out) = 0;
+  virtual void step(Sim& sim, Crowd& crowd, Skirmish& fight, Fighter& player, float dt, std::vector<Event>& out) = 0;
   // The player's swing between two moments: true when it struck a creature closer than `within`.
   virtual bool struck(Sim& sim, Fighter& player, float t0, float t1, float within, std::vector<Event>& out) = 0;
+  // A villager's swing between two moments at the animal they fight, or another that is after them.
+  virtual void struckBy(Sim& sim, int agent, Fighter& villager, int beast, float t0, float t1, std::vector<Event>& out) = 0;
+  virtual const Fighter* fighter(int beast) const = 0;  // nullptr once it is dead or gone
+  virtual int hunterOf(int agent, Vec2 at) const = 0;   // the nearest animal after this villager, or kNobody
   virtual int threats() const = 0;  // how many are after the player
   virtual void calm() = 0;          // the player is beaten: they lose interest
 };
@@ -82,6 +89,9 @@ class Skirmish {
   const std::vector<Combatant>& fighters() const { return them_; }
   const std::vector<Fallen>& fallen() const { return fallen_; }
   const Combatant* find(int agent) const;
+  // For the animals: somebody who is in the fight (nullptr if not), and what becomes of them when they are beaten.
+  Fighter* villager(int agent);
+  void mauled(Sim& sim, int agent, const std::string& by, bool killed);
   int threats() const;      // people and animals fighting the player right now
   float playerSpeed() const;  // share of the walking speed left while fighting
   // Nearest outlaw lying in wait outside the towns, or -1.
@@ -99,6 +109,7 @@ class Skirmish {
   void playerSwing(Sim& sim, Crowd& crowd, float t0, float t1);
   void npcSwing(Sim& sim, Combatant& c, float t0, float t1);
   void felled(Sim& sim, Combatant& victim, int byAgent, bool blunt);
+  void layLow(Sim& sim, Combatant& victim, bool blunt);  // knocked out or dead
   void playerDown(Sim& sim, Crowd& crowd, Side by);
   void crime(Sim& sim, int coins, const char* what);
   void release(Sim& sim, Crowd& crowd, Combatant& c);
