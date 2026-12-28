@@ -117,14 +117,12 @@ void App::init() {
   std::vector<NpcLook> looks;
   for (const Occupation& o : sim_.jobs.occs) {
     const JobDef& g = sim_.jobs.at(o.guild);
-    static const char* kUniformed[] = {"army", "police", "fire", "wizard", "necromancer", "explorer", "adventurer"};
-    if (std::find(std::begin(kUniformed), std::end(kUniformed), g.id) != std::end(kUniformed)) continue;
     unsigned rgb = 0x8c8c8c;
     if (g.colour.size() == 7) rgb = (unsigned)std::strtoul(g.colour.c_str() + 1, nullptr, 16);
     looks.push_back({o.id, g.id, Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255},
                      o.tool >= 0 ? sim_.econ.def(o.tool).id : std::string(), o.at == AT_water || o.at == AT_forest || o.at == AT_street});
   }
-  if (!atlas_.build(looks)) {
+  if (!atlas_.build()) {
     std::fprintf(stderr, "sprite atlas failed\n");
     std::exit(1);
   }
@@ -132,6 +130,7 @@ void App::init() {
     std::fprintf(stderr, "renderer init failed: %s\n", err.c_str());
     std::exit(1);
   }
+  renderer_.setLooks(looks);
   params_ = WorldParams{};
   std::string def = util::pathJoin(opt_.assets, "params/default.xml");
   if (util::fileExists(def)) params_.load(def);
@@ -569,7 +568,7 @@ void App::enterGame() {
   TRACE("[trace] enterGame\n");
   scene_ = Scene::Game;
   modal_ = Modal::None;
-  renderer_.setWorld(sim_.world, &sim_.jobs);
+  renderer_.setWorld(sim_.world);
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
   crowd_.reset(sim_);
@@ -887,7 +886,7 @@ void App::drawGame() {
   float hour = sim_.hour() + sim_.minuteOfHour() / 60.f;
   float df = dayFactor();
   ClearBackground({0, 0, 0, 255});  // clears colour AND the depth buffer for the 3D pass
-  renderer_.drawSky((int)W, (int)H, df, hour);
+  renderer_.drawSky(camera_, (float)GetTime(), df, hour);
   BeginMode3D(camera_);
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);

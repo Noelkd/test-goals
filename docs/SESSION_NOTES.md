@@ -16,7 +16,7 @@ findings F1–F17 are resolved (see §9 and `docs/CODE_REVIEW.md` §8).
 
 * **Simulation** — ~10 500 GOAL agents living in 6 settlements on a procedurally
   generated island (1088×1088 cells × 35 m ≈ 38 km per side). Real 3D building
-  meshes, billboard sprite people (Daggerfall style). No rendering in the sim
+  meshes, animated low-poly people and trees (Morrowind style, all made in code). No rendering in the sim
   library, so it is headless-testable.
 * **Game client** — raylib 5.5 (FetchContent), first/third-person walking,
   WASD/Shift/Space, `V` view, `E` interact (guild hall doors, market stalls),
@@ -31,7 +31,7 @@ launches it from a desktop shortcut.
 **Working agreement with the user**
 * A "test build" = a git commit + push (they run the exe themselves).
 * Whenever long jobs are queued, offer a separate menu of things to work on.
-* Prefer 3D buildings, sprite NPCs. Keep sim local (no cloud).
+* 3D models are generated in code, with no model files (chosen by Noel). Keep sim local (no cloud).
 * When a build is ready: `cmake --build build -j 16`, run the demo tour, look at
   the screenshots, then commit, push, and `cp` exe + assets to `D:\test-goals\`.
 
@@ -86,8 +86,9 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
-| `src/game/sprites.{h,cpp}` (~900 lines) | Procedural pixel-art atlas (8 cols × 12 rows, 96×128 cells, 768×1536): trees, rocks, crops, animals, stalls, **per-job NPC sprites + two working frames `npc_<job>_w1/w2`**, `smoke1/2`, `bubble`, `bubble_d1..d3`, plus a small facade/roof tile atlas. `SpriteAtlas::build/find/info`; `SpriteInfo{uv(bbox inside atlas), aspect}` via `GetImageAlphaBorder`. |
-| `src/game/render.{h,cpp}` (~1250 lines) | 3D renderer: terrain chunk meshes (GLSL, per-chunk vertex colours, roads), water plane, sky + day/night `Lighting`, 3D buildings (`addBuilding`: generic block per kind, poky/hall variants, roofs, forge chimneys + furnace glow, open-front workshops, granary loading dock, stalls with wares & coloured board, guild trade signs), trees, **sprite billboard batch** (`drawWorld` → `bb`, `SpriteInfo` → world quads, depth-tested sprites, lamps), smoke puffs from forges, NPC billboards with work-frame animation and speech bubbles, `ZoneMesh`/`buildBuildings`/`buildSpriteMesh` (collision/door outlines + sprite mesh helpers). `npcSprite_`/`workSprite_` are sized from `jobs.count()` in `setWorld(w, jobs)`; `kMaxSpriteQuads = 12000` with a one-time truncation warning. |
+| `src/game/sprites.{h,cpp}` | Billboards (smoke, bubbles) and the painted facade tiles. |
+| `src/game/{lighting,figure,foliage}.{h,cpp}` | Sun, shadows and shared shader code; animated people; plants (§6). |
+| `src/game/render.{h,cpp}` | World renderer: terrain, water, sky, buildings and their insides, and the passes that draw them with people and plants (§6). |
 | `src/game/app.{h,cpp}` (~1700 lines) | App shell: CLI options, editor screen, generation thread + progress, game loop, `updatePlayer` (walk/jump/collide, third-person orbit camera), `teleport`, modals (`Guild`, `Board`, `Map`, `Pause`, `Help`, `Market`), HUD (top-left status + hunger/meals, bottom-left NPC & guild cards, bottom-right market ticker, prompts), `interact()` (guild hall door → Guild panel, stall → Market panel), `stallNearPlayer()`, toasts, jobs-board modal (`drawBoardPanel`, `B` key), demo harness (`--demo`: a `demoStep_` state machine driving teleports + `shot(name)` 13 PNGs incl. `13_jobs_board.png`), `TRACE(...)` gated by `TEST_GOALS_TRACE`. Overlay helpers take `ScreenSize`. |
 | `src/game/main.cpp` | entry point. |
 | `tests/test_main.cpp` | Own CHECK/CHECK_EQ/TEST macros. Tests: xml_basics, goal_conditions, goal_interpreter, safe_atom_guards, rng_and_pool, assets_load, worldgen_invariants_and_determinism, worldgen_stalls, player_market, street_chats, indoor_routes_use_the_doors, crowd_walks_without_jumps, chat_freeze, police_beats, dine_out, jobs_board, economy_sustainability (30 days, slow), hot_reload, player_guild_progression. Uses `TEST_GOALS_DAYS`. |
@@ -132,7 +133,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers stay while food is short).
 * Wages follow the price of what is made; makers slow down when stores overflow; without materials they earn a third.
 * **Crime**: `loot` is coin taken from the town's market till, less where order is high. It lowers order; the watch raises it with diminishing returns.
-* Sprites are generated per occupation (`occ_<id>`, `NpcLook`): guild colour, dress from a hash of the id, tool drawn by `drawTool`.
+* Each occupation is dressed by `NpcLook` / `FigureRenderer::setLooks`: guild colour, dress from a hash of the id, tool from `buildTool`.
 * See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
 * Adding or removing trades or resources needs a restart; changing their numbers hot-reloads.
 
@@ -170,14 +171,25 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 ## 6. Renderer facts worth knowing
 
-* `matVP = MatrixMultiply(matView, matProj)` (raymath order; the projection×view experiment was wrong).
-* Main loop: `ClearBackground({0,0,0,255})` → `renderer_.drawSky` → 3D pass → **sprite pass with `rlDisableDepthTest()` … `rlEnableDepthTest()`** around it (this is what made NPCs visible).
-* Sprites: one dynamic mesh (`spriteMesh_`, `kMaxSpriteQuads = 12000`, 48k verts under the 16-bit index limit; logs once when the cap truncates `bb`) rebuilt every frame from `bb` (vector of quads) in `drawWorld`. `lamp(yBase, h, w, spriteIdx, x, z, r, g, b, radius, fwdBias)`.
-* Atlas: `ImageDraw(&atlas, a.im, {0,0,slotW,slotH}, {col*slotW,row*slotH,slotW,slotH}, WHITE)` — a 2-field dst literal silently draws nothing (empty atlas → invisible sprites).
-* NPC sprites: `npc_<job>` idle + `npc_<job>_w1/w2` work frames; `npcSprite_` / `workSprite_` are vectors sized `jobs.count()` and resolved in `setWorld(w, &jobs)` (a missing `npc_<id>` logs a warning and falls back to `npc_farm`); animated when `activity == ACT_work && loc == LOC_work` (plus police patrol uses ACT_walk).
-* Smoke: `idxSmoke_[2]` resolved in `setWorld`; emitted per forge/grand_forge/engine_house within 420 m — keep the chimney offsets in `addBuilding` in sync with the emitters.
-* Speech bubbles: billboard `bubble` tinted from a 12-colour palette indexed by `(min(id,chatWith)*2654435761u) ^ (max*40503u+12345u) % 12`; typing dots `bubble_d1..d3` are sized in the bubble's pixel frame (`px = bh / bs.uv.height`) and nudged 0.09 m toward the camera so they pass the depth test in front of the bubble.
-* Trees fallback to a generic billboard (`fade/npcRadius`); the demo trace prints sprite/tree/NPC counts per shot.
+* `lighting.*`: `SceneLight::forHour` gives sun or moon direction and colours; `LitShader` puts the shared GLSL (light, two shadow
+  cascades of 28 m and 170 m, fog) in front of a shader's own part; `ShadowMaps` holds the depth textures. Shaders work with
+  positions **relative to the camera** (`vRel`), because floats are too coarse 20 km from the origin. Texture slots 12-13 are the
+  shadow maps, 14 the ground patterns, 15 the ground materials.
+* `figure.*`: people. A mesh is skinned to 15 bones; `FigurePose` holds the joint angles, `poseFor` gives the everyday poses and
+  `figureBones` the matrices. Vertices name a palette slot, so one mesh serves many people; meshes are built when first needed.
+  `setLooks` dresses each occupation (index = `Agent::occ`); tools are in `buildTool` and hang on the hand bones.
+* `WorldRenderer::animate` keeps a `Motion` per person on screen: walking speed, stride and facing come from how far they moved
+  since the last frame, and poses are blended. Positions, facing and beds come from the `Crowd` bodies;
+  what the agent does is only shown once `Body::arrived`. A step of over 3 m in a frame (20 m for walkers) counts as a teleport.
+* `foliage.*`: trees, bushes, rocks, grass and corn, instanced, in a near and a far version (85 m). `add` once per plant and frame,
+  then `upload`. Forest cells hold 5-6 trees within `tune.treeRadius`; `tufts_` is replanted every 4 m walked.
+* Buildings have no normals: the wall shader takes the normal of the drawn face from screen derivatives. Window panes are painted
+  with alpha 153, which the shader turns into dark glass by day and lamplight by night.
+* `loadTiledTexture` makes mipmaps that do not mix neighbouring atlas tiles; use it for every atlas.
+* `matVP = MatrixMultiply(matView, matProj)` (raymath order). `DrawMesh` leaves no shader bound: call `LitShader::use` again
+  before setting a uniform.
+* `sprites.*` still draws the smoke and speech bubbles (billboards, `spriteMesh_`) and paints the wall tiles.
+* Smoke: keep the chimney offsets in `addBuilding` in sync with the emitters in `drawWorld`.
 
 ## 7. Demo harness (`--demo DIR`)
 
@@ -192,7 +204,7 @@ Demo step 8 must wait for `pendingShot_.empty()` before rewinding the clock / cl
 * Screenshots land in the cwd; take them after `EndDrawing()`; allow >2 frames of lag.
 * `TakeScreenshot`/frame timing: give the state change 0.14 s before the shot.
 * Atlas blit dst rect needs width+height (see §6).
-* Sprite pass must run with depth test off, and the background must be cleared before the sky.
+* The background must be cleared before the sky.
 * `advanceMovement` clears `locBuilding` for plaza/market unless `moveBuilding >= 0` (stall).
 * `moveBuilding` is only stored for home/work/guild/tavern/healer/temple/well **and plaza** — add any new destination there or the building is lost on arrival.
 * XML `larder_ok` thresholds (2.6 on / 2.0 off) + `doBuyFood` tops up **to** `buyTarget` (not `+buyTarget`), otherwise nobody shops.
