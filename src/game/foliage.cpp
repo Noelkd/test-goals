@@ -10,8 +10,8 @@
 
 namespace {
 
-constexpr int kCols = 4, kRows = 2, kCell = 256;
-enum Cell { C_oak = 0, C_pine, C_birch, C_bush, C_bark, C_birchBark, C_grass, C_corn };
+constexpr int kCols = 4, kRows = 4, kCell = 256;
+enum Cell { C_oak = 0, C_pine, C_birch, C_bush, C_bark, C_birchBark, C_grass, C_corn, C_green_corn };
 constexpr int kInstPos = 9, kInstTurn = 10;  // vertex attributes per plant
 
 // ---------------------------------------------------------------- the texture
@@ -107,9 +107,9 @@ void paintCells(Image& im) {
       birch.stick(x, y, x + len, y + rng.range(-2, 2), rng.range(0.7f, 2.6f), 0.5f, {66, 60, 56, 255});
     }
   }
-  for (int c : {(int)C_grass, (int)C_corn}) {
-    const bool corn = c == C_corn;
-    const Color dark = corn ? Color{146, 118, 58, 255} : Color{72, 86, 40, 255}, light = corn ? Color{214, 184, 106, 255} : Color{142, 144, 78, 255};
+  for (int c : {(int)C_grass, (int)C_corn, (int)C_green_corn}) {
+    const bool corn = c != C_grass, green = c == C_green_corn;
+    const Color dark = green ? Color{70, 92, 44, 255} : corn ? Color{146, 118, 58, 255} : Color{72, 86, 40, 255}, light = green ? Color{138, 156, 76, 255} : corn ? Color{214, 184, 106, 255} : Color{142, 144, 78, 255};
     ground(c, mixc(dark, light, 0.4f));
     Paint p = cell(c);
     for (int k = 0; k < (corn ? 34 : 70); ++k) {
@@ -279,15 +279,17 @@ void shapePlant(Shaper& S, int plant, int variant, bool far) {
         }
     } break;
     case PL_grass:
-    case PL_corn: {
-      const bool corn = plant == PL_corn;
+    case PL_corn:
+    case PL_green_corn: {
+      const bool corn = plant != PL_grass;
+      const int cell = plant == PL_corn ? C_corn : (plant == PL_grass ? C_grass : C_green_corn);
       const int n = far ? 2 : 3;
       for (int k = 0; k < n; ++k) {
         const float a = ((float)k + rng.f() * 0.4f) / (float)n * PI, w = corn ? 0.62f : 0.85f, off = corn ? 0.f : rng.range(-0.15f, 0.15f);
         int v[4];
         for (int j = 0; j < 4; ++j) {
           const float s = (j == 0 || j == 3) ? -w : w;
-          v[j] = S.vert({std::cos(a) * s - std::sin(a) * off, j < 2 ? -0.04f : 1.f, std::sin(a) * s + std::cos(a) * off}, {0, 1, 0}, s < 0 ? 0.f : 1.f, j < 2 ? 1.f : 0.f, corn ? C_corn : C_grass, Vector3Scale(white, j < 2 ? 0.62f : 1.f), j < 2 ? 0.f : 1.f);
+          v[j] = S.vert({std::cos(a) * s - std::sin(a) * off, j < 2 ? -0.04f : 1.f, std::sin(a) * s + std::cos(a) * off}, {0, 1, 0}, s < 0 ? 0.f : 1.f, j < 2 ? 1.f : 0.f, cell, Vector3Scale(white, j < 2 ? 0.62f : 1.f), j < 2 ? 0.f : 1.f);
         }
         S.quad(v[0], v[1], v[2], v[3]);
       }
@@ -338,7 +340,7 @@ const char* kPlantFS =
 // A card of a field, made from the vertex number alone.
 const char* kFieldVS =
     "layout(location=9) in vec4 cardAt;\n"     // relative to the origin of the field, and height
-    "layout(location=10) in vec4 cardTurn;\n"  // half its width along the ground, tint, 0..1 grass or 1..2 corn
+    "layout(location=10) in vec4 cardTurn;\n"  // half its width along the ground, tint, 0..1 grass, 1..2 corn, 2..3 green corn
     "uniform vec3 uFieldAt;\n"                 // the origin relative to the camera
     "uniform float uTime, uReach;\n"
     "flat out float vPart;\n"
@@ -358,7 +360,7 @@ const char* kFieldVS =
     "  vRel.xz += vec2(0.8, 0.5) * gust * k.y * 0.06;\n"
     "  vNormal = vec3(0.0, 1.0, 0.0);\n"
     "  vec2 uv = mix(vec2(0.004), vec2(0.996), vec2(own < 0.5 ? k.x : 1.0 - k.x, 1.0 - k.y));\n"
-    "  vUv = (uv + vec2(corn ? CORN : GRASS)) / GRID;\n"
+    "  vUv = (uv + vec2(cardTurn.w >= 2.0 ? YOUNG : (corn ? CORN : GRASS))) / GRID;\n"
     "  vColor = vec4(vec3(cardTurn.z * mix(0.62, 1.0, k.y)), 1.0);\n"
     "  gl_Position = up < 0.02 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vRel, 1.0);\n"
     "}\n";
@@ -416,6 +418,7 @@ bool FoliageRenderer::init(std::string* err) {
   auto fill = [&](const std::string& name, int a, int b) {
     fieldVS.replace(fieldVS.find(name), name.size(), "vec2(" + std::to_string(a) + ".0, " + std::to_string(b) + ".0)");
   };
+  fill("YOUNG", C_green_corn % kCols, C_green_corn / kCols);
   fill("CORN", C_corn % kCols, C_corn / kCols), fill("GRASS", C_grass % kCols, C_grass / kCols), fill("GRID", kCols, kRows);
   if (!field_.load(fieldVS, kPlantFS)) {
     if (err) *err = "field shader compilation failed";
@@ -459,7 +462,7 @@ void FoliageRenderer::begin(const Vector3& cam) {
 
 void FoliageRenderer::add(Plant p, const Vector3& base, float height, float yaw, float tint, uint32_t variant) {
   const float x = base.x - cam_.x, y = base.y - cam_.y, z = base.z - cam_.z, d = std::sqrt(x * x + z * z);
-  static const float kSway[PL_COUNT] = {0.05f, 0.05f, 0.07f, 0, 0.025f, 0, 0.05f, 0.07f};
+  static const float kSway[PL_COUNT] = {0.05f, 0.05f, 0.07f, 0, 0.025f, 0, 0.05f, 0.07f, 0.07f};
   const int part = d < ShadowMaps::radius(0) + height ? 0 : (d < ShadowMaps::radius(1) + height ? 1 : 2);
   auto put = [&](bool far, int share) {  // share: of the pixels, see kPlantFS
     Shape& s = shapes_[(size_t)((far ? PL_COUNT * kVariants : 0) + p * kVariants + (int)(variant % kVariants))];

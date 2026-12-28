@@ -16,6 +16,7 @@ struct Node {
 
   bool has(std::string_view key) const;
   std::string attr(std::string_view key, std::string def = {}) const;
+  bool hasAttr(std::string_view key) const;  // also when it is empty
   const Node* child(std::string_view t) const;                        // first child with tag t
   std::vector<const Node*> childrenOf(std::string_view t) const;      // all children with tag t
   std::string textTrim() const;

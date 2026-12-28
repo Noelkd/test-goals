@@ -29,9 +29,32 @@ static void usage() {
       "  --day-by-day     print one row per simulated day\n"
       "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
+      "  --farms          every ten days, print what the farmers do and how their corn stands\n"
       "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
       "  --strict         exit 2 unless the run is healthy (steady population, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
+}
+
+// The farmers' day: how many do what, and how far the corn is.
+static void printFarms(const Sim& sim) {
+  static const char* kMonth[] = {"March", "April", "May", "June", "July", "August", "September", "October", "November", "December", "January", "February"};
+  const int farmer = sim.jobs.occIndex("farmer");
+  if (farmer < 0) return;
+  const Occupation& oc = sim.jobs.occ(farmer);
+  std::vector<int> doing(oc.tasks.size(), 0);
+  int people = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && a.occ == farmer) {
+      ++people;
+      if (sim.taskOf(a)) ++doing[(size_t)a.task];
+    }
+  double barn = 0, price = 0;
+  for (auto& f : sim.farmland.farms) barn += f.barn;
+  for (auto& s : sim.world.settlements) price += s.priceMul[(size_t)oc.outputs[0].res] / (double)sim.world.settlements.size();
+  std::printf("     %-9s %d farmers on %d farms, %.0f in the barns, grain x%.2f:", kMonth[sim.month()], people, (int)sim.farmland.farms.size(), barn, price);
+  for (size_t k = 0; k < doing.size(); ++k)
+    if (doing[k]) std::printf(" %s=%d", oc.tasks[k].id.c_str(), doing[k]);
+  std::printf("\n");
 }
 
 int main(int argc, char** argv) {
@@ -39,7 +62,7 @@ int main(int argc, char** argv) {
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
   std::string outDir, soundDir, assets, paramsFile, paramsOut;
-  bool printJobs = false, market = false, strict = false, quiet = false, dayByDay = false, noMyth = false;
+  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -54,6 +77,7 @@ int main(int argc, char** argv) {
     else if (a == "--params-out") paramsOut = next();
     else if (a == "--jobs") printJobs = true;
     else if (a == "--market") market = true;
+    else if (a == "--farms") farms = true;
     else if (a == "--strict") strict = true;
     else if (a == "--quiet") quiet = true;
     else if (a == "--day-by-day") dayByDay = true;
@@ -182,6 +206,7 @@ int main(int argc, char** argv) {
         std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f | %4d | %4d | %4d | %3d | %4d | %4d\n", s.day, s.population, s.foodDays,
                     s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order,
                     s.children, s.births, s.deaths, s.weddings, s.arrivals, s.departures);
+      if (farms && (d % 10 == 0 || d == days - 1)) printFarms(sim);
     }
     double simSec = util::nowSeconds() - ts;
     const DayStats& s = sim.lastStats();

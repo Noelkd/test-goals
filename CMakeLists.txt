@@ -21,6 +21,7 @@ add_library(goalsim STATIC
   src/sim/jobs.cpp
   src/sim/needs.cpp
   src/sim/economy.cpp
+  src/sim/farming.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp
@@ -76,7 +77,7 @@ if(TEST_GOALS_BUILD_TESTS)
   endforeach()
   # CI runs each long-* label on a machine of its own, and everything without one on another.
   set_tests_properties(economy_sustainability PROPERTIES COST 100 LABELS long-1)
-  set_tests_properties(villagers_change_trades PROPERTIES COST 60 LABELS long-2)
+  set_tests_properties(villagers_change_trades the_farming_year_goes_round PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(tools_wear_out_and_are_replaced PROPERTIES COST 30 LABELS long-2)
   set_tests_properties(underworld prices_follow_want_and_plenty PROPERTIES COST 30)
 endif()

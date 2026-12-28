@@ -58,6 +58,79 @@ int Jobs::occIndex(std::string_view id) const {
   return -1;
 }
 
+namespace {
+const char* const kMonths[12] = {"mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "jan", "feb"};
+
+int nameIndex(const std::string& v, std::initializer_list<const char*> names) {
+  int i = 0;
+  for (const char* n : names) {
+    if (v == n) return i;
+    ++i;
+  }
+  return -1;
+}
+
+// "aug", "nov-feb" or "mar-apr,sep"
+bool parseMonths(const std::string& spec, uint16_t& bits) {
+  bits = 0;
+  auto month = [](const std::string& n) {
+    for (int m = 0; m < 12; ++m)
+      if (util::trim(n) == kMonths[m]) return m;
+    return -1;
+  };
+  for (auto& part : util::split(spec, ',')) {
+    const auto ends = util::split(part, '-');
+    const int a = month(ends.front()), b = month(ends.back());
+    if (ends.size() > 2 || a < 0 || b < 0) return false;
+    for (int m = a;; m = (m + 1) % 12) {
+      bits |= (uint16_t)(1u << m);
+      if (m == b) break;
+    }
+  }
+  return bits != 0;
+}
+
+// Reads one <task>. `items` parses a list of wares and reports its own errors.
+template <class Items>
+bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o, Items& items, Task& t, std::string& err) {
+  t.id = n.attr("id");
+  const std::string what = "task '" + t.id + "' of " + o.id;
+  auto fail = [&](const std::string& why) { return err = path + ": " + what + why, false; };
+  if (t.id.empty()) return fail(" has no id");
+  for (auto& other : o.tasks)
+    if (other.id == t.id) return fail(" is there twice");
+  t.name = n.attr("name", t.id);
+  t.tool = n.attr("tool");
+  if (n.hasAttr("months") && !parseMonths(n.attr("months"), t.months)) return fail(" has months=\"" + n.attr("months") + "\"; write them like nov-feb or mar,sep");
+  if (n.hasAttr("on")) {
+    const int on = nameIndex(n.attr("on"), {"fallow", "winter_corn", "spring_corn", "garden", "meadow"});
+    if (on < 0) return fail(" is on unknown land \"" + n.attr("on") + "\"");
+    t.on = (uint8_t)on;
+  }
+  if (n.hasAttr("step")) {
+    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh"});
+    if (step < 1) return fail(" has unknown step \"" + n.attr("step") + "\"");
+    t.step = (uint8_t)step;
+    if (t.step != LS_thresh && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
+  }
+  t.days = std::strtof(n.attr("days", "0").c_str(), nullptr);
+  t.yield = std::strtof(n.attr("yield", "0").c_str(), nullptr);
+  t.rush = n.attr("rush") == "true";
+  if (t.step != LS_none && t.step != LS_thresh && !(t.days > 0)) return fail(" needs days above 0 for its step");
+  if (t.step == LS_sow && !(t.yield > 0)) return fail(" needs a yield above 0");
+  if (n.hasAttr("hours")) {
+    const auto h = util::split(n.attr("hours"), '-');
+    if (h.size() == 2) t.fromHour = std::atoi(h[0].c_str()), t.toHour = std::atoi(h[1].c_str());
+    if (t.fromHour < 0 || t.toHour > 24 || t.fromHour >= t.toHour) return fail(" has hours=\"" + n.attr("hours") + "\"; write them like 6-18");
+  }
+  // work on the corn brings in nothing yet; what a trade makes otherwise goes on unless the task says so
+  t.ownOutputs = n.hasAttr("outputs") || t.step != LS_none;
+  if (!items(what, n.attr("outputs"), t.outputs)) return false;
+  if (t.step == LS_thresh && t.outputs.size() != 1) return fail(" must have one output, the corn");
+  return true;
+}
+}  // namespace
+
 bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& err) {
   std::string dir = util::pathJoin(assetsDir, "jobs");
   auto files = util::listDir(dir, ".xml");
@@ -91,6 +164,11 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
     j.appointed = root.attr("appointed", "false") == "true";
     j.closed = root.attr("closed", "false") == "true";
     j.underworld = root.attr("underworld", "false") == "true";
+    j.steady = root.attr("steady", "false") == "true";
+    if (root.hasAttr("leave-months") && !parseMonths(root.attr("leave-months"), j.leaveMonths)) {
+      err = path + ": leave-months=\"" + root.attr("leave-months") + "\" should look like oct-nov";
+      return false;
+    }
     j.agentProgram = root.attr("agent");
     if (occsOf.count(j.id)) {
       err = path + ": duplicate job id '" + j.id + "'";
@@ -216,6 +294,17 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         for (auto& k : util::split(od->attr("aka"), ','))
           if (!util::trim(k).empty()) o.aka.push_back(util::trim(k));
         heads += o.share;
+        for (auto* td : od->childrenOf("task")) {
+          Task t;
+          if (!parseTask(*td, path, o, parseItems, t, err)) return false;
+          o.tasks.push_back(std::move(t));
+        }
+        // whatever the month, there has to be something to do that never runs out
+        for (int m = 0; m < 12 && !o.tasks.empty(); ++m)
+          if (std::none_of(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.step == LS_none && (t.months >> m & 1); })) {
+            err = path + ": occupation " + o.id + " has no task without a step in " + kMonths[m];
+            return false;
+          }
         occ.push_back(std::move(o));
       }
     }

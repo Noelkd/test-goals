@@ -546,6 +546,7 @@ void Sim::spawnAgents() {
   }
   foundFamilies();
   aliveCount_ = (int)agents.size();
+  startFarms();
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -819,6 +820,8 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
 }
 
 bool Sim::inShift(const Agent& a, int hour) const {
+  if (const Task* t = taskOf(a))
+    if (t->fromHour >= 0) return hour >= t->fromHour && hour < t->toHour;
   switch (jobs.occ(a.occ).shift) {
     case SHIFT_rota: {  // the watch never sleeps: three shifts round the clock
       static const int starts[3] = {6, 14, 22};
@@ -995,6 +998,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   const uint32_t hourKey = a.id * 977u + (uint32_t)(minute_ / 60);
   if (a.loc == LOC_work && !own) {
     auto is = [&](const char* w) { return oc.id.find(w) != std::string::npos; };
+    if (const Task* t = taskOf(a); t && t->step == LS_thresh) return pick({RM_store, RM_hall}, a.id);
     if (is("cook") || is("baker") || is("scullion")) return pick({RM_kitchen, RM_workroom, RM_hall}, a.id);
     if (is("clerk") || is("notary") || is("scriv") || is("steward")) return pick({RM_office, RM_council, RM_hall}, a.id);
     if (a.rank >= 2) return pick({RM_office, RM_council, RM_workroom, RM_hall}, a.id);
@@ -1126,6 +1130,20 @@ void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
   }
 }
 
+// The foods somebody would buy, cheapest first at today's prices, seasoned by personal taste. Returns how many.
+int Sim::foodsByPrice(const Agent& a, std::array<int, 16>& order) const {
+  float cost[16];
+  const int nf = std::min<int>((int)order.size(), (int)econ.foods().size());
+  for (int i = 0; i < nf; ++i) {
+    const int f = econ.foods()[(size_t)i];
+    order[(size_t)i] = i;
+    cost[i] = priceOf(a.settlement, f) / econ.def(f).nutrition * (0.7f + 0.6f * hashFloat((int)a.id, f, 4711));
+  }
+  std::sort(order.begin(), order.begin() + nf, [&](int x, int y) { return cost[x] < cost[y]; });
+  for (int i = 0; i < nf; ++i) order[(size_t)i] = econ.foods()[(size_t)order[(size_t)i]];
+  return nf;
+}
+
 void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
   doShop(a, td);  // while at the market, see to everything else that has run out
   if (a.larder >= econ.larderCap - 0.05f) return;
@@ -1135,18 +1153,10 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
   float need = std::max(0.f, std::min(econ.buyTarget, econ.larderCap) - a.larder);  // top the larder up to buyTarget
   float coin = a.coin - econ.reliefReserve;
   const float need0 = need;
-  // cheapest first at today's prices, seasoned by personal taste
-  int order[16];
-  float cost1[16];
-  const int nf = std::min<int>(16, (int)econ.foods().size());
+  std::array<int, 16> order;
+  const int nf = foodsByPrice(a, order);
   for (int i = 0; i < nf; ++i) {
-    const int f = econ.foods()[(size_t)i];
-    order[i] = i;
-    cost1[i] = priceOf(sid, f) / econ.def(f).nutrition * (0.7f + 0.6f * hashFloat((int)a.id, f, 4711));
-  }
-  std::sort(order, order + nf, [&](int x, int y) { return cost1[x] < cost1[y]; });
-  for (int i = 0; i < nf; ++i) {
-    const int f = econ.foods()[(size_t)order[i]];
+    const int f = order[(size_t)i];
     if (need <= 1e-3f || coin <= 1e-3f) break;
     const ResourceDef& rd = econ.def(f);
     float pricePerUnit = priceOf(sid, f) / rd.nutrition;  // coins per food unit
@@ -1245,9 +1255,11 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       pay *= 0.6f;
     }
   }
+  const Task* task = taskOf(a);
+  const std::vector<Recipe::Item>& outputs = task && task->ownOutputs ? task->outputs : oc.outputs;
   if (!oc.outputs.empty()) {
-    // Nobody fills a storeroom that is already overflowing.
-    bool glut = true;
+    // Nobody fills a storeroom that is already overflowing. Only the farmers go on: land that is not tended is lost.
+    bool glut = !job.steady;
     for (auto& out : oc.outputs) {
       const ResourceDef& rd = econ.def(out.res);
       const float plenty = rd.food ? 1.5f * foodTarget(town, out.res)
@@ -1261,6 +1273,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     pay *= std::clamp(outputPrice(sid, oc), 0.6f, 1.6f);
   }
   const float flow = eff / 480.f;
+  if (task) a.labour += flow;
   bool ok = true;
   for (auto& in : oc.inputs) {
     const size_t i = base + (size_t)in.res;
@@ -1274,7 +1287,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       td.stock[base + (size_t)in.res] -= in.qty * flow;
       td.foodProd[sid] -= (double)in.qty * flow * econ.def(in.res).foodValue();
     }
-    for (auto& out : oc.outputs) {
+    for (auto& out : outputs) {
       const float q = out.qty * flow;
       td.stock[base + (size_t)out.res] += q;
       td.supply[base + (size_t)out.res] += q;
@@ -1306,6 +1319,10 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   // army / watch / fire / clerks keep order; the quieter the town, the less there is left for them to improve
   if (job.appointed) td.order[sid] += (100.f - town.safety) / 40.f;
   // Street and riverside trades move on to another pitch every hour or two.
+  if (a.afield && (m + (int)a.crewSlot) % 8 == 0) {  // a few steps along the row
+    farmPitch(a, m);
+    a.x = a.pitch.x, a.y = a.pitch.y;
+  }
   if (a.workB < 0 && (oc.at == AT_street || oc.at == AT_water || oc.at == AT_forest) && a.rng.f() < 1.f / 100.f) {
     choosePitch(a, (uint32_t)m);
     a.loc = LOC_none;
@@ -1318,6 +1335,7 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
     case V_go_home: startMove(a, LOC_home, a.homeB); break;
     case V_go_work:
       if (a.patrolDuty && (isShift || jobs.occ(a.occ).shift == SHIFT_lamps)) break;  // their work is in the streets
+      if (a.afield && a.loc != LOC_work && !(a.moving && a.moveTo == LOC_work)) farmPitch(a, m);
       startMove(a, LOC_work, a.workB);
       break;
     case V_go_market: {
@@ -1339,13 +1357,17 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       startTravel(a, dest);
     } break;
     case V_eat:
-      if (a.loc == LOC_home && !a.moving) doEat(a, td, m);
+      // at home, or at work with what they brought along: nobody walks home from a far field at noon
+      if (!a.moving && (a.loc == LOC_home || (a.loc == LOC_work && a.larder >= econ.mealFoodUnits))) doEat(a, td, m);
       break;
     case V_eat_out:  // a hot meal bought at the tavern; the tavern cooks from the town market
       if (a.loc == LOC_tavern && !a.moving && a.coin >= 2.f) {
         const int R_ = econ.count(), base_ = a.settlement * R_;
         bool cooked = false;
-        for (int f : econ.foods()) {
+        std::array<int, 16> order;
+        const int nf = foodsByPrice(a, order);
+        for (int i = 0; i < nf; ++i) {
+          const int f = order[(size_t)i];
           const ResourceDef& rd = econ.def(f);
           const float mealQty = econ.mealFoodUnits / std::max(0.01f, rd.nutrition);  // one meal in item units
           float avail = snapshot_[(size_t)base_ + f] + td.stock[(size_t)base_ + f];
@@ -1487,7 +1509,7 @@ Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
       if (a.homeB >= 0) *buildingIdx = a.homeB;
       break;
     case LOC_work:
-      if (a.workB < 0) return a.pitch;
+      if (a.workB < 0 || a.afield) return a.pitch;
       *buildingIdx = a.workB;
       break;
     case LOC_guild:
@@ -1670,7 +1692,7 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
   a.loc = a.moveTo;
   a.locBuilding = a.moveBuilding;
   if (a.loc == LOC_home) a.locBuilding = a.homeB;
-  else if (a.loc == LOC_work) a.locBuilding = a.workB;
+  else if (a.loc == LOC_work) a.locBuilding = a.afield ? -1 : a.workB;
   else if ((a.loc == LOC_plaza || a.loc == LOC_market) && a.moveBuilding < 0) a.locBuilding = -1;  // stall stays recorded
   a.activity = ACT_idle;
   a.room = -1, a.lying = false;  // placeIndoors() shows them to a room
@@ -2063,6 +2085,7 @@ void Sim::finishDay() {
   settlePrices();
   tradeBetweenTowns();
   changeTrades();
+  planWork();
   d.tradeChanges = dayTradeChanges_;
   d.goodsSold = (float)daySold_;
   d.hauled = (float)dayHauled_;
@@ -2228,17 +2251,12 @@ void Sim::tradeBetweenTowns() {
 // Labour follows the money: each day a few villagers whose trade pays badly take up one that is short of hands.
 void Sim::changeTrades() {
   const int day = minute_ / kMinutesPerDay;
-  const float granary = std::max(5.f, world.params.initialFoodDays);
   std::vector<std::vector<int>> residents(world.settlements.size());  // people may move: do not count on their order
   for (const Agent& a : agents) residents[a.settlement].push_back((int)a.id);
   for (auto& s : world.settlements) {
     const std::vector<int>& people = residents[(size_t)s.id];
     const size_t n = people.size();
     if (n == 0) continue;
-    // how full the granary is, looking ahead: people go back to the land when the stores start to
-    // shrink, not only once they are low, and leave it when they grow
-    const float trend = (float)((s.foodProducedToday - s.foodConsumedToday) / std::max(1.0, s.foodConsumedToday));
-    const float larder = foodDays(s.id) / granary + 0.6f * std::clamp(trend, -0.4f, 0.4f);
     // coin a day's work brings in after materials, at today's prices, relative to list prices
     auto prospects = [&](const Occupation& o) -> float {
       if (o.loot > 0) return s.marketCoin > s.population * 1.0 ? 1.35f - s.safety / 100.f : 0.1f;
@@ -2257,11 +2275,7 @@ void Sim::changeTrades() {
         if (s.marketStock[(size_t)i.res] < i.qty) v *= 0.5f;  // idle for want of materials
       return v;
     };
-    auto growsFood = [&](const Occupation& o) {
-      for (auto& i : o.outputs)
-        if (econ.def(i.res).food) return true;
-      return false;
-    };
+    const float farmPlaces = 1.15f * (float)farmland.places(s.id);
     std::unordered_map<int, int> joined;  // no stampedes: a trade takes on a few new hands a day
     const int tries = (int)n / 50 + 1;
     for (int t = 0; t < tries; ++t) {
@@ -2269,22 +2283,25 @@ void Sim::changeTrades() {
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < 12) continue;
+      // farmers see the harvest in first, and even then most would not dream of leaving the land
+      if (!(guild.leaveMonths >> month() & 1) || (guild.steady && a.rng.f() > 0.25f)) continue;
       if (s.isCity && s.occCounts[a.occ] < 2) continue;  // the last of a craft keeps it going
-      const bool needed = growsFood(cur) && larder < 0.92f;  // may change crops, but not leave the land
       const float now = prospects(cur);
       const bool caught = cur.loot > 0 && a.rng.f() < 0.25f * s.safety / 100.f;  // hauled up before the watch
       const bool desperate = a.coin < 4.f;
       int best = -1;
-      float bestV = caught ? 0.f : now + 0.35f;
+      // whoever leaves a farm gives up their share of the land, so it takes a far better living to draw them away
+      float bestV = caught ? 0.f : now + (guild.steady ? 0.8f : 0.35f);
       for (int c = 0; c < 16; ++c) {
-        const int o = (int)(a.rng.next() % (uint64_t)jobs.occCount());
+        // half the trades they think of are those of their neighbours, so the big ones are always in mind
+        const int o = c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
         const Occupation& oc = jobs.occ(o);
         const JobDef& g = jobs.at(oc.guild);
         if (o == a.occ || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
-        if ((caught && g.underworld) || (needed && !growsFood(oc))) continue;
-        float v = prospects(oc);
-        if (growsFood(oc)) v += larder < 0.92f ? (0.92f - larder) * 3.f : -0.2f;
+        if (caught && g.underworld) continue;
+        if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
+        const float v = prospects(oc);
         if (v > bestV) bestV = v, best = o;
       }
       if (best >= 0 && changeTrade(a, best)) ++joined[best];
@@ -2312,6 +2329,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   }
   a.skill = std::max(10.f, a.skill * 0.6f);
   a.tradeSince = minute_ / kMinutesPerDay;
+  a.task = -1, a.afield = false, a.labour = 0;  // planWork finds them something for tomorrow
   families.person(a.person).trade = occ;
   families.person(a.person).celibate = to.celibate;
   if (to.tool != oldTool) {  // the new trade's tool has to be bought
