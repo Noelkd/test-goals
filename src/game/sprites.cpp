@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "core/rng.h"
+#include "game/foliage.h"
 
 namespace {
 
@@ -383,57 +384,6 @@ void drawTrainingYard(Art& a) {
   }
 }
 
-void drawTree(Art& a, const std::string& kind, Rng& rng) {
-  if (kind == "tree_oak") {
-    a.R(CX - 4, 92, 8, 32, pal::trunk);
-    a.R(CX - 2, 92, 4, 32, pal::trunkD);
-    a.LnEx(CX, 100, CX - 14, 86, 3, pal::trunk);
-    a.LnEx(CX, 96, CX + 14, 84, 3, pal::trunk);
-    a.Circ(CX - 16, 74, 17, pal::leaf1);
-    a.Circ(CX + 16, 72, 18, pal::leaf1);
-    a.Circ(CX, 58, 24, pal::leaf1);
-    a.Circ(CX - 9, 66, 16, pal::leaf2);
-    a.Circ(CX + 11, 60, 17, pal::leaf2);
-    a.Circ(CX - 2, 46, 15, pal::leaf3);
-    a.Circ(CX + 4, 58, 12, pal::leaf2);
-    a.Speck(CX - 26, 34, 52, 50, rng, 260, pal::leaf3, 0.55f);
-    a.Speck(CX - 26, 50, 52, 40, rng, 180, pal::leafD, 0.5f);
-  } else if (kind == "tree_pine") {
-    a.R(CX - 3, 98, 6, 26, pal::trunkD);
-    for (int k = 0; k < 4; ++k) {
-      int yb = 100 - k * 18, top = yb - 34, half = 26 - k * 5;
-      a.Tri((float)(CX - half), (float)yb, (float)(CX + half), (float)yb, (float)CX, (float)top, k % 2 ? Cc(38, 82, 54) : Cc(44, 94, 60));
-      a.Tri((float)CX, (float)top, (float)CX, (float)yb, (float)(CX + half), (float)yb, Cc(30, 66, 44));
-    }
-    a.Speck(CX - 24, 20, 48, 80, rng, 160, Cc(62, 118, 76), 0.5f);
-  } else if (kind == "tree_birch") {
-    a.R(CX - 3, 84, 6, 40, Cc(214, 206, 190));
-    for (int k = 0; k < 5; ++k) a.R(CX - 3, 90 + k * 7, 6, 2, Cc(60, 56, 52));
-    a.Circ(CX - 14, 70, 16, Cc(126, 156, 84));
-    a.Circ(CX + 14, 66, 17, Cc(126, 156, 84));
-    a.Circ(CX, 52, 22, Cc(146, 174, 96));
-    a.Circ(CX - 6, 60, 14, Cc(160, 186, 104));
-    a.Circ(CX + 8, 44, 14, Cc(170, 194, 112));
-    a.Speck(CX - 26, 28, 52, 56, rng, 220, Cc(190, 208, 128), 0.5f);
-    a.Speck(CX - 26, 44, 52, 40, rng, 140, Cc(92, 122, 66), 0.5f);
-  } else if (kind == "tree_dead") {
-    a.R(CX - 4, 74, 8, 50, Cc(86, 76, 68));
-    a.R(CX - 2, 74, 4, 50, Cc(62, 54, 48));
-    a.LnEx(CX, 92, CX - 22, 70, 4, Cc(86, 76, 68));
-    a.LnEx(CX, 84, CX + 20, 62, 4, Cc(86, 76, 68));
-    a.LnEx(CX - 16, 76, CX - 26, 56, 3, Cc(86, 76, 68));
-    a.LnEx(CX + 14, 68, CX + 28, 50, 3, Cc(86, 76, 68));
-    a.LnEx(CX, 76, CX + 6, 50, 3, Cc(86, 76, 68));
-    a.LnEx(CX - 6, 68, CX - 4, 56, 2, Cc(62, 54, 48));
-  } else {  // bush
-    a.Circ(CX - 10, 112, 11, pal::leaf1);
-    a.Circ(CX + 10, 112, 12, pal::leaf2);
-    a.Circ(CX, 104, 14, pal::leaf2);
-    a.Circ(CX - 4, 104, 8, pal::leaf3);
-    a.Speck(CX - 22, 92, 44, 30, rng, 90, pal::leaf3, 0.5f);
-  }
-}
-
 void drawSprite(const std::string& name, Art& a, Rng& rng) {
   auto S = [&]() {
     Spec s;
@@ -563,8 +513,6 @@ void drawSprite(const std::string& name, Art& a, Rng& rng) {
     drawShip(a);
   } else if (name == "lighthouse") {
     drawLighthouse(a, rng);
-  } else if (name.rfind("tree_", 0) == 0 || name == "bush") {
-    drawTree(a, name, rng);
   } else if (name == "bubble") {
     // white speech bubble with a tail (tinted per conversation by the renderer)
     const Color white = Cc(255, 255, 255), edge = Cc(176, 182, 196);
@@ -598,8 +546,7 @@ const char* kSpriteNames[] = {
     "chancery", "guild_hall", "guild_hall_smith", "guild_hall_timber", "forge", "grand_forge", "workshop", "sawmill", "granary", "windmill",
     "wizard_tower", "library", "academy", "crypt", "ossuary", "dark_spire", "watchtower", "citadel", "barracks", "armory",
     "watch_house", "jail", "fire_station", "engine_house", "lodge", "map_room", "adventurers_hall", "trophy_hall", "training_yard", "cistern",
-    "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "tree_oak", "tree_pine", "tree_birch",
-    "tree_dead", "bush", "smoke1", "smoke2",
+    "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "smoke1", "smoke2",
     "bubble", "bubble_d1", "bubble_d2", "bubble_d3"};
 
 }  // namespace
@@ -648,120 +595,159 @@ void SpriteAtlas::unload() {
 
 namespace {
 
-// Paints one 64x64 tile at (ox, oy): wall sides, wall fronts (with a door), roof shingles and flat colours.
+constexpr int kTile = 256;
+
+float vnoise(float x, float y, uint32_t seed) {
+  const int xi = (int)std::floor(x), yi = (int)std::floor(y);
+  float fx = x - (float)xi, fy = y - (float)yi;
+  fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+  auto h = [&](int i, int j) { return hashFloat(i, j, seed); };
+  return (h(xi, yi) * (1 - fx) + h(xi + 1, yi) * fx) * (1 - fy) + (h(xi, yi + 1) * (1 - fx) + h(xi + 1, yi + 1) * fx) * fy;
+}
+
+// Paints one wall tile at (ox, oy): wall sides, wall fronts (with a door) and flat colours. Positions are in
+// 64ths of the tile, as laid out by the building meshes. Window panes get alpha 153, which the wall shader
+// draws as dark glass by day and as lamplight by night.
 void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
-  auto R = [&](int x, int y, int w, int h, Color c) {
-    if (x + w > 64) w = 64 - x;
-    if (y + h > 64) h = 64 - y;
-    if (w > 0 && h > 0) ImageDrawRectangle(&im, ox + x, oy + y, w, h, c);
-  };
-  auto P = [&](int x, int y, Color c) { ImageDrawPixel(&im, ox + x, oy + y, c); };
-  Rng rng = Rng::fromSeed(hash64(std::hash<std::string>{}(name)), 5);
-  if (name == "flat") {
-    R(0, 0, 64, 64, Cc(250, 250, 250));
-    return;
-  }
-  if (name == "water") {
-    for (int y = 0; y < 64; ++y) R(0, y, 64, 1, Cc(70 - y / 4, 130 - y / 5, 180 - y / 6));
-    for (int k = 0; k < 26; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), Cc(150, 200, 230));
-    return;
-  }
-  if (name == "sail") {
-    R(0, 0, 64, 64, Cc(236, 230, 214));
-    for (int x = 0; x < 64; x += 12) R(x, 0, 1, 64, Cc(196, 188, 170));
-    for (int y = 8; y < 64; y += 22) R(0, y, 64, 2, Cc(206, 198, 180));
-    return;
-  }
-  if (name == "shingle") {
-    // greyscale shingles, tinted by vertex colour on the 3D roofs
-    R(0, 0, 64, 64, Cc(205, 205, 205));
-    for (int row = 0; row < 8; ++row) {
-      int y = row * 8;
-      for (int x = ((row & 1) ? 0 : 8) - 8; x < 64; x += 16) {
-        int shade = 186 + (int)(rng.next() % 34);
-        R(x + 1, y, 14, 7, Cc(shade, shade, shade));
-        R(x, y + 7, 16, 1, Cc(120, 120, 120));
-      }
-      R(0, y, 64, 1, Cc(140, 140, 140));
-    }
-    return;
-  }
-  // walls
-  bool front = name.size() > 6 && name.compare(name.size() - 6, 6, "_front") == 0;
+  const uint32_t seed = (uint32_t)hash64((uint64_t)name.size() * 131 + (unsigned char)name[0] * 7 + (unsigned char)name[name.size() / 2]);
+  const bool front = name.size() > 6 && name.compare(name.size() - 6, 6, "_front") == 0;
   const bool plain = name.size() > 6 && name.compare(name.size() - 6, 6, "_plain") == 0;  // no windows: beams, doors, footings
-  std::string style = front || plain ? name.substr(0, name.size() - 6) : name;
-  Color base = Cc(150, 144, 134), dark = Cc(112, 106, 98);
-  int pattern = 1;  // 1 blocks, 2 bricks, 3 planks, 4 plaster+timber, 0 smooth
-  if (style == "plaster") { base = Cc(214, 200, 170); dark = Cc(176, 160, 130); pattern = 4; }
-  else if (style == "timberframe") { base = Cc(214, 200, 170); dark = Cc(96, 70, 50); pattern = 5; }
-  else if (style == "brick") { base = Cc(152, 92, 72); dark = Cc(104, 60, 48); pattern = 2; }
-  else if (style == "whitewash") { base = Cc(230, 224, 210); dark = Cc(190, 184, 170); pattern = 0; }
-  else if (style == "wood") { base = Cc(118, 92, 68); dark = Cc(80, 60, 44); pattern = 3; }
-  else if (style == "darkstone") { base = Cc(94, 90, 84); dark = Cc(64, 60, 56); pattern = 1; }
-  else if (style == "arcane") { base = Cc(122, 114, 156); dark = Cc(84, 78, 116); pattern = 1; }
-  R(0, 0, 64, 64, base);
-  if (pattern == 1) {  // stone blocks
-    for (int row = 0; row < 8; ++row) {
-      int y = row * 8;
-      R(0, y, 64, 1, dark);
-      int off = (row & 1) ? 0 : 10;
-      for (int x = off; x < 64; x += 20) R(x, y, 1, 8, dark);
-      for (int k = 0; k < 10; ++k) P((int)(rng.next() % 64), y + 1 + (int)(rng.next() % 7), Cc(base.r + 14, base.g + 14, base.b + 14));
+  const std::string style = front || plain ? name.substr(0, name.size() - 6) : name;
+  enum { Smooth, Blocks, Bricks, Planks } pattern = Smooth;
+  Vector3 base{214, 200, 172};
+  int timber = 0;  // 1 frame, 2 frame and braces
+  if (style == "stone") base = {152, 145, 133}, pattern = Blocks;
+  else if (style == "darkstone") base = {104, 99, 93}, pattern = Blocks;
+  else if (style == "arcane") base = {126, 118, 150}, pattern = Blocks;
+  else if (style == "brick") base = {146, 94, 74}, pattern = Bricks;
+  else if (style == "wood") base = {126, 100, 74}, pattern = Planks;
+  else if (style == "plaster") base = {206, 192, 162}, timber = 1;
+  else if (style == "timberframe") base = {212, 200, 172}, timber = 2;
+  else if (style == "whitewash") base = {222, 216, 202};
+
+  const Vector3 oak{92, 68, 49};
+  auto grain = [&](float along, float across, uint32_t s) { return 0.74f + 0.34f * vnoise(across * 2.6f, along * 0.22f, s) + 0.12f * vnoise(across * 7.f, along * 0.6f, s + 1); };
+  struct Beam { float x0, y0, x1, y1, w; };
+  std::vector<Beam> beams;
+  if (timber) beams = {{0, 2.2f, 64, 2.2f, 2.4f}, {0, 61.6f, 64, 61.6f, 2.6f}, {2.2f, 0, 2.2f, 64, 2.4f}, {61.8f, 0, 61.8f, 64, 2.4f}, {0, 32, 64, 32, 2.1f}, {32, 0, 32, 32, 1.7f}};
+  if (timber == 2) for (const Beam& b : {Beam{5, 58, 29, 35, 1.8f}, Beam{59, 58, 35, 35, 1.8f}, Beam{4, 30, 8, 5, 1.4f}, Beam{60, 30, 56, 5, 1.4f}}) beams.push_back(b);
+  struct Win { float x, y; };
+  std::vector<Win> wins;
+  if (front) wins = {{9, 10}, {43, 10}};
+  else if (!plain) wins = {{10, 12}, {42, 12}};
+
+  for (int py = 0; py < kTile; ++py)
+    for (int px = 0; px < kTile; ++px) {
+      const float x = ((float)px + 0.5f) * 64.f / kTile, y = ((float)py + 0.5f) * 64.f / kTile;
+      const float fine = hashFloat(px, py, seed), blotch = vnoise(x * 0.11f, y * 0.11f, seed + 1), mid = vnoise(x * 0.6f, y * 0.6f, seed + 2);
+      Vector3 c = base;
+      float k = 1.f, alpha = 255.f;
+      if (name == "flat") {
+        const unsigned char g = (unsigned char)(238 + 12 * mid + 5 * fine);
+        ImageDrawPixel(&im, ox + px, oy + py, {g, g, g, 255});
+        continue;
+      }
+      if (name == "water") c = {62, 84, 88}, k = 0.8f + 0.4f * vnoise(x * 0.3f, y * 1.1f, seed);
+      else if (name == "sail") c = {222, 212, 188}, k = (std::fmod(x, 12.f) < 0.5f ? 0.84f : 1.f) * (0.90f + 0.12f * blotch) * (((px / 2 + py / 2) & 1) ? 0.98f : 1.f);
+      else if (pattern == Blocks) {
+        const int row = (int)(y / 8.f);
+        // courses of uneven stones; every row closes at the edge of the tile
+        float left = 0, right = 64;
+        int id = 0;
+        for (float at = -20.f * hashFloat(row, 3, seed); at < 64.f; ++id) {
+          const float wd = 11.f + 12.f * hashFloat(row, id, seed + 4);
+          if (x < at + wd) { left = at, right = at + wd; break; }
+          at += wd;
+        }
+        const float wob = 0.5f * (mid - 0.5f), ex = std::min(x - left, right - x) + wob, ey = std::min(y - row * 8.f, row * 8.f + 8.f - y) + wob, e = std::min(ex, ey);
+        const float tone = hashFloat(row, id, seed + 5);
+        k = 0.80f + 0.28f * tone + 0.16f * (mid - 0.5f) + 0.12f * (vnoise(x * 2.2f, y * 2.2f, seed + 6) - 0.5f) + 0.06f * (fine - 0.5f);
+        c = {base.x + 10 * (tone - 0.4f), base.y + 4 * (tone - 0.5f), base.z - 10 * (tone - 0.6f)};
+        if (e < 0.45f) k *= 0.52f;
+        else if (e < 1.1f) k *= (y - row * 8.f < 4.f && ey < ex) || (x - left < right - x && ex < ey) ? 1.12f : 0.84f;  // lit from the upper left
+        if (style == "arcane") {
+          const float rx = std::fmod(x + 5.f * row, 16.f) - 8.f, ry = std::fmod(y, 16.f) - 8.f, ring = std::fabs(std::sqrt(rx * rx + ry * ry) - 3.4f);
+          if ((ring < 0.3f || (std::fabs(rx) < 0.25f && std::fabs(ry) < 3.4f)) && hashFloat((int)(x / 16), (int)(y / 16), seed + 9) > 0.55f) c = {172, 200, 232}, k = 1.05f;
+        }
+      } else if (pattern == Bricks) {
+        const int row = (int)(y / 4.f), col = (int)((x + (row & 1) * 4.f) / 8.f);
+        const float ex = std::fmod(x + (row & 1) * 4.f, 8.f), ey = std::fmod(y, 4.f), e = std::min(std::min(ex, 8.f - ex), std::min(ey, 4.f - ey)) + 0.25f * (mid - 0.5f), tone = hashFloat(col % 8, row, seed + 5);
+        k = 0.76f + 0.36f * tone + 0.18f * (mid - 0.5f) + 0.08f * (fine - 0.5f);
+        c = {base.x + 16 * (tone - 0.5f), base.y, base.z};
+        if (e < 0.36f) c = {150, 140, 124}, k = 0.78f + 0.15f * mid;
+        else if (e < 0.7f) k *= ey < 2.f ? 1.10f : 0.86f;
+      } else if (pattern == Planks) {
+        const int col = (int)(x / 8.f);
+        const float ex = std::fmod(x, 8.f), e = std::min(ex, 8.f - ex), tone = hashFloat(col, 2, seed + 5);
+        k = grain(y, x + (float)col * 9.f, seed + 7) * (0.80f + 0.30f * tone);
+        const float kx = ex - 2.f - 4.f * tone, ky = std::fmod(y + tone * 40.f, 34.f) - 17.f, knot = std::sqrt(kx * kx + ky * ky * 0.3f);
+        if (knot < 1.1f) k *= 0.62f + 0.2f * knot;
+        if (e < 0.32f) k *= 0.42f;
+        else if (e < 0.7f) k *= ex < 4.f ? 1.10f : 0.86f;
+        if (std::fabs(ex - 4.f) < 0.3f && (std::fabs(y - 4.f) < 0.3f || std::fabs(y - 60.f) < 0.3f)) k *= 0.35f;  // nails
+      } else {  // plaster: trowelled, stained and cracked
+        k = 0.88f + 0.16f * blotch + 0.08f * (mid - 0.5f) + 0.05f * (vnoise(x * 2.4f, y * 2.4f, seed + 6) - 0.5f) + 0.03f * (fine - 0.5f);
+        if (std::fabs(vnoise(x * 0.16f + 9.f, y * 0.16f, seed + 8) - 0.5f) < 0.006f && blotch > 0.5f) k *= 0.80f;
+        if (blotch + 0.3f * mid > 1.06f) c = {168, 140, 112};  // the daub shows where plaster has come off
+      }
+      if (!plain) {  // damp and dirt rise from the ground, rain leaves streaks
+        k *= 1.f - 0.22f * std::clamp((y - 52.f) / 12.f + 0.5f * (mid - 0.5f), 0.f, 1.f);
+        k *= 0.93f + 0.10f * vnoise(x * 0.9f, y * 0.06f, seed + 10);
+      }
+      auto wood = [&](float along, float across, float edge, uint32_t s) {
+        c = oak;
+        k = grain(along, across, s) * 1.02f;
+        if (edge < 0.35f) k *= 0.60f;
+      };
+      for (size_t b = 0; b < beams.size(); ++b) {
+        const Beam& q = beams[b];
+        const float dx = q.x1 - q.x0, dy = q.y1 - q.y0, len = std::sqrt(dx * dx + dy * dy), t = ((x - q.x0) * dx + (y - q.y0) * dy) / len, d = ((x - q.x0) * dy - (y - q.y0) * dx) / len + 0.25f * (vnoise(t * 0.3f, (float)b, seed + 11) - 0.5f);
+        if (t < -0.5f || t > len + 0.5f || std::fabs(d) > q.w + 0.5f) continue;
+        if (std::fabs(d) > q.w) k *= 0.78f;  // a line of shadow beside the beam
+        else wood(t, d + (float)b * 13.f, q.w - std::fabs(d), seed + 12);
+      }
+      for (const Win& v : wins) {
+        const float u = x - v.x, t = y - v.y;  // the pane is 12 by 14
+        if (u > -7.2f && u < 19.2f && t > -0.6f && t < 14.6f && (u < -1.8f || u > 13.8f)) {  // shutters
+          const float su = u < 0 ? u + 7.2f : u - 13.8f, e = std::min(std::min(su, 5.4f - su), std::min(t + 0.6f, 14.6f - t));
+          c = {104, 88, 66}, k = grain(t, su + v.x, seed + 13);
+          if (e < 0.3f) k *= 0.5f;
+          if (std::fabs(std::fmod(su, 1.8f)) < 0.14f) k *= 0.6f;
+          if (std::fabs(t - 2.6f) < 0.6f || std::fabs(t - 11.4f) < 0.6f) c = {80, 66, 50}, k *= 1.05f;
+        }
+        if (u > -2.f && u < 14.f && t > -2.2f && t < 16.f) {
+          if (u >= 0 && u < 12 && t >= 0 && t < 14) {
+            // leaded panes in a wooden cross
+            const float du = std::fabs(std::fmod(u + t + 20.f, 2.6f) - 1.3f), dv = std::fabs(std::fmod(u - t + 26.f, 2.6f) - 1.3f);
+            if (std::fabs(u - 6.f) < 0.55f || std::fabs(t - 5.2f) < 0.45f) wood(t, u, 1.f, seed + 14);
+            else if (du > 1.16f || dv > 1.16f) c = {62, 60, 58}, k = 1.f;
+            else c = {250, 212, 136}, k = 0.82f + 0.22f * hashFloat((int)((u + t + 20.f) / 2.6f), (int)((u - t + 26.f) / 2.6f), seed + 15), alpha = 153.f;
+            if (t < 0.8f && alpha > 200.f) k *= 0.7f;
+          } else {
+            wood(t < 0 || t > 14 ? u : t, (t < 0 || t > 14 ? t : u) + 30.f, std::min(std::min(u + 2.f, 14.f - u), std::min(t + 2.2f, 16.f - t)), seed + 16);
+            if (t >= 14.f) k *= 1.25f;  // the sill catches the light
+          }
+        } else if (u > -2.f && u < 14.f && t >= 16.f && t < 17.2f) {
+          k *= 0.72f;
+        }
+      }
+      if (front) {  // the door, for the buildings one cannot enter
+        const float u = x - 33.f, t = y - 38.f;
+        if (std::fabs(u) < 11.f && t > 0) {
+          const float au = std::fabs(u);
+          if (au > 9.f || t < 2.f) wood(t < 2.f ? u : t, t < 2.f ? t : u, std::min(11.f - au, t), seed + 17);
+          else {
+            const float pl = std::fmod(u + 18.f, 3.f);
+            c = {112, 80, 54}, k = grain(t, u + 50.f, seed + 18) * (pl < 0.25f ? 0.5f : 1.f);
+            if (std::fabs(t - 6.f) < 0.7f || std::fabs(t - 20.f) < 0.7f) c = {66, 64, 66}, k = 0.9f + 0.2f * mid;
+            const float hx = u - 6.4f, hy = t - 13.f, ring = std::sqrt(hx * hx + hy * hy);
+            if (ring > 0.7f && ring < 1.3f) c = {58, 56, 58}, k = 1.f;
+          }
+        }
+      }
+      auto b = [&](float v) { return (unsigned char)std::clamp(v * k, 0.f, 255.f); };
+      ImageDrawPixel(&im, ox + px, oy + py, {b(c.x), b(c.y), b(c.z), (unsigned char)alpha});
     }
-  } else if (pattern == 2) {  // bricks
-    for (int row = 0; row < 11; ++row) {
-      int y = row * 6;
-      R(0, y, 64, 1, dark);
-      int off = (row & 1) ? 0 : 8;
-      for (int x = off; x < 64; x += 16) R(x, y, 1, 6, dark);
-      if (row % 2) R(0, y + 1, 64, 1, Cc(base.r + 12, base.g + 8, base.b + 6));
-    }
-  } else if (pattern == 3) {  // planks
-    for (int x = 0; x < 64; x += 8) {
-      R(x, 0, 1, 64, dark);
-      if ((x / 8) & 1) R(x + 1, 0, 7, 64, Cc(base.r - 10, base.g - 8, base.b - 6));
-    }
-    for (int k = 0; k < 40; ++k) R((int)(rng.next() % 64), (int)(rng.next() % 64), 1, 3, dark);
-  } else if (pattern == 4 || pattern == 5) {  // plaster with timber beams
-    R(0, 0, 64, 5, dark);
-    R(0, 59, 64, 5, dark);
-    R(0, 0, 5, 64, dark);
-    R(59, 0, 5, 64, dark);
-    R(0, 30, 64, 4, dark);
-    if (pattern == 5) {
-      ImageDrawLineEx(&im, {(float)(ox + 6), (float)(oy + 34)}, {(float)(ox + 30), (float)(oy + 58)}, 4, dark);
-      ImageDrawLineEx(&im, {(float)(ox + 34), (float)(oy + 34)}, {(float)(ox + 58), (float)(oy + 58)}, 4, dark);
-      ImageDrawLineEx(&im, {(float)(ox + 6), (float)(oy + 7)}, {(float)(ox + 30), (float)(oy + 29)}, 4, dark);
-      ImageDrawLineEx(&im, {(float)(ox + 34), (float)(oy + 7)}, {(float)(ox + 58), (float)(oy + 29)}, 4, dark);
-    }
-    for (int k = 0; k < 70; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), dark);
-  } else {
-    for (int k = 0; k < 90; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), dark);
-  }
-  if (style == "arcane") {  // glowing runes
-    for (int k = 0; k < 10; ++k) R(6 + (int)(rng.next() % 50), 6 + (int)(rng.next() % 50), 2, 2, Cc(180, 214, 255));
-  }
-  auto window = [&](int x, int y) {
-    R(x - 2, y - 2, 16, 18, dark);
-    R(x, y, 12, 14, Cc(250, 214, 120));
-    R(x, y, 12, 3, Cc(150, 120, 70));
-    R(x + 5, y, 2, 14, dark);
-    R(x, y + 9, 12, 2, dark);
-    R(x - 2, y + 16, 16, 2, Cc(dark.r + 30, dark.g + 30, dark.b + 30));
-  };
-  if (front) {
-    window(9, 10);
-    window(43, 10);
-    // door
-    R(22, 38, 22, 26, Cc(56, 42, 32));
-    R(24, 40, 18, 24, Cc(92, 62, 42));
-    R(31, 40, 2, 24, Cc(66, 46, 32));
-    R(38, 52, 2, 2, pal::gold);
-  } else if (!plain) {
-    window(10, 12);
-    window(40, 12);
-    window(25, 38);
-  }
 }
 
 }  // namespace
@@ -769,11 +755,11 @@ void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
 static const char* kFacadeTiles[32] = {
     "stone", "plaster", "timberframe", "brick", "whitewash", "wood", "darkstone", "arcane",
     "stone_front", "plaster_front", "timberframe_front", "brick_front", "whitewash_front", "wood_front", "darkstone_front", "arcane_front",
-    "shingle", "flat", "water", "sail", "wood_plain", "stone_plain", "flat", "flat",
+    "flat", "flat", "water", "sail", "wood_plain", "stone_plain", "flat", "flat",
     "flat", "flat", "flat", "flat", "flat", "flat", "flat", "flat"};
 
 bool SpriteAtlas::buildFacades() {
-  tile = 64;
+  tile = kTile;
   tileCols = 8;
   tileRows = 4;
   Image im = GenImageColor(tileCols * tile, tileRows * tile, Cc(200, 200, 200));
@@ -781,10 +767,9 @@ bool SpriteAtlas::buildFacades() {
     int c = i % tileCols, r = i / tileCols;
     paintFacadeTile(im, c * tile, r * tile, kFacadeTiles[i]);
   }
-  facadeTex = LoadTextureFromImage(im);
-  SetTextureFilter(facadeTex, TEXTURE_FILTER_BILINEAR);
+  facadeTex = loadTiledTexture(im, false);
+  SetTextureFilter(facadeTex, TEXTURE_FILTER_ANISOTROPIC_4X);
   SetTextureWrap(facadeTex, TEXTURE_WRAP_CLAMP);
-  UnloadImage(im);
   return facadeTex.id != 0;
 }
 

@@ -7,13 +7,15 @@
 #include <vector>
 
 #include "game/figure.h"
+#include "game/foliage.h"
 #include "game/lighting.h"
 #include "game/sprites.h"
 #include "raylib.h"
 #include "sim/sim.h"
 
 struct RenderTuning {
-  float treeRadius = 300.f;      // individual tree sprites within this distance (metres)
+  float treeRadius = 620.f;      // trees within this distance (metres)
+  float grassRadius = 36.f;
   float buildingRadius = 1000.f;
   float npcRadius = 190.f;
   float terrainFar = 1750.f;
@@ -85,10 +87,13 @@ class WorldRenderer {
   int wTopSky_ = -1;
   ShadowMaps shadows_;
   FigureRenderer figures_;
+  FoliageRenderer foliage_;
+  struct Tuft { Plant kind; float x, y, z, height, tint; uint64_t key; };
+  std::vector<Tuft> tufts_;         // grass, corn and stones around tuftsAt_
+  Vector2 tuftsAt_{1e9f, 0};
   std::unordered_map<uint32_t, Motion> motion_;
   Motion playerMotion_;
   float lastTime_ = 0;
-  int idxOak_ = -1, idxPine_ = -1, idxBirch_ = -1, idxDead_ = -1, idxBush_ = -1;
   int idxSmoke_[2] = {-1, -1};
   int idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
   bool spriteCapWarned_ = false;

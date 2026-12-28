@@ -54,17 +54,27 @@ const char* kTerrainFS =
     "  vec2 w = vRel.xz + mod(uCam.xz, 64.0);\n"
     "  vec4 near = texture(detail0, w * 0.25), mid = texture(detail0, w.yx * 0.0625 + 0.37), wide = texture(detail0, w * 0.015625);\n"
     "  vec4 k = texture(splat0, vUv);\n"
+    "  float river = 1.0 - clamp(dot(k, vec4(1.0)) * 1.5, 0.0, 1.0);\n"
     "  k.g += smoothstep(0.90, 0.72, n.y) * 1.5;\n"  // steep ground is bare rock
-    "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(3.0));\n"  // the rougher material shows through first
+    "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(2.0));\n"  // the rougher material shows through first
     "  k /= max(dot(k, vec4(1.0)), 0.0001);\n"
     "  float fine = mix(dot(k, near), 0.5, smoothstep(25.0, 140.0, length(vRel)));\n"
-    "  float d = 0.36 + 0.62 * fine + 0.36 * dot(k, mid) + 0.30 * wide.r;\n"
-    "  vec3 base = texture(texture0, vUv).rgb * vec3(0.95, 0.90, 0.82);\n"
+    "  float d = 0.16 + 0.98 * fine + 0.34 * dot(k, mid) + 0.32 * wide.r;\n"
+    "  vec3 base = texture(texture0, vUv).rgb * vec3(0.98, 0.87, 0.80);\n"
     "  base = mix(base, base * vec3(1.16, 1.02, 0.74), k.r * smoothstep(0.42, 0.72, wide.g) * 0.8);\n"  // drier grass in patches
     "  base = mix(base, vec3(0.47, 0.45, 0.42), k.g * 0.6);\n"
     "  float depth = -(vRel.y + uCam.y);\n"  // the sea bed fades into the deep
     "  if (depth > 0.0) base = mix(vec3(0.52, 0.47, 0.36), vec3(0.10, 0.17, 0.18), clamp(depth * 0.22, 0.0, 1.0));\n"
-    "  finalColor = vec4(finish(base * d * lightOn(n, vRel), vRel), 1.0);\n"
+    "  vec3 col = base * d * lightOn(n, vRel);\n"
+    "  if (river > 0.0) {\n"  // rivers run over the ground mesh
+    "    vec3 v = normalize(vRel);\n"
+    "    float r1 = texture(detail0, w / 8.0 + vec2(uTime * 0.05, uTime * 0.03)).g, r2 = texture(detail0, w.yx / 4.0 - uTime * 0.04).g;\n"
+    "    vec3 m = normalize(n + vec3(r1 - 0.45, 0.0, r2 - 0.45) * 0.30);\n"
+    "    float fres = 0.06 + 0.94 * pow(1.0 - max(dot(-v, m), 0.0), 4.0);\n"
+    "    vec3 wet = mix(vec3(0.10, 0.18, 0.18) * (uSky + uSun * 0.5), uFog, fres * 0.8) + uSun * pow(max(dot(reflect(v, m), uSunDir), 0.0), 120.0);\n"
+    "    col = mix(col * 0.8, wet, smoothstep(0.35, 0.6, river));\n"
+    "  }\n"
+    "  finalColor = vec4(finish(col, vRel), 1.0);\n"
     "}\n";
 
 const char* kWaterFS =
@@ -205,7 +215,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
     if (err) *err = "shadow map setup failed";
     return false;
   }
-  if (!figures_.init(err)) return false;
+  if (!figures_.init(err) || !foliage_.init(err)) return false;
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -266,40 +276,51 @@ void WorldRenderer::buildDetailTexture() {
 bool WorldRenderer::buildSpriteMesh() {
   if (!atlas_ || atlas_->tex.id == 0) return false;
   if (!atlas_->facadeTex.id) atlas_->buildFacades();
-  // grey shingle tile for the 3D roofs (tinted per building through vertex colour)
-  Image rimg = GenImageColor(64, 64, Color{205, 205, 205, 255});
-  for (int row = 0; row < 8; ++row) {
-    int y = row * 8, off = (row & 1) ? 0 : 8;
-    ImageDrawRectangle(&rimg, 0, y, 64, 1, Color{120, 120, 120, 255});
-    for (int x = off - 16; x < 64; x += 16) {
-      int sh = 184 + (int)(hashFloat(x + 100, row, 5) * 36);
-      ImageDrawRectangle(&rimg, x + 1, y + 1, 14, 7, Color{(unsigned char)sh, (unsigned char)sh, (unsigned char)sh, 255});
-      ImageDrawRectangle(&rimg, x, y + 1, 1, 7, Color{120, 120, 120, 255});
+  // weathered shingles for the roofs, tinted per building through the vertex colour
+  const int RN = 256;
+  Image rimg = GenImageColor(RN, RN, WHITE);
+  for (int y = 0; y < RN; ++y)
+    for (int x = 0; x < RN; ++x) {
+      const int row = y / 32, sx = x + (row & 1 ? 16 : 0) + (int)(hashFloat(row, 1, 5) * 8.f), k = (sx / 32) % 8, in = sx % 32;
+      const float edge = 27.f + 4.f * hashFloat(k, row, 6), fy = (float)(y % 32);
+      float g = 0.70f + 0.20f * hashFloat(k, row, 7) + 0.14f * tileNoise(x / 3.f, y / 21.33f, 85 + 1, 8) - 0.10f + 0.12f * tileNoise(x / 32.f, y / 32.f, 8, 9);
+      g *= 0.80f + 0.20f * fy / 32.f;                  // each course lies in the shade of the one above
+      if (in < 2) g *= 0.55f;
+      if (fy < 3.f) g *= 0.58f + 0.12f * fy;
+      if (fy > edge) g *= 0.72f;
+      const float moss = clampf((tileNoise(x / 42.67f, y / 42.67f, 6, 10) - 0.62f) * 3.f, 0.f, 0.5f);
+      auto b = [](float v) { return (unsigned char)(clampf(v, 0.f, 1.f) * 255.f); };
+      ((Color*)rimg.data)[y * RN + x] = {b(g * (1.f - 0.35f * moss)), b(g), b(g * (1.f - 0.5f * moss)), 255};
     }
-  }
-  roofTex_ = LoadTextureFromImage(rimg);
-  SetTextureFilter(roofTex_, TEXTURE_FILTER_BILINEAR);
+  roofTex_ = loadTiledTexture(rimg, false);
+  SetTextureFilter(roofTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(roofTex_, TEXTURE_WRAP_REPEAT);
-  UnloadImage(rimg);
 
-  // cobbles for the streets
-  Image pimg = GenImageColor(128, 128, Color{112, 104, 94, 255});
-  for (int row = 0; row < 8; ++row)
-    for (int k = 0; k < 8; ++k) {
-      const int x = k * 16 + ((row & 1) ? 8 : 0), y = row * 16, sh = 132 + (int)(hashFloat(k, row, 61) * 44);
-      const Color c{(unsigned char)(sh + 6), (unsigned char)sh, (unsigned char)(sh - 12), 255};
-      const int wd = 12 + (int)(hashFloat(k, row, 62) * 3), ht = 12 + (int)(hashFloat(k, row, 63) * 3);
-      for (int yy = 0; yy < ht; ++yy)
-        for (int xx = 0; xx < wd; ++xx) {
-          if ((xx == 0 || xx == wd - 1) && (yy < 2 || yy > ht - 3)) continue;
-          ImageDrawPixel(&pimg, (x + xx + 1) % 128, (y + yy + 1) % 128, c);
+  // cobbles for the streets: each pixel belongs to the nearest of a jittered grid of stones
+  const int PN = 512, PG = 10;
+  Image pimg = GenImageColor(PN, PN, WHITE);
+  for (int y = 0; y < PN; ++y)
+    for (int x = 0; x < PN; ++x) {
+      const float fx = (float)x * PG / PN, fy = (float)y * PG / PN;
+      float d1 = 9, d2 = 9, ox = 0, oy = 0;
+      int bx = 0, by = 0;
+      for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) {
+          const int cx = (int)fx + i, cy = (int)fy + j, wx = (cx + PG) % PG, wy = (cy + PG) % PG;
+          const float ex = fx - ((float)cx + 0.5f + (hashFloat(wx, wy, 61) - 0.5f) * 0.55f), ey = fy - ((float)cy + 0.5f + (hashFloat(wx, wy, 62) - 0.5f) * 0.55f), d = std::sqrt(ex * ex + ey * ey);
+          if (d < d1) d2 = d1, d1 = d, ox = ex, oy = ey, bx = wx, by = wy;
+          else if (d < d2) d2 = d;
         }
+      const float gap = d2 - d1, stone = clampf((gap - 0.06f) / 0.10f, 0.f, 1.f), grain = tileNoise(x / 4.f, y / 4.f, 128, 63), dirt = tileNoise(x / 64.f, y / 64.f, 8, 64);
+      const float g = (0.50f + 0.16f * hashFloat(bx, by, 65) - 0.13f * (ox + oy) + 0.12f * (grain - 0.5f)) * (0.72f + 0.28f * clampf(gap / 0.35f, 0.f, 1.f));
+      const float m = 0.27f + 0.10f * grain;
+      const float warm = 0.03f * (hashFloat(bx, by, 66) - 0.3f) + 0.03f * dirt, v = (m + (g - m) * stone) * (0.88f + 0.2f * dirt);
+      auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
+      ((Color*)pimg.data)[y * PN + x] = {b(v + warm), b(v), b(v - warm * 1.4f), 255};
     }
-  ImageMipmaps(&pimg);
-  paveTex_ = LoadTextureFromImage(pimg);
-  SetTextureFilter(paveTex_, TEXTURE_FILTER_TRILINEAR);
+  paveTex_ = loadTiledTexture(pimg, false);
+  SetTextureFilter(paveTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(paveTex_, TEXTURE_WRAP_REPEAT);
-  UnloadImage(pimg);
   paveMat_ = LoadMaterialDefault();
   paveMat_.shader = wallShader_.sh;
   paveMat_.maps[MATERIAL_MAP_DIFFUSE].texture = paveTex_;
@@ -352,6 +373,7 @@ void WorldRenderer::unload() {
   skyShader_ = {};
   shadows_.unload();
   figures_.unload();
+  foliage_.unload();
   motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
@@ -394,11 +416,7 @@ void WorldRenderer::setWorld(const World& w) {
   buildTerrain();
   spriteCapWarned_ = false;
   motion_.clear();
-  idxOak_ = atlas_->find("tree_oak");
-  idxPine_ = atlas_->find("tree_pine");
-  idxBirch_ = atlas_->find("tree_birch");
-  idxDead_ = atlas_->find("tree_dead");
-  idxBush_ = atlas_->find("bush");
+  tuftsAt_ = {1e9f, 0};
   idxSmoke_[0] = atlas_->find("smoke1");
   idxSmoke_[1] = atlas_->find("smoke2");
   idxBubble_ = atlas_->find("bubble");
@@ -447,6 +465,16 @@ void WorldRenderer::buildMapTexture() {
   };
   std::vector<uint8_t> rgb;
   paintMap(w, rgb, true);  // the sun does the shading here
+  for (size_t i = 0; i < (size_t)S * S; ++i) {
+    // the map's bright colours, brought down to earth
+    const uint8_t bio = w.biome[i];
+    const float mute = bio == B_Forest ? 0.62f : 0.36f, lum = 0.30f * rgb[i * 3] + 0.59f * rgb[i * 3 + 1] + 0.11f * rgb[i * 3 + 2];
+    const float olive[3] = {1.06f, 1.01f, 0.66f}, lift = bio == B_Forest ? 1.12f : 1.f;
+    for (int c = 0; c < 3 && bio != B_Rock && bio != B_Mountain && bio != B_Beach; ++c)
+      rgb[i * 3 + c] = (uint8_t)std::min(255.f, lift * (rgb[i * 3 + c] * (1.f - mute) + lum * olive[c] * mute));
+    if (w.biome[i] == B_Sea) rgb[i * 3] = 176, rgb[i * 3 + 1] = 160, rgb[i * 3 + 2] = 122;  // sand under the water
+    if (w.biome[i] == B_River) rgb[i * 3] = 112, rgb[i * 3 + 1] = 104, rgb[i * 3 + 2] = 78;  // mud on the banks
+  }
   if (groundTex_.id) UnloadTexture(groundTex_);
   groundTex_ = LoadTextureFromImage(Image{rgb.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8});
   SetTextureFilter(groundTex_, TEXTURE_FILTER_BILINEAR);
@@ -455,7 +483,7 @@ void WorldRenderer::buildMapTexture() {
   std::vector<uint8_t> mat((size_t)S * S * 4, 0);
   for (size_t i = 0; i < (size_t)S * S; ++i) {
     static const uint8_t kMat[B_COUNT][4] = {{0, 0, 255, 0}, {0, 0, 255, 0}, {255, 0, 30, 0}, {110, 0, 0, 230}, {130, 0, 170, 0},
-                                             {0, 0, 255, 0}, {0, 0, 255, 0}, {200, 0, 130, 0}, {60, 255, 40, 0}, {0, 255, 0, 0}};
+                                             {0, 0, 255, 0}, {0, 0, 0, 0}, {200, 0, 130, 0}, {60, 255, 40, 0}, {0, 255, 0, 0}};
     std::memcpy(&mat[i * 4], kMat[w.biome[i] < B_COUNT ? w.biome[i] : 0], 4);
   }
   if (splatTex_.id) UnloadTexture(splatTex_);
@@ -1267,7 +1295,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
   const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
   const float aspect = (float)GetScreenWidth() / (float)std::max(1, GetScreenHeight());
   light.cam = cam.position;
-  light.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, 0.2f, 4000.f));  // raymath order: view, then projection
+  light.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, 0.4f, 4000.f));  // raymath order: view, then projection
   light.fog = toVec(skyHor);
   light.fogNear = tune.fogNear, light.fogFar = tune.terrainFar;
   light.time = timeSec;
@@ -1299,64 +1327,101 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     return true;
   };
 
-  // trees & clutter: iterate the cells inside the tree radius
+  // trees and bushes: iterate the cells inside the tree radius
+  foliage_.begin(cam.position);
+  auto plant = [&](Plant kind, float x, float ground, float z, float height, float tint, uint64_t key, float reach) {
+    const float dx = x - camx, dz = z - camz, d = std::sqrt(dx * dx + dz * dz);
+    if (d > reach || (d > ShadowMaps::radius(1) && dx * fwd.x + dz * fwd.z < 0.f)) return false;
+    const float grow = clampf((reach - d) / (reach * 0.12f), 0.f, 1.f);  // rises at the edge of sight instead of popping up
+    foliage_.add(kind, {x, ground, z}, height * grow, (float)(key % 6283) * 0.001f, tint, (uint32_t)(key >> 16));
+    return true;
+  };
   {
     int c0x = std::max(0, w.toCell(camx - tune.treeRadius)), c1x = std::min(w.S - 1, w.toCell(camx + tune.treeRadius));
     int c0y = std::max(0, w.toCell(camz - tune.treeRadius)), c1y = std::min(w.S - 1, w.toCell(camz + tune.treeRadius));
-    float r2 = tune.treeRadius * tune.treeRadius;
     for (int cy = c0y; cy <= c1y; ++cy)
       for (int cx = c0x; cx <= c1x; ++cx) {
         size_t i = (size_t)cy * w.S + cx;
         uint8_t bio = w.biome[i];
-        if (bio != B_Forest && bio != B_Grass && bio != B_Farm) continue;
+        const bool stony = bio == B_Rock || bio == B_Mountain;
+        if (bio != B_Forest && bio != B_Grass && bio != B_Farm && !stony) continue;
         Vec2 cc = w.cellCenter(cx, cy);
-        float ddx = cc.x - camx, ddz = cc.y - camz;
-        if (ddx * ddx + ddz * ddz > r2) continue;
         int n = 0;
-        if (bio == B_Forest) n = 2 + (int)(hash2(cx, cy, 5) & 1);
-        else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.86f) n = 1;
+        if (bio == B_Forest) n = 5 + (int)(hash2(cx, cy, 5) & 1);
+        else if (stony) n = 2;
+        else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.80f) n = 1 + (int)(hash2(cx, cy, 6) & 1);
         else if (bio == B_Farm && hashFloat(cx, cy, 71) > 0.93f) n = 1;
         for (int k = 0; k < n; ++k) {
           uint64_t hs = hash2(cx * 3 + k, cy * 7 + k * 13, 1234);
-          float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.86f;
-          float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.86f;
+          float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
+          float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
           float px = cc.x + jx, pz = cc.y + jz;
           if (w.biomeAt(px, pz) != bio) continue;
-          float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
-          int sp = idxOak_;
-          if (bio == B_Farm || bio == B_Grass) {
-            sp = hashFloat(cx + k, cy, 88) < 0.75f ? idxBush_ : idxOak_;
+          const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
+          Plant kind = PL_oak;
+          if (stony) {
+            kind = PL_rock;
+          } else if (bio == B_Farm || bio == B_Grass) {
+            kind = hashFloat(cx + k, cy, 88) < 0.6f ? PL_bush : (r < 0.7f ? PL_oak : PL_birch);
           } else {
-            float h = w.hClamp(cx, cy);
-            if (r < 0.42f) sp = idxOak_;
-            else if (r < 0.74f) sp = idxPine_;
-            else if (r < 0.90f) sp = idxBirch_;
-            else if (r < 0.96f) sp = idxOak_;
-            else sp = idxDead_;
-            if (h > 80.f && r < 0.8f) sp = idxPine_;
+            // woods of one kind, a few hundred metres across
+            const float stand = tileNoise(cx / 9.f, cy / 9.f, 4096, 77);
+            const float pine = clampf((stand - 0.35f) * 3.f, 0.08f, 0.9f);
+            if (r < 0.05f) kind = PL_dead;
+            else if (r < 0.22f) kind = PL_bush;
+            else if (hashFloat(cx * 3 + k, cy + k * 5, 4322) < pine || w.hClamp(cx, cy) > 80.f) kind = PL_pine;
+            else kind = r < 0.42f ? PL_birch : PL_oak;
           }
-          if (sp < 0) continue;
-          const SpriteInfo& si = atlas_->info(sp);
-          float amb = 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777);
-          float hgt = (sp == idxBush_ ? 2.2f : 9.5f) + 5.5f * r;
-          float ground = w.heightAt(px, pz) - 0.25f;
-          if (ground < -0.4f) continue;
-          if (lamp(ground, hgt, hgt * si.aspect, sp, px, pz, (int)(255 * amb), (int)(255 * amb), (int)(252 * amb), tune.treeRadius + 30.f, 0.3f)) ++treesDrawn;
+          const float ground = w.surfaceAt(px, pz) - 0.05f;
+          if (ground < 0.1f) continue;
+          const float q = hashFloat(cx * 9 + k, cy * 5 + k, 4323);
+          const float hgt = kind == PL_bush ? 1.3f + 1.5f * q : (kind == PL_rock ? 0.6f + 2.4f * q * q : (kind == PL_pine ? 11.f + 9.f * q : 8.5f + 6.f * q));
+          if (plant(kind, px, ground, pz, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs), tune.treeRadius)) ++treesDrawn;
         }
       }
   }
 
   // garden trees in the towns
   for (auto& s : w.settlements) {
-    if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius || idxOak_ < 0) continue;
+    if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius) continue;
     for (auto& t : s.trees) {
       const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
-      const int sp = r < 0.6f ? idxOak_ : (r < 0.8f && idxBirch_ >= 0 ? idxBirch_ : (idxBush_ >= 0 ? idxBush_ : idxOak_));
-      const float hgt = sp == idxBush_ ? 2.f : 4.6f + 3.f * r;
-      const int sh = 225 + (int)(30 * r);
-      if (lamp(w.surfaceAt(t.x, t.y) - 0.15f, hgt, hgt * atlas_->info(sp).aspect, sp, t.x, t.y, sh, sh, sh, tune.treeRadius, 0.3f)) ++treesDrawn;
+      const Plant kind = r < 0.6f ? PL_oak : (r < 0.8f ? PL_birch : PL_bush);
+      const float hgt = kind == PL_bush ? 1.6f : 4.6f + 3.f * r;
+      if (plant(kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5), tune.treeRadius)) ++treesDrawn;
     }
   }
+
+  // grass, corn and stones underfoot; planted again after every few steps
+  if (std::hypot(camx - tuftsAt_.x, camz - tuftsAt_.y) > 4.f) {
+    tuftsAt_ = {camx, camz};
+    tufts_.clear();
+    const float step = 1.05f, reach = tune.grassRadius + 5.f;
+    for (int gy = (int)std::floor((camz - reach) / step); gy <= (int)((camz + reach) / step); ++gy)
+      for (int gx = (int)std::floor((camx - reach) / step); gx <= (int)((camx + reach) / step); ++gx) {
+        const uint64_t h = hash2(gx, gy, 2024);
+        const float x = ((float)gx + (float)(h & 255) / 255.f) * step, z = ((float)gy + (float)((h >> 8) & 255) / 255.f) * step;
+        if (std::hypot(x - camx, z - camz) > reach) continue;
+        const uint8_t bio = w.biomeAt(x, z);
+        const float r = (float)((h >> 16) & 1023) / 1023.f, q = (float)((h >> 26) & 1023) / 1023.f, patch = tileNoise(x / 9.f, z / 9.f, 1 << 20, 31);
+        Tuft t{PL_grass, x, 0, z, 0.16f + 0.42f * q * patch, 0.80f + 0.30f * patch, h};
+        if (r > 0.992f && bio != B_Beach) t.kind = PL_rock, t.height = 0.10f + 0.28f * q;
+        else if (bio == B_Grass) { if (r > 0.35f + 0.6f * patch) continue; }
+        else if (bio == B_Forest) { if (r > 0.30f) continue; }
+        else if (bio == B_Road) { if (r > 0.10f) continue; }
+        else if (bio == B_Farm) {
+          const int cx = w.toCell(x), cy = w.toCell(z);
+          if (w.farmCrop[(size_t)cy * w.S + cx] == 0) t.kind = PL_corn, t.height = 0.95f + 0.25f * q, t.tint = 0.88f + 0.2f * patch;
+          else if (r > 0.6f) continue;
+        } else continue;
+        if (w.buildingAt(x, z, 0.6f) >= 0) continue;
+        t.y = w.surfaceAt(x, z);
+        if (t.y < 0.25f) continue;
+        tufts_.push_back(t);
+      }
+  }
+  for (const Tuft& t : tufts_) plant(t.kind, t.x, t.y, t.z, t.height, t.tint, t.key, tune.grassRadius);
+  foliage_.upload();
 
   // villagers
   const float dt = clampf(timeSec - lastTime_, 0.f, 0.1f);
@@ -1371,6 +1436,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
       if (a.activity == ACT_sleep && !a.lying) continue;
       const bool indoors = a.room >= 0 && a.locBuilding >= 0;
+      if (a.lying && !indoors) continue;
       if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
       if ((int)a.occ >= figures_.lookCount()) continue;
       const float ground = indoors ? w.buildings[(size_t)a.locBuilding].floorY : w.groundAt(a.x, a.y) - 0.02f;
@@ -1508,6 +1574,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
       }
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
+      foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
   }
@@ -1547,6 +1614,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
   }
 
   figures_.draw(light, camInside);
+  foliage_.draw(light);
 
   // ---- water, over the ground it covers
   {
@@ -1556,7 +1624,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
     DrawMesh(waterMesh_, waterMat_, MatrixIdentity());
   }
 
-  // ---- sprites (trees, smoke, speech bubbles): one dynamic mesh
+  // ---- sprites (smoke, speech bubbles): one dynamic mesh
   {
     if (bb.size() > (size_t)kMaxSpriteQuads && !spriteCapWarned_) {
       spriteCapWarned_ = true;

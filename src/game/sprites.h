@@ -16,7 +16,7 @@ struct SpriteInfo {
 class SpriteAtlas {
  public:
   bool build();
-  bool buildFacades();  // 8x4 grid of 64 px facade / roof-tile / flat-colour tiles for the 3D buildings
+  bool buildFacades();  // 8x4 grid of facade and flat-colour tiles for the 3D buildings
   void unload();
   int find(const std::string& name) const;  // -1 when missing
   const SpriteInfo& info(int idx) const { return infos_[(size_t)idx]; }
@@ -26,7 +26,7 @@ class SpriteAtlas {
   Texture2D tex{};
   Texture2D facadeTex{};
   int cols = 8, rows = 9, slotW = 96, slotH = 128;
-  int tile = 64, tileCols = 8, tileRows = 4;
+  int tile = 256, tileCols = 8, tileRows = 4;
 
  private:
   std::vector<SpriteInfo> infos_;

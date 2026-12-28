@@ -58,7 +58,7 @@ const char* kCommonFS =
     "vec3 lightOn(vec3 n, vec3 rel){\n"
     "  vec3 amb = mix(uGround, uSky, n.y * 0.5 + 0.5);\n"
     "  float d = max(dot(n, uSunDir), 0.0);\n"
-    "  vec3 l = amb + (d > 0.0 ? uSun * d * smoothstep(0.0, 0.12, d) * shadowAt(rel, n) : vec3(0.0));\n"
+    "  vec3 l = amb + (d > 0.0 ? uSun * d * smoothstep(0.0, 0.22, d) * shadowAt(rel, n) : vec3(0.0));\n"
     "  return max(l, uInside * (0.82 + 0.18 * n.y + 0.10 * n.x));\n"
     "}\n"
     // the normal of the flat face being drawn, on the side that is seen
@@ -93,12 +93,12 @@ SceneLight SceneLight::forHour(float hour, float dayFactor) {
   const float a = std::clamp(t, 0.02f, 0.98f) * PI;
   s.sunDir = Vector3Normalize({std::cos(a), 0.12f + 0.95f * std::sin(a), 0.42f});
   const float low = sunUp ? std::clamp(1.f - std::sin(a) * 1.7f, 0.f, 1.f) : 0.f;  // 1 at sunrise and sunset
-  const Vector3 noon{0.86f, 0.80f, 0.68f}, dusk{0.90f, 0.52f, 0.28f}, moon{0.10f, 0.13f, 0.20f};
+  const Vector3 noon{0.86f, 0.80f, 0.68f}, dusk{0.90f, 0.52f, 0.28f}, moon{0.15f, 0.19f, 0.28f};
   // fade through the change from one light to the other, so that shadows do not jump
   const float fade = std::clamp(std::sin(a) * 6.f - 0.35f, 0.f, 1.f);
   s.sun = Vector3Scale(sunUp ? mix3(noon, dusk, low) : moon, fade);
-  s.sky = mix3({0.20f, 0.23f, 0.34f}, {0.56f, 0.60f, 0.66f}, dayFactor);
-  s.ground = mix3({0.13f, 0.14f, 0.20f}, {0.36f, 0.33f, 0.29f}, dayFactor);
+  s.sky = mix3({0.25f, 0.28f, 0.39f}, {0.56f, 0.60f, 0.66f}, dayFactor);
+  s.ground = mix3({0.17f, 0.18f, 0.24f}, {0.36f, 0.33f, 0.29f}, dayFactor);
   s.night = 1.f - dayFactor;
   return s;
 }
