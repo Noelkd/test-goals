@@ -1,6 +1,7 @@
 #pragma once
 // The simulation: GOAL agents, Maslow goal derivation, job/economy tick, player guild actions.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -117,10 +118,15 @@ struct Player {
   int rank = 0;
   float standing = 0, skill = 0;
   int32_t lastShiftMinute = -100000;
-  bool joined[32] = {};
+  static constexpr int kMaxJobs = 48;
+  std::array<bool, kMaxJobs> joined{};  // guild membership per job index (loader allows up to kMaxJobs)
   // the player's own belly and satchel
   float hunger = 25.f;  // 0 fed .. 100 starving
   int meals = 0;        // bought meals carried in the satchel
+  std::vector<int> goods;  // non-food wares carried, indexed by Economy resource (-1..)
+  // jobs board: one active posting at a time
+  int activeJob = -1;
+  std::string activePosting;
 };
 
 struct RuleSet;
@@ -189,10 +195,15 @@ class Sim {
   bool playerCommission(int job, const std::string& structureId, std::string* msg);
   bool playerWorkShift(int job, std::string* msg);
   bool playerDoCommission(int job, std::string* msg);
-  bool playerBuy(int res, float qty, std::string* msg);
+  bool playerBuyResource(int res, float qty, std::string* msg);  // bulk purchase at the town market
   std::string promotionBlocker(int job) const;
   bool playerBuy(int stallBuildingIdx, std::string* msg);  // buy one unit at a market stall
-  bool playerEat(std::string* msg);                         // eat a meal from the satchel  // empty if promotion is possible now
+  bool playerEat(std::string* msg);                         // eat a meal from the satchel
+  // jobs board: accept a posting, deliver its wares at the guild hall, or abandon it
+  bool playerAcceptJob(int job, const std::string& postingId, std::string* msg);
+  bool playerFinishJob(int job, std::string* msg);
+  bool playerAbandonJob(std::string* msg);
+  const BoardPosting* activePosting() const;  // nullptr when no posting is held
   int playerStructureRank(int job, const std::string& structureId) const;
 
   // ---- data

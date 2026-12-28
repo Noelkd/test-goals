@@ -191,3 +191,40 @@ probes linked against libgoalsim.a:
 ```
 Eye-checked demo shots (`out/demo/`): plaza packed with coloured speech bubbles and market stalls, forge yard
 with furnace glow + anvils + working smiths, market panel over a vegetable stall, morning commute with bubbles.
+
+---
+
+## 8. Resolution (commit after `668b1c7`)
+
+Every finding F1–F17 and backlog items 1–8 (except the "later" save/load and weather notes) has been carried out.
+
+| Finding | Status | What changed |
+|---|---|---|
+| F1 chat freeze | Fixed | `Sim::startMove` clears `chatUntil`/`chatWith` when a standing agent sets off; regression test `chat_freeze`. |
+| F2 job capacity | Fixed | `npcSprite_` / `workSprite_` are sized from `jobs.count()` (passed to `WorldRenderer::setWorld`), missing `npc_<id>` logs a warning; `Player::joined` is `std::array<bool, 48>`; HUD counts the array. |
+| F3 atom overflow | Fixed | `goal::holds` / `goal::assign` guard `kNoAtom` and out-of-range ids in condition eval and interpreter actions; `goal::validateAtoms` runs at load time; test `safe_atom_guards`. |
+| F4 food units | Fixed | Tavern `eat_out` now consumes one meal in food units (`mealFoodUnits / nutrition` items) and books `mealFoodUnits`, the same as `doEat`; `dine_out` asserts the ledger delta. |
+| F5 horizon-flaky economy test | Fixed | Single-day `prod >= cons` replaced by a stock trend (`foodDays >= 0.85 * start`) plus a 7-day average production/consumption assertion; passes at 10 and 30 days. |
+| F6 overloaded `playerBuy` | Fixed | Bulk API renamed `playerBuyResource`; market stall purchase keeps the short name. |
+| F7 goods purchases | Fixed | `Player::goods` tally indexed by resource; stall purchases of non-foods are kept and shown under "In your pack" in the market panel and jobs board. |
+| F8 missing tests | Fixed | New tests: `worldgen_stalls`, `player_market`, `street_chats`, `chat_freeze`, `police_beats`, `dine_out`, `jobs_board`, `safe_atom_guards` (17 groups total). |
+| F9 volatile spin | Fixed | Plain loop + `std::atomic_signal_fence`. |
+| F10 unused `made` | Fixed | Removed the dead counter in `worldgen.cpp`. |
+| F11 duplicate patrol waypoint | Fixed | Removed the extra `push_back` after `streetPath`. |
+| F12 stray comment | Fixed | Removed from the `playerEat` declaration. |
+| F13 `{W, H}` Rectangle convention | Fixed | `ScreenSize {w, h}` type used by every `App::draw*` overlay helper; `ui.h` comment clarifies real rectangles. |
+| F14 narrowing warnings | Fixed | Casts in `sprites.cpp` (`LnEx`, `Speck`, facade tiles). |
+| F15 CI / save-load | CI added | `.github/workflows/ci.yml` (headless build + tests on Ubuntu and Windows). Save/load remains future work. |
+| F16 inert knowledge facts | Documented | `assets/agents/README.md` + comment in `goal.h`: facts are documentary; `K(atom)` exists but takes a plain atom and no shipped rule uses it. |
+| F17 dropped stall | Fixed | Stall placement retries neighbouring angles and radii and logs a failure; `worldgen_stalls` asserts one stall per food in every settlement, including the default seed (Port Vorordale now keeps its Meat stall). |
+
+Renderer/perf observation: `kMaxSpriteQuads` raised to 12 000 (48 000 verts, under the 16-bit index limit) with a
+one-time warning when the cap is hit.
+
+Backlog item 8: the **jobs board** is implemented. Each `assets/jobs/*.xml` carries a `<board>` with `<posting>` entries
+(item, qty, reward-coin, reward-standing, optional min-rank). Guild hall panel button / `B` opens the board modal;
+`Sim::playerAcceptJob` / `playerFinishJob` / `playerAbandonJob` handle one active posting at a time; wares are bought
+at market stalls and delivered at the hall. Tested by `jobs_board`. Demo tour now captures `13_jobs_board.png`.
+
+Still not built (explicitly "later" in the original review): save/load and weather. Demo shot `11_market.png` also
+captures the market panel again (the commute step waited for the pending screenshot before rewinding the clock).

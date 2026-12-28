@@ -341,12 +341,27 @@ void WorldRenderer::unload() {
 
 // ---------------------------------------------------------------- world textures & terrain
 
-void WorldRenderer::setWorld(const World& w) {
+void WorldRenderer::setWorld(const World& w, const Jobs* jobs) {
   world_ = &w;
   buildMapTexture();
   buildTerrain();
   spriteIndex_.clear();
-  npcSprite_.assign(16, -1);
+  spriteCapWarned_ = false;
+  // Capacities follow the XML job table instead of a hard-coded 16.
+  int jobCount = jobs ? jobs->count() : 0;
+  if (jobCount == 0 && !w.settlements.empty()) jobCount = (int)w.settlements[0].jobCounts.size();
+  npcSprite_.assign((size_t)jobCount, -1);
+  workSprite_.assign((size_t)jobCount, std::array<int, 2>{-1, -1});
+  if (jobs) {
+    for (int j = 0; j < jobs->count(); ++j) {
+      const std::string& id = jobs->at(j).id;
+      npcSprite_[(size_t)j] = atlas_->find("npc_" + id);
+      workSprite_[(size_t)j][0] = atlas_->find("npc_" + id + "_w1");
+      workSprite_[(size_t)j][1] = atlas_->find("npc_" + id + "_w2");
+      if (npcSprite_[(size_t)j] < 0)
+        std::fprintf(stderr, "[render] warning: sprite atlas has no npc_%s for job '%s' (using fallback)\n", id.c_str(), id.c_str());
+    }
+  }
   idxOak_ = atlas_->find("tree_oak");
   idxPine_ = atlas_->find("tree_pine");
   idxBirch_ = atlas_->find("tree_birch");
@@ -359,7 +374,6 @@ void WorldRenderer::setWorld(const World& w) {
   idxBubbleDots_[0] = atlas_->find("bubble_d1");
   idxBubbleDots_[1] = atlas_->find("bubble_d2");
   idxBubbleDots_[2] = atlas_->find("bubble_d3");
-  for (int j = 0; j < 16; ++j) workSprite_[j][0] = workSprite_[j][1] = -1;
   rebuildBuildings();
 }
 
@@ -1035,14 +1049,14 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
         if (a.job < npcSprite_.size()) npcSprite_[a.job] = sp;
       }
       if (sp < 0) continue;
-      if (a.activity == ACT_work && a.loc == LOC_work && jb < 16) {
+      if (a.activity == ACT_work && a.loc == LOC_work && jb < (int)workSprite_.size()) {
         // working figures swing their tools: two frames, each worker a little out of phase
-        if (workSprite_[jb][0] < 0) {
-          workSprite_[jb][0] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w1");
-          workSprite_[jb][1] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w2");
+        if (workSprite_[(size_t)jb][0] < 0) {
+          workSprite_[(size_t)jb][0] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w1");
+          workSprite_[(size_t)jb][1] = atlas_->find("npc_" + sim.jobs.at(jb).id + "_w2");
         }
         int fr = (int)(timeSec * 2.6f + a.id * 0.53f) & 1;
-        if (workSprite_[jb][fr] >= 0) sp = workSprite_[jb][fr];
+        if (workSprite_[(size_t)jb][fr] >= 0) sp = workSprite_[(size_t)jb][fr];
       }
       const SpriteInfo& si = atlas_->info(sp);
       float hgt = 1.78f;
@@ -1135,6 +1149,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
 
   // ---- sprites (trees, NPCs, player): one dynamic mesh drawn with the sprite shader
   {
+    if (bb.size() > (size_t)kMaxSpriteQuads && !spriteCapWarned_) {
+      spriteCapWarned_ = true;
+      std::fprintf(stderr, "[render] warning: sprite quad cap %d hit (%zu billboards); some sprites are truncated\n", kMaxSpriteQuads,
+                   bb.size());
+    }
     const int n = (int)std::min<size_t>(bb.size(), (size_t)kMaxSpriteQuads);
     if (n > 0) {
       std::vector<float> v((size_t)n * 12), uv((size_t)n * 8);

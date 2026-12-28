@@ -80,9 +80,9 @@ bool Cond::eval(const Bits& B, const Bits& G, const Bits& K, const Percept* P, b
   switch (op) {
     case Op::True: return true;
     case Op::False: return false;
-    case Op::Atom: return useP ? (P && P->bits.test(atom)) : B.test(atom);
-    case Op::Goal: return G.test(atom);
-    case Op::Know: return K.test(atom);
+    case Op::Atom: return useP ? (P && holds(P->bits, atom)) : holds(B, atom);
+    case Op::Goal: return holds(G, atom);
+    case Op::Know: return holds(K, atom);
     case Op::Percept: return kids[0].eval(B, G, K, P, true);
     case Op::Not: return !kids[0].eval(B, G, K, P, useP);
     case Op::And: return kids[0].eval(B, G, K, P, useP) && kids[1].eval(B, G, K, P, useP);
@@ -585,6 +585,43 @@ bool compileAgentXml(const xml::Node& n, Program& out, std::string& err) {
       return false;
     }
   }
+  return true;
+}
+
+namespace {
+bool checkCondAtoms(const Cond& c, std::string& err) {
+  if ((c.op == Cond::Op::Atom || c.op == Cond::Op::Goal || c.op == Cond::Op::Know) && c.atom >= MAX_ATOMS) {
+    err = "condition atom out of range";
+    return false;
+  }
+  for (const auto& k : c.kids)
+    if (!checkCondAtoms(k, err)) return false;
+  return true;
+}
+bool checkRuleAtoms(const Rule& r, std::string& err) {
+  if (!checkCondAtoms(r.cond, err)) return false;
+  for (const auto* list : {&r.thenA, &r.elseA})
+    for (const auto& a : *list)
+      if (a.atom >= MAX_ATOMS) {
+        err = "action atom out of range";
+        return false;
+      }
+  return true;
+}
+}  // namespace
+
+bool validateAtoms(const Program& p, std::string& err) {
+  for (const auto* sec : {&p.perceptRules, &p.rules, &p.program})
+    for (const auto& r : *sec)
+      if (!checkRuleAtoms(r, err)) {
+        err = p.source + ": " + err;
+        return false;
+      }
+  for (uint16_t g : p.initialGoals)
+    if (g >= MAX_ATOMS) {
+      err = p.source + ": initial goal atom out of range";
+      return false;
+    }
   return true;
 }
 

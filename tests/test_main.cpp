@@ -1,10 +1,12 @@
 // Unit + integration tests for test-goals (no external test framework).
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/rng.h"
@@ -218,6 +220,49 @@ TEST(goal_interpreter) {
   CHECK(!compileAgentText("<agent id='b'><bogus/></agent>", bad, err));
 }
 
+// kNoAtom (0xFFFF) used to reach std::bitset::test and throw inside a worker thread.
+TEST(safe_atom_guards) {
+  goal::Bits B, G, K;
+  B.set(0);
+  CHECK(!goal::holds(B, goal::kNoAtom));
+  goal::assign(B, goal::kNoAtom, true);  // no throw, no change
+  CHECK_EQ(B.count(), (size_t)1);
+  goal::Percept P;
+  goal::Cond g;
+  g.op = goal::Cond::Op::Goal;
+  g.atom = goal::kNoAtom;
+  CHECK(!g.eval(B, G, K, &P));
+  goal::Cond a;
+  a.op = goal::Cond::Op::Atom;
+  a.atom = goal::kNoAtom;
+  CHECK(!a.eval(B, G, K, &P));
+  uint16_t huge = (uint16_t)(goal::MAX_ATOMS + 7);
+  CHECK(!goal::holds(B, huge));
+  // validateAtoms rejects out-of-range program atoms at load time instead of crashing at tick time
+  goal::Program pr;
+  pr.source = "test";
+  goal::Rule r;
+  r.cond.op = goal::Cond::Op::True;
+  goal::Action act;
+  act.kind = goal::ActKind::Adopt;
+  act.atom = goal::kNoAtom;
+  r.thenA.push_back(act);
+  pr.rules.push_back(r);
+  std::string err;
+  CHECK(!goal::validateAtoms(pr, err));
+  CHECK(!err.empty());
+  goal::Program okPr;
+  okPr.source = "test-ok";
+  goal::Rule okRule;
+  okRule.cond.op = goal::Cond::Op::True;
+  goal::Action okAct;
+  okAct.kind = goal::ActKind::External;
+  okAct.atom = goal::intern("idle");
+  okRule.thenA.push_back(okAct);
+  okPr.program.push_back(okRule);
+  CHECK(goal::validateAtoms(okPr, err));
+}
+
 // ------------------------------------------------------------------ core utilities
 TEST(rng_and_pool) {
   Rng a = Rng::fromSeed(42), b = Rng::fromSeed(42), c = Rng::fromSeed(43);
@@ -249,7 +294,7 @@ TEST(rng_and_pool) {
   // small busy-wait per chunk so the calling thread cannot drain every chunk before helpers wake up
   pool.parallelFor(200000, 500, [&](size_t, int w) {
     flags[(size_t)w].store(1);
-    for (volatile int spin = 0; spin < 4000; ++spin) {}
+    for (int spin = 0; spin < 4000; ++spin) std::atomic_signal_fence(std::memory_order_seq_cst);
   });
   for (auto& f : flags) workersSeen += f.load();
   CHECK(workersSeen.load() >= 2);
@@ -440,6 +485,379 @@ TEST(worldgen_invariants_and_determinism) {
   CHECK(hashWorld(sim.world) != h1);
 }
 
+// ------------------------------------------------------------------ markets & street life
+static bool makeTestWorld(Sim& sim, uint32_t seed = 777) {
+  std::string err;
+  bool ok = sim.loadAssets(gAssets, err);
+  if (ok) ok = sim.createWorld(testParams(seed), &err);
+  if (!err.empty()) std::printf("    err: %s\n", err.c_str());
+  return ok;
+}
+
+TEST(worldgen_stalls) {
+  Sim sim(8);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p = testParams(777);
+  CHECK(sim.createWorld(p, &err));
+  const int nFoods = (int)sim.econ.foods().size();
+  auto checkStalls = [&](const World& w) {
+    for (auto& s : w.settlements) {
+      const int planned = std::max(nFoods + 3, s.population / 320);
+      CHECK((int)s.marketStalls.size() >= nFoods + 3);
+      CHECK((int)s.marketStalls.size() <= planned);
+      for (int bi : s.marketStalls) {
+        CHECK(bi >= 0 && bi < (int)w.buildings.size());
+        if (bi < 0 || bi >= (int)w.buildings.size()) continue;
+        const Building& b = w.buildings[(size_t)bi];
+        CHECK(b.kind == BK_stall);
+        CHECK_EQ(b.settlement, s.id);
+        CHECK(b.stallRes >= 0 && b.stallRes < sim.econ.count());
+      }
+      for (int f : sim.econ.foods()) {
+        bool sold = false;
+        for (int bi : s.marketStalls)
+          if (bi >= 0 && bi < (int)w.buildings.size() && w.buildings[(size_t)bi].stallRes == f) sold = true;
+        CHECK(sold);  // every food has a stall of its own
+      }
+    }
+  };
+  checkStalls(sim.world);
+  // pickStall hands out food stalls for shoppers and any stall for browsers
+  int sampled = 0;
+  for (auto& a : sim.agents) {
+    if (!a.alive || a.settlement != 0) continue;
+    if (sampled >= 16) break;
+    Agent copy = a;
+    int bi = sim.pickStall(copy, true);
+    CHECK(bi >= 0);
+    if (bi >= 0 && bi < (int)sim.world.buildings.size()) {
+      const Building& b = sim.world.buildings[(size_t)bi];
+      CHECK(b.kind == BK_stall && b.settlement == 0);
+      CHECK(b.stallRes >= 0 && sim.econ.def(b.stallRes).food);
+    }
+    int any = sim.pickStall(copy, false);
+    CHECK(any >= 0 && any < (int)sim.world.buildings.size() && sim.world.buildings[(size_t)any].kind == BK_stall);
+    ++sampled;
+  }
+  CHECK(sampled > 0);
+  // the default 1088-cell island must keep every food stall too (the port used to drop its Meat stall)
+  WorldParams def;
+  CHECK(sim.createWorld(def, &err));
+  checkStalls(sim.world);
+}
+
+TEST(player_market) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  std::string msg;
+  int sid = sim.player.settlement;
+  Settlement& s = sim.world.settlements[(size_t)sid];
+  int foodStall = -1, goodsStall = -1;
+  for (int bi : s.marketStalls) {
+    if (bi < 0 || bi >= (int)sim.world.buildings.size()) continue;
+    const Building& b = sim.world.buildings[(size_t)bi];
+    if (b.stallRes < 0) continue;
+    if (sim.econ.def(b.stallRes).food && foodStall < 0) foodStall = bi;
+    if (!sim.econ.def(b.stallRes).food && goodsStall < 0) goodsStall = bi;
+  }
+  CHECK(foodStall >= 0);
+  CHECK(goodsStall >= 0);
+  if (foodStall < 0) return;
+  sim.player.coin = 100;
+  sim.player.meals = 0;
+  sim.player.goods.assign((size_t)sim.econ.count(), 0);
+
+  const Building& fb = sim.world.buildings[(size_t)foodStall];
+  const ResourceDef& frd = sim.econ.def(fb.stallRes);
+  float stock0 = s.marketStock[(size_t)fb.stallRes];
+  double coin0 = sim.player.coin;
+  CHECK(sim.playerBuy(foodStall, &msg));
+  CHECK(std::fabs(sim.player.coin - (coin0 - frd.price)) < 1e-6);
+  CHECK(std::fabs(s.marketStock[(size_t)fb.stallRes] - (stock0 - 1.f)) < 1e-4f);
+  CHECK_EQ(sim.player.meals, 1);
+  CHECK(msg.find(frd.name) != std::string::npos);
+  sim.player.hunger = 70.f;
+  CHECK(sim.playerEat(&msg));
+  CHECK_EQ(sim.player.meals, 0);
+  CHECK(std::fabs(sim.player.hunger - 15.f) < 1e-3f);
+  CHECK(!sim.playerEat(&msg));  // empty satchel
+  CHECK_EQ(sim.player.meals, 0);
+
+  if (goodsStall >= 0) {
+    const Building& gb = sim.world.buildings[(size_t)goodsStall];
+    const ResourceDef& grd = sim.econ.def(gb.stallRes);
+    double c0 = sim.player.coin;
+    float gstock0 = s.marketStock[(size_t)gb.stallRes];
+    CHECK(sim.playerBuy(goodsStall, &msg));
+    CHECK(std::fabs(sim.player.coin - (c0 - grd.price)) < 1e-6);
+    CHECK(std::fabs(s.marketStock[(size_t)gb.stallRes] - (gstock0 - 1.f)) < 1e-4f);
+    CHECK_EQ(sim.player.goods[(size_t)gb.stallRes], 1);  // non-food purchases are kept in the pack
+    CHECK_EQ(sim.player.meals, 0);
+  }
+  // not enough coin -> refused, nothing changes
+  sim.player.coin = 0;
+  double c1 = sim.player.coin;
+  float st1 = s.marketStock[(size_t)fb.stallRes];
+  CHECK(!sim.playerBuy(foodStall, &msg));
+  CHECK(std::fabs(sim.player.coin - c1) < 1e-9 && std::fabs(s.marketStock[(size_t)fb.stallRes] - st1) < 1e-9);
+  // the bulk market API lives under its non-overloaded name
+  sim.player.coin = 100;
+  int grain = sim.econ.index("grain");
+  CHECK(grain >= 0);
+  double c2 = sim.player.coin;
+  float g2 = s.marketStock[(size_t)grain];
+  CHECK(sim.playerBuyResource(grain, 2.f, &msg));
+  CHECK(std::fabs(sim.player.coin - (c2 - 2.0 * sim.econ.def(grain).price)) < 1e-6);
+  CHECK(std::fabs(s.marketStock[(size_t)grain] - (g2 - 2.f)) < 1e-4f);
+}
+
+TEST(street_chats) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(7);
+  sim.advance(40);  // 07:40, the morning commute fills the streets
+  bool sawPair = false;
+  for (int t = 0; t < 8; ++t) {
+    sim.tick();
+    const int32_t m = sim.minute();
+    std::unordered_map<uint32_t, const Agent*> byId;
+    for (auto& a : sim.agents)
+      if (a.alive) byId[a.id] = &a;
+    for (auto& a : sim.agents) {
+      if (!a.alive || a.chatWith == 0 || a.chatUntil <= m) continue;
+      auto it = byId.find(a.chatWith);
+      CHECK(it != byId.end());
+      if (it == byId.end()) continue;
+      CHECK_EQ(it->second->chatWith, a.id);  // conversations are mutual
+      CHECK(it->second->chatUntil > m);
+      sawPair = true;
+    }
+  }
+  CHECK(sawPair);
+}
+
+TEST(chat_freeze) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(7);
+  sim.advance(50);  // 07:50: commuters already have the is_shift percept (35-min widening)
+  int farm = sim.jobs.index("farm");
+  Agent* target = nullptr;
+  for (auto& a : sim.agents) {
+    if (!a.alive || a.job != farm || a.patrolDuty) continue;
+    if (a.moving || a.travelPhase != 0 || a.busyUntil > sim.minute()) continue;
+    target = &a;
+    break;
+  }
+  CHECK(target != nullptr);
+  if (!target) return;
+  const Settlement& s = sim.world.settlements[(size_t)target->settlement];
+  const int32_t m = sim.minute();
+  target->x = s.plaza.x;
+  target->y = s.plaza.y;
+  target->loc = LOC_plaza;
+  target->locBuilding = -1;
+  target->moving = false;
+  target->path.clear();
+  target->pathIdx = 0;
+  target->moveTo = LOC_none;
+  target->activity = ACT_social;
+  target->chatUntil = m + 8;
+  target->chatWith = 999999;
+  target->chatYaw = 0.7f;
+  target->G.reset();
+  target->B.reset();
+  target->ext.clear();
+  target->busyUntil = 0;
+  target->hunger = 10;
+  target->thirst = 10;
+  target->fatigue = 10;
+  target->warmth = 0;
+  Vec2 before{target->x, target->y};
+  sim.tick();  // on_shift -> work goal -> go(work) -> startMove must clear the standing chat
+  CHECK(target->moving);
+  CHECK(target->chatUntil <= sim.minute());
+  CHECK(target->chatWith != 999999u);
+  sim.advance(6);
+  CHECK(dist(before, Vec2{target->x, target->y}) > 1.f);
+}
+
+TEST(police_beats) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(10);
+  sim.advance(5);
+  int police = sim.jobs.index("police");
+  CHECK(police >= 0);
+  int onBeat = 0, atStation = 0, patrolDutyCount = 0, patrolAtWork = 0;
+  for (auto& a : sim.agents) {
+    if (!a.alive || a.job != police) continue;
+    if (a.patrolDuty) {
+      ++patrolDutyCount;
+      if (a.loc == LOC_none && (a.moving || a.activity == ACT_walk || a.activity == ACT_social)) ++onBeat;
+      if (a.loc == LOC_work) ++patrolAtWork;
+    } else if (a.loc == LOC_work) {
+      ++atStation;
+    }
+  }
+  CHECK(patrolDutyCount > 0);
+  CHECK(onBeat > 0);      // the watch walks its beat
+  CHECK(atStation > 0);   // the rest man the station
+  CHECK_EQ(patrolAtWork, 0);  // beat officers are never stationed at work while on shift
+  CHECK(sim.jobs.at(police).civic);
+  float order0 = 0, order1 = 0;
+  for (auto& s : sim.world.settlements) order0 += s.safety;
+  sim.advance(60);
+  for (auto& s : sim.world.settlements) order1 += s.safety;
+  CHECK(order1 > order0);  // public order accrues while the watch works
+}
+
+TEST(dine_out) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(17);
+  int sid = sim.player.settlement;
+  Settlement& s = sim.world.settlements[(size_t)sid];
+  const Building* tavern = sim.world.findPublic(sid, "tavern");
+  CHECK(tavern != nullptr);
+  if (!tavern) return;
+  int farm = sim.jobs.index("farm");
+  Agent* a = nullptr;
+  for (auto& ag : sim.agents) {
+    if (ag.alive && ag.settlement == sid && ag.job == farm && !ag.patrolDuty && ag.busyUntil <= sim.minute()) {
+      a = &ag;
+      break;
+    }
+  }
+  CHECK(a != nullptr);
+  if (!a) return;
+  // Keep only the test subject alive so the town's food ledger moves by exactly one meal.
+  for (auto& ag : sim.agents)
+    if (&ag != a) ag.alive = false;
+  a->x = tavern->doorX;
+  a->y = tavern->doorY;
+  a->loc = LOC_none;
+  a->locBuilding = -1;
+  a->moving = false;
+  a->path.clear();
+  a->pathIdx = 0;
+  a->travelPhase = 0;
+  a->travelDest = -1;
+  a->activity = ACT_idle;
+  a->busyUntil = 0;
+  a->hunger = 55.f;
+  a->thirst = 10.f;
+  a->fatigue = 10.f;
+  a->warmth = 0.f;
+  a->larder = 4.0f;
+  a->coin = 20.f;
+  a->G.reset();
+  a->B.reset();
+  a->ext.clear();
+  a->chatUntil = 0;
+  a->chatWith = 0;
+  const float hunger0 = a->hunger;
+  const float coin0 = a->coin;
+  bool reachedTavern = false, ate = false;
+  double mealDelta = -1.0;
+  for (int t = 0; t < 12 && !ate; ++t) {
+    const double consBefore = s.foodConsumedToday;
+    sim.tick();
+    if (a->loc == LOC_tavern) reachedTavern = true;
+    if (reachedTavern && a->activity == ACT_eat && s.foodConsumedToday > consBefore) {
+      ate = true;
+      mealDelta = s.foodConsumedToday - consBefore;
+    }
+  }
+  CHECK(reachedTavern);
+  CHECK(ate);
+  CHECK(a->hunger < 2.f && a->hunger <= hunger0);  // one meal ate the deficit (plus a minute or two of drift)
+  CHECK(std::fabs(a->coin - (coin0 - 2.f)) < 1e-4f);
+  // One meal is booked in food units (mealFoodUnits), not as a whole item (F4).
+  CHECK(std::fabs((float)mealDelta - sim.econ.mealFoodUnits) < 1e-3f);
+  // larder_ok thresholds: 2.6 turns on, 2.0 turns off (percept rules).
+  uint16_t larderOk = goal::find("larder_ok");
+  CHECK(larderOk != goal::kNoAtom);
+  a->loc = LOC_home;
+  a->busyUntil = sim.minute() + 100;  // keep the subject out of the action selector
+  a->activity = ACT_idle;
+  a->hunger = 10.f;
+  a->coin = 0.f;
+  a->larder = 2.7f;
+  sim.tick();
+  CHECK(goal::holds(a->B, larderOk));
+  a->larder = 2.3f;
+  sim.tick();
+  CHECK(goal::holds(a->B, larderOk));
+  a->larder = 1.9f;
+  sim.tick();
+  CHECK(!goal::holds(a->B, larderOk));
+}
+
+TEST(jobs_board) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  int smith = sim.jobs.index("blacksmith");
+  CHECK(smith >= 0);
+  if (smith < 0) return;
+  const JobDef& jd = sim.jobs.at(smith);
+  // every guild posts at least one job, and every posting asks for a trade ware (not food)
+  for (int j = 0; j < sim.jobs.count(); ++j) {
+    CHECK(!sim.jobs.at(j).board.empty());
+    for (auto& p : sim.jobs.at(j).board) {
+      CHECK(p.res >= 0 && p.res < sim.econ.count());
+      CHECK(!sim.econ.def(p.res).food);
+      CHECK(p.qty > 0);
+    }
+  }
+  const BoardPosting* iron = jd.posting("iron_for_forge");
+  const BoardPosting* tools = jd.posting("tools_for_the_forge");
+  CHECK(iron != nullptr);
+  CHECK(tools != nullptr && tools->minRank == 1);
+  if (!iron || !tools) return;
+  const Building* hall = nullptr;
+  for (auto& b : sim.world.buildings)
+    if (b.job == smith && b.kind == BK_guildhall && b.settlement == sim.player.settlement) hall = &b;
+  CHECK(hall != nullptr);
+  if (!hall) return;
+  std::string msg;
+  CHECK(!sim.playerAcceptJob(smith, iron->id, &msg));  // away from the hall
+  sim.player.pos = {hall->doorX, hall->doorY};
+  CHECK(!sim.playerAcceptJob(smith, iron->id, &msg));  // not a member yet
+  sim.player.coin = 500;
+  CHECK(sim.playerJoinGuild(smith, &msg));
+  CHECK(!sim.playerAcceptJob(smith, tools->id, &msg));  // rank 1 posting at rank 0
+  CHECK(sim.playerAcceptJob(smith, iron->id, &msg));
+  CHECK_EQ(sim.player.activeJob, smith);
+  CHECK_EQ(sim.player.activePosting, std::string("iron_for_forge"));
+  CHECK(sim.activePosting() == iron);
+  CHECK(!sim.playerAcceptJob(smith, tools->id, &msg));  // one posting at a time
+  CHECK(!sim.playerFinishJob(smith, &msg));             // no wares in the pack yet
+  CHECK_EQ(sim.player.activePosting, std::string("iron_for_forge"));
+  int stall = -1;
+  Settlement& s = sim.world.settlements[(size_t)sim.player.settlement];
+  for (int bi : s.marketStalls)
+    if (bi >= 0 && bi < (int)sim.world.buildings.size() && sim.world.buildings[(size_t)bi].stallRes == iron->res) stall = bi;
+  CHECK(stall >= 0);
+  if (stall >= 0) {
+    sim.player.coin = 100;
+    for (int k = 0; k < iron->qty; ++k) CHECK(sim.playerBuy(stall, &msg));
+    CHECK_EQ(sim.player.goods[(size_t)iron->res], iron->qty);
+    const double coin0 = sim.player.coin;
+    const float standing0 = sim.player.standing;
+    CHECK(sim.playerFinishJob(smith, &msg));
+    CHECK_EQ(sim.player.goods[(size_t)iron->res], 0);
+    CHECK(std::fabs(sim.player.coin - (coin0 + iron->rewardCoin)) < 1e-6);
+    CHECK(std::fabs(sim.player.standing - (standing0 + iron->rewardStanding)) < 1e-4f);
+    CHECK(sim.player.activeJob == -1 && sim.player.activePosting.empty());
+  }
+  CHECK(sim.playerAcceptJob(smith, iron->id, &msg));
+  CHECK(sim.playerAbandonJob(&msg));
+  CHECK(sim.player.activeJob == -1 && sim.player.activePosting.empty());
+  CHECK(!sim.playerAbandonJob(&msg));
+}
+
 // ------------------------------------------------------------------ simulation / economy
 TEST(economy_sustainability) {
   Sim sim(0);
@@ -449,9 +867,13 @@ TEST(economy_sustainability) {
   CHECK(sim.createWorld(p, &err));
   if (!err.empty()) std::printf("    err: %s\n", err.c_str());
   int alive0 = sim.aliveCount();
-  double food0 = 0;
-  for (auto& s : sim.world.settlements)
-    for (int f : sim.econ.foods()) food0 += (double)s.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
+  double food0 = 0, startMinDays = 1e9;
+  for (auto& s : sim.world.settlements) {
+    double fu = 0;
+    for (int f : sim.econ.foods()) fu += (double)s.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
+    food0 += fu;
+    startMinDays = std::min(startMinDays, fu / std::max(1, s.population));
+  }
   int days = 30;
   if (const char* e = std::getenv("TEST_GOALS_DAYS")) days = std::atoi(e);
   double t0 = util::nowSeconds();
@@ -487,7 +909,23 @@ TEST(economy_sustainability) {
   CHECK_EQ(last.population, alive0);                 // nobody starved or froze
   CHECK(last.foodDays >= 10.0f);                     // food stock still healthy
   CHECK(foodEnd >= food0 * 0.80);                    // stock did not collapse
-  CHECK(last.foodProduced >= last.foodConsumed);     // production covers consumption at the end of the run
+  // The economy is judged on the stock trend and a multi-day average, not on one noisy day:
+  // production climbs with farm skill, so a last-day comparison was horizon-flaky.
+  CHECK(last.foodDays >= 0.85f * (float)startMinDays);  // stock trend over the whole run
+  {
+    const auto& hist = sim.history();
+    const size_t n = hist.size();
+    const size_t from = n > 7 ? n - 7 : 0;
+    double sumP = 0, sumC = 0;
+    for (size_t i = from; i < n; ++i) {
+      sumP += hist[i].foodProduced;
+      sumC += hist[i].foodConsumed;
+    }
+    printf("    [economy] foodDays start=%.1f end=%.1f; last %zu days avg prod=%.0f cons=%.0f\n", startMinDays, (double)last.foodDays, n - from,
+           sumP / (double)std::max<size_t>(1, n - from), sumC / (double)std::max<size_t>(1, n - from));
+    CHECK(n > from);
+    CHECK(sumP >= sumC);  // production covers consumption on average over the final week
+  }
   CHECK(last.avgHunger < 55.0f);
   CHECK(last.avgHealth > 85.0f);
   CHECK(last.relief < alive0 / 50);                  // poor relief is rare, not structural

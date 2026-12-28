@@ -38,6 +38,8 @@ void labelf(float x, float y, float size, Color c, const char* fmt, ...);
 void labelIn(const char* text, Rectangle r, float size, Color c, int align);
 void wrapText(const char* text, Rectangle r, float size, Color c, float lineGap = 1.25f);
 
+// All ui:: widgets below take a real screen-space rectangle (x, y, width, height). The App::draw*
+// overlay helpers in app.h take a ScreenSize{W, H} instead.
 bool hovered(Rectangle r);
 bool button(Rectangle r, const char* label, bool enabled = true, bool primary = false);
 bool toggle(Rectangle r, const char* label, bool& value);

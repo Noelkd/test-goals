@@ -19,4 +19,8 @@
   <production>
     <recipe id="administer" name="Administer the Town" structure="town_hall" verb="keeps the ledgers" inputs="" outputs="" per-day="0"/>
   </production>
+  <board>
+    <posting id="charts_for_chancery" title="Charts for the chancery" item="maps" qty="1" reward-coin="14" reward-standing="5"
+             description="The clerks need fresh charts to record the island's roads and farms."/>
+  </board>
 </job>

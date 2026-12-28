@@ -39,6 +39,15 @@ struct GuildDef {
   std::vector<RankDef> ranks;
 };
 
+// A notice on the guild's jobs board: deliver `qty` of a trade ware for coin and standing.
+struct BoardPosting {
+  std::string id, title, description;
+  int res = -1;       // economy resource index
+  int qty = 1;
+  float rewardCoin = 0, rewardStanding = 0;
+  int minRank = 0;
+};
+
 struct JobDef {
   std::string id, name, guildId, guildName, colour, description, commissionItem;
   std::string guildHallSprite = "guild_hall";
@@ -48,11 +57,13 @@ struct JobDef {
   bool civic = false;
   std::vector<Recipe> recipes;
   std::vector<StructureDef> structures;
+  std::vector<BoardPosting> board;
   GuildDef guild;
 
   const StructureDef* structure(const std::string& sid) const;
   const Recipe* recipe(const std::string& rid) const;
   const StructureDef* guildHall() const;
+  const BoardPosting* posting(const std::string& pid) const;
 };
 
 class Jobs {

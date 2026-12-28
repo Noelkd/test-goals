@@ -44,7 +44,9 @@ struct Art {
   }
   void Circ(int cx, int cy, int r, Color c) { ImageDrawCircle(&im, cx, cy, r, c); }
   void Ln(int x0, int y0, int x1, int y1, Color c) { ImageDrawLine(&im, x0, y0, x1, y1, c); }
-  void LnEx(int x0, int y0, int x1, int y1, int thick, Color c) { ImageDrawLineEx(&im, {x0, y0}, {x1, y1}, thick, c); }
+  void LnEx(int x0, int y0, int x1, int y1, int thick, Color c) {
+    ImageDrawLineEx(&im, {(float)x0, (float)y0}, {(float)x1, (float)y1}, thick, c);
+  }
   void Speck(int x0, int y0, int w, int h, Rng& rng, int n, Color c, float a = 0.45f) {
     for (int k = 0; k < n; ++k) {
       int x = x0 + (int)(rng.next() % (uint64_t)std::max(1, w));
@@ -52,7 +54,9 @@ struct Art {
       if (x < 0 || y < 0 || x >= im.width || y >= im.height) continue;
       Color dst = GetImageColor(im, x, y);
       if (dst.a == 0) continue;
-      Color m = {dst.r + (unsigned char)((c.r - dst.r) * a), dst.g + (unsigned char)((c.g - dst.g) * a), dst.b + (unsigned char)((c.b - dst.b) * a), dst.a};
+      Color m = {(unsigned char)(dst.r + (unsigned char)((c.r - dst.r) * a)),
+                 (unsigned char)(dst.g + (unsigned char)((c.g - dst.g) * a)),
+                 (unsigned char)(dst.b + (unsigned char)((c.b - dst.b) * a)), dst.a};
       ImageDrawPixel(&im, x, y, m);
     }
   }
@@ -886,10 +890,10 @@ void paintFacadeTile(Image& im, int ox, int oy, const std::string& name) {
     R(59, 0, 5, 64, dark);
     R(0, 30, 64, 4, dark);
     if (pattern == 5) {
-      ImageDrawLineEx(&im, {ox + 6, oy + 34}, {ox + 30, oy + 58}, 4, dark);
-      ImageDrawLineEx(&im, {ox + 34, oy + 34}, {ox + 58, oy + 58}, 4, dark);
-      ImageDrawLineEx(&im, {ox + 6, oy + 7}, {ox + 30, oy + 29}, 4, dark);
-      ImageDrawLineEx(&im, {ox + 34, oy + 7}, {ox + 58, oy + 29}, 4, dark);
+      ImageDrawLineEx(&im, {(float)(ox + 6), (float)(oy + 34)}, {(float)(ox + 30), (float)(oy + 58)}, 4, dark);
+      ImageDrawLineEx(&im, {(float)(ox + 34), (float)(oy + 34)}, {(float)(ox + 58), (float)(oy + 58)}, 4, dark);
+      ImageDrawLineEx(&im, {(float)(ox + 6), (float)(oy + 7)}, {(float)(ox + 30), (float)(oy + 29)}, 4, dark);
+      ImageDrawLineEx(&im, {(float)(ox + 34), (float)(oy + 7)}, {(float)(ox + 58), (float)(oy + 29)}, 4, dark);
     }
     for (int k = 0; k < 70; ++k) P((int)(rng.next() % 64), (int)(rng.next() % 64), dark);
   } else {

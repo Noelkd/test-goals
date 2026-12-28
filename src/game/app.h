@@ -22,13 +22,19 @@ struct AppOptions {
   int width = 1440, height = 860;
 };
 
+// Screen dimensions passed to the App::draw* overlay helpers (distinct from a screen-space
+// Rectangle, which is what ui::* widgets take).
+struct ScreenSize {
+  float w = 0, h = 0;
+};
+
 class App {
  public:
   int run(int argc, char** argv);
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board };
 
   struct GenJob {
     std::thread thread;
@@ -76,18 +82,19 @@ class App {
   void interact();
   void drawGame();
   void drawHud();
-  void drawAgentCard(Rectangle screen);
-  void drawGuildPanel(Rectangle screen);
-  void drawMapOverlay(Rectangle screen);
-  void drawPauseMenu(Rectangle screen);
-  void drawHelp(Rectangle screen);
-  void drawMarketPanel(Rectangle screen);
+  void drawAgentCard(ScreenSize screen);
+  void drawGuildPanel(ScreenSize screen);
+  void drawMapOverlay(ScreenSize screen);
+  void drawPauseMenu(ScreenSize screen);
+  void drawHelp(ScreenSize screen);
+  void drawMarketPanel(ScreenSize screen);
+  void drawBoardPanel(ScreenSize screen);
   int stallNearPlayer();
   int marketStall_ = -1;
   std::string marketMsg_;
-  void drawIntro(Rectangle screen);
-  void drawToasts(Rectangle screen);
-  void drawDebug(Rectangle screen);
+  void drawIntro(ScreenSize screen);
+  void drawToasts(ScreenSize screen);
+  void drawDebug(ScreenSize screen);
   void applyCursor();
   void setModal(Modal m);
   void closeModal();
@@ -130,6 +137,9 @@ class App {
   int guildJob_ = -1;
   std::string guildMsg_;
   int guildMsgLevel_ = 0;
+  int boardJob_ = -1;
+  std::string boardMsg_;
+  int boardMsgLevel_ = 0;
   bool debug_ = false;
   bool cursorLocked_ = false;
   float fps_ = 0;

@@ -23,6 +23,11 @@ const StructureDef* JobDef::guildHall() const {
     if (s.guildHall) return &s;
   return nullptr;
 }
+const BoardPosting* JobDef::posting(const std::string& pid) const {
+  for (auto& p : board)
+    if (p.id == pid) return &p;
+  return nullptr;
+}
 
 int Jobs::index(std::string_view id) const {
   for (size_t i = 0; i < jobs.size(); ++i)
@@ -142,6 +147,38 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (!parseItems(rd->attr("inputs"), r.inputs)) return false;
         if (!parseItems(rd->attr("outputs"), r.outputs)) return false;
         j.recipes.push_back(r);
+      }
+    }
+    if (auto* bs = root.child("board")) {
+      for (auto* pd : bs->childrenOf("posting")) {
+        BoardPosting p;
+        p.id = pd->attr("id");
+        p.title = pd->attr("title", p.id);
+        p.description = pd->attr("description");
+        const std::string item = pd->attr("item");
+        p.res = econ.index(item);
+        p.qty = (int)std::strtol(pd->attr("qty", "1").c_str(), nullptr, 10);
+        p.rewardCoin = std::strtof(pd->attr("reward-coin", "0").c_str(), nullptr);
+        p.rewardStanding = std::strtof(pd->attr("reward-standing", "0").c_str(), nullptr);
+        p.minRank = (int)std::strtol(pd->attr("min-rank", "0").c_str(), nullptr, 10);
+        if (p.id.empty() || p.res < 0) {
+          err = path + ": board posting needs an id and a known item";
+          return false;
+        }
+        if (econ.def(p.res).food) {
+          err = path + ": board posting " + p.id + " asks for food '" + item + "'; postings must ask for trade goods";
+          return false;
+        }
+        if (p.qty <= 0) {
+          err = path + ": board posting " + p.id + " needs qty >= 1";
+          return false;
+        }
+        if (p.title.empty()) p.title = econ.def(p.res).name + " delivery";
+        if (j.posting(p.id)) {
+          err = path + ": duplicate board posting id '" + p.id + "'";
+          return false;
+        }
+        j.board.push_back(std::move(p));
       }
     }
     if (j.structures.empty()) {

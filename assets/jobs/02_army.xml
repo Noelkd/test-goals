@@ -19,4 +19,8 @@
   <production>
     <recipe id="patrol" name="Patrol the Streets" structure="barracks" verb="patrols the streets" inputs="" outputs="" per-day="0"/>
   </production>
+  <board>
+    <posting id="weapons_for_watch" title="Weapons for the watch" item="weapons" qty="2" reward-coin="34" reward-standing="6"
+             description="The garrison arms a new company of the watch and needs two good weapons."/>
+  </board>
 </job>

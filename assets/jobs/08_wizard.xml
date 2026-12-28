@@ -19,4 +19,8 @@
   <production>
     <recipe id="brew_potion" name="Brew Potions" structure="tower" verb="brews potions" inputs="grain:0.9" outputs="potions:0.45" per-day="1"/>
   </production>
+  <board>
+    <posting id="potions_for_tower" title="Potions for the tower" item="potions" qty="1" reward-coin="20" reward-standing="6"
+             description="The tower's store of potions is low; one flask will see the students through the week."/>
+  </board>
 </job>

@@ -23,6 +23,15 @@ const std::string& name(uint16_t id);
 size_t atomCount();
 std::string normalizeAtom(std::string_view s);  // trim + strip whitespace
 
+// kNoAtom (0xFFFF) is greater than MAX_ATOMS, so std::bitset::test(kNoAtom) throws.
+// Always go through these guards for atom ids that come from XML, the table or runtime lookups.
+inline bool holds(const Bits& b, uint16_t atom) { return atom < MAX_ATOMS && b.test(atom); }
+inline void assign(Bits& b, uint16_t atom, bool on = true) {
+  if (atom >= MAX_ATOMS) return;
+  if (on) b.set(atom);
+  else b.reset(atom);
+}
+
 // Numeric percept slots (engine fills a Percept each cycle).
 enum NumSlot : uint8_t {
   N_hunger, N_thirst, N_fatigue, N_health, N_warmth, N_coin, N_larder, N_skill,
@@ -62,10 +71,16 @@ struct Rule {
 
 struct Program {
   std::string id, label, source;
+  // knowledge is populated from <knowledge><fact> entries and can be queried with K(atom)
+  // conditions; the shipped agent XML only uses it as documentation today.
   Bits knowledge, beliefs, goals;
   std::vector<uint16_t> initialGoals;
   std::vector<Rule> perceptRules, rules, program;
 };
+
+// Checks that every atom id referenced by a compiled program is inside the Bits range
+// (guards against a hot reload that fills the atom table while parsing).
+bool validateAtoms(const Program& p, std::string& err);
 
 // Parsers. Conditions support: true/false, atoms, G(atom), K(atom), P(cond), not/and/or,
 // lt/le/gt/ge/eq/ne(value, value) where value is a number or a numeric slot (only inside P(...)).

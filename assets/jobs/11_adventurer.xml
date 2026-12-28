@@ -19,4 +19,8 @@
   <production>
     <recipe id="take_contract" name="Take a Contract" structure="guild_hall" verb="runs a contract" inputs="" outputs="trinkets:0.9" per-day="1"/>
   </production>
+  <board>
+    <posting id="potions_for_road" title="Potions for the road" item="potions" qty="1" reward-coin="18" reward-standing="5"
+             description="An adventurer heading into the hills will pay well for a potion to carry."/>
+  </board>
 </job>

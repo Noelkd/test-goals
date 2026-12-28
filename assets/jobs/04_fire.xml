@@ -19,4 +19,8 @@
   <production>
     <recipe id="fire_watch" name="Stand Fire Watch" structure="fire_station" verb="stands fire watch" inputs="" outputs="" per-day="0"/>
   </production>
+  <board>
+    <posting id="planks_for_engine_house" title="Planks for the engine house" item="planks" qty="2" reward-coin="20" reward-standing="5"
+             description="The fire company needs seasoned planks for new ladders and pump housings."/>
+  </board>
 </job>

@@ -19,4 +19,8 @@
   <production>
     <recipe id="chart_survey" name="Chart the Land" structure="lodge" verb="charts the land" inputs="" outputs="maps:0.5" per-day="1"/>
   </production>
+  <board>
+    <posting id="charts_for_expedition" title="Charts for the expedition" item="maps" qty="1" reward-coin="14" reward-standing="5"
+             description="The lodge is planning the next survey and needs a good chart of the coast."/>
+  </board>
 </job>

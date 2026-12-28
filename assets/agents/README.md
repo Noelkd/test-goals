@@ -1,0 +1,17 @@
+# Agent programs
+
+One XML file per job. Each file is hot-reloadable: edit and save, or press `F5` in game.
+
+Sections:
+
+- `<knowledge><fact>…</fact></knowledge>` — **documentation only in the shipped rules.** The facts are
+  stored in the program's knowledge base and a `K(atom)` condition can test a plain atom, but no
+  shipped rule uses them, and argument-bearing facts such as `staple(grain)` cannot be tested with
+  `K(...)` (the parser accepts a single plain atom there). Treat this block as notes, not behaviour.
+- `<percept-rules>` — beliefs derived from the agent's percepts each tick (shared file:
+  `../common/percept_rules.xml`).
+- `<rules>` — goal adoption and dropping (shared file: `../common/rules.xml`).
+- `<program>` — action selection, first applicable line wins; role lines come first, then
+  `../common/program.xml`.
+
+`<include file="…"/>` is expanded by the loader relative to the including file.

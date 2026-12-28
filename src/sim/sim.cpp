@@ -154,8 +154,8 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.jobs.load(assetsDir_, rs.econ, err)) return false;
   if (!rs.maslow.load(assetsDir_, err)) return false;
   int J = rs.jobs.count();
-  if (J > 48) {
-    err = "too many jobs (max 48)";
+  if (J > Player::kMaxJobs) {
+    err = util::fmt("too many jobs (max %d)", Player::kMaxJobs);
     return false;
   }
   // agent programs
@@ -175,6 +175,10 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
     auto prog = std::make_shared<goal::Program>();
     if (!goal::compileAgentXml(root, *prog, e)) {
       err = fname + ": " + e;
+      return false;
+    }
+    if (!goal::validateAtoms(*prog, e)) {
+      err = e;
       return false;
     }
     prog->source = fname;
@@ -233,6 +237,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   jobs = rs->jobs;
   maslow = rs->maslow;
   programs_ = rs->progs;
+  player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
   rebuildWatched(true);
   stopWatcher_ = false;
@@ -251,6 +256,7 @@ bool Sim::applyReload(std::string* err) {
   jobs = rs->jobs;
   maslow = rs->maslow;
   programs_ = rs->progs;
+  player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
   for (auto& a : agents) {
     if (a.job < programs_.size() && programs_[a.job]) a.prog = programs_[a.job];
@@ -335,11 +341,15 @@ void Sim::buildVariantLookup() {
           continue;
         }
         uint16_t a = goal::intern(jg.second);
+        if (a == goal::kNoAtom) {
+          log.warn("maslow.xml: atom table full, need " + nd.id + " job goal skipped");
+          continue;
+        }
         m.jobGoals.emplace_back((uint16_t)ji, a);
         primaryGoalAtoms_.set(a);
       }
-      if (m.goal != goal::kNoAtom) primaryGoalAtoms_.set(m.goal);
-      if (m.altGoal != goal::kNoAtom) primaryGoalAtoms_.set(m.altGoal);
+      goal::assign(primaryGoalAtoms_, m.goal);
+      goal::assign(primaryGoalAtoms_, m.altGoal);
       li.mbIdx.push_back((int)mbNeeds_.size());
       needToMb_[(size_t)nid] = (uint8_t)mbNeeds_.size();
       mbNeeds_.push_back(m);
@@ -620,9 +630,9 @@ void Sim::deriveNeedsGoals(Agent& a) const {
   // (hysteresis: prevents goals flapping on and off around the threshold every tick).
   auto inDeficit = [&](const MbNeed& m, const NeedDef& d) -> bool {
     float v = needValue(a, m.needId);
-    bool held = (m.goal != goal::kNoAtom && a.G.test(m.goal)) || (m.altGoal != goal::kNoAtom && a.G.test(m.altGoal));
+    bool held = goal::holds(a.G, m.goal) || goal::holds(a.G, m.altGoal);
     for (auto& jg : m.jobGoals)
-      if (a.G.test(jg.second)) held = true;
+      if (goal::holds(a.G, jg.second)) held = true;
     float edge = (held && d.deficit) ? d.satisfied : d.threshold;  // hysteresis only for deficit (physiological) needs
     bool def = d.deficit ? (v >= edge) : (v <= edge);
     if (!def && !d.deficit && m.altGoal != goal::kNoAtom && canAdvanceNPC(a)) def = true;  // a promotion waiting at the guild hall is an unmet status need
@@ -669,8 +679,8 @@ void Sim::deriveNeedsGoals(Agent& a) const {
           }
         if (dg == g || (d->altGoal == g && canAdvanceNPC(a))) want = true;
       }
-      if (want) a.G.set(g);
-      else a.G.reset(g);
+      if (want) goal::assign(a.G, g, true);
+      else goal::assign(a.G, g, false);
     }
   }
 }
@@ -731,10 +741,10 @@ void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
   auto apply = [&](const std::vector<goal::Action>& acts) {
     for (auto& ac : acts) {
       switch (ac.kind) {
-        case goal::ActKind::Insert: a.B.set(ac.atom); break;
-        case goal::ActKind::Delete: a.B.reset(ac.atom); break;
-        case goal::ActKind::Adopt: a.G.set(ac.atom); break;
-        case goal::ActKind::Drop: a.G.reset(ac.atom); break;
+        case goal::ActKind::Insert: goal::assign(a.B, ac.atom, true); break;
+        case goal::ActKind::Delete: goal::assign(a.B, ac.atom, false); break;
+        case goal::ActKind::Adopt: goal::assign(a.G, ac.atom, true); break;
+        case goal::ActKind::Drop: goal::assign(a.G, ac.atom, false); break;
         case goal::ActKind::External: a.ext.push_back(ac.atom); break;
       }
     }
@@ -797,7 +807,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   goal::Percept pc;
   fillPercepts(a, pc, hour, isNight, isShift, day);
   // Commuters set off a little before the shift starts so they arrive on time (and fill the streets).
-  if (!pc.bits.test(pa_[PA_is_shift]) && inShift(a, ((m + 35) / 60) % 24)) pc.bits.set(pa_[PA_is_shift]);
+  if (!goal::holds(pc.bits, pa_[PA_is_shift]) && inShift(a, ((m + 35) / 60) % 24)) pc.bits.set(pa_[PA_is_shift]);
 
   // ---------- 3. goals derived from Maslow's hierarchy
   deriveNeedsGoals(a);
@@ -806,7 +816,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   runGoalProgram(a, pc);
 
   // ---------- 5. timed activity bookkeeping
-  if (a.activity == ACT_sleep && !a.G.test(gSleep_)) {  // goal dropped (woken): stop sleeping
+  if (a.activity == ACT_sleep && !goal::holds(a.G, gSleep_)) {  // goal dropped (woken): stop sleeping
     a.activity = ACT_idle;
     a.busyUntil = 0;
   }
@@ -859,7 +869,7 @@ void Sim::die(Agent& a, ThreadDelta& td) {
 bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
   if (!canAdvanceNPC(a)) return false;
   a.rank++;
-  a.G.reset(gAdvance_);
+  goal::assign(a.G, gAdvance_, false);
   td.promotions++;
   return true;
 }
@@ -933,7 +943,7 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
 void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   if (a.loc != LOC_work || a.moving) return;
   const JobDef& job = jobs.at(a.job);
-  const bool overtime = a.G.test(atomEarn_);
+  const bool overtime = goal::holds(a.G, atomEarn_);
   if (!inShift(a, (m / 60) % 24) && !overtime) return;
   const int sid = a.settlement;
   const int R = econ.count();
@@ -1006,10 +1016,12 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
         bool cooked = false;
         for (int f : econ.foods()) {
           const ResourceDef& rd = econ.def(f);
+          const float mealQty = econ.mealFoodUnits / std::max(0.01f, rd.nutrition);  // one meal in item units
           float avail = snapshot_[(size_t)base_ + f] + td.stock[(size_t)base_ + f];
-          if (avail < 1.f) continue;
-          td.stock[(size_t)base_ + f] -= 1.f;
-          td.foodCons[a.settlement] += rd.nutrition;
+          if (avail < mealQty) continue;
+          td.stock[(size_t)base_ + f] -= mealQty;
+          // Same food-unit accounting as a home meal (doEat): a meal is mealFoodUnits wherever it is eaten.
+          td.foodCons[a.settlement] += mealQty * rd.nutrition;
           cooked = true;
           break;
         }
@@ -1192,6 +1204,12 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   if (a.loc == loc && !a.moving) return false;       // already there
   if (a.moving && a.moveTo == loc) return false;     // already on the way
   if (a.travelPhase != 0) return false;
+  // Setting off ends a conversation the agent was having while standing still; otherwise the
+  // movement step below would pause them mid-street until chatUntil (up to 8 sim minutes).
+  if (!a.moving) {
+    a.chatUntil = 0;
+    a.chatWith = 0;
+  }
   const int sid = a.settlement;
   const Settlement& s = world.settlements[(size_t)sid];
   if ((int)s.streets.size() < 2) return false;
@@ -1421,7 +1439,7 @@ void Sim::startPatrolLeg(Agent& a) {
   a.path.clear();
   a.path.push_back({a.x, a.y});
   for (int nd : nodes) a.path.push_back(s.streets[(size_t)nd].p);
-  a.path.push_back(s.streets[(size_t)to].p);
+  // streetPath() already ends with `to`; pushing it again left a duplicate, collinear waypoint.
   a.pathIdx = 0;
   a.moving = true;
   a.moveTo = LOC_none;
@@ -1671,7 +1689,9 @@ bool Sim::playerBuy(int stallBuildingIdx, std::string* msg) {
     player.meals += 1;
     return say(util::fmt("You buy 1 %s for %.0f coins. (R to eat)", rd.name.c_str(), rd.price)), true;
   }
-  return say(util::fmt("You buy 1 %s for %.0f coins.", rd.name.c_str(), rd.price)), true;
+  if ((int)player.goods.size() < econ.count()) player.goods.resize((size_t)econ.count(), 0);
+  player.goods[(size_t)b.stallRes] += 1;
+  return say(util::fmt("You buy 1 %s for %.0f coins. (stowed in your pack)", rd.name.c_str(), rd.price)), true;
 }
 
 bool Sim::playerEat(std::string* msg) {
@@ -1877,7 +1897,7 @@ bool Sim::playerCommission(int job, const std::string& structureId, std::string*
   return say(util::fmt("%s built in %s! The guild will now recognise higher ranks.", sd->name.c_str(), s.name.c_str())), true;
 }
 
-bool Sim::playerBuy(int res, float qty, std::string* msg) {
+bool Sim::playerBuyResource(int res, float qty, std::string* msg) {
   auto say = [&](const std::string& s) {
     if (msg) *msg = s;
   };
@@ -1891,4 +1911,66 @@ bool Sim::playerBuy(int res, float qty, std::string* msg) {
   s.marketStock[(size_t)res] -= qty;
   s.marketCoin += cost;
   return say(util::fmt("Bought %.0f %s for %.0f coins", qty, econ.def(res).name.c_str(), cost)), true;
+}
+
+// ============================================================ jobs board
+
+const BoardPosting* Sim::activePosting() const {
+  if (player.activeJob < 0 || player.activeJob >= jobs.count() || player.activePosting.empty()) return nullptr;
+  return jobs.at(player.activeJob).posting(player.activePosting);
+}
+
+bool Sim::playerAcceptJob(int job, const std::string& postingId, std::string* msg) {
+  auto say = [&](const std::string& t) {
+    if (msg) *msg = t;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No guild"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
+  if (!player.joined[(size_t)job]) return say("Join the guild first"), false;
+  const JobDef& jd = jobs.at(job);
+  const BoardPosting* p = jd.posting(postingId);
+  if (!p) return say("That notice is no longer on the board"), false;
+  if (player.rank < p->minRank) return say(util::fmt("Requires guild rank %d to take this posting", p->minRank + 1)), false;
+  if (!player.activePosting.empty()) return say("Finish or abandon your current job first"), false;
+  player.activeJob = job;
+  player.activePosting = p->id;
+  return say(util::fmt("Accepted: %s. Bring %d %s to the hall.", p->title.c_str(), p->qty, econ.def(p->res).name.c_str())), true;
+}
+
+bool Sim::playerFinishJob(int job, std::string* msg) {
+  auto say = [&](const std::string& t) {
+    if (msg) *msg = t;
+  };
+  if (job < 0 || job >= jobs.count()) return say("No guild"), false;
+  if (guildHallNearPlayer(14.f) != job) return say("Deliver the goods at the guild hall door"), false;
+  if (player.activeJob != job || player.activePosting.empty()) return say("You have no posting to deliver for this guild"), false;
+  const JobDef& jd = jobs.at(job);
+  const BoardPosting* p = jd.posting(player.activePosting);
+  if (!p) {
+    player.activeJob = -1;
+    player.activePosting.clear();
+    return say("That notice has been taken down"), false;
+  }
+  if ((int)player.goods.size() <= p->res) player.goods.resize((size_t)econ.count(), 0);
+  const int have = player.goods[(size_t)p->res];
+  if (have < p->qty)
+    return say(util::fmt("You need %d %s in your pack (you carry %d)", p->qty, econ.def(p->res).name.c_str(), have)), false;
+  player.goods[(size_t)p->res] -= p->qty;
+  player.coin += p->rewardCoin;
+  player.standing += p->rewardStanding;
+  player.skill = std::min(100.f, player.skill + 0.5f);
+  logEvent(0, util::fmt("Job done for the %s: %s (+%.0f coins)", jd.guild.name.c_str(), p->title.c_str(), p->rewardCoin));
+  player.activeJob = -1;
+  player.activePosting.clear();
+  return say(util::fmt("Job done: +%.0f coins, +%.0f standing.", p->rewardCoin, p->rewardStanding)), true;
+}
+
+bool Sim::playerAbandonJob(std::string* msg) {
+  auto say = [&](const std::string& t) {
+    if (msg) *msg = t;
+  };
+  if (player.activePosting.empty()) return say("You have no active job"), false;
+  player.activeJob = -1;
+  player.activePosting.clear();
+  return say("Posting abandoned."), true;
 }

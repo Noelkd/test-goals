@@ -20,4 +20,10 @@
     <recipe id="fell_timber" name="Fell Timber" structure="workshop" verb="fells timber" inputs="" outputs="wood:4.2" per-day="1"/>
     <recipe id="saw_planks" name="Saw Planks" structure="workshop" verb="saws planks" inputs="wood:1.6" outputs="planks:1.2" per-day="1"/>
   </production>
+  <board>
+    <posting id="timber_for_yard" title="Timber for the yard" item="wood" qty="4" reward-coin="18" reward-standing="5"
+             description="The carpenters' yard needs four loads of timber for the winter build."/>
+    <posting id="planks_for_scaffolding" title="Planks for scaffolding" item="planks" qty="2" reward-coin="18" reward-standing="4" min-rank="1"
+             description="Journeymen and above: bring two good planks for the scaffolding crew."/>
+  </board>
 </job>

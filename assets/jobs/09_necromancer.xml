@@ -19,4 +19,8 @@
   <production>
     <recipe id="distill_elixir" name="Distil Elixirs" structure="crypt" verb="distils elixirs" inputs="potions:0.5,grain:0.3" outputs="elixirs:0.3" per-day="1"/>
   </production>
+  <board>
+    <posting id="elixirs_for_crypt" title="Elixirs for the crypt" item="elixirs" qty="1" reward-coin="28" reward-standing="6"
+             description="The crypt needs a fresh elixir for the rites of the new moon."/>
+  </board>
 </job>

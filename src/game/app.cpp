@@ -19,7 +19,7 @@ std::string goalsText(const Agent& a) {
   if (n == 0) n = goal::atomCount();
   std::string s;
   for (size_t id = 0; id < n; ++id)
-    if (a.G.test(id)) {
+    if (goal::holds(a.G, (uint16_t)id)) {
       if (!s.empty()) s += ", ";
       s += goal::name((uint16_t)id);
     }
@@ -558,7 +558,7 @@ void App::enterGame() {
   TRACE("[trace] enterGame\n");
   scene_ = Scene::Game;
   modal_ = Modal::None;
-  renderer_.setWorld(sim_.world);
+  renderer_.setWorld(sim_.world, &sim_.jobs);
   playerY_ = sim_.player.y;
   speed_ = 1;
   simAccum_ = 0;
@@ -804,8 +804,16 @@ void App::updateGame(float dt) {
       speed_ = sp[std::min(5, i + 1)];
     }
     updatePlayer(dt);
+  } else if (modal_ == Modal::Board) {
+    if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_B)) setModal(Modal::Guild);
   } else if (modal_ == Modal::Guild) {
     if (IsKeyPressed(KEY_E)) closeModal();
+    else if (IsKeyPressed(KEY_B) && guildJob_ >= 0) {
+      boardJob_ = guildJob_;
+      boardMsg_.clear();
+      boardMsgLevel_ = 0;
+      setModal(Modal::Board);
+    }
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   }
@@ -849,18 +857,19 @@ void App::drawGame() {
   if (modal_ == Modal::Pause) drawPauseMenu({W, H});
   if (modal_ == Modal::Help) drawHelp({W, H});
   if (modal_ == Modal::Market) drawMarketPanel({W, H});
+  if (modal_ == Modal::Board) drawBoardPanel({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
 
-void App::drawToasts(Rectangle screen) {
+void App::drawToasts(ScreenSize screen) {
   double now = GetTime();
   float y = 14;
   for (auto it = toasts_.rbegin(); it != toasts_.rend(); ++it) {
     float age = (float)(now - it->t0);
     float a = clampf(1.f - (age - 4.2f) / 0.8f, 0.f, 1.f);
     float tw = ui::textW(it->text.c_str(), 18) + 28;
-    Rectangle r{screen.x * 0.5f - tw * 0.5f, y, tw, 34};
+    Rectangle r{screen.w * 0.5f - tw * 0.5f, y, tw, 34};
     Color bg = {20, 24, 34, (unsigned char)(230 * a)};
     DrawRectangleRounded(r, 0.3f, 6, bg);
     Color edge = levelColor(it->level);
@@ -873,8 +882,8 @@ void App::drawToasts(Rectangle screen) {
   }
 }
 
-void App::drawIntro(Rectangle screen) {
-  float W = screen.x, H = screen.y;
+void App::drawIntro(ScreenSize screen) {
+  float W = screen.w, H = screen.h;
   ui::dim({0, 0, W, H}, 0.42f);
   float w = std::min(820.f, W - 80), h = 300;
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
@@ -894,12 +903,12 @@ void App::drawIntro(Rectangle screen) {
   ui::labelIn("Press E, Space or click to begin", {p.x, p.y + h - 46, p.width, 30}, 20, ui::th.accent, 1);
 }
 
-void App::drawAgentCard(Rectangle screen) {
+void App::drawAgentCard(ScreenSize screen) {
   float d = 0;
   const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 9.f, &d);
   if (!a) return;
   float w = 400, h = 176;
-  Rectangle r{16, screen.y - h - 144, w, h};
+  Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
   ui::label(a->name.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
@@ -976,9 +985,9 @@ void App::drawHud() {
       } else {
         ui::label("Highest rank in the guild", r.x + 14, r.y + 62, 16, ui::th.good);
       }
-      ui::labelf(r.x + 14, r.y + 104, 15, ui::th.dim, "guilds joined: %d", (int)(pl.joined[0] + pl.joined[1] + pl.joined[2] + pl.joined[3] + pl.joined[4] +
-                                                                                   pl.joined[5] + pl.joined[6] + pl.joined[7] + pl.joined[8] + pl.joined[9] +
-                                                                                   pl.joined[10]));
+      int joinedCount = 0;
+      for (bool j : pl.joined) joinedCount += j ? 1 : 0;
+      ui::labelf(r.x + 14, r.y + 104, 15, ui::th.dim, "guilds joined: %d", joinedCount);
     } else {
       ui::label("No guild yet", r.x + 14, r.y + 8, 20, ui::th.accent);
       ui::wrapText("Find a Guild Hall (a large hall with a banner around the plaza) and press [E] at its door to join. "
@@ -1026,12 +1035,12 @@ void App::drawHud() {
   drawAgentCard({W, H});
 }
 
-void App::drawGuildPanel(Rectangle screen) {
+void App::drawGuildPanel(ScreenSize screen) {
   if (guildJob_ < 0 || guildJob_ >= sim_.jobs.count()) {
     modal_ = Modal::None;
     return;
   }
-  const float W = screen.x, H = screen.y;
+  const float W = screen.w, H = screen.h;
   Player& pl = sim_.player;
   const JobDef& jd = sim_.jobs.at(guildJob_);
   const Settlement& s = sim_.world.settlements[(size_t)pl.settlement];
@@ -1045,6 +1054,12 @@ void App::drawGuildPanel(Rectangle screen) {
   bool member = pl.job == guildJob_ && pl.joined[guildJob_];
   ui::labelf(x, y, 17, ui::th.text, "You: %s  ·  skill %.0f  ·  standing %.0f  ·  ◈ %.0f", member ? jd.guild.ranks[(size_t)pl.rank].name.c_str() : "not a member",
              pl.skill, member ? pl.standing : 0.f, pl.coin);
+  if (ui::button({x + cw - 150, y - 4, 150, 28}, "Jobs board  [B]")) {
+    boardJob_ = guildJob_;
+    boardMsg_.clear();
+    boardMsgLevel_ = 0;
+    setModal(Modal::Board);
+  }
   y += 28;
 
   // rank ladder
@@ -1133,8 +1148,8 @@ void App::drawGuildPanel(Rectangle screen) {
   if (modal_ == Modal::None) return;
 }
 
-void App::drawMapOverlay(Rectangle screen) {
-  const float W = screen.x, H = screen.y;
+void App::drawMapOverlay(ScreenSize screen) {
+  const float W = screen.w, H = screen.h;
   const World& w = sim_.world;
   ui::dim({0, 0, W, H}, 0.55f);
   float side = std::min(W - 120, H - 150);
@@ -1173,8 +1188,8 @@ void App::drawMapOverlay(Rectangle screen) {
              ws / 1000.0);
 }
 
-void App::drawPauseMenu(Rectangle screen) {
-  const float W = screen.x, H = screen.y;
+void App::drawPauseMenu(ScreenSize screen) {
+  const float W = screen.w, H = screen.h;
   ui::dim({0, 0, W, H}, 0.5f);
   float w = 420, h = 388;
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
@@ -1196,12 +1211,12 @@ void App::drawPauseMenu(Rectangle screen) {
   if (ui::button({x, y, bw, 40}, "Quit to desktop")) { TRACE("[trace] pause Quit clicked\n"); quit_ = true; }
 }
 
-void App::drawMarketPanel(Rectangle screen) {
+void App::drawMarketPanel(ScreenSize screen) {
   if (marketStall_ < 0 || marketStall_ >= (int)sim_.world.buildings.size()) {
     modal_ = Modal::None;
     return;
   }
-  const float W = screen.x, H = screen.y;
+  const float W = screen.w, H = screen.h;
   Player& pl = sim_.player;
   const Building& b = sim_.world.buildings[(size_t)marketStall_];
   const Settlement& st = sim_.world.settlements[(size_t)b.settlement];
@@ -1215,10 +1230,26 @@ void App::drawMarketPanel(Rectangle screen) {
   ui::labelf(x, y, 18, ui::th.text, "%s stall   ·   %.0f in stock   ·   %.0f coins each", rd.name.c_str(),
              b.stallRes >= 0 && b.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)b.stallRes] : 0.f, rd.price);
   y += 26;
-  ui::wrapText(rd.food ? "Fresh from the town's farms and boats. One unit makes a meal for your satchel." : "Trade goods from the town's workshops.", {x, y, cw, 22}, 15, ui::th.dim, 1.25f);
+  ui::wrapText(rd.food ? "Fresh from the town's farms and boats. One unit makes a meal for your satchel."
+                       : "Trade goods from the town's workshops. Bought wares are stowed in your pack.",
+               {x, y, cw, 22}, 15, ui::th.dim, 1.25f);
   y += 34;
   ui::labelf(x, y, 17, ui::th.accent, "Your purse: %d coins   ·   satchel: %d meals   ·   hunger %d%%", (int)pl.coin, pl.meals, (int)pl.hunger);
-  y += 34;
+  y += 30;
+  {
+    std::string carried;
+    for (int r = 0; r < sim_.econ.count() && r < (int)pl.goods.size(); ++r)
+      if (pl.goods[(size_t)r] > 0) {
+        if (!carried.empty()) carried += ", ";
+        carried += util::fmt("%d %s", pl.goods[(size_t)r], sim_.econ.def(r).name.c_str());
+      }
+    if (!carried.empty()) {
+      ui::labelf(x, y, 16, ui::th.dim, "In your pack: %s", carried.c_str());
+      y += 22;
+    } else {
+      y += 4;
+    }
+  }
 
   if (ui::button({x, y, 300, 40}, util::fmt("Buy 1 %s   -   %.0f coins", rd.name.c_str(), rd.price).c_str())) {
     sim_.playerBuy(marketStall_, &marketMsg_);
@@ -1252,8 +1283,73 @@ void App::drawMarketPanel(Rectangle screen) {
   if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [E]")) modal_ = Modal::None;
 }
 
-void App::drawHelp(Rectangle screen) {
-  const float W = screen.x, H = screen.y;
+void App::drawBoardPanel(ScreenSize screen) {
+  if (boardJob_ < 0 || boardJob_ >= sim_.jobs.count() || sim_.world.settlements.empty()) {
+    modal_ = Modal::Guild;
+    return;
+  }
+  const float W = screen.w, H = screen.h;
+  Player& pl = sim_.player;
+  const JobDef& jd = sim_.jobs.at(boardJob_);
+  const Settlement& s = sim_.world.settlements[(size_t)std::clamp(pl.settlement, 0, (int)sim_.world.settlements.size() - 1)];
+  ui::dim({0, 0, W, H}, 0.35f);
+  float w = std::min(840.f, W - 40), h = std::min(660.f, H - 40);
+  Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
+  ui::panelTitle(p, util::fmt("Jobs board  -  %s Hall, %s", jd.guild.name.c_str(), s.name.c_str()).c_str());
+  float x = p.x + 22, y = p.y + 50, cw = p.width - 44;
+  const bool member = pl.joined[(size_t)boardJob_];
+  std::string rankName = member ? jd.guild.ranks[(size_t)std::clamp(pl.rank, 0, (int)jd.guild.ranks.size() - 1)].name : std::string("not a member");
+  ui::labelf(x, y, 17, ui::th.text, "You: %s  ·  ◈ %.0f  ·  standing %.0f", rankName.c_str(), pl.coin, member ? pl.standing : 0.f);
+  y += 26;
+  ui::label(member ? "Buy trade goods at the market stalls, then deliver them at the hall. One posting at a time."
+                   : "Join the guild at its hall to take a posting.",
+            x, y, 15, ui::th.dim);
+  y += 26;
+  DrawLineEx({x, y}, {x + cw, y}, 1.0f, ui::th.border);
+  y += 12;
+  const BoardPosting* active = sim_.activePosting();
+  if (jd.board.empty()) ui::label("The board is empty.", x, y, 17, ui::th.dim);
+  for (const BoardPosting& post : jd.board) {
+    const bool mine = active && pl.activeJob == boardJob_ && active->id == post.id;
+    const bool other = active && !mine;
+    const bool locked = !member || pl.rank < post.minRank;
+    const int have = (post.res >= 0 && post.res < (int)pl.goods.size()) ? pl.goods[(size_t)post.res] : 0;
+    Rectangle card{x, y, cw, 94};
+    DrawRectangleRounded(card, 0.08f, 6, mine ? Color{34, 40, 56, 255} : Color{28, 32, 44, 255});
+    DrawRectangleRoundedLinesEx(card, 0.08f, 6, 1.0f, mine ? ui::th.accent : ui::th.border);
+    ui::label(post.title.c_str(), x + 12, y + 7, 18, mine ? ui::th.accent : (locked ? ui::th.dim : ui::th.text));
+    std::string req = util::fmt("Bring %d %s  (you carry %d)   ->   +%.0f coins, +%.0f standing", post.qty, sim_.econ.def(post.res).name.c_str(), have,
+                                post.rewardCoin, post.rewardStanding);
+    if (post.minRank > 0) req += util::fmt("  ·  rank %d+", post.minRank + 1);
+    ui::label(req.c_str(), x + 12, y + 30, 15, mine ? ui::th.text : ui::th.dim);
+    if (!post.description.empty()) ui::wrapText(post.description.c_str(), {x + 12, y + 50, cw - 196, 36}, 14, ui::th.faint, 1.15f);
+    const float bx = x + cw - 168, by = y + 10, bw = 156, bh = 30;
+    if (mine) {
+      const bool can = have >= post.qty;
+      if (ui::button({bx, by, bw, bh}, "Deliver", can, true)) boardMsgLevel_ = sim_.playerFinishJob(boardJob_, &boardMsg_) ? 0 : 1;
+      if (ui::button({bx, by + 38, bw, 28}, "Abandon")) boardMsgLevel_ = sim_.playerAbandonJob(&boardMsg_) ? 0 : 1;
+    } else {
+      const bool can = !locked && !other;
+      if (ui::button({bx, by, bw, bh}, "Accept", can, false)) boardMsgLevel_ = sim_.playerAcceptJob(boardJob_, post.id, &boardMsg_) ? 0 : 1;
+      if (other) {
+        ui::labelIn("finish current job first", {bx - 12, by + 36, bw + 24, 20}, 13, ui::th.dim, 1);
+      } else if (locked) {
+        std::string why = !member ? std::string("join the guild to take") : util::fmt("needs rank %d", post.minRank + 1);
+        ui::labelIn(why.c_str(), {bx - 12, by + 36, bw + 24, 20}, 13, ui::th.dim, 1);
+      }
+    }
+    y += 102;
+  }
+  if (!boardMsg_.empty()) {
+    Rectangle mr{x, p.y + p.height - 84, cw - 130, 34};
+    DrawRectangleRounded(mr, 0.3f, 6, {18, 22, 32, 220});
+    ui::labelIn(boardMsg_.c_str(), {mr.x + 10, mr.y, mr.width - 20, mr.height}, 16, levelColor(boardMsgLevel_), 0);
+  }
+  if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Back  [B]")) setModal(Modal::Guild);
+}
+
+void App::drawHelp(ScreenSize screen) {
+  const float W = screen.w, H = screen.h;
   ui::dim({0, 0, W, H}, 0.55f);
   float w = std::min(960.f, W - 60), h = std::min(700.f, H - 60);
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
@@ -1273,8 +1369,10 @@ void App::drawHelp(Rectangle screen) {
       "JOBS, GUILDS AND STRUCTURES (assets/jobs/*.xml)\n"
       "  government, army, police, fire, farm, blacksmith, carpenter, wizard, necromancer, explorer, adventurer. Each job has a\n"
       "  guild with ranks and the structures (laid out in XML, reachable only by XML-defined criteria) that gate promotion. At a\n"
-      "  guild hall door press [E]: join, deliver commissions for standing, work shifts for coin and skill, request promotion, and\n"
-      "  commission structures - a Grand Forge, Chancery or Observatory unlocks the next rank for you and for every NPC.\n\n"
+      "  guild hall door press [E]: join, deliver commissions for standing, work shifts for coin and skill, request promotion,\n"
+      "  commission structures - a Grand Forge, Chancery or Observatory unlocks the next rank for you and for every NPC. Every\n"
+      "  hall has a jobs board [B]: accept a posting, buy the trade goods it asks for at a market stall, and deliver them at the\n"
+      "  hall door for coin and standing.\n\n"
       "ECONOMY\n"
       "  Markets start with a full granary (about 40 days of food). After that the world must feed itself: farmers grow grain,\n"
       "  vegetables, fish and meat; carpenters fell timber and saw planks; smiths mine iron and forge tools and weapons; wizards and\n"
@@ -1287,8 +1385,8 @@ void App::drawHelp(Rectangle screen) {
   if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [H]")) modal_ = Modal::None;
 }
 
-void App::drawDebug(Rectangle screen) {
-  float x = 16, y = screen.y - 420;
+void App::drawDebug(ScreenSize screen) {
+  float x = 16, y = screen.h - 420;
   if (y < 130) y = 130;
   Rectangle r{x, y, 520, 260};
   ui::panel(r);
@@ -1419,11 +1517,27 @@ void App::demoStep(float dt) {
       (void)joinedOk;
       modal_ = Modal::Guild;
       shot("07_guild_hall.png");
-      demoStep_ = 6;
+      demoStep_ = 51;
       demoReal_ = 0;
     } else {
       demoStep_ = 7;
     }
+  } else if (demoStep_ == 51 && demoReal_ > 0.8f) {
+    // the guild's jobs board, with the first posting accepted and its wares in the pack
+    boardJob_ = guildJob_;
+    boardMsg_.clear();
+    boardMsgLevel_ = 0;
+    const JobDef& gj = sim_.jobs.at(guildJob_);
+    if (!gj.board.empty()) {
+      const BoardPosting& p0 = gj.board[0];
+      if ((int)pl.goods.size() <= p0.res) pl.goods.resize((size_t)sim_.econ.count(), 0);
+      pl.goods[(size_t)p0.res] = std::max(pl.goods[(size_t)p0.res], p0.qty);
+      sim_.playerAcceptJob(guildJob_, p0.id, &boardMsg_);
+    }
+    modal_ = Modal::Board;
+    shot("13_jobs_board.png");
+    demoStep_ = 6;
+    demoReal_ = 0;
   } else if (demoStep_ == 6 && demoReal_ > 0.8f) {
     // a forge workshop yard: chimney, furnace glow, anvil and working smiths
     modal_ = Modal::None;
@@ -1464,10 +1578,13 @@ void App::demoStep(float dt) {
     demoReal_ = 0;
   } else if (demoStep_ == 8) {
     // morning commute: wind the clock back to 07:00 and run fast so the streets fill and people pair up to chat
-    if (demoReal_ < 0.05f) {
+    // Wait until the market screenshot has been written before changing the scene, or 11_market.png
+    // captures this setup instead of the open market panel.
+    if (pendingShot_.empty() && speed_ != 8) {
       sim_.setHour(7);
       speed_ = 8;
       modal_ = Modal::None;
+      demoReal_ = 0;
     }
     if (demoReal_ > 2.3f && pendingShot_.empty()) {
       const Settlement& s = w.settlements[(size_t)pl.settlement];
@@ -1509,7 +1626,8 @@ void App::demoStep(float dt) {
     TRACE("[trace] demo finished, quitting\n");
     // raylib writes screenshots beside the executable's storage path: move them into the demo folder
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
-                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png"}) {
+                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
+                          "13_jobs_board.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

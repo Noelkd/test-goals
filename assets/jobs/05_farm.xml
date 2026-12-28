@@ -23,4 +23,10 @@
     <recipe id="fish" name="Fish" structure="farmhouse" verb="hauls in nets" inputs="" outputs="fish:2.0" per-day="1"/>
     <recipe id="raise_livestock" name="Raise Livestock" structure="farmhouse" verb="tends the livestock" inputs="" outputs="meat:1.5" per-day="1"/>
   </production>
+  <board>
+    <posting id="tools_for_harvest" title="Tools for the harvest" item="tools" qty="1" reward-coin="14" reward-standing="4"
+             description="The growers' union needs a good tool for the harvest gang."/>
+    <posting id="timber_for_granary" title="Timber for the granary" item="wood" qty="3" reward-coin="12" reward-standing="3"
+             description="The granary floor is being relaid; three loads of timber will finish the job."/>
+  </board>
 </job>

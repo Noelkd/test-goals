@@ -449,7 +449,6 @@ struct Gen {
       }
     }
     // Towns
-    int made = 0;
     float spacing = p.minTownSpacing * S;
     for (int t = 0; t < townBudget; ++t) {
       Cand c;
@@ -463,7 +462,6 @@ struct Gen {
       initSettlement(c, false, false, pop, nm);
       used.push_back(nm);
       placed.push_back(c);
-      ++made;
     }
     if (w.settlements.empty()) log.error("No settlements could be placed");
     (void)reservePort;
@@ -1009,8 +1007,6 @@ struct Gen {
         int stalls = std::max(nFoods + 3, s.population / 320);
         for (int i = 0; i < stalls; ++i) {
           float ang = baseAngle + 0.9f + (float)i * 6.2831853f / (float)stalls;
-          float rr = Rp * 0.62f;
-          Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
           Spec sp{"market_stall", (i % 3 == 0) ? "stall_red" : ((i % 3 == 1) ? "stall_gold" : "stall_green"), "Market Stall", 6.f, 4.f, 4.f, -1, BK_stall, 0, false};
           sp.doorOffset = 0.2f;
           // assign wares: foods first so every food is sold, then the remaining goods in order
@@ -1025,8 +1021,24 @@ struct Gen {
           }
           sp.res = chosen;
           if (chosen >= 0) sp.name = econ.def(chosen).name + " Stall";
-          int bi = tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
+          int bi = -1;
+          // The planned spot first, then neighbours on the ring and inner/outer radii; a stall that
+          // still cannot be placed is logged instead of silently leaving its wares off the market.
+          static const float kRadii[] = {0.62f, 0.55f, 0.72f, 0.48f, 0.80f};
+          static const float kAngleOff[] = {0.f, 0.25f, -0.25f, 0.5f, -0.5f};
+          const float step = 6.2831853f / (float)stalls;
+          for (float rf : kRadii) {
+            for (float af : kAngleOff) {
+              float a2 = ang + af * step;
+              float r2 = Rp * rf;
+              Vec2 p2{s.center.x + std::cos(a2) * r2, s.center.y + std::sin(a2) * r2};
+              bi = tryPlace(sid, p2, a2 + 3.14159265f, sp, B_Town, s.radius * 1.02f);
+              if (bi >= 0) break;
+            }
+            if (bi >= 0) break;
+          }
           if (bi >= 0 && chosen >= 0) s.marketStalls.push_back(bi);
+          else if (chosen >= 0) log.warn(util::fmt("%s: no room for the %s stall", s.name.c_str(), econ.def(chosen).name.c_str()));
         }
       }
       // --- Guild halls (every guild with members, the government's hall is the town hall)

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: headless build + tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (sim + tests, no raylib client)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTEST_GOALS_BUILD_GAME=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run test suite (Linux)
+        if: runner.os == 'Linux'
+        run: ./build/test_goals_tests assets
+
+      - name: Run test suite (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./build/Release/test_goals_tests.exe assets

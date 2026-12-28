@@ -19,4 +19,8 @@
   <production>
     <recipe id="keep_watch" name="Keep the Watch" structure="watch_house" verb="keeps the watch" inputs="" outputs="" per-day="0"/>
   </production>
+  <board>
+    <posting id="iron_for_watch_house" title="Iron for the watch-house" item="iron" qty="2" reward-coin="14" reward-standing="4"
+             description="The watch-house needs iron for shackles, lamps and the repair of the station."/>
+  </board>
 </job>
