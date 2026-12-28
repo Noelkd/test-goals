@@ -27,6 +27,7 @@ add_library(goalsim STATIC
   src/sim/sim.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
+  src/sim/crowd.cpp
 )
 target_include_directories(goalsim PUBLIC src)
 target_link_libraries(goalsim PUBLIC Threads::Threads)

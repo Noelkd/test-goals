@@ -135,7 +135,7 @@ void App::updateCombat(float dt) {
   if (combat_.threats() > 0 && speed_ > 1) speed_ = 1;  // no fast-forward in a fight
   if (speed_ == 0) return;                              // paused
   const Vec2 before = pl.pos;
-  combat_.update(sim_, in, dt);
+  combat_.update(sim_, crowd_, in, dt);
   if (dist(before, pl.pos) > 0.01f) {  // carried off after a lost fight
     playerY_ = pl.y;
     pl.velY = 0;
@@ -166,7 +166,7 @@ void App::drawCombat3D(bool playerVisible) {
     if (c.f.phase == PH_down) drawFallen(feet(c.f.pos), y, coat(c.agent), light);
     else if (!c.fleeing) drawWeapon(c.f, feet(c.f.pos), {-std::sin(y), 0, std::cos(y)}, up, {std::cos(y), 0, std::sin(y)}, light);
   }
-  for (const Body& b : combat_.bodies()) drawFallen(feet(b.pos), b.yaw, coat(b.agent), light);
+  for (const Fallen& b : combat_.fallen()) drawFallen(feet(b.pos), b.yaw, coat(b.agent), light);
 
   const Player& pl = sim_.player;
   if (!pl.weaponDrawn) return;
@@ -198,9 +198,7 @@ void App::drawCombatHud(ScreenSize screen) {
   if (GetTime() - lastLurkScan_ > 0.5) {
     lastLurkScan_ = GetTime();
     lurkDist_ = -1.f;
-    const int a = combat_.lurkingOutlaw(sim_, 1500.f, &lurkDist_);
-    if (a >= 0) lurkAt_ = {sim_.agents[(size_t)a].x, sim_.agents[(size_t)a].y};
-    else lurkDist_ = -1.f;
+    if (combat_.lurkingOutlaw(sim_, crowd_, 1500.f, &lurkAt_) >= 0) lurkDist_ = dist(pl.pos, lurkAt_);
   }
   if (lurkDist_ >= 0.f && combat_.threats() == 0)
     ui::labelf(20, y, 16, ui::th.warn, "Outlaws in the woods, %.0f m %s", lurkDist_, bearing(pl.pos, lurkAt_));
@@ -252,13 +250,13 @@ void App::startAtOutlaw() {
   sim_.setHour(19);
   sim_.advance(100);  // they walk out to the woods at nightfall
   sim_.setHour(19);   // and wait there while there is still light to see them by
-  const int a = combat_.lurkingOutlaw(sim_, 1e9f);
-  if (a < 0) {
+  crowd_.reset(sim_);
+  Vec2 o;
+  if (combat_.lurkingOutlaw(sim_, crowd_, 1e9f, &o) < 0) {
     toast("No outlaw is about on this island.", 1);
     return;
   }
   Player& pl = sim_.player;
-  const Vec2 o{sim_.agents[(size_t)a].x, sim_.agents[(size_t)a].y};
   for (int k = 0; k < 24; ++k) {
     const float ang = (float)k * 0.7f, r = 16.f;
     const Vec2 p{o.x + std::cos(ang) * r, o.y + std::sin(ang) * r};
@@ -274,6 +272,7 @@ void App::startAtOutlaw() {
   pl.weapon = WP_sword;
   pl.weaponDrawn = true;
   sim_.updatePlayerSettlement();
+  crowd_.reset(sim_);
   showIntro_ = false;
   updateCamera();
 }

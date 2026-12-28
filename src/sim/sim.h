@@ -59,7 +59,7 @@ struct Agent {
   int homeB = -1, workB = -1;
   bool alive = true;
 
-  float x = 0, y = 0, yaw = 0;
+  float x = 0, y = 0, yaw = 0;  // moves in jumps, once a minute; what one sees near the player is a Body (sim/crowd.h)
   uint8_t loc = LOC_home;
   int locBuilding = -1;
   int8_t room = -1;         // room of locBuilding they are in; -1 = outdoors
@@ -193,9 +193,6 @@ class Sim {
   void logEvent(int level, const std::string& text);
   int aliveCount() const { return aliveCount_; }
   const std::string& householdName(int homeB) const;
-  // building: only people in the rooms of that building, or with -1 only people outdoors
-  static constexpr int kAnywhere = -2;
-  const Agent* nearestAgent(float x, float y, float maxDist, float* distOut = nullptr, int building = kAnywhere) const;
   int workersOf(int settlement, int job) const;
   float priceOf(int settlement, int res) const;  // coins asked for one unit there today
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
@@ -208,6 +205,9 @@ class Sim {
   int promotionsTotal() const { return promotionsTotal_; }
   bool canAdvanceNPC(const Agent& a) const;
   bool acquainted(const Agent& a, const Agent& b) const;
+  // walking graph of a town: the nodes from one to another (both included), false if there is no way
+  bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
+  int nearestStreetNode(const Settlement& s, float x, float y) const;
   void streetChats(int32_t m);
   int pickStall(Agent& a, bool foodOnly) const;
   void startPatrolLeg(Agent& a);
@@ -311,7 +311,6 @@ class Sim {
   bool tryPromoteNPC(Agent& a, ThreadDelta& td);
 
   // movement
-  bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
   int roomFor(const Agent& a, const Building& b) const;
   int bedOf(const Agent& a, const Building& b) const;  // index into b.furniture, or -1
   void placeIndoors(Agent& a);
@@ -321,7 +320,6 @@ class Sim {
   bool startTravel(Agent& a, int destSettlement);
   void advanceMovement(Agent& a, int32_t m);
   void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);
-  int nearestStreetNode(const Settlement& s, float x, float y) const;
 
   enum PAtom : uint8_t {
     PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,

@@ -7,7 +7,6 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "combat/skirmish.h"
@@ -15,6 +14,7 @@
 #include "core/thread_pool.h"
 #include "core/util.h"
 #include "core/xml.h"
+#include "sim/crowd.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
 #include "world/town.h"
@@ -618,25 +618,142 @@ TEST(street_chats) {
   Sim sim(8);
   CHECK(makeTestWorld(sim));
   sim.setHour(7);
-  sim.advance(40);  // 07:40, the morning commute fills the streets
-  bool sawPair = false;
-  for (int t = 0; t < 8; ++t) {
+  sim.advance(24);  // 07:24, the morning commute is about to fill the streets
+  int pairs = 0;
+  for (int t = 0; t < 10; ++t) {
     sim.tick();
     const int32_t m = sim.minute();
-    std::unordered_map<uint32_t, const Agent*> byId;
-    for (auto& a : sim.agents)
-      if (a.alive) byId[a.id] = &a;
+    int talking = 0, oneSided = 0;
     for (auto& a : sim.agents) {
       if (!a.alive || a.chatWith == 0 || a.chatUntil <= m) continue;
-      auto it = byId.find(a.chatWith);
-      CHECK(it != byId.end());
-      if (it == byId.end()) continue;
-      CHECK_EQ(it->second->chatWith, a.id);  // conversations are mutual
-      CHECK(it->second->chatUntil > m);
-      sawPair = true;
+      ++talking;
+      CHECK(a.chatWith < sim.agents.size());
+      if (a.chatWith >= sim.agents.size()) continue;
+      const Agent& b = sim.agents[a.chatWith];
+      if (b.chatWith != a.id || b.chatUntil <= m) ++oneSided;
+    }
+    CHECK_EQ(oneSided, 0);  // conversations are mutual
+    pairs = std::max(pairs, talking / 2);
+  }
+  std::printf("    [chats] %d pairs at the height of the commute\n", pairs);
+  CHECK(pairs > 100);
+}
+
+// The way through a building keeps to its doors, for every room of every building.
+TEST(indoor_routes_use_the_doors) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  int routes = 0, throughWall = 0;
+  for (auto& b : sim.world.buildings) {
+    if (b.rooms.empty()) continue;
+    const Vec2 door{b.doorX, b.doorY};
+    for (int r = 0; r < (int)b.rooms.size(); ++r) {
+      std::vector<Vec2> way{door};
+      const Vec2 spot = sim.world.roomSpot(b, r, 1);
+      sim.world.indoorRoute(b, door, spot, way);
+      sim.world.indoorRoute(b, spot, sim.world.roomSpot(b, 0, 2), way);
+      sim.world.indoorRoute(b, way.back(), door, way);
+      CHECK(dist(way.back(), door) < 1e-3f);
+      ++routes;
+      bool hit = false;
+      for (size_t i = 1; i < way.size(); ++i) {
+        const int n = 1 + (int)(dist(way[i - 1], way[i]) / 0.05f);
+        for (int k = 0; k <= n; ++k) {
+          const float t = (float)k / (float)n;
+          const Vec2 l = b.toLocal(way[i - 1].x + (way[i].x - way[i - 1].x) * t, way[i - 1].y + (way[i].y - way[i - 1].y) * t);
+          if (l.y <= b.d * 0.5f && blockedInside(b, l, 0.02f, false)) hit = true;
+        }
+      }
+      if (hit && ++throughWall <= 8) std::printf("    [wall] %s %.1fx%.1f room %d %s\n", b.structureId.c_str(), b.w, b.d, r, roomName(b, r).c_str());
     }
   }
-  CHECK(sawPair);
+  std::printf("    [routes] %d rooms, %d through a wall\n", routes, throughWall);
+  CHECK(routes > 1000);
+  CHECK_EQ(throughWall, 0);
+}
+
+// Agents jump up to 87 m a minute; the people the player sees never do.
+TEST(crowd_walks_without_jumps) {
+  Sim sim(8), alone(8);
+  CHECK(makeTestWorld(sim));
+  CHECK(makeTestWorld(alone));
+  sim.setHour(7);
+  alone.setHour(7);
+  sim.player.pos = alone.player.pos = sim.world.settlements[(size_t)sim.world.cityIndex].plaza;
+  Crowd crowd;
+  crowd.reset(sim);
+  const int kFrames = 10, kMinutes = 120;
+  const float dt = 1.f / kFrames;
+  std::vector<Vec2> was(sim.agents.size());
+  std::vector<char> seen(sim.agents.size(), 0);
+  float longest = 0, agentLongest = 0;
+  int walked = 0, arrivals = 0, popIns = 0, chats = 0, mismatched = 0;
+  for (int m = 0; m < kMinutes; ++m) {  // 07:00 to 09:00
+    std::vector<Vec2> agentWas;
+    for (auto& a : sim.agents) agentWas.push_back({a.x, a.y});
+    sim.tick();
+    alone.tick();
+    for (size_t i = 0; i < agentWas.size(); ++i) agentLongest = std::max(agentLongest, dist(agentWas[i], {sim.agents[i].x, sim.agents[i].y}));
+    for (int f = 0; f < kFrames; ++f) {
+      crowd.update(sim, dt);
+      std::vector<char> here(sim.agents.size(), 0);
+      for (auto& b : crowd.bodies()) {
+        const size_t i = (size_t)b.agent;
+        here[i] = 1;
+        if (crowd.bodyOf(b.agent) != &b) ++mismatched;
+        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / Crowd::pace((uint32_t)i) / dt);
+        else if (m > 0 && dist(b.pos, sim.player.pos) < crowd.radius - 30.f) ++popIns;  // appeared in plain sight
+        walked += b.walking;
+        chats += b.chatWith >= 0;
+        arrivals += b.arrived;
+        was[i] = b.pos;
+      }
+      seen = here;
+    }
+  }
+  std::printf("    [crowd] %zu people; agents jump %.0f m, bodies at most %.2f of a step; %d walking, %d arrived, %d talking on average\n",
+              crowd.bodies().size(), agentLongest, longest, walked / (kMinutes * kFrames), arrivals / (kMinutes * kFrames), chats / (kMinutes * kFrames));
+  CHECK(agentLongest > 50.f);
+  CHECK(longest < 1.02f);
+  CHECK_EQ(popIns, 0);
+  CHECK_EQ(mismatched, 0);
+  CHECK(walked > 0);
+  CHECK(arrivals > 0);
+  CHECK(chats > 0);
+  // watching changes nothing
+  int differ = 0;
+  for (size_t i = 0; i < sim.agents.size(); ++i) differ += sim.agents[i].x != alone.agents[i].x || sim.agents[i].coin != alone.agents[i].coin;
+  CHECK_EQ(differ, 0);
+  // somebody the player talks to stands still and faces them
+  const Body* listener = nullptr;
+  for (auto& b : crowd.bodies())
+    if (b.walking) listener = &b;
+  CHECK(listener != nullptr);
+  if (!listener) return;
+  const int who = listener->agent;
+  const Vec2 stood = listener->pos;
+  Agent& held = sim.agents[(size_t)who];
+  held.chatUntil = sim.minute() + 5;
+  held.chatWith = 0;
+  held.chatYaw = 1.25f;
+  crowd.update(sim, 0.f);
+  CHECK_EQ(crowd.bodyOf(who)->yaw, 1.25f);
+  sim.advance(2);
+  crowd.update(sim, 2.f);
+  CHECK(held.chatUntil > sim.minute());
+  CHECK(crowd.bodyOf(who) && dist(crowd.bodyOf(who)->pos, stood) < 1e-4f && !crowd.bodyOf(who)->walking);
+  // by the small hours everybody has caught up with their agent
+  while (sim.hour() != 3) {
+    sim.tick();
+    crowd.update(sim, 1.f);
+  }
+  int home = 0;
+  for (auto& b : crowd.bodies()) {
+    const Agent& a = sim.agents[(size_t)b.agent];
+    home += b.arrived && b.lying == a.lying && dist(b.pos, {a.x, a.y}) < 4.5f && (a.room < 0 || (b.building == a.locBuilding && b.room == a.room));
+  }
+  std::printf("    [crowd] %d of %zu where their agents are at 03:00\n", home, crowd.bodies().size());
+  CHECK(home * 10 > (int)crowd.bodies().size() * 9);
 }
 
 TEST(chat_freeze) {
@@ -1794,6 +1911,7 @@ TEST(combat_on_the_island) {
   CHECK(sim.loadAssets(gAssets, err));
   CHECK(sim.createWorld(testParams(777), &err));
   Skirmish sk;
+  Crowd crowd;
   sk.reset(sim);
   sim.setHour(19);
   sim.advance(100);
@@ -1833,26 +1951,29 @@ TEST(combat_on_the_island) {
           in.attackHeld = held > 0.f;
         }
       }
-      sk.update(sim, in, dt);
+      sk.update(sim, crowd, in, dt);
       if (!guard && pl.health == 40.f) break;
     }
   };
 
   // ---- an outlaw in the woods attacks on sight
-  int o = sk.lurkingOutlaw(sim, 1e9f);
+  int o = sk.lurkingOutlaw(sim, crowd, 1e9f);
   CHECK(o >= 0);
   if (o < 0) return;
   for (auto& a : sim.agents)  // one at a time
     if (&a != &sim.agents[(size_t)o] && dist({a.x, a.y}, {sim.agents[(size_t)o].x, sim.agents[(size_t)o].y}) < 100.f) a.x += 400.f;
   pl.pos = {sim.agents[(size_t)o].x + 10.f, sim.agents[(size_t)o].y};
-  sk.update(sim, PlayerInput{}, dt);
+  crowd.reset(sim);
+  sk.update(sim, crowd, PlayerInput{}, dt);
   CHECK(sk.find(o) != nullptr);
   CHECK_EQ(sk.threats(), 1);
   CHECK(sim.agents[(size_t)o].inCombat);
-  // the simulation leaves a fighter alone
+  // neither the simulation nor the crowd moves a fighter
+  const Vec2 at = sk.find(o)->f.pos;
   const float ax = sim.agents[(size_t)o].x;
-  sim.advance(5);
+  for (int i = 0; i < 5; ++i) sim.tick(), crowd.update(sim, 1.f);
   CHECK(sim.agents[(size_t)o].x == ax);
+  CHECK(crowd.bodyOf(o) && crowd.bodyOf(o)->held && dist(crowd.bodyOf(o)->pos, at) < 0.01f);
 
   // ---- standing still loses: robbed, not killed, and brought to town
   pl.coin = 100;
@@ -1874,13 +1995,14 @@ TEST(combat_on_the_island) {
     sk.reset(sim);
     sim.setHour(19);
     sim.advance(100);
-    o = sk.lurkingOutlaw(sim, 1e9f);
+    o = sk.lurkingOutlaw(sim, crowd, 1e9f);
     CHECK(o >= 0);
     if (o < 0) break;
     pl.health = 100;
     pl.pos = {sim.agents[(size_t)o].x + 3.f, sim.agents[(size_t)o].y};
+    crowd.reset(sim);
     const int alive = sim.aliveCount();
-    sk.engage(sim, o, kPlayer);
+    sk.engage(sim, crowd, o, kPlayer);
     play(true, o, 90.f);
     if (!sim.agents[(size_t)o].alive) {
       ++won;
@@ -1907,26 +2029,27 @@ TEST(combat_on_the_island) {
   if (victim < 0 || guard < 0) return;
   Agent& v = sim.agents[(size_t)victim];
   pl.pos = {sim.agents[(size_t)guard].x + 3.f, sim.agents[(size_t)guard].y};
+  v.x = pl.pos.x + 1.2f, v.y = pl.pos.y, v.room = -1, v.locBuilding = -1, v.loc = LOC_none, v.moving = false, v.path.clear();
+  crowd.reset(sim);
   pl.yaw = 0;
   pl.weapon = WP_cudgel;
   pl.weaponDrawn = true;
   texts();
   for (int i = 0; i < 90 && pl.bounty <= 0.f; ++i) {
-    if (!v.inCombat) v.x = pl.pos.x + 1.2f, v.y = pl.pos.y, v.room = -1, v.locBuilding = -1;
     PlayerInput in;
     in.dir = DIR_over;
     in.attackPressed = i == 0;
-    sk.update(sim, in, dt);
+    sk.update(sim, crowd, in, dt);
   }
   CHECK(pl.bounty > 0.f);
   CHECK(sk.find(victim) && sk.find(victim)->fleeing);
-  for (int i = 0; i < 20; ++i) sk.update(sim, PlayerInput{}, dt);
+  for (int i = 0; i < 20; ++i) sk.update(sim, crowd, PlayerInput{}, dt);
   CHECK(sk.find(guard) && sk.find(guard)->target == kPlayer);
 
   // ---- and it takes the player's side against outlaws
   sk.reset(sim);
   pl.bounty = 0;
-  sk.engage(sim, o >= 0 && sim.agents[(size_t)o].alive ? o : sk.lurkingOutlaw(sim, 1e9f), kPlayer);
+  sk.engage(sim, crowd, o >= 0 && sim.agents[(size_t)o].alive ? o : sk.lurkingOutlaw(sim, crowd, 1e9f), kPlayer);
   int thug = -1;
   for (size_t i = 0; i < sim.agents.size() && thug < 0; ++i)
     if (sim.agents[i].alive && !sim.agents[i].inCombat && sim.jobs.at(sim.agents[i].job).id == "bandits") thug = (int)i;
@@ -1937,10 +2060,12 @@ TEST(combat_on_the_island) {
   const Agent& gd = sim.agents[(size_t)guard];
   th.x = gd.x + 6.f, th.y = gd.y;
   pl.pos = {gd.x + 8.f, gd.y};
-  sk.engage(sim, thug, kPlayer);
-  for (int i = 0; i < 10; ++i) sk.update(sim, PlayerInput{}, dt);
+  crowd.reset(sim);
+  sk.engage(sim, crowd, thug, kPlayer);
+  for (int i = 0; i < 10; ++i) sk.update(sim, crowd, PlayerInput{}, dt);
   CHECK(sk.find(guard) && sk.find(guard)->target == thug);
-  sk.endAll(sim);
+  sk.endAll(sim, crowd);
+  CHECK(!crowd.bodyOf(thug) || !crowd.bodyOf(thug)->held);
   sim.advance(300);  // everyone takes up their day again
   for (auto& a : sim.agents) CHECK(!a.inCombat);
 }

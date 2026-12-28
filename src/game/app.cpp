@@ -575,6 +575,8 @@ void App::enterGame() {
   renderer_.setWorld(sim_.world, &sim_.jobs);
   combat_.reset(sim_);
   playerY_ = sim_.player.y;
+  crowd_.radius = renderer_.tune.npcRadius + 30.f;
+  crowd_.reset(sim_);
   speed_ = 1;
   simAccum_ = 0;
   showIntro_ = !demo_;
@@ -877,6 +879,7 @@ void App::updateGame(float dt) {
       ++steps;
     }
     if (simAccum_ > 8.f) simAccum_ = 0;
+    crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
   }
 }
 
@@ -891,7 +894,7 @@ void App::drawGame() {
   rlSetClipPlanes(0.4, 4000.0);  // as drawWorld(), so that weapons are hidden by the same walls
   BeginMode3D(camera_);
   bool drawPlayer = sim_.player.thirdPerson && !showIntro_ && !cameraClose_;
-  renderer_.drawWorld(camera_, sim_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
+  renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
   EndMode3D();
 
@@ -957,7 +960,8 @@ void App::drawIntro(ScreenSize screen) {
 
 void App::drawAgentCard(ScreenSize screen) {
   float d = 0;
-  const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y));
+  const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y));
+  const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (!a) return;
   float w = 440, h = 198;
   Rectangle r{16, screen.h - h - 144, w, h};
@@ -966,7 +970,7 @@ void App::drawAgentCard(ScreenSize screen) {
   const Occupation& oc = sim_.jobs.occ(a->occ);
   ui::label(a->name.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
   ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", oc.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
-             activityName(a->activity));
+             activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + 106;
@@ -1255,10 +1259,10 @@ void App::drawRoomPanel() {
   const int bi = sim_.world.insideOf(pl.pos.x, pl.pos.y, &here);
   if (bi < 0) return;
   const Building& b = sim_.world.buildings[(size_t)bi];
-  std::vector<std::vector<const Agent*>> in(b.rooms.size());
+  std::vector<std::vector<const Body*>> in(b.rooms.size());
   int total = 0;
-  for (auto& a : sim_.agents)
-    if (a.alive && a.locBuilding == bi && a.room >= 0 && a.room < (int)in.size()) in[(size_t)a.room].push_back(&a), ++total;
+  for (auto& p : crowd_.bodies())
+    if (p.building == bi && p.room >= 0 && p.room < (int)in.size()) in[(size_t)p.room].push_back(&p), ++total;
   const size_t kShown = 3;
   float h = 62;
   for (auto& v : in) h += 25.f + 18.f * (float)(std::min(v.size(), kShown) + (v.size() > kShown ? 1 : 0));
@@ -1274,8 +1278,8 @@ void App::drawRoomPanel() {
     ui::label((roomName(b, (int)i) + ((int)i == here ? "  (you are here)" : "")).c_str(), r.x + 14, y, 16, (int)i == here ? ui::th.accent2 : ui::th.text);
     y += 20;
     for (size_t k = 0; k < in[i].size() && k < kShown; ++k, y += 18) {
-      const Agent& a = *in[i][k];
-      ui::labelf(r.x + 28, y, 14, ui::th.dim, "%s, %s%s", a.name.c_str(), sim_.jobs.occ(a.occ).name.c_str(), a.activity == ACT_sleep ? " (asleep)" : "");
+      const Agent& a = sim_.agents[(size_t)in[i][k]->agent];
+      ui::labelf(r.x + 28, y, 14, ui::th.dim, "%s, %s%s", a.name.c_str(), sim_.jobs.occ(a.occ).name.c_str(), in[i][k]->lying ? " (asleep)" : "");
     }
     if (in[i].size() > kShown) ui::labelf(r.x + 28, y, 14, ui::th.faint, "and %d more", (int)(in[i].size() - kShown)), y += 18;
     y += 5;
@@ -1618,7 +1622,8 @@ void App::drawDebug(ScreenSize screen) {
   ui::labelf(x + 12, y + 68, 15, ui::th.text, "minute %d  day %d  hour %02d  ·  %.1f%% of sim-day", sim_.minute(), sim_.day(),
              sim_.hour(), 100.0 * (sim_.minute() % 1440) / 1440.0);
   float d = 0;
-  const Agent* a = sim_.nearestAgent(sim_.player.pos.x, sim_.player.pos.y, 30.f, &d);
+  const Body* body = crowd_.nearest(sim_.player.pos, 30.f, &d);
+  const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (a) {
     const JobDef& jd = sim_.jobs.at(a->job);
     ui::labelf(x + 12, y + 94, 15, ui::th.accent, "nearest agent: %s  (%.1f m)", a->name.c_str(), d);
@@ -1669,6 +1674,7 @@ void App::demoStep(float dt) {
     pl.velY = 0;
     pl.yaw = yaw;
     pl.pitch = pitch;
+    crowd_.reset(sim_);
     updateCamera();
   };
   if (demoStep_ == 1 && demoReal_ > 1.2f) {

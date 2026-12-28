@@ -1209,7 +1209,7 @@ void WorldRenderer::rebuildBuildings() { buildBuildings(); }
 
 // ---------------------------------------------------------------- world draw
 
-void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec, float dayFactor, bool drawPlayerSprite, Vec2 playerPos) {
+void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayerSprite, Vec2 playerPos) {
   if (!ready_ || !world_) return;
   const World& w = *world_;
   spritesDrawn = chunksDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
@@ -1367,58 +1367,60 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, float timeSec
 
   // NPCs
   {
-    for (auto& a : sim.agents) {
+    for (auto& body : crowd.bodies()) {
+      const Agent& a = sim.agents[(size_t)body.agent];
       if (!a.alive) continue;
-      float dx = a.x - camx, dz = a.y - camz;
+      const float px = body.pos.x, pz = body.pos.y;
+      float dx = px - camx, dz = pz - camz;
       float d2 = dx * dx + dz * dz;
       if (d2 > tune.npcRadius * tune.npcRadius) continue;
-      if (a.activity == ACT_sleep && !a.lying) continue;
-      const bool indoors = a.room >= 0 && a.locBuilding >= 0;
-      if (a.lying && !indoors) continue;  // knocked out in a fight: drawn by App::drawCombat3D()
+      if (a.inCombat && a.lying) continue;  // knocked out in a fight: drawn by App::drawCombat3D()
+      if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
+      const bool indoors = body.building >= 0;
       if (indoors && d2 > 40.f * 40.f) continue;  // hidden by the walls
       if (a.occ >= npcSprite_.size()) continue;
       int sp = npcSprite_[a.occ];
       if (sp < 0) continue;
-      if (a.activity == ACT_work && a.loc == LOC_work) {
+      if (body.arrived && a.activity == ACT_work && a.loc == LOC_work) {
         // working figures swing their tools: two frames, each worker a little out of phase
         const int fr = (int)(timeSec * 2.6f + a.id * 0.53f) & 1;
         if (workSprite_[a.occ][(size_t)fr] >= 0) sp = workSprite_[a.occ][(size_t)fr];
       }
       const SpriteInfo& si = atlas_->info(sp);
       float hgt = 1.78f;
-      float bob = (a.activity == ACT_walk) ? std::fabs(std::sin(timeSec * 7.f + a.id * 0.7f)) * 0.08f : 0.f;
+      float bob = body.walking ? std::fabs(std::sin(timeSec * 7.f + a.id * 0.7f)) * 0.08f : 0.f;
       static const float tints[6] = {1.0f, 0.92f, 1.06f, 0.86f, 1.0f, 0.96f};
       float am = tints[a.spriteSet % 6];
       int rr = (int)(255 * std::min(1.f, am + 0.02f)), gg = std::min(255, (int)(246 * am)), bl = std::min(255, (int)(236 * am));
-      float ground = indoors ? w.buildings[(size_t)a.locBuilding].floorY : w.groundAt(a.x, a.y) - 0.02f;
-      if (a.lying) {  // tucked in: only the head shows above the covers
+      float ground = indoors ? w.buildings[(size_t)body.building].floorY : w.surfaceAt(px, pz) - 0.02f;
+      if (body.lying) {  // tucked in: only the head shows above the covers
         const float crop = 0.24f;
-        if (lamp(ground + 0.46f, hgt * crop, hgt * si.aspect, sp, a.x, a.y, rr, gg, bl, 60.f, 0.6f)) bb.back().crop = crop, ++npcsDrawn;
+        if (lamp(ground + 0.46f, hgt * crop, hgt * si.aspect, sp, px, pz, rr, gg, bl, 60.f, 0.6f)) bb.back().crop = crop, ++npcsDrawn;
         continue;
       }
-      if (lamp(ground + bob, hgt, hgt * si.aspect, sp, a.x, a.y, rr, gg, bl, tune.npcRadius + 10.f, 0.6f)) ++npcsDrawn;
+      if (lamp(ground + bob, hgt, hgt * si.aspect, sp, px, pz, rr, gg, bl, tune.npcRadius + 10.f, 0.6f)) ++npcsDrawn;
       // speech bubble while chatting; both speakers of a conversation share one colour
-      if (idxBubble_ >= 0 && a.chatUntil > sim.minute() && a.chatWith != 0) {
+      if (idxBubble_ >= 0 && body.chatWith >= 0) {
         static const unsigned char kChatCol[12][3] = {{255, 122, 122}, {255, 176, 84}, {250, 226, 104}, {150, 226, 120}, {96, 214, 190}, {110, 180, 255},
                                                       {154, 148, 255}, {226, 134, 255}, {255, 140, 190}, {190, 210, 120}, {130, 200, 150}, {240, 160, 90}};
-        const uint32_t lo = std::min<uint32_t>(a.id, a.chatWith), hi = std::max<uint32_t>(a.id, a.chatWith);
+        const uint32_t lo = std::min<uint32_t>(a.id, (uint32_t)body.chatWith), hi = std::max<uint32_t>(a.id, (uint32_t)body.chatWith);
         const uint32_t pp = (lo * 2654435761u) ^ (hi * 40503u + 12345u);
         const unsigned char* cc = kChatCol[pp % 12u];
         const SpriteInfo& bs = atlas_->info(idxBubble_);
         const float bh = 0.82f, bw = bh * bs.aspect;
         const float by = ground + hgt + 0.16f;
-        lamp(by, bh, bw, idxBubble_, a.x, a.y, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
+        lamp(by, bh, bw, idxBubble_, px, pz, cc[0], cc[1], cc[2], tune.npcRadius + 10.f, 0.f);
         if (idxBubbleDots_[0] >= 0) {
           // typing dots, placed in the bubble's pixel frame so they sit exactly on its face; nudged toward the camera
-          const float tx = cam.position.x - a.x, tz = cam.position.z - a.y;
+          const float tx = cam.position.x - px, tz = cam.position.z - pz;
           const float tl = std::sqrt(tx * tx + tz * tz) + 1e-3f;
           const int df = (int)(timeSec * 3.6f + a.id * 0.41f) % 3;
           const SpriteInfo& ds = atlas_->info(idxBubbleDots_[df]);
-          const float px = bh / std::max(1.f, bs.uv.height);
-          const float dh = ds.uv.height * px, dw = ds.uv.width * px;
-          const float dTopFromBubbleTop = (ds.uv.y - bs.uv.y) * px;   // dots row offset from the bubble top
+          const float unit = bh / std::max(1.f, bs.uv.height);
+          const float dh = ds.uv.height * unit, dw = ds.uv.width * unit;
+          const float dTopFromBubbleTop = (ds.uv.y - bs.uv.y) * unit;   // dots row offset from the bubble top
           const float dCenterY = (by + bh) - dTopFromBubbleTop - dh * 0.5f;
-          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], a.x + tx / tl * 0.09f, a.y + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
+          lamp(dCenterY - dh * 0.5f, dh, dw, idxBubbleDots_[df], px + tx / tl * 0.09f, pz + tz / tl * 0.09f, 255, 255, 255, tune.npcRadius + 10.f, 0.f);
         }
       }
     }

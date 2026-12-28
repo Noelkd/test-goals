@@ -1661,21 +1661,6 @@ float Sim::foodDays(int settlement) const {
   return (float)(fu / std::max(1.0, (double)s.population));
 }
 
-const Agent* Sim::nearestAgent(float x, float y, float maxDist, float* distOut, int building) const {
-  const Agent* best = nullptr;
-  float bd = maxDist * maxDist;
-  for (auto& a : agents) {
-    if (!a.alive || (building > kAnywhere && building != (a.room >= 0 ? a.locBuilding : -1))) continue;
-    float d = (a.x - x) * (a.x - x) + (a.y - y) * (a.y - y);
-    if (d < bd) {
-      bd = d;
-      best = &a;
-    }
-  }
-  if (best && distOut) *distOut = std::sqrt(bd);
-  return best;
-}
-
 int Sim::pickStall(Agent& a, bool foodOnly) const {
   if (a.settlement >= world.settlements.size()) return -1;
   const Settlement& s = world.settlements[(size_t)a.settlement];
@@ -1746,7 +1731,11 @@ void Sim::streetChats(int32_t m) {
   std::unordered_map<int64_t, std::vector<int>, CellHash> grid;
   auto key = [&](int sx, int sz) { return ((int64_t)sx << 32) ^ (int64_t)(uint32_t)sz; };
   for (size_t i = 0; i < agents.size(); ++i) {
-    const Agent& a = agents[i];
+    Agent& a = agents[i];
+    if (a.chatUntil > m && a.chatWith != 0 && a.chatWith < agents.size()) {
+      const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
+      if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
+    }
     if (!a.alive || a.inCombat || a.travelPhase != 0 || a.chatUntil > m) continue;
     const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
     const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;

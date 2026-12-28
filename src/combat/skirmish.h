@@ -1,12 +1,14 @@
 #pragma once
 // Fights on the island. Runs in real time (every frame), next to the simulation's minutes: it takes
-// villagers out of their daily round while they fight, moves them, and gives them back afterwards.
+// villagers out of their daily round while they fight, moves their bodies in the Crowd, and gives them back
+// afterwards. Who is where is always read from the bodies one can see, never from Agent::x, y.
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "combat/duel.h"
 #include "core/rng.h"
+#include "sim/crowd.h"
 #include "sim/sim.h"
 
 namespace combat {
@@ -32,7 +34,7 @@ struct Combatant {
   float downFor = 0;
 };
 
-struct Body {               // somebody who was killed, left lying for a while
+struct Fallen {               // somebody who was killed, left lying for a while
   Vec2 pos;
   float yaw = 0, age = 0;
   int agent = kNobody;
@@ -52,8 +54,8 @@ struct Event {
 class Skirmish {
  public:
   void reset(Sim& sim);
-  void update(Sim& sim, const PlayerInput& in, float dt);
-  void endAll(Sim& sim);    // everybody goes home (before time is skipped)
+  void update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt);
+  void endAll(Sim& sim, Crowd& crowd);    // everybody goes home (before time is skipped)
 
   // player's weapon
   static bool owns(const Sim& sim, uint8_t weaponId);
@@ -62,40 +64,40 @@ class Skirmish {
 
   const Fighter& player() const { return me_; }
   const std::vector<Combatant>& fighters() const { return them_; }
-  const std::vector<Body>& bodies() const { return bodies_; }
+  const std::vector<Fallen>& fallen() const { return fallen_; }
   const Combatant* find(int agent) const;
   int threats() const;      // people fighting the player right now
   float playerSpeed() const;  // share of the walking speed left while fighting
   // Nearest outlaw lying in wait outside the towns, or -1.
-  int lurkingOutlaw(const Sim& sim, float maxDist, float* distOut = nullptr) const;
+  int lurkingOutlaw(const Sim& sim, const Crowd& crowd, float maxDist, Vec2* at = nullptr) const;
   std::vector<Event> takeEvents();
 
-  Combatant* engage(Sim& sim, int agent, int target);  // draws a villager into the fight
+  Combatant* engage(Sim& sim, Crowd& crowd, int agent, int target);  // draws a villager into the fight
 
  private:
   Combatant* seek(int agent);
-  void step(Sim& sim, float dt);
-  void lookAround(Sim& sim);
+  void step(Sim& sim, Crowd& crowd, float dt);
+  void lookAround(Sim& sim, Crowd& crowd);
   void think(Sim& sim, Combatant& c, float dt);
   void walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt);
-  void playerSwing(Sim& sim, float t0, float t1);
+  void playerSwing(Sim& sim, Crowd& crowd, float t0, float t1);
   void npcSwing(Sim& sim, Combatant& c, float t0, float t1);
   void felled(Sim& sim, Combatant& victim, int byAgent, bool blunt);
-  void playerDown(Sim& sim, Side by);
+  void playerDown(Sim& sim, Crowd& crowd, Side by);
   void crime(Sim& sim, int coins, const char* what);
-  void release(Sim& sim, Combatant& c);
+  void release(Sim& sim, Crowd& crowd, Combatant& c);
   const Fighter* fighterOf(int who) const;
   Fighter* fighterOf(int who);
   bool lawful(const Sim& sim, const Agent& a) const;
   bool outlaw(const Sim& sim, const Agent& a) const;
-  bool lurking(const Sim& sim, const Agent& a) const;
+  bool lurking(const Sim& sim, const Agent& a, const Vec2& at, bool indoors) const;
   void say(Event::Kind k, const std::string& t = "") { events_.push_back({k, t}); }
 
   Fighter me_;
   Vec2 lastPos_;
   bool hasLast_ = false;
   std::vector<Combatant> them_;
-  std::vector<Body> bodies_;
+  std::vector<Fallen> fallen_;
   std::vector<Event> events_;
   std::unordered_map<int, float> truce_;  // agent -> seconds before they will pick a fight again
   Rng rng_;
