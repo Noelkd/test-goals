@@ -228,8 +228,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   `Nobility::houseOf(sim, a)`. A captured lord stays `rulerOf` the seat, but `governs` is false and nothing is decided.
   `Feuds` stores prisoners and plotters by `PersonId`. A prisoner's `Person` keeps town and home; `Sim::setHome` and `makeBeds`
   leave the agent alone, and `Sim::vacate` gives a dead prisoner's slot back to their own town.
-* A war needs a full coffer, so the first come after 40 to 50 days. In two worlds of 150 days there were at least 9 and 5 wars, 18 and
-  12 dead, and food for 31 to 32 days, as in peace. `wars="false"` in `houses.xml` keeps the island at peace.
+* A war needs a full coffer, so the first come after 40 to 50 days. In 150 days with families and the farming year
+  (seed 4242) there were at least 6 wars and 12 dead, and food for 70 days at the end. `wars="false"` in `houses.xml` keeps the island at peace.
 * `Sim::hallNearPlayer` prefers the door the player faces, because halls stand across a lane from each other.
 
 ### 5c. Wild animals
