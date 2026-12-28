@@ -1678,6 +1678,17 @@ Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const
   return f.grip = figures_.add(p);
 }
 
+// Who they are, rather than what they do: sex, age and what they have from their parents.
+static void setKin(FigureRenderer::Person& f, const Sim& sim, const Agent& a) {
+  const Person& p = sim.families.person(a.person);
+  f.seed = p.id;
+  f.woman = p.woman;
+  f.age = sim.families.age(p.id);
+  f.skin = p.skin;
+  f.build = p.build;
+  f.hair = p.hairShown();
+}
+
 void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   if (!ready_ || !world_) return;
   const World& w = *world_;
@@ -1848,7 +1859,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
       FigureRenderer::Person p;
       p.look = a.occ;
-      p.seed = a.id;
+      setKin(p, sim, a);
       const int house = sim.nobility.houseOf(a);
       if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
       p.pos = {px, ground, pz};
@@ -1939,7 +1950,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     const Agent& a = sim.agents[(size_t)f.agent];
     FigureRenderer::Person p;
     p.look = a.occ;
-    p.seed = a.id;
+    setKin(p, sim, a);
     const int house = sim.nobility.houseOf(a);
     if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
     p.distance = dist(f.pos, {camx, camz});

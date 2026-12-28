@@ -170,6 +170,22 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   (`upstairsShown`). Windows glow by floor: `Lamps::buildingTag(building, floor)`.
 * `paintMap(w, rgb, true)` colours the 3D ground; without `ground` it is the island map with roofs on it.
 
+### 5d. Families
+
+* `src/sim/family.*` (`Sim::families`) knows people, not agents: a `Person` for everybody who lives or has lived, with parents,
+  spouse, children, looks, and birth in years of `Families::now()`. Numbers are in `assets/family/family.xml` (hot-reloads);
+  `days-per-year` 4 is the pace of life and does not touch the seasons.
+* `PersonId` is for good. An agent index is not: `Sim::fillPlaces` gives the slot of somebody dead to a grown child from the
+  next night on. Store `Agent::person` to remember someone. Agents stay grouped by town, so moving town means changing slot.
+* `Families::found` plays 120 years before the game starts; `Sim::foundFamilies` then moves those families into the homes and
+  gives them the trades that `spawnAgents` handed out. Trades named for men or women, and vows, are in `Occupation::sex` / `celibate`.
+* `Sim::familyNight` (`src/sim/bloodlines.cpp`) runs first in `finishDay`: deaths, estates (a third to the widow, the rest to the
+  children), births, weddings, homes, new villagers. `families.news()` lists what happened that night.
+* Births follow the room in a town (`room` in `Families::pass`), so the number of people stays near the number of places.
+* Children under 14 have no agent and are not seen in the streets; they eat from the family table and add nothing to food demand.
+  A child who takes up a parent's trade starts with 60 % of that parent's skill. Without this, food stores end lower.
+* Tests: `family_model`, `families_and_villagers`. The tree on screen is `src/game/family_view.cpp`, demo shot `26_family_tree`.
+
 ### 5c. Conversations
 
 * `assets/dialogue/villagers.xml`: every line, by section, with the conditions it needs (listed at the top of the file).
@@ -252,8 +268,9 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   between the two. At 100 there is war, for 6 to 12 days. In war no caravans go and nobody sells; in peace nobody raids,
   though goblins and orcs still steal at night. With `humansDecide` the wars of the humans only begin and end by
   `declareWar` and `makePeace`, for rulers to use.
-* Werewolves and vampires are villagers with `Agent::spell`. Werewolves turn on three nights in eight (`fullMoon`).
-* A villager who is killed is replaced after six days (`Sim::newcomer`), because the population has no births.
+* Werewolves and vampires are villagers with `Agent::spell`; nobody dies of age or marries away while `Away`. Werewolves turn on three nights in eight (`fullMoon`).
+* The place of a villager who is killed goes to a grown child of the town, like any other death (5d). `Being::person` says who a
+  werewolf or vampire is: the curse moves with them to another town and does not pass to whoever gets their old place.
 * `test_goals_sim` prints a tally of caravans, raids, thefts, losses and wars; `--no-myth` runs without them all.
 * Tests: `diplomacy_wars_come_and_go` and all that begin with `myth_`.
 

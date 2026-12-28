@@ -10,6 +10,7 @@
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall | food:low food:high order:low order:high
+                 married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
                  noble (of a ruling family) ruler retainer | no_lord | tax:low tax:high | loyal restless (the townspeople)
                  other:hunger other:health other:tool  (rumour_neighbour only: what ails the neighbour)
     job      : guild ids separated by commas, any of which will do
@@ -172,6 +173,43 @@
     <line if="order:low" priority="1">There was another theft. That makes I do not know how many. Bar your door at night.</line>
     <line if="order:high" priority="1">Nothing stolen, nobody robbed. The watch must be bored to tears.</line>
     <line if="underworld" priority="2">The watch? I could tell you when they change shifts, to the minute. But I will not.</line>
+  </section>
+  <section id="family">
+    <line>I am {age}, and I have nobody but myself to answer to.</line>
+    <line if="single young">I am only {age}. There is time enough for a wedding.</line>
+    <line if="single !young !old">{age} years old, and still not married. My aunts never let me forget it.</line>
+    <line if="single old">{age} years, and never married. I have grown used to the quiet.</line>
+    <line if="vowed" priority="1">I took vows. The {guild} is all the household I need.</line>
+    <line if="married" priority="1">I am married to {spouse}, {spouse_trade}.</line>
+    <line if="married young" priority="1">{spouse} and I have not been married long. {spouse} is {spouse_trade}.</line>
+    <line if="married old" priority="1">{spouse} and I have grown old together. I am {age} now, if you can believe it.</line>
+    <line if="widowed" priority="1">I buried my {spouse}. You learn to lay the table for one less.</line>
+    <line if="widowed old" priority="1">{spouse} went before me. At {age} I do not expect to be long behind.</line>
+  </section>
+  <section id="family_children">
+    <line>I have children: {children}.</line>
+    <line if="one_child" priority="1">There is one child: {children}.</line>
+    <line if="!one_child" priority="1">The children are {children}.</line>
+    <line if="old !one_child" priority="1">I have children of my own yet living: {children}.</line>
+  </section>
+  <section id="family_parents">
+    <line>My parents are gone.</line>
+    <line if="orphan">My mother and father are both in the ground, rest them.</line>
+    <line if="mother father" priority="1">My parents are both still with us: {parents}.</line>
+    <line if="mother !father" priority="1">My mother {parents} is still with us. My father is not.</line>
+    <line if="father !mother" priority="1">My father {parents} is still with us. My mother is not.</line>
+  </section>
+  <section id="rumour_wedding">
+    <line>There has been a wedding. {groom} has married {bride}.</line>
+    <line>Have you heard? {bride} and {groom} are man and wife. I give it a year before the first cradle.</line>
+  </section>
+  <section id="rumour_birth">
+    <line>{mother} has had a child, and they have called it {child}. {father} is telling everybody twice.</line>
+    <line>There is a new cradle in town. {mother} and {father} have named the little one {child}.</line>
+  </section>
+  <section id="rumour_death">
+    <line>We have lost {dead}. Died {cause}, at {years}.</line>
+    <line>Did you know {dead}? Dead {cause}, {years} years old. The family is dividing up the pots already.</line>
   </section>
   <section id="rumour_beasts">
     <line>Have you heard? {tiding}</line>

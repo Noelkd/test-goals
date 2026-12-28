@@ -106,6 +106,7 @@ class Crowd {
   std::vector<int> slot_;    // agent -> index into bodies_, or -1
   std::vector<Vec2> last_;   // where every agent was at the last tick
   std::vector<uint8_t> lastFloor_;
+  std::vector<uint32_t> who_;   // who that was (Agent::person)
   double clock_ = 0;         // sim minutes since the reset
   int32_t minute_ = -1;      // sim minute of the last sync
 };

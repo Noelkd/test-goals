@@ -76,7 +76,6 @@ class Nobility {
   std::string styled(const Sim& sim, const Agent& a) const; // title and name
   std::string manorName(int seat) const;
   Character character(const Sim& sim, uint32_t agent) const;
-  static bool woman(uint32_t agent);               // as they are drawn (FigureRenderer::dress)
   const char* mood(int seat) const;                // the townspeople's, in a word or two
   static std::string perHundred(float tax);        // "1 coin", "2.5 coins": what is taken of every 100
   static Duty dutyAt(int hour);

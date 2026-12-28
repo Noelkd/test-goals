@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!--
+  How people age, marry, have children and die. Hot-reloaded; everything here is a first guess to be tuned by playing.
+    days-per-year    : game days in which everybody grows one year older. 4 = a baby is grown up after 56 days.
+                       The seasons are not affected: they last 30 days each.
+    grown            : age at which a child takes up a trade and lives as a villager of its own
+    marry-men/women  : youngest age for a wedding;  wedding : chance per year that a single woman marries
+    fertile          : age up to which women have children;  birth : chance per year that a married one has a child.
+                       Births rise and fall by themselves with the room in a town, so that it neither empties nor overflows.
+    infant/child/adult-death : chance to die per year, in the first year, while growing up, and at any age after that
+    ageing, ageing-rise      : what old age adds to it: ageing * e^(ageing-rise * (age - 20))
+    founding-years   : how far back the family trees go when a new island is made
+-->
+<family days-per-year="4" grown="14" marry-men="20" marry-women="18" wedding="0.35" fertile="44" birth="0.13"
+        infant-death="0.06" child-death="0.006" adult-death="0.004" ageing="0.0012" ageing-rise="0.08" founding-years="120"/>

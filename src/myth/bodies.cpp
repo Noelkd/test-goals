@@ -392,7 +392,7 @@ void Realm::swing(Scene& s, Being& b, float t0, float t1) {
   Agent& a = s.sim.agents[(size_t)who];
   const bool kill = b.race == RC_orc || b.race == RC_werewolf;
   const std::string how = aName(b);
-  if (kill) slain(s.sim, who);
+  if (kill) slain();
   else ++tally_.villagersHurt;
   if (!kill && b.race == RC_goblin) bands_[(size_t)b.band].coin += a.coin * 0.5f, a.coin *= 0.5f;
   s.fight.mauled(s.sim, who, how, kill);
@@ -466,7 +466,7 @@ void Realm::wounded(Sim& sim, Being& b, bool felled, int by, std::vector<Event>&
     Agent& a = sim.agents[(size_t)b.agent];
     a.spell = Agent::Free;
     sim.killAgent(a);
-    slain(sim, b.agent);
+    slain();
     news(sim, util::fmt("The %s of %s is dead. It was %s all along!", k.name, sim.world.settlements[a.settlement].name.c_str(), a.name.c_str()));
   }
   if (by != kPlayer) {

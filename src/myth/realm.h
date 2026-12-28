@@ -50,6 +50,7 @@ struct Being {
   Race race = RC_goblin;
   int band = 0;
   int agent = -1;         // werewolves and vampires: the villager they are by day
+  PersonId person = kNoPerson;  // and who that is: agent indices go to somebody else after a death
   bool chief = false, woman = false;
   bool present = true;    // false while they are only a villager
   bool inParty = false;
@@ -97,7 +98,7 @@ struct Band {
 };
 
 struct Tally {  // since reset, for the long view
-  int caravans = 0, campTrades = 0, raids = 0, thefts = 0, villagersHurt = 0, villagersKilled = 0, newcomers = 0, fallen = 0, healed = 0;
+  int caravans = 0, campTrades = 0, raids = 0, thefts = 0, villagersHurt = 0, villagersKilled = 0, fallen = 0, healed = 0;
   int woodcuttersMoved = 0;
   double foodBought = 0, foodStolen = 0, coinStolen = 0, waresSold = 0;
 };
@@ -121,7 +122,6 @@ class Realm : public combat::Beasts {
   void live(Sim& sim);      // catches up with the minutes of the simulation; call it after ticking
 
   const std::vector<Being>& beings() const { return beings_; }
-  int awaited() const { return (int)graves_.size(); }  // villagers killed whose place nobody has taken yet
   const std::vector<Band>& bands() const { return bands_; }
   const Tally& tally() const { return tally_; }
   std::vector<std::string> takeNews();   // wars, raids and wonders worth telling the player at once
@@ -168,7 +168,7 @@ class Realm : public combat::Beasts {
   void barter(Sim& sim, Band& a, Band& b);
   void plunder(Sim& sim, Band& b, int32_t m);
   bool hurtSomebody(Sim& sim, int settlement, Vec2 at, float reach, float deadly, uint8_t race, std::string* who);
-  void slain(Sim& sim, int agent);           // a villager killed by one of these
+  void slain();           // a villager killed by one of these
   void fell(Being& b, int32_t m);
   void news(Sim& sim, const std::string& text, bool aloud = false);
   int living(const Band& b) const;
@@ -200,7 +200,6 @@ class Realm : public combat::Beasts {
   std::vector<Being> beings_;
   std::vector<Band> bands_;
   std::vector<std::vector<std::pair<int, float>>> makes_;  // per race: resource and units a day each
-  std::vector<std::pair<int, int32_t>> graves_;            // villagers killed, and when somebody new takes their place
   std::map<std::string, std::vector<std::string>> lines_;
   std::vector<std::string> news_;
   Tally tally_;

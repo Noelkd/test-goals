@@ -66,8 +66,6 @@ bool NobleRules::load(const std::string& assetsDir, std::string& err) {
 
 // ============================================================ who is who
 
-bool Nobility::woman(uint32_t agent) { return (hash64(agent * 2654435761ull + 17) & 1) != 0; }
-
 int Nobility::seatOf(int agent) const {
   for (size_t s = 0; s < seats.size(); ++s)
     if (agent >= 0 && seats[s].ruler == agent) return (int)s;
@@ -80,7 +78,7 @@ bool Nobility::isNoble(const Agent& a) const { return houseOf(a) >= 0 && (a.occ 
 
 std::string Nobility::title(const Sim& sim, const Agent& a) const {
   if (houseOf(a) < 0) return {};
-  const bool she = woman(a.id);
+  const bool she = sim.families.person(a.person).woman;
   if (seatOf((int)a.id) >= 0) return sim.world.settlements[a.settlement].isCity ? (she ? "Queen" : "King") : (she ? "Baroness" : "Baron");
   if (isNoble(a)) return she ? "Lady" : "Lord";
   if (a.occ == knight_) return she ? "Dame" : "Sir";
@@ -146,18 +144,10 @@ void Nobility::found(Sim& sim) {
     seats.push_back(seat);
   }
   // the household moves into the manor
-  std::vector<int> housed(n, 0);
   for (Agent& a : sim.agents) {
     if (a.job != guild_) continue;
     const House& h = houses[a.settlement];
     const bool blood = a.occ == lord_ || a.occ == noble_;
-    if (blood || a.occ == knight_) {
-      static const char* kWomen[] = {"Bettina", "Dagna", "Delia", "Fenna", "Freya", "Hilda", "Isolde", "Jenna", "Liora", "Nadia", "Petra", "Selene", "Ursula", "Vera", "Willa", "Alba"};
-      static const char* kMen[] = {"Aldric", "Cedric", "Corwin", "Edric", "Ewan", "Gareth", "Gideon", "Jorah", "Merek", "Osric", "Perrin", "Rhys", "Tobin", "Tomas", "Ulric", "Yorick"};
-      // no two of one household alike: they are stored next to each other
-      const std::string first = (woman(a.id) ? kWomen : kMen)[(a.id * 7u + sim.world.params.seed) % 16u];
-      a.name = first + " " + (blood ? h.name : a.name.substr(a.name.find(' ') + 1));
-    }
     a.rank = a.occ == lord_ ? 2 : (blood ? 1 : 0);
     a.coin = a.occ == lord_ ? 400.f : (blood ? 200.f : 50.f);
     a.skill = std::max(a.skill, 45.f);
@@ -165,12 +155,19 @@ void Nobility::found(Sim& sim) {
     a.patrolDuty = false;
     if (h.manor >= 0) {
       const Building& m = sim.world.buildings[(size_t)h.manor];
-      a.homeB = a.workB = h.manor;
-      a.homeSlot = (uint8_t)housed[a.settlement]++;
-      a.locBuilding = h.manor;
-      a.room = -1, a.lying = false;
-      a.x = m.doorX, a.y = m.doorY;
-      sim.placeIndoors(a);
+      const PersonId spouse = sim.families.spouseOf(a.person);
+      for (PersonId id : {a.person, spouse}) {  // with their families
+        if (!id) continue;
+        sim.setHome(id, h.manor);
+        const int i = sim.families.person(id).agent;
+        if (i < 0) continue;
+        Agent& b = sim.agents[(size_t)i];
+        b.loc = LOC_home;
+        b.locBuilding = h.manor;
+        b.x = m.doorX, b.y = m.doorY;
+        sim.placeIndoors(b);
+      }
+      a.workB = h.manor;
     }
     if (a.occ == lord_ && seats[a.settlement].ruler < 0) seats[a.settlement].ruler = (int)a.id;
   }
@@ -219,6 +216,7 @@ void Nobility::crown(Sim& sim, int seat, int agent) {
     town.occCounts[a.occ]--;
     town.occCounts[(size_t)lord_]++;
     a.occ = (uint16_t)lord_;
+    sim.families.person(a.person).trade = lord_;
   }
   a.rank = 2;
   s.ruler = agent;
