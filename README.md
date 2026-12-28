@@ -17,12 +17,13 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Guild ladder for the player: join, work, deliver commissions, commission structures, get promoted
 - Jobs board in every guild hall: accept delivery postings, buy the wares at market stalls, deliver for coin and standing
 - Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, windows lit at night, forests, corn fields and rivers
+- Talk to any villager who is awake: ask about their work, how they are, the town and the latest rumours, trade with them, and do small favours for coin. What they say depends on their trade, needs, town and how well they know you (`assets/dialogue/villagers.xml`)
 - WASD + mouse, first / third person toggle, day/night, map overlay
 - Multithreaded simulation and world generation
 
 ## Controls
 
-`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` interact (guild hall door / market stall) · `B` jobs board (in a guild hall) · `R` eat a meal · `M` map (`T` switches between island and town plan) · `H` help · `Esc` menu
+`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` talk to the villager in front of you, or use a guild hall door / market stall · `F` always the hall or stall · `1`-`9` choose what to say · `B` jobs board (in a guild hall) · `R` eat a meal · `M` map (`T` switches between island and town plan) · `H` help · `Esc` menu
 
 ## Build
 
