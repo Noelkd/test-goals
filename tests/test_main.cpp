@@ -2025,7 +2025,7 @@ TEST(the_farming_year_goes_round) {
   CHECK(doing(LS_reap) > 0);
   CHECK(count(FL_ripe) > 0 && count(FL_stubble) > 0);  // the harvest is moving over the fields
   const double lean = barns();
-  until(76);  // October
+  until(82);  // the months for reaping are over, and even a farm that lost hands has its corn in
   std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
   CHECK(barns() > lean * 2);
   CHECK_EQ(count(FL_ripe), 0);
