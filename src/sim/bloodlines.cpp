@@ -414,12 +414,14 @@ void Sim::joinHouse(PersonId id, int seat, bool children) {
   if (children) {
     if (const PersonId s = families.spouseOf(id)) all.push_back(s);
     for (PersonId c : families.childrenOf(id))
-      if (!families.grown(c)) families.person(c).house = house;
+      if (!families.grown(c)) families.person(c).house = house, families.person(c).surname = nobility.houses[(size_t)house].name;
   }
   const int32_t day = minute_ / kMinutesPerDay;
   for (PersonId m : all) {
     Person& p = families.person(m);
     p.house = house;
+    if (children) p.surname = nobility.houses[(size_t)house].name;  // an heir takes the name with the seat
+    if (p.agent >= 0) agents[(size_t)p.agent].name = p.name();
     if (p.town != seat) {
       if (p.agent >= 0) {
         p.purse += agents[(size_t)p.agent].coin;

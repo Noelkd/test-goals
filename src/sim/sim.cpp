@@ -1823,6 +1823,14 @@ void Sim::shareLanterns() {
   for (size_t t = 0; t < lighters.size(); ++t) {
     const int n = (int)lighters[t].size(), lamps = (int)world.settlements[t].lanterns.size();
     for (int k = 0; k < n; ++k) {
+      Vec2 mid;  // each stretch goes to whoever lives nearest to it, so that the round starts at their door
+      const int from = lamps * k / n, to = lamps * (k + 1) / n;
+      for (int i = from; i < to; ++i) mid.x += world.settlements[t].lanterns[(size_t)i].pos.x / (float)(to - from), mid.y += world.settlements[t].lanterns[(size_t)i].pos.y / (float)(to - from);
+      auto away = [&](const Agent* x) {
+        const Building& h = world.buildings[(size_t)x->homeB];
+        return dist2({h.doorX, h.doorY}, mid);
+      };
+      std::iter_swap(lighters[t].begin() + k, std::min_element(lighters[t].begin() + k, lighters[t].end(), [&](const Agent* x, const Agent* y) { return away(x) < away(y); }));
       Agent& a = *lighters[t][(size_t)k];
       a.lampFirst = lamps * k / n, a.lampEnd = lamps * (k + 1) / n;
       a.lampAt = -1;
