@@ -73,6 +73,7 @@ struct Agent {
   // street life: two acquaintances who meet on the road stop for a chat
   int32_t chatUntil = 0;
   float chatYaw = 0;
+  bool patrolDuty = false;  // police who walk a beat instead of manning the station
 
   // needs
   float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
@@ -116,6 +117,9 @@ struct Player {
   float standing = 0, skill = 0;
   int32_t lastShiftMinute = -100000;
   bool joined[32] = {};
+  // the player's own belly and satchel
+  float hunger = 25.f;  // 0 fed .. 100 starving
+  int meals = 0;        // bought meals carried in the satchel
 };
 
 struct RuleSet;
@@ -170,6 +174,8 @@ class Sim {
   bool canAdvanceNPC(const Agent& a) const;
   bool acquainted(const Agent& a, const Agent& b) const;
   void streetChats(int32_t m);
+  int pickStall(Agent& a, bool foodOnly) const;
+  void startPatrolLeg(Agent& a);
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
 
@@ -183,7 +189,9 @@ class Sim {
   bool playerWorkShift(int job, std::string* msg);
   bool playerDoCommission(int job, std::string* msg);
   bool playerBuy(int res, float qty, std::string* msg);
-  std::string promotionBlocker(int job) const;  // empty if promotion is possible now
+  std::string promotionBlocker(int job) const;
+  bool playerBuy(int stallBuildingIdx, std::string* msg);  // buy one unit at a market stall
+  bool playerEat(std::string* msg);                         // eat a meal from the satchel  // empty if promotion is possible now
   int playerStructureRank(int job, const std::string& structureId) const;
 
   // ---- data
@@ -252,6 +260,7 @@ class Sim {
   bool startMove(Agent& a, uint8_t loc, int buildingIdx);
   bool startTravel(Agent& a, int destSettlement);
   void advanceMovement(Agent& a, int32_t m);
+  void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);
   int nearestStreetNode(const Settlement& s, float x, float y) const;
 
   enum PAtom : uint8_t {

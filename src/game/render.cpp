@@ -693,6 +693,16 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     }
     boxSides(-hw, hw, -hd, -hd + 0.7f, y0, y0 + 0.95f, tWood, white);   // counter
     rm.quad(P(-hw - 0.45f, y0 + 2.55f, hd + 0.55f), P(hw + 0.45f, y0 + 2.55f, hd + 0.55f), P(hw + 0.45f, y0 + 3.25f, -hd - 0.3f), P(-hw - 0.45f, y0 + 3.25f, -hd - 0.3f), {0, 0, 1, 1}, aw, 3.f, 1.5f);
+    // wares on the counter and a board painted in the colour of the goods sold
+    static const Color kResCol[12] = {{226, 196, 110, 255}, {110, 160, 80, 255}, {150, 170, 190, 255}, {196, 96, 90, 255}, {150, 120, 90, 255},
+                                      {110, 110, 120, 255}, {176, 140, 96, 255}, {120, 150, 180, 255}, {140, 110, 180, 255}, {90, 100, 96, 255},
+                                      {120, 160, 130, 255}, {200, 150, 90, 255}};
+    const Color rc = kResCol[(b.stallRes >= 0 ? b.stallRes : 0) % 12];
+    for (int k = 0; k < 3; ++k) {
+      const float gu = -1.6f + (float)k * 1.25f;
+      boxSides(gu, gu + 0.9f, -hd + 0.08f, -hd + 0.62f, y0 + 0.95f, y0 + 1.3f, tFlat, rc);
+    }
+    wm.quad(P(-1.9f, y0 + 2.05f, hd - 0.02f), P(1.9f, y0 + 2.05f, hd - 0.02f), P(1.9f, y0 + 2.5f, hd - 0.02f), P(-1.9f, y0 + 2.5f, hd - 0.02f), tFlat, rc);
     return;
   }
   if (b.spriteName == "windmill") {

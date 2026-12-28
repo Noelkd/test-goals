@@ -74,6 +74,7 @@ struct Building {
   bool solid = true;
   bool playerBuilt = false;
   int doorNode = -1;           // settlement street-graph node
+  int8_t stallRes = -1;        // resource sold here when kind == BK_stall
   float doorX = 0, doorY = 0;
 };
 
@@ -93,6 +94,7 @@ struct Settlement {
   std::vector<int> jobCounts;      // residents per job
   std::vector<int> structureCount; // workplaces built per job
   std::vector<int> guildHall;      // building index per job, or -1
+  std::vector<int> marketStalls;   // building indices of the plaza market stalls
   std::vector<StreetNode> streets;
   Vec2 plaza, port, dock, spawn;
   std::vector<float> marketStock;  // per resource

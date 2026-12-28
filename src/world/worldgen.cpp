@@ -86,6 +86,7 @@ struct Spec {
   int capacity = 3;
   bool solid = true;
   float doorOffset = 1.0f;
+  int res = -1;  // wares sold, for market stalls
 };
 
 struct Gen {
@@ -872,6 +873,7 @@ struct Gen {
     bd.capacity = sp.capacity;
     bd.kind = sp.kind;
     bd.solid = sp.solid;
+    bd.stallRes = (int8_t)sp.res;
     float ddx = std::cos(rot), ddy = std::sin(rot);
     bd.doorX = pos.x + ddx * (sp.d * 0.5f + sp.doorOffset);
     bd.doorY = pos.y + ddy * (sp.d * 0.5f + sp.doorOffset);
@@ -1002,15 +1004,29 @@ struct Gen {
           Spec sp{"well", "well", "Well", 5.f, 5.f, 4.f, -1, BK_public, 0, true};
           tryPlace(sid, pos, 0.f, sp, B_Town, s.radius * 1.02f);
         }
-        // market stalls around the plaza
-        int stalls = std::max(3, s.population / 380);
+        // market stalls around the plaza: one per food at least, the rest selling trade goods
+        const int nFoods = (int)econ.foods().size();
+        int stalls = std::max(nFoods + 3, s.population / 320);
         for (int i = 0; i < stalls; ++i) {
           float ang = baseAngle + 0.9f + (float)i * 6.2831853f / (float)stalls;
           float rr = Rp * 0.62f;
           Vec2 pos{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
           Spec sp{"market_stall", (i % 3 == 0) ? "stall_red" : ((i % 3 == 1) ? "stall_gold" : "stall_green"), "Market Stall", 6.f, 4.f, 4.f, -1, BK_stall, 0, false};
           sp.doorOffset = 0.2f;
-          tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
+          // assign wares: foods first so every food is sold, then the remaining goods in order
+          int chosen = -1;
+          if (i < nFoods) chosen = econ.foods()[(size_t)i];
+          else {
+            std::vector<int> goods;
+            for (int r = 0; r < econ.count(); ++r)
+              if (!econ.def(r).food) goods.push_back(r);
+            if (!goods.empty()) chosen = goods[(size_t)((i - nFoods) % (int)goods.size())];
+            else chosen = econ.foods()[(size_t)((i - nFoods) % nFoods)];
+          }
+          sp.res = chosen;
+          if (chosen >= 0) sp.name = econ.def(chosen).name + " Stall";
+          int bi = tryPlace(sid, pos, ang + 3.14159265f, sp, B_Town, s.radius * 1.02f);
+          if (bi >= 0 && chosen >= 0) s.marketStalls.push_back(bi);
         }
       }
       // --- Guild halls (every guild with members, the government's hall is the town hall)

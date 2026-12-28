@@ -469,6 +469,8 @@ void Sim::spawnAgents() {
         a.belonging = 46.f + a.rng.f() * 20.f;
         a.purpose = 8.f + a.rng.f() * 18.f;
         a.health = 88.f + a.rng.f() * 12.f;
+        // most police walk a beat; the rest man the watch house
+        a.patrolDuty = (job.id == "police") && (a.rng.f() < 0.68f);
         a.prog = programs_[(size_t)j];
         a.B = a.prog->beliefs;
         a.G = a.prog->goals;
@@ -835,6 +837,14 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
       advanceMovement(a, m);
     }
   }
+
+  // ---------- 7. the beat: patrolling officers walk the streets all shift
+  if (a.patrolDuty) {
+    if (isShift) {
+      policePatrolTick(a, td, m);
+      if (!a.moving && a.chatUntil <= m && a.travelPhase == 0) startPatrolLeg(a);
+    }
+  }
   (void)job;
 }
 
@@ -895,8 +905,9 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
   const int sid = a.settlement;
   const int R = econ.count();
   const int base = sid * R;
-  float need = std::min(econ.buyTarget, econ.larderCap - a.larder);
+  float need = std::max(0.f, std::min(econ.buyTarget, econ.larderCap) - a.larder);  // top the larder up to buyTarget
   float coin = a.coin - econ.reliefReserve;
+  const float need0 = need;
   for (int f : econ.foods()) {
     if (need <= 1e-3f || coin <= 1e-3f) break;
     const ResourceDef& rd = econ.def(f);
@@ -915,6 +926,8 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
     a.larder += v;
     need -= v;
   }
+  // Browsing the stalls for a few minutes after buying keeps the market square busy.
+  if (need < need0 - 1e-3f) a.busyUntil = minute_ + 4 + (int32_t)(hash64(a.id * 131u + (uint64_t)minute_ * 7u) % 6u);
 }
 
 void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
@@ -962,8 +975,14 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
 void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift) {
   switch (verb) {
     case V_go_home: startMove(a, LOC_home, a.homeB); break;
-    case V_go_work: startMove(a, LOC_work, a.workB); break;
-    case V_go_market:
+    case V_go_work:
+      if (a.patrolDuty && isShift) break;  // officers on patrol keep walking their beat
+      startMove(a, LOC_work, a.workB);
+      break;
+    case V_go_market: {
+      int stall = pickStall(a, true);
+      startMove(a, LOC_plaza, stall);  // shop at a food stall on the plaza
+    } break;
     case V_go_plaza: startMove(a, LOC_plaza, -1); break;
     case V_go_guild: startMove(a, LOC_guild, -1); break;
     case V_go_tavern: startMove(a, LOC_tavern, -1); break;
@@ -981,8 +1000,20 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
     case V_eat:
       if (a.loc == LOC_home && !a.moving) doEat(a, td, m);
       break;
-    case V_eat_out:  // a hot meal bought at the tavern
+    case V_eat_out:  // a hot meal bought at the tavern; the tavern cooks from the town market
       if (a.loc == LOC_tavern && !a.moving && a.coin >= 2.f) {
+        const int R_ = econ.count(), base_ = a.settlement * R_;
+        bool cooked = false;
+        for (int f : econ.foods()) {
+          const ResourceDef& rd = econ.def(f);
+          float avail = snapshot_[(size_t)base_ + f] + td.stock[(size_t)base_ + f];
+          if (avail < 1.f) continue;
+          td.stock[(size_t)base_ + f] -= 1.f;
+          td.foodCons[a.settlement] += rd.nutrition;
+          cooked = true;
+          break;
+        }
+        if (!cooked) break;
         a.coin -= 2.f;
         td.marketCoin[a.settlement] += 2.0;
         a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
@@ -1017,7 +1048,10 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
         a.busyUntil = m + 40;
       }
       break;
-    case V_work: doWork(a, td, m); break;
+    case V_work:
+      if (a.patrolDuty && isShift) break;  // handled by the patrol pass in agentTick
+      doWork(a, td, m);
+      break;
     case V_socialize:
       if ((a.loc == LOC_plaza || a.loc == LOC_tavern) && !a.moving) {
         a.belonging = std::min(100.f, a.belonging + (a.loc == LOC_tavern ? 1.0f : 0.8f));
@@ -1125,9 +1159,11 @@ bool Sim::streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes)
 const Building* Sim::publicBuilding(int sid, const std::string& structureId) const { return world.findPublic(sid, structureId); }
 
 Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
+  const int stall = (loc == LOC_plaza || loc == LOC_market) ? *buildingIdx : -1;  // a market stall to shop at
   *buildingIdx = -1;
   const Settlement& s = world.settlements[(size_t)a.settlement];
   const Building* b = nullptr;
+  if (stall >= 0 && stall < (int)world.buildings.size()) b = &world.buildings[(size_t)stall];
   switch (loc) {
     case LOC_home:
       if (a.homeB >= 0) *buildingIdx = a.homeB;
@@ -1173,7 +1209,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   a.pathIdx = 0;
   a.moving = true;
   a.moveTo = loc;
-  a.moveBuilding = (loc == LOC_home || loc == LOC_work || loc == LOC_guild || loc == LOC_tavern || loc == LOC_healer || loc == LOC_temple || loc == LOC_well) ? destB : -1;
+  a.moveBuilding = (loc == LOC_home || loc == LOC_work || loc == LOC_guild || loc == LOC_tavern || loc == LOC_healer || loc == LOC_temple || loc == LOC_well || loc == LOC_plaza) ? destB : -1;  // plaza: a stall
   a.loc = LOC_none;
   a.locBuilding = -1;
   a.activity = ACT_walk;
@@ -1294,7 +1330,7 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
   a.locBuilding = a.moveBuilding;
   if (a.loc == LOC_home) a.locBuilding = a.homeB;
   else if (a.loc == LOC_work) a.locBuilding = a.workB;
-  else if (a.loc == LOC_plaza || a.loc == LOC_market) a.locBuilding = -1;
+  else if ((a.loc == LOC_plaza || a.loc == LOC_market) && a.moveBuilding < 0) a.locBuilding = -1;  // stall stays recorded
   a.activity = ACT_idle;
   // Stand somewhere along the frontage of the building instead of all piling onto the door step.
   if (a.locBuilding >= 0 && a.locBuilding < (int)world.buildings.size() && a.loc != LOC_plaza && a.loc != LOC_market) {
@@ -1354,6 +1390,60 @@ const Agent* Sim::nearestAgent(float x, float y, float maxDist, float* distOut) 
   }
   if (best && distOut) *distOut = std::sqrt(bd);
   return best;
+}
+
+int Sim::pickStall(Agent& a, bool foodOnly) const {
+  if (a.settlement >= world.settlements.size()) return -1;
+  const Settlement& s = world.settlements[(size_t)a.settlement];
+  int cand[32];
+  int n = 0;
+  for (int bi : s.marketStalls) {
+    if (bi < 0 || bi >= (int)world.buildings.size()) continue;
+    const Building& b = world.buildings[(size_t)bi];
+    if (b.stallRes < 0 || b.stallRes >= econ.count()) continue;
+    if (foodOnly && !econ.def(b.stallRes).food) continue;
+    if (n < 32) cand[n++] = bi;
+  }
+  if (n == 0) return -1;
+  return cand[a.rng.next() % (uint64_t)n];
+}
+
+void Sim::startPatrolLeg(Agent& a) {
+  const int sid = a.settlement;
+  if (sid < 0 || sid >= (int)world.settlements.size()) return;
+  const Settlement& s = world.settlements[(size_t)sid];
+  if (s.streets.size() < 2) return;
+  const int from = nearestStreetNode(s, a.x, a.y);
+  int to = (int)(a.rng.next() % (uint64_t)s.streets.size());
+  if (to == from) to = (from + 1 + (int)(a.rng.next() % 3u)) % (int)s.streets.size();
+  std::vector<int> nodes;
+  streetPath(sid, from, to, nodes);
+  a.path.clear();
+  a.path.push_back({a.x, a.y});
+  for (int nd : nodes) a.path.push_back(s.streets[(size_t)nd].p);
+  a.path.push_back(s.streets[(size_t)to].p);
+  a.pathIdx = 0;
+  a.moving = true;
+  a.moveTo = LOC_none;
+  a.moveBuilding = -1;
+  a.loc = LOC_none;
+  a.locBuilding = -1;
+  a.activity = ACT_walk;
+  a.busyUntil = 0;
+}
+
+void Sim::policePatrolTick(Agent& a, ThreadDelta& td, int32_t m) {
+  const JobDef& job = jobs.at(a.job);
+  const int sid = a.settlement;
+  td.order[sid] += 1.5f * (1.f + 0.1f * (float)a.rank);
+  float wage = job.baseWage * (0.7f + 0.3f * a.skill / 100.f) * (1.f + 0.12f * (float)a.rank) / 60.f;
+  a.coin += wage;
+  td.treasury[sid] -= wage;
+  if (a.skill < 85.f) a.skill = std::min(85.f, a.skill + 0.004f);
+  a.standing += 0.016f;
+  a.belonging = std::min(100.f, a.belonging + 0.2f);
+  a.purpose = std::min(100.f, a.purpose + 0.003f);
+  (void)m;
 }
 
 bool Sim::acquainted(const Agent& a, const Agent& b) const {
@@ -1480,6 +1570,7 @@ void Sim::tick() {
   }
 
   streetChats(m);
+  player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
 
   minute_++;
   ticksRun_++;
@@ -1556,6 +1647,39 @@ void Sim::finishDay() {
 }
 
 // ============================================================ player guilds
+
+bool Sim::playerBuy(int stallBuildingIdx, std::string* msg) {
+  auto say = [&](const std::string& t) {
+    if (msg) *msg = t;
+  };
+  if (stallBuildingIdx < 0 || stallBuildingIdx >= (int)world.buildings.size()) return say("No stall here"), false;
+  const Building& b = world.buildings[(size_t)stallBuildingIdx];
+  if (b.kind != BK_stall || b.stallRes < 0) return say("That is not a market stall"), false;
+  if (player.settlement != b.settlement) return say("That stall is in another town"), false;
+  Settlement& s = world.settlements[(size_t)b.settlement];
+  const ResourceDef& rd = econ.def(b.stallRes);
+  if (s.marketStock[(size_t)b.stallRes] < 1.f) return say(util::fmt("The %s stall is sold out", rd.name.c_str())), false;
+  if (player.coin + 1e-6 < rd.price) return say(util::fmt("You need %.0f coins for 1 %s", rd.price, rd.name.c_str())), false;
+  player.coin -= rd.price;
+  s.marketStock[(size_t)b.stallRes] -= 1.f;
+  s.marketCoin += rd.price;
+  if (rd.food) {
+    player.meals += 1;
+    return say(util::fmt("You buy 1 %s for %.0f coins. (R to eat)", rd.name.c_str(), rd.price)), true;
+  }
+  return say(util::fmt("You buy 1 %s for %.0f coins.", rd.name.c_str(), rd.price)), true;
+}
+
+bool Sim::playerEat(std::string* msg) {
+  auto say = [&](const std::string& t) {
+    if (msg) *msg = t;
+  };
+  if (player.meals <= 0) return say("Your satchel is empty - buy a meal at a market stall."), false;
+  if (player.hunger < 12.f) return say("You are not hungry."), false;
+  player.meals -= 1;
+  player.hunger = std::max(0.f, player.hunger - 55.f);
+  return say("You eat a good meal."), true;
+}
 
 std::string Sim::promotionBlocker(int job) const {
   if (player.settlement < 0 || player.settlement >= (int)world.settlements.size()) return "You are lost";

@@ -28,7 +28,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help };
+  enum class Modal { None, Guild, Map, Pause, Help, Market };
 
   struct GenJob {
     std::thread thread;
@@ -81,6 +81,10 @@ class App {
   void drawMapOverlay(Rectangle screen);
   void drawPauseMenu(Rectangle screen);
   void drawHelp(Rectangle screen);
+  void drawMarketPanel(Rectangle screen);
+  int stallNearPlayer();
+  int marketStall_ = -1;
+  std::string marketMsg_;
   void drawIntro(Rectangle screen);
   void drawToasts(Rectangle screen);
   void drawDebug(Rectangle screen);

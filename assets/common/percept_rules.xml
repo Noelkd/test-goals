@@ -4,8 +4,8 @@
   <rule>if P(ge(hunger, 45)) then insert(hungry)</rule>
   <rule>if P(lt(hunger, 15)) then delete(hungry)</rule>
 
-  <rule>if P(ge(larder, 1.5)) then insert(larder_ok)</rule>
-  <rule>if P(lt(larder, 1.2)) then delete(larder_ok)</rule>
+  <rule>if P(ge(larder, 2.6)) then insert(larder_ok)</rule>
+  <rule>if P(lt(larder, 2.0)) then delete(larder_ok)</rule>
 
   <rule>if P(ge(fatigue, 58)) then insert(tired)</rule>
   <rule>if P(lt(fatigue, 22)) then delete(tired)</rule>

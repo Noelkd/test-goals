@@ -640,6 +640,22 @@ void App::closeModal() {
   modal_ = Modal::None;
 }
 
+int App::stallNearPlayer() {
+  int best = -1;
+  float bd = 9.f;
+  for (auto& b : sim_.world.buildings) {
+    if (b.kind != BK_stall || b.stallRes < 0) continue;
+    float d = dist(sim_.player.pos, b.doorX != 0 || b.doorY != 0 ? Vec2{b.doorX, b.doorY} : Vec2{b.x, b.y});
+    float dc = dist(sim_.player.pos, {b.x, b.y}) - std::max(b.w, b.d) * 0.5f;
+    float dd = std::min(d, std::max(0.f, dc));
+    if (dd < bd) {
+      bd = dd;
+      best = b.id;
+    }
+  }
+  return best;
+}
+
 void App::interact() {
   int job = sim_.guildHallNearPlayer(12.f);
   if (job >= 0) {
@@ -649,7 +665,14 @@ void App::interact() {
     setModal(Modal::Guild);
     return;
   }
-  toast("Nothing to interact with here. Guild halls have doors facing the street.", 0);
+  int stall = stallNearPlayer();
+  if (stall >= 0) {
+    marketStall_ = stall;
+    marketMsg_.clear();
+    setModal(Modal::Market);
+    return;
+  }
+  toast("Nothing to interact with here. Guild halls and market stalls have doors facing the street.", 0);
 }
 
 void App::updateCamera() {
@@ -763,6 +786,11 @@ void App::updateGame(float dt) {
       toast(pl.thirdPerson ? "Third-person view" : "First-person view", 0);
     }
     if (IsKeyPressed(KEY_E)) interact();
+    if (IsKeyPressed(KEY_R)) {
+      std::string m;
+      sim_.playerEat(&m);
+      toast(m, 0);
+    }
     if (IsKeyPressed(KEY_LEFT_BRACKET)) {
       static const int sp[] = {0, 1, 2, 4, 8, 32};
       int i = 0;
@@ -778,6 +806,8 @@ void App::updateGame(float dt) {
     updatePlayer(dt);
   } else if (modal_ == Modal::Guild) {
     if (IsKeyPressed(KEY_E)) closeModal();
+  } else if (modal_ == Modal::Market) {
+    if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   }
   // simulate: 1 real second = 1 sim minute at 1x
   if (modal_ == Modal::None && !generating()) {
@@ -818,6 +848,7 @@ void App::drawGame() {
   if (modal_ == Modal::Map) drawMapOverlay({W, H});
   if (modal_ == Modal::Pause) drawPauseMenu({W, H});
   if (modal_ == Modal::Help) drawHelp({W, H});
+  if (modal_ == Modal::Market) drawMarketPanel({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -896,6 +927,10 @@ void App::drawHud() {
     ui::label(s.name.c_str(), 20, 14, 28, ui::th.text);
     ui::labelf(20, 46, 17, ui::th.dim, "%s  ·  %s", clockString().c_str(), seasonName().c_str());
     ui::labelf(20, 68, 17, ui::th.accent, "◈ %d coins", (int)pl.coin);
+    {
+      Color hc = pl.hunger > 80.f ? Color{232, 110, 90, 255} : (pl.hunger > 55.f ? Color{230, 190, 110, 255} : ui::th.dim);
+      ui::labelf(140, 68, 16, hc, "·  hunger %d%%  ·  meals %d%s", (int)pl.hunger, pl.meals, pl.meals > 0 ? "  [R]" : "");
+    }
     float sp = dist(pl.pos, s.center);
     if (sp > s.radius * 1.2f)
       ui::labelf(20, 90, 16, ui::th.dim, "%.0f m from %s", sp, s.name.c_str());
@@ -984,7 +1019,7 @@ void App::drawHud() {
       DrawRectangleRounded(r, 0.35f, 6, {18, 22, 32, 225});
       ui::labelIn(util::fmt("[E]  Enter the %s Hall", jd.guildName.c_str()).c_str(), r, 20, ui::th.accent, 1);
     } else {
-      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E interact · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
+      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E interact / market · R eat · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
                   {220, 226, 240, 190}, 1);
     }
   }
@@ -1161,6 +1196,62 @@ void App::drawPauseMenu(Rectangle screen) {
   if (ui::button({x, y, bw, 40}, "Quit to desktop")) { TRACE("[trace] pause Quit clicked\n"); quit_ = true; }
 }
 
+void App::drawMarketPanel(Rectangle screen) {
+  if (marketStall_ < 0 || marketStall_ >= (int)sim_.world.buildings.size()) {
+    modal_ = Modal::None;
+    return;
+  }
+  const float W = screen.x, H = screen.y;
+  Player& pl = sim_.player;
+  const Building& b = sim_.world.buildings[(size_t)marketStall_];
+  const Settlement& st = sim_.world.settlements[(size_t)b.settlement];
+  const ResourceDef& rd = sim_.econ.def(std::max(0, (int)b.stallRes));
+  ui::dim({0, 0, W, H}, 0.35f);
+  float w = std::min(700.f, W - 40), h = std::min(560.f, H - 40);
+  Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
+  ui::panelTitle(p, util::fmt("%s  -  %s market", b.name.c_str(), st.name.c_str()).c_str());
+  float x = p.x + 24, y = p.y + 52, cw = p.width - 48;
+
+  ui::labelf(x, y, 18, ui::th.text, "%s stall   ·   %.0f in stock   ·   %.0f coins each", rd.name.c_str(),
+             b.stallRes >= 0 && b.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)b.stallRes] : 0.f, rd.price);
+  y += 26;
+  ui::wrapText(rd.food ? "Fresh from the town's farms and boats. One unit makes a meal for your satchel." : "Trade goods from the town's workshops.", {x, y, cw, 22}, 15, ui::th.dim, 1.25f);
+  y += 34;
+  ui::labelf(x, y, 17, ui::th.accent, "Your purse: %d coins   ·   satchel: %d meals   ·   hunger %d%%", (int)pl.coin, pl.meals, (int)pl.hunger);
+  y += 34;
+
+  if (ui::button({x, y, 300, 40}, util::fmt("Buy 1 %s   -   %.0f coins", rd.name.c_str(), rd.price).c_str())) {
+    sim_.playerBuy(marketStall_, &marketMsg_);
+    marketMsg_ = marketMsg_;
+  }
+  y += 50;
+  if (pl.meals > 0) {
+    if (ui::button({x, y, 300, 40}, "Eat a meal from the satchel  [R]")) {
+      sim_.playerEat(&marketMsg_);
+    }
+    y += 50;
+  }
+  if (!marketMsg_.empty()) {
+    ui::wrapText(marketMsg_.c_str(), {x, y, cw, 22}, 16, ui::th.accent2, 1.25f);
+  }
+
+  // the whole square's board of wares: every stall's price and stock at a glance
+  y = p.y + p.height - 178;
+  ui::label("On the other stalls of the market square", x, y, 16, ui::th.accent2);
+  y += 24;
+  for (int bi : st.marketStalls) {
+    if (bi < 0 || bi >= (int)sim_.world.buildings.size()) continue;
+    const Building& sb = sim_.world.buildings[(size_t)bi];
+    if (sb.stallRes < 0) continue;
+    const ResourceDef& r2 = sim_.econ.def(sb.stallRes);
+    bool here = bi == marketStall_;
+    ui::labelf(x, y, 15, here ? ui::th.accent : ui::th.dim, "%s %-14s  stock %4.0f   %.0f coins", here ? ">" : " ", r2.name.c_str(),
+               sb.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)sb.stallRes] : 0.f, r2.price);
+    y += 20;
+  }
+  if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [E]")) modal_ = Modal::None;
+}
+
 void App::drawHelp(Rectangle screen) {
   const float W = screen.x, H = screen.y;
   ui::dim({0, 0, W, H}, 0.55f);
@@ -1170,7 +1261,7 @@ void App::drawHelp(Rectangle screen) {
   const char* text =
       "CONTROLS\n"
       "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
-      "  E  interact (guild hall door)   ·   M  map   ·   H  help   ·   [ and ]  simulation speed   ·   Esc  menu\n\n"
+      "  E  interact (guild hall door / market stall)   ·   R  eat a meal from your satchel   ·   M  map   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
       "  Programs live in assets/agents/*.xml and include shared fragments from assets/common/. Edit any XML file, save, and the\n"
@@ -1252,7 +1343,7 @@ void App::demoStep(float dt) {
   demoReal_ += dt;
   Player& pl = sim_.player;
   const World& w = sim_.world;
-  auto shot = [&](const char* name) { pendingShot_ = util::pathJoin(demoDir_, name); pendingShotT_ = 0.02f; TRACE("[trace] shot %s chunks=%d sprites=%d trees=%d buildings=%d npcs=%d cam=(%.1f,%.1f,%.1f)\n", name, renderer_.chunksDrawn, renderer_.spritesDrawn, renderer_.treesDrawn, renderer_.buildingsDrawn, renderer_.npcsDrawn, camera_.position.x, camera_.position.y, camera_.position.z); };
+  auto shot = [&](const char* name) { pendingShot_ = util::pathJoin(demoDir_, name); pendingShotT_ = 0.14f; TRACE("[trace] shot %s chunks=%d sprites=%d trees=%d buildings=%d npcs=%d cam=(%.1f,%.1f,%.1f)\n", name, renderer_.chunksDrawn, renderer_.spritesDrawn, renderer_.treesDrawn, renderer_.buildingsDrawn, renderer_.npcsDrawn, camera_.position.x, camera_.position.y, camera_.position.z); };
   auto teleport = [&](Vec2 p, float yaw, float pitch) {
     pl.pos = p;
     playerY_ = w.heightAt(p.x, p.y);
@@ -1277,13 +1368,18 @@ void App::demoStep(float dt) {
     demoReal_ = 0;
   } else if (demoStep_ == 3 && demoReal_ > 0.8f) {
     const Settlement& s = w.settlements[(size_t)pl.settlement];
-    // stand on the plaza looking at the town hall
-    Vec2 p{s.plaza.x - 6.f, s.plaza.y + s.radius * 0.26f};
+    // stand on the market square looking at the town hall (walk round the square until the spot is clear)
     const Building* th = nullptr;
     for (auto& b : w.buildings)
       if (b.settlement == s.id && b.structureId == "town_hall") th = &b;
-    float yaw = th ? std::atan2(th->y - p.y, th->x - p.x) : 0.f;
-    teleport(p, yaw, -0.04f);
+    Vec2 p{s.plaza.x - 6.f, s.plaza.y + s.radius * 0.26f};
+    for (int k = 0; k < 24 && w.buildingAt(p.x, p.y, 1.4f) >= 0; ++k) {
+      float a = 0.5f + (float)k * 0.55f;
+      float rr = 13.f + 0.6f * (float)k;
+      p = {s.plaza.x + std::cos(a) * rr, s.plaza.y + std::sin(a) * rr};
+    }
+    const Vec2 aim = th ? Vec2{th->x, th->y} : s.plaza;
+    teleport(p, std::atan2(aim.y - p.y, aim.x - p.x), -0.03f);
     pl.thirdPerson = true;
     shot("05_town_plaza.png");
     demoStep_ = 4;
@@ -1347,21 +1443,41 @@ void App::demoStep(float dt) {
     demoStep_ = 7;
     demoReal_ = 0;
   } else if (demoStep_ == 7 && demoReal_ > 0.8f) {
-    modal_ = Modal::Map;
-    shot("08_map.png");
+    // market stall: stand in front of a food stall and open the market panel
+    modal_ = Modal::None;
+    const Settlement& ps = w.settlements[(size_t)pl.settlement];
+    for (int bi : ps.marketStalls) {
+      if (bi < 0 || bi >= (int)w.buildings.size()) continue;
+      const Building& sb = w.buildings[(size_t)bi];
+      if (sb.stallRes < 0 || !sim_.econ.def(sb.stallRes).food) continue;
+      float fx = std::cos(sb.rot), fy = std::sin(sb.rot);
+      Vec2 p{sb.x + fx * 7.5f - fy * 2.5f, sb.y + fy * 7.5f + fx * 2.5f};
+      teleport(p, std::atan2(sb.y - p.y, sb.x - p.x), -0.03f);
+      pl.thirdPerson = true;
+      marketStall_ = bi;
+      marketMsg_.clear();
+      modal_ = Modal::Market;
+      shot("11_market.png");
+      break;
+    }
     demoStep_ = 8;
     demoReal_ = 0;
   } else if (demoStep_ == 8 && demoReal_ > 0.8f) {
-    modal_ = Modal::None;
-    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
-    shot("09_editor_after_play.png");
+    modal_ = Modal::Map;
+    shot("08_map.png");
     demoStep_ = 9;
     demoReal_ = 0;
   } else if (demoStep_ == 9 && demoReal_ > 0.8f) {
+    modal_ = Modal::None;
+    scene_ = Scene::Editor;   // editor shows the preview of the island already generated
+    shot("09_editor_after_play.png");
+    demoStep_ = 10;
+    demoReal_ = 0;
+  } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
     TRACE("[trace] demo finished, quitting\n");
     // raylib writes screenshots beside the executable's storage path: move them into the demo folder
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
-                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png"}) {
+                          "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }
