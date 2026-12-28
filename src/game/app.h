@@ -10,6 +10,7 @@
 #include "game/render.h"
 #include "game/sprites.h"
 #include "raylib.h"
+#include "sim/crowd.h"
 #include "sim/sim.h"
 
 struct AppOptions {
@@ -124,6 +125,7 @@ class App {
   // state
   AppOptions opt_;
   Sim sim_;
+  Crowd crowd_;  // the people around the player as they are seen, walking in real time
   SpriteAtlas atlas_;
   WorldRenderer renderer_;
   Scene scene_ = Scene::Editor;

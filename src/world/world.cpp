@@ -181,6 +181,59 @@ Vec2 World::roomSpot(const Building& b, int room, uint32_t key) const {
   return b.toWorld(best.x, best.y);
 }
 
+void World::indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>& out) const {
+  const size_t n = b.rooms.size();
+  const float front = b.d * 0.5f, kStep = 0.4f;  // kStep: how far either side of a doorway to aim for, to cross it squarely
+  const Vec2 a = b.toLocal(from.x, from.y), z = b.toLocal(to.x, to.y);
+  auto inside = [&](const Vec2& l) { return std::fabs(l.x) <= b.w * 0.5f && std::fabs(l.y) <= front; };
+  auto roomAt = [&](const Vec2& l) {
+    int best = 0;
+    float bd = 1e30f;
+    for (size_t i = 0; i < n; ++i) {
+      const Room& r = b.rooms[i];
+      const float d = std::max({r.u0 - l.x, l.x - r.u1, 0.f}) + std::max({r.v0 - l.y, l.y - r.v1, 0.f});
+      if (d < bd) bd = d, best = (int)i;
+    }
+    return best;
+  };
+  const bool aIn = inside(a), zIn = inside(z);
+  if (n > 0 && (aIn || zIn)) {
+    const Vec2 step{0.f, front + kStep}, hall{0.f, front - 0.2f - kStep};
+    if (!aIn) out.push_back(b.toWorld(step.x, step.y)), out.push_back(b.toWorld(hall.x, hall.y));
+    const int start = roomAt(aIn ? a : hall), goal = roomAt(zIn ? z : hall);
+    // breadth first from the goal, so that the links lead from the start towards it
+    std::vector<int> via(n, -1), todo{goal};  // doorway (partition) that leads on from each room
+    std::vector<int> next(n, -1);
+    next[(size_t)goal] = goal;
+    auto sides = [&](const Partition& p, Vec2& s0, Vec2& s1) {
+      const float m = (p.gap0 + p.gap1) * 0.5f;
+      if (p.v0 == p.v1) s0 = {m, p.v0 - kStep}, s1 = {m, p.v0 + kStep};
+      else s0 = {p.u0 - kStep, m}, s1 = {p.u0 + kStep, m};
+    };
+    for (size_t k = 0; k < todo.size() && next[(size_t)start] < 0; ++k)
+      for (size_t i = 0; i < b.partitions.size(); ++i) {
+        if (b.partitions[i].gap0 >= b.partitions[i].gap1) continue;
+        Vec2 s0, s1;
+        sides(b.partitions[i], s0, s1);
+        const int r0 = roomAt(s0), r1 = roomAt(s1);
+        const int other = r0 == todo[k] ? r1 : (r1 == todo[k] ? r0 : -1);
+        if (other < 0 || next[(size_t)other] >= 0) continue;
+        next[(size_t)other] = todo[k];
+        via[(size_t)other] = (int)i;
+        todo.push_back(other);
+      }
+    for (int r = start; r != goal && next[(size_t)r] >= 0; r = next[(size_t)r]) {
+      Vec2 s0, s1;
+      sides(b.partitions[(size_t)via[(size_t)r]], s0, s1);
+      if (roomAt(s0) != r) std::swap(s0, s1);
+      out.push_back(b.toWorld(s0.x, s0.y));
+      out.push_back(b.toWorld(s1.x, s1.y));
+    }
+    if (!zIn) out.push_back(b.toWorld(hall.x, hall.y)), out.push_back(b.toWorld(step.x, step.y));
+  }
+  out.push_back(to);
+}
+
 std::string roomName(const Building& b, int room) {
   static const char* kNames[RM_COUNT] = {"Hall", "Kitchen", "Bedchamber", "Shop", "Workshop", "Store room", "Office", "Council chamber",
                                          "Taproom", "Nave", "Ward", "Dormitory", "Cell"};
