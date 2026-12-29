@@ -59,11 +59,12 @@ class TownAnimals {
   static constexpr float kWakeInside = 45.f;
   static constexpr float kRange = 90.f;      // metres a cat goes from home
 
+  bool outdoors(const Sim& sim, const Pet& p) const;   // a pet cat that is out now
+
  private:
   struct Leader { bool any = false; Vec2 pos; float yaw = 0; int building = -1, floor = 0; bool lost = false; };
   int leaderOf(const Sim& sim, const Crowd& crowd, const Pet& p, int home) const;
   Leader where(const Sim& sim, const Crowd& crowd, int leader) const;
-  bool outdoors(const Sim& sim, const Pet& p) const;   // a pet cat that is out now
   void place(const Sim& sim, const Crowd& crowd, const Pet& p, TownAnimal& t) const;
   void sync(const Sim& sim, const Crowd& crowd, bool fresh);
   void way(const Sim& sim, TownAnimal& t, int town, Vec2 to, int into) const;
