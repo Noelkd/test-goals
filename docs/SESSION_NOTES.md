@@ -308,7 +308,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `test_goals --play --at debt|belongings|beggar` shows each; `test_goals_sim` prints the tally at the end.
 * 90 days on the default island (10 521 people): 3 776 loans, 4 461 payments missed, 35 collectors with 6 128 visits, 1 246 loans called in, 8 people
   lost home and trade (2 found work again); 1 of 59 building loans ended with the bank taking the building. `takesGoods`, `callsIn`, `takesHome` and
-  `sack` decide how many fall: when belongings covered any debt nobody did, and with too small a sack over a hundred in 60 days on a third of the people.
+  `sack` decide how many fall. It is a sharp edge: with other values it was nobody, or 114 in 60 days on two test islands of 3 250 people.
 
 ### 5h. Villages and empty plots
 
