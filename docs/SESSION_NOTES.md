@@ -296,7 +296,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `placeVillages` (`worldgen.cpp`) picks open, even land near a road, clear of every town by the width of its fields. `buildVillage` lays the lanes and
   builds the homes, one alehouse, the well and the stalls. `World::way` finds the way between a town and its villages, or two villages.
 * Villagers use their own green, well and alehouse. The healer, temple, guild halls and bank are in town. Villages have no lanterns.
-* `Sim::moveNearWork` moves households nightly to the place where they work, if there is room. New couples look for a home in the same place.
+* `Sim::moveNearWork` moves households nightly to the place where they work, if there is room, except for anybody who is fetching goods. New couples look for a home in the same place.
 * The houses that farm workers used to have in town are `Settlement::plots`. `town::findLot` takes these first, and `Works` removes a plot when it is built on.
 
 ### 5c. Wild animals

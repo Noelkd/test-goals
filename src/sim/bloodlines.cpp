@@ -132,14 +132,14 @@ void Sim::moveNearWork(int32_t day) {
   const size_t n = agents.size(), first = (size_t)(hash64((uint64_t)day * 7927u + 3u) % n);
   for (size_t i = 0; i < n; ++i) {
     const Agent& a = agents[(first + i) % n];
-    if (!a.alive || left[a.settlement] <= 0 || a.homeB < 0 || jobs.at(a.job).closed || a.inCombat || a.spell || a.travelPhase != 0 || feuds.prisoner(a)) continue;
+    if (!a.alive || a.fetching || left[a.settlement] <= 0 || a.homeB < 0 || jobs.at(a.job).closed || a.inCombat || a.spell || a.travelPhase != 0 || feuds.prisoner(a)) continue;
     const Person& p = families.person(a.person);
     if (p.house >= 0 || p.home != a.homeB || world.buildings[(size_t)p.home].kind != BK_home) continue;
     const int to = wants(a);
     if (to == kNoMatter || to == villageOf(a)) continue;
     const PersonId spouse = families.spouseOf(p.id);
     if (const int s = spouse ? families.person(spouse).agent : -1; s >= 0)
-      if (const int w = wants(agents[(size_t)s]); w != to && w != kNoMatter) continue;  // one of them has to walk
+      if (const int w = wants(agents[(size_t)s]); agents[(size_t)s].fetching || (w != to && w != kNoMatter)) continue;  // one of them has to walk
     const int home = roomiestHome(a.settlement, to);
     if (home < 0 || roomIn(home) < (spouse ? 2 : 1)) continue;
     setHome(p.id, home);
