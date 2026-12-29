@@ -1761,7 +1761,7 @@ void WorldRenderer::drawCrews(const Sim& sim, const Camera3D& cam, float timeSec
       if (!a.alive || !a.aboard || (int)a.occ >= figures_.lookCount()) continue;
       FigureRenderer::Person p;
       p.look = a.occ;
-      setKin(p, sim, a);
+      setKin(p, sim, a.person);
       const Vec2 s = b.seat(at, (int)i);
       p.distance = dist(s, {cam.position.x, cam.position.z});
       if (p.distance > creatures.radius) continue;
