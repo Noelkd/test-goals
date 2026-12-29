@@ -8,8 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
 #include "core/rng.h"
+#include "world/doorway.h"
 
 namespace {
 
@@ -1896,6 +1898,20 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   figures_.begin(cam.position);
   if (motion_.size() > 12000) motion_.clear();
   {
+    // People in other houses, and those outside while the camera is in a house, are only seen through the front door.
+    const Doorway::P3 eye{camx, cam.position.y, camz};
+    std::optional<Doorway> ownDoor;
+    if (camInside) ownDoor.emplace(w.buildings[(size_t)camBuilding], eye);
+    // where their shadows may fall; beyond 40 m nobody out of sight throws one
+    const bool sunlit = Vector3Length(light.sun) > 0.01f;
+    const Vector3 cast = Vector3Scale(light.sunDir, sunlit ? -40.f : 0.f);
+    auto throughDoors = [&](int building, const Doorway::P3& at, float r, const Doorway::P3& move) {
+      if (building == camBuilding) return true;
+      if (ownDoor && !ownDoor->shows(at, r, move)) return false;
+      if (building < 0) return true;
+      const Doorway door(w.buildings[(size_t)building], eye);
+      return door.looksIn() ? door.shows(at, r, move) : door.touches(at, r);
+    };
     for (auto& body : crowd.bodies()) {
       const Agent& a = sim.agents[(size_t)body.agent];
       if (!a.alive) continue;
@@ -1923,6 +1939,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       p.distance = std::sqrt(d2);
       p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);
       if (!p.visible && d2 > 40.f * 40.f) continue;
+      const bool carriesLight = light.night > 0.4f && a.patrolDuty && sim.onShift(a);  // which may shine where they are not seen
+      if (!carriesLight && !fighting.count(body.agent)) {
+        const Doorway::P3 middle{px, ground + 1.f, pz};
+        if (!throughDoors(body.building, middle, 2.5f, {cast.x, cast.y, cast.z})) continue;
+        p.visible = p.visible && throughDoors(body.building, middle, 2.5f, {0, 0, 0});
+        if (!p.visible && !sunlit) continue;
+      }
       p.indoors = indoors;
       if (p.distance > FigureRenderer::kPlain && !fighting.count(body.agent)) {
         p.yaw = body.yaw;
