@@ -51,7 +51,7 @@ bool FamilyRules::load(const std::string& assetsDir, std::string& err) {
   const Field fields[] = {{"days-per-year", &daysPerYear, 0.1f, 10000}, {"grown", &grown, 5, 30}, {"marry-men", &marryMen, 10, 60},
                           {"marry-women", &marryWomen, 10, 60}, {"wedding", &wedding, 0, 1}, {"fertile", &fertile, 15, 80}, {"birth", &birth, 0, 1},
                           {"infant-death", &infantDeath, 0, 1}, {"child-death", &childDeath, 0, 1}, {"adult-death", &adultDeath, 0, 1},
-                          {"ageing", &ageing, 0, 1}, {"ageing-rise", &ageingRise, 0, 1}, {"founding-years", &foundingYears, 0, 400}};
+                          {"ageing", &ageing, 0, 1}, {"ageing-rise", &ageingRise, 0, 1}, {"founding-years", &foundingYears, 0, 400}, {"child-food", &childFood, 0, 1}};
   for (auto& [key, value] : root.attrs) {
     auto f = std::find_if(std::begin(fields), std::end(fields), [&k = key](const Field& x) { return k == x.name; });
     if (f == std::end(fields)) return err = path + ": unknown setting '" + key + "'", false;

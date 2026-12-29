@@ -695,6 +695,25 @@ void Sim::familyNight(DayStats& d) {
   for (auto& n : families.news()) d.arrivals += n.kind == FamilyNews::Arrival, d.departures += n.kind == FamilyNews::Departure;
   for (auto& s : world.settlements)
     for (PersonId id : families.living(s.id)) d.children += !families.grown(id);
+  feedChildren();
+}
+
+// The day's meals of the children, from the fullest larder of their home. Nobody grown goes without a meal for it: the
+// larder is filled at the market again the next day, and a bare one means a thin supper.
+void Sim::feedChildren() {
+  for (auto& s : world.settlements)
+    for (PersonId id : families.living(s.id)) {
+      const Person& p = families.person(id);
+      if (families.grown(id) || p.agent >= 0 || p.home < 0) continue;
+      Agent* from = nullptr;
+      for (PersonId o : families.atHome(p.home))
+        if (const int i = families.person(o).agent; i >= 0 && agents[(size_t)i].alive && agents[(size_t)i].homeB == p.home && (!from || agents[(size_t)i].larder > from->larder)) from = &agents[(size_t)i];
+      if (!from) continue;
+      const float eats = std::min(families.rules.childFood * (0.5f + families.age(id) / families.rules.grown), std::max(0.f, from->larder - econ.mealFoodUnits));
+      from->larder -= eats;
+      s.foodConsumedToday += eats;
+      dayFoodCons_ += eats;
+    }
 }
 
 // Grown children take the places the dead have left, usually with a parent's trade.

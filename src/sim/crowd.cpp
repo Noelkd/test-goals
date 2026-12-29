@@ -43,6 +43,7 @@ void Crowd::reset(const Sim& sim) {
     for (auto& b : bodies_)
       if (!b.lying && sim.agents[(size_t)b.agent].lampAt < 0) shuffle(sim.world, b, 0.12f);
   }
+  children_.reset(sim);
 }
 
 void Crowd::update(const Sim& sim, float minutes) {
@@ -56,6 +57,7 @@ void Crowd::update(const Sim& sim, float minutes) {
     buildGrid();
   }
   for (auto& b : bodies_) walk(sim, b, minutes);
+  children_.update(sim, bodies_, minutes);
 }
 
 // ------------------------------------------------------------------ personal space

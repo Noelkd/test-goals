@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "sim/children.h"
 #include "world/world.h"
 
 class Sim;
@@ -61,6 +62,7 @@ class Crowd {
   void reset(const Sim& sim);
 
   const std::vector<Body>& bodies() const { return bodies_; }
+  const Children& children() const { return children_; }
   const Body* bodyOf(int agent) const;  // nullptr when that agent is not nearby
   // The closest body, or nullptr. building: only people inside that building, or with -1 only people outdoors.
   // floor: only people on that floor, or with -1 on any.
@@ -103,6 +105,7 @@ class Crowd {
   Body player_;                                     // where the player stands
 
   std::vector<Body> bodies_;
+  Children children_;
   std::vector<int> slot_;    // agent -> index into bodies_, or -1
   std::vector<Vec2> last_;   // where every agent was at the last tick
   std::vector<uint8_t> lastFloor_;

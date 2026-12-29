@@ -906,13 +906,11 @@ void App::updateGame(float dt) {
     }
     if (IsKeyPressed(KEY_H)) setModal(Modal::Help);
     if (IsKeyPressed(KEY_T)) {
-      if (const Body* b = crowd_.nearest(pl.pos, 9.f, nullptr, sim_.world.insideOf(pl.pos.x, pl.pos.y), pl.floor)) {
-        setModal(Modal::Family);
-        openTree(sim_.agents[(size_t)b->agent].person);
-      } else {  // nobody near: one's own
-        setModal(Modal::Family);
-        openTree(pl.person);
-      }
+      const Body* b = nullptr;
+      const Child* c = nullptr;
+      whoIsNear(b, c);
+      setModal(Modal::Family);
+      openTree(c ? c->id : (b ? sim_.agents[(size_t)b->agent].person : pl.person));  // nobody near: one's own
     }
     if (IsKeyPressed(KEY_F1)) debug_ = !debug_;
     if (IsKeyPressed(KEY_F5)) sim_.requestReload();
@@ -1070,10 +1068,33 @@ void App::drawIntro(ScreenSize screen) {
   ui::labelIn("Press E, Space or click to begin", {p.x, p.y + h - 46, p.width, 30}, 20, ui::th.accent, 1);
 }
 
+// The grown villager or the child closest to the player; at most one of the two is set.
+void App::whoIsNear(const Body*& body, const Child*& child) const {
+  const Player& pl = sim_.player;
+  const int in = sim_.world.insideOf(pl.pos.x, pl.pos.y);
+  float d = 9.f, dc = 0;
+  body = crowd_.nearest(pl.pos, 9.f, &d, in, pl.floor);
+  child = pl.floor == 0 ? crowd_.children().nearest(pl.pos, body ? d : 9.f, in, &dc) : nullptr;
+  if (child) body = nullptr;
+}
+
 void App::drawAgentCard(ScreenSize screen) {
   if (sim_.player.cave >= 0) return;  // whoever is near stands on the hill above
-  float d = 0;
-  const Body* body = crowd_.nearest(sim_.player.pos, 9.f, &d, sim_.world.insideOf(sim_.player.pos.x, sim_.player.pos.y), sim_.player.floor);
+  const Body* body = nullptr;
+  const Child* child = nullptr;
+  whoIsNear(body, child);
+  if (child) {
+    const Person& p = sim_.families.person(child->id);
+    const Rectangle r{16, screen.h - 88 - 144, 440, 88};
+    ui::panel(r);
+    ui::label(p.name().c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
+    std::string of;
+    for (PersonId q : {p.father, p.mother})
+      if (sim_.families.person(q).alive()) of += (of.empty() ? "" : " and ") + (q == sim_.player.person ? std::string("you") : sim_.families.person(q).first);
+    ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s, %d years%s", p.woman ? "Girl" : "Boy", (int)sim_.families.age(p.id), of.empty() ? "  ·  orphan" : ("  ·  child of " + of).c_str());
+    ui::label("T family tree", r.x + 14, r.y + 58, 15, ui::th.dim);
+    return;
+  }
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (!a || !a->alive) return;
   float w = 440, h = 218;
@@ -2109,6 +2130,16 @@ void App::demoStep(float dt) {
     }
     openTree(sim_.player.person);
     shot("27_your_family.png");
+    demoStep_ = 30;
+    demoReal_ = 0;
+  } else if (demoStep_ == 30 && demoReal_ > 0.8f) {
+    // where most children play
+    tree_ = kNoPerson;
+    leaveTalk();
+    modal_ = Modal::None;
+    sim_.setHour(15);
+    demoChildren();
+    shot("28_children.png");
     demoStep_ = 10;
     demoReal_ = 0;
   } else if (demoStep_ == 10 && demoReal_ > 0.8f) {
@@ -2125,7 +2156,7 @@ void App::demoStep(float dt) {
     for (const char* n : {"01_generating.png", "02_editor_preview.png", "03_first_person_dock.png", "04_third_person_dock.png",
                           "05_town_plaza.png", "07_guild_hall.png", "08_map.png", "09_editor_after_play.png", "06_countryside_road.png", "10_workshop.png", "11_market.png", "12_commute.png",
                           "13_jobs_board.png", "14_town_plan.png", "15_street.png", "16_home.png", "17_home_at_night.png", "18_tavern.png",
-                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png", "26_family_tree.png", "27_your_family.png"}) {
+                          "19_workshop_inside.png", "20_temple_inside.png", "21_talk.png", "22_stairs.png", "23_on_the_stairs.png", "24_landing.png", "25_street_in_the_evening.png", "26_family_tree.png", "27_your_family.png", "28_children.png"}) {
       std::error_code ec;
       std::filesystem::rename(n, util::pathJoin(demoDir_, n), ec);
     }

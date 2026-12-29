@@ -42,6 +42,7 @@ add_library(goalsim STATIC
   src/myth/bodies.cpp
   src/myth/parley.cpp
   src/sim/crowd.cpp
+  src/sim/children.cpp
   src/audio/sounds.cpp
   src/audio/mixer.cpp
   src/audio/soundscape.cpp

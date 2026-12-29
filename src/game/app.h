@@ -130,6 +130,8 @@ class App {
   void startAtManor();
   int courtSeat_ = -1;
   int32_t newsSeen_ = 0;                   // sim minute of the last news shown
+  void whoIsNear(const Body*& body, const Child*& child) const;
+  void demoChildren();
   void drawAgentCard(ScreenSize screen);
   void drawGuildPanel(ScreenSize screen);
   void drawMapOverlay(ScreenSize screen);

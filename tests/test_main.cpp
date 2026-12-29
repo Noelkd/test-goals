@@ -1649,6 +1649,58 @@ TEST(nobles_rule_every_town) {
   CHECK(!sim.playerJoinGuild(sim.jobs.index("nobility"), &msg));
 }
 
+TEST(children_play_in_the_streets) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  sim.player.pos = w.settlements[(size_t)w.cityIndex].plaza;
+  sim.setHour(10);
+  Crowd crowd;
+  crowd.reset(sim);
+  const Children& kids = crowd.children();
+  CHECK(kids.all().size() > 10);
+  auto outdoors = [&] { return (int)std::count_if(kids.all().begin(), kids.all().end(), [](const Child& c) { return c.building < 0; }); };
+  CHECK_EQ(outdoors(), (int)kids.all().size());
+  int inWall = 0, jumps = 0, walked = 0, far = 0, wrong = 0;
+  auto live = [&](int minutes) {
+    std::map<PersonId, Vec2> was;
+    for (int m = 0; m < minutes; ++m) {
+      sim.tick();
+      for (int f = 0; f < 5; ++f) {
+        crowd.update(sim, 0.2f);
+        for (const Child& c : kids.all()) {
+          const auto it = was.find(c.id);
+          if (it != was.end() && dist(it->second, c.pos) > (Children::kRun + Children::kWalk) * 0.2f + 0.01f) ++jumps;
+          was[c.id] = c.pos;
+          walked += c.walking;
+          if (c.building < 0 && !c.walking) inWall += w.insideOf(c.pos.x, c.pos.y) >= 0, far += dist(c.pos, c.spot) > 12.f;
+          const Person& p = sim.families.person(c.id);
+          wrong += !p.alive() || p.agent >= 0 || sim.families.grown(c.id) || p.home != c.home;
+        }
+      }
+    }
+  };
+  live(90);
+  CHECK_EQ(inWall, 0);
+  CHECK_EQ(jumps, 0);
+  CHECK_EQ(far, 0);
+  CHECK(walked > 0);
+  live(12 * 60);  // home for the night, on their own feet
+  CHECK_EQ(jumps, 0);
+  CHECK_EQ(outdoors(), 0);
+  live(10 * 60);  // and out again, a day older
+  CHECK_EQ(wrong, 0);
+  CHECK(outdoors() > (int)kids.all().size() / 2);
+  std::printf("    %zu children near the player, %d out at %d:00\n", kids.all().size(), outdoors(), sim.hour());
+  // they eat at home, but never the last meal of a parent
+  std::vector<float> before;
+  for (auto& a : sim.agents) before.push_back(a.larder);
+  const double eaten = sim.world.settlements[0].foodConsumedToday;
+  sim.feedChildren();
+  CHECK(sim.world.settlements[0].foodConsumedToday > eaten);
+  for (size_t i = 0; i < before.size(); ++i) CHECK(sim.agents[i].larder == before[i] || sim.agents[i].larder >= sim.econ.mealFoodUnits - 1e-4f);
+}
+
 // Everybody of a noble house is a noble of its town, and the other way round.
 static void checkHouses(const Sim& sim) {
   const int noble = sim.jobs.occIndex("noble"), lord = sim.jobs.occIndex("lord");

@@ -1058,6 +1058,8 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
   pl.cloth = rgb(62, 96, 112), pl.legs = rgb(84, 70, 56), pl.hatCol = rgb(70, 54, 42), pl.accent = rgb(206, 168, 92), pl.trim = rgb(150, 124, 80);
   pl.cape = pl.sword = pl.boots = true, pl.tool = -1;
   outfits_.push_back(pl);
+  child_ = Outfit();
+  child_.hat = H_bare, child_.legs = rgb(104, 88, 64), child_.hatCol = rgb(112, 78, 50), child_.accent = rgb(150, 124, 80), child_.trim = rgb(120, 98, 70);
   static const Vector3 kLegs[6] = {rgb(84, 74, 64), rgb(104, 88, 64), rgb(66, 62, 70), rgb(96, 68, 52), rgb(70, 80, 66), rgb(112, 98, 80)};
   static const Vector3 kHats[7] = {rgb(196, 180, 150), rgb(112, 78, 50), rgb(66, 58, 54), rgb(138, 62, 52), rgb(74, 92, 116), rgb(92, 108, 70), rgb(176, 148, 96)};
   for (const NpcLook& l : looks) {
@@ -1122,9 +1124,9 @@ const Mesh* FigureRenderer::bodyFor(const Outfit& o, bool woman, int hair, int f
 }
 
 FigureRenderer::Dress FigureRenderer::dress(const Person& p) const {
-  const Outfit& o = outfit(p.look);
+  const Outfit& o = worn(p);
   const uint64_t h = hash64(p.seed * 2654435761ull + 17);
-  const bool player = p.look < 0;
+  const bool player = p.look < 0, child = !player && p.age < kGrownUp;
   Dress d;
   d.woman = !player && p.woman;
   const int age = p.age < 30.f ? 0 : (p.age < 50.f ? 1 : 2);
@@ -1138,15 +1140,16 @@ FigureRenderer::Dress FigureRenderer::dress(const Person& p) const {
   d.pal[S_skin] = player ? kSkin[1] : Vector3Lerp(kSkin[(int)tone], kSkin[(int)tone + 1], tone - std::floor(tone));
   d.pal[S_hair] = player ? kHair[2] : Vector3Lerp(kHair[std::clamp(p.hair, 0, 5)], rgb(142, 138, 134), grey);
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
-  d.pal[S_cloth] = p.livery ? Vector3Scale(rgb((p.livery >> 16) & 255, (p.livery >> 8) & 255, p.livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
+  d.pal[S_cloth] = p.livery ? Vector3Scale(rgb((p.livery >> 16) & 255, (p.livery >> 8) & 255, p.livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(child ? Vector3Lerp(outfit(p.look).cloth, rgb(178, 158, 126), 0.45f) : o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
   d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
   d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * p.build;
+  if (child) d.scale = p.build * (0.44f + 0.034f * p.age);  // a metre or less at three, nearly grown at fourteen
   return d;
 }
 
 void FigureRenderer::addPlain(const Person& p, float stride) {
   if (!p.visible) return;
-  const Outfit& o = outfit(p.look);
+  const Outfit& o = worn(p);
   const Dress d = dress(p);
   const bool gown = d.woman || o.body == 1;
   const Vector3 at = Vector3Subtract(p.pos, cam_);
@@ -1159,7 +1162,7 @@ void FigureRenderer::addPlain(const Person& p, float stride) {
 }
 
 Vector3 FigureRenderer::add(const Person& p) {
-  const Outfit& o = outfit(p.look);
+  const Outfit& o = worn(p);
   const Dress d = dress(p);
   Queued q;
   q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
@@ -1172,6 +1175,10 @@ Vector3 FigureRenderer::add(const Person& p) {
   if (p.lying && !p.sprawled)  // only the head shows above the covers: fold the rest away at the neck
     for (int b = 0; b < FB_COUNT; ++b)
       if (b != FB_head) q.bones[b] = MatrixMultiply(q.bones[b], MatrixMultiply(MatrixTranslate(0, -1.55f, 0), MatrixMultiply(MatrixScale(0.02f, 0.02f, 0.02f), MatrixTranslate(0, 1.55f, 0))));
+  if (p.look >= 0 && p.age < kGrownUp) {  // the head is nearly full-grown long before the rest
+    const float big = 1.f + 0.4f * (1.f - p.age / kGrownUp);
+    q.bones[FB_head] = MatrixMultiply(MatrixMultiply(MatrixTranslate(0, -1.5f, 0), MatrixMultiply(MatrixScale(big, big, big), MatrixTranslate(0, 1.5f, 0))), q.bones[FB_head]);
+  }
   const float scale = d.scale;
   const float c = std::cos(p.yaw), s = std::sin(p.yaw);
   Matrix w = {};
