@@ -71,6 +71,10 @@ struct Agent {
   uint8_t rank = 0, settlement = 0, spriteSet = 0;
   int homeB = -1, workB = -1;
   uint8_t workAt = 0;       // WorkAt: where they work now. AT_workshop in a building of the trade, whatever Occupation::at says
+  int postB = -1;           // the building that keeps a work spot for them, also on days when they work elsewhere (sim/workspots.cpp)
+  uint64_t spot = 0;        // the outdoor spot they hold, 0 for none
+  bool moveOn = false;      // has been at this pitch long enough: Sim::movePitches finds them the next
+  bool atLeisure = false;   // on call, and nobody needs them (doctors; for the others the hour decides, Sim::onCall)
   bool hallDay = false;     // a senior member on duty in the guild hall today (Sim::callToHalls)
   bool alive = true;
   PersonId person = kNoPerson;  // who they are (Sim::families); a slot passes to somebody else after a death
@@ -116,6 +120,7 @@ struct Agent {
   Vec2 pitch;
   int16_t task = -1;        // what they do today: index into Occupation::tasks, -1 when the trade has none
   bool afield = false;      // today's task is out on the land of their farm (workB), at `pitch`
+  bool inYard = false;      // and that is a spot round the farmstead, not a piece of land
   uint8_t crewSlot = 0;     // their place in the row of those doing the same
   int16_t boat = -1;        // fishers by the sea: index into Fishery::boats
   bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
@@ -225,6 +230,10 @@ class Sim {
   }
   int32_t minute() const { return minute_; }
   int hour() const { return (minute_ / 60) % 24; }
+  bool onCall(const Agent& a, int hour) const;  // in their working hours, with nothing to do: free, and paid
+  static constexpr int kFieldSpots = 4;       // people at work on one piece of land, 35 m square
+  static constexpr int kBarnSpots = 4, kYardSpots = 8;  // and at a farmstead, indoors and round it
+  int spotsIn(const Building& b) const;       // work spots of a building
   bool onShift(const Agent& a) const { return inShift(a, hour()); }
   int day() const { return minute_ / 1440; }
   int minuteOfHour() const { return minute_ % 60; }
@@ -400,6 +409,8 @@ class Sim {
   void deriveNeedsGoals(Agent& a) const;
   void runGoalProgram(Agent& a, const goal::Percept& p) const;
   bool inShift(const Agent& a, int hour) const;
+  bool onDuty(const Agent& a, int hour) const { return inShift(a, hour) && !onCall(a, hour); }
+  void onCallWage(Agent& a, ThreadDelta& td);  // paid all the same
   void execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift);
   void doEat(Agent& a, ThreadDelta& td, int32_t m);
   void doBuyFood(Agent& a, ThreadDelta& td);
@@ -407,7 +418,12 @@ class Sim {
   int foodsByPrice(const Agent& a, std::array<int, 16>& order) const;
   void doShop(Agent& a, ThreadDelta& td);
   void wearOut(Agent& a);           // a day's wear on what the agent owns
-  void choosePitch(Agent& a, uint32_t salt);
+  void choosePitch(Agent& a, uint32_t salt);  // a free spot out of doors, starting the search at a place that depends on the salt
+  bool spotAt(int town, uint8_t at, int place, int slot, Vec2* p) const;
+  int placesFor(int town, uint8_t at, int* slots) const;
+  void leaveSpot(Agent& a);
+  void countSpots();                // from scratch, once a night: the dead have left theirs
+  void movePitches();               // every minute, for those whose work takes them from place to place
   void findPitches();
   void mapWorkplaces();             // which buildings each kind of workplace has in each town
   void setWorkplace(Agent& a);      // the building of their trade if the town has one, else home or a pitch
@@ -417,6 +433,7 @@ class Sim {
   void planWork();                  // gives everybody whose trade has a calendar their task for the day
   void bookFarm(int farm, const std::vector<Agent*>& hands);
   void planFarm(int farm, std::vector<Agent*>& hands);
+  void giveFarmSpots();                 // a piece of land, or a place at the farmstead, with room for each
   void farmPitch(Agent& a, int32_t m);  // where they stand in the field at this minute
   void startFishing();
   void planBoats();                     // books the day of every boat and gives its crew their work for the next
@@ -509,6 +526,8 @@ class Sim {
   int dayTradeChanges_ = 0;
   std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell
   std::vector<std::vector<Vec2>> gates_, roads_, wilds_;  // where roads leave the town, places along them, and lonely ones
+  std::vector<int> posts_;                        // building -> people who have their work spot there
+  std::unordered_map<uint64_t, uint16_t> spots_;  // outdoor place -> which of its spots are taken
   std::vector<std::vector<int>> sites_;           // settlement * Jobs::sites -> buildings to work in
   std::vector<std::vector<int>> homes_, bigHouses_;  // per settlement
   int dayPromotions_ = 0, dayDeaths_ = 0, dayRelief_ = 0, dayMeals_ = 0;
