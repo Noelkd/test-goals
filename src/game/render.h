@@ -44,6 +44,7 @@ class WorldRenderer {
   bool init(SpriteAtlas* atlas, std::string* err);
   void unload();
   void setLooks(const std::vector<NpcLook>& looks) { figures_.setLooks(looks); }  // one per occupation
+  void setGuilds(std::vector<std::string> jobIds) { guilds_ = std::move(jobIds); }  // whose emblems the signs show; before setWorld
   void setWorld(const World& w);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
   void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
@@ -119,6 +120,7 @@ class WorldRenderer {
   Texture2D roofTex_{}, paveTex_{};
   static constexpr int kMaxSpriteQuads = 12000;  // 48 000 verts, still under the 16-bit index limit
   SpriteAtlas* atlas_ = nullptr;
+  std::vector<std::string> guilds_;
   const World* world_ = nullptr;
   std::vector<Chunk> chunks_;
   std::vector<uint8_t> mapRgb_;

@@ -37,7 +37,7 @@
 
   <level id="esteem" name="Esteem" colour="#409eff">
     <need id="esteem" name="Esteem" type="growth" threshold="35" satisfied="60" goal="train" alt-goal="advance_guild"
-          note="Skill, standing and rank. train raises standing; advance_guild is preferred whenever a promotion is possible."/>
+          note="Skill, standing and rank. train raises standing, and ends once skill and standing are enough for the next rank or there is none to be had; advance_guild is preferred whenever a promotion is possible."/>
   </level>
 
   <level id="self-actualization" name="Self-actualisation" colour="#b37feb">

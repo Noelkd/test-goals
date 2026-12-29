@@ -370,7 +370,8 @@ void Sim::buildVariantLookup() {
   // percepts
   const char* pn[PA_COUNT] = {"at(home)", "at(work)", "at(market)", "at(guild)", "at(plaza)", "at(tavern)", "at(healer)",
                               "at(temple)", "at(well)", "is_night", "is_shift", "is_winter", "is_weekend", "has_work",
-                              "travelling", "errand"};
+                              "travelling", "errand", "has_explored", "no_room(guild)", "no_room(tavern)", "no_room(temple)", "no_room(plaza)",
+                              "outing(home)", "outing(tavern)", "outing(temple)", "outing(plaza)"};
   for (int i = 0; i < PA_COUNT; ++i) pa_[i] = goal::intern(pn[i]);
 
   // Maslow plan
@@ -705,6 +706,13 @@ bool Sim::canAdvanceNPC(const Agent& a) const {
   return structureReady_[(size_t)a.settlement * rankCount_ + rankFirst_[a.job] + (size_t)nr] != 0;
 }
 
+bool Sim::canEarnRank(const Agent& a) const {
+  if (a.job >= jobs.count() || jobs.at(a.job).closed) return false;
+  const auto& ranks = jobs.at(a.job).guild.ranks;
+  const size_t next = (size_t)a.rank + 1;
+  return next < ranks.size() && (a.standing < ranks[next].standing || a.skill < ranks[next].skill);
+}
+
 // Which ranks have the building they ask for, town by town. Villagers ask every minute, buildings
 // hardly ever change: call this whenever the buildings or the guild ranks do.
 void Sim::refreshStructures() {
@@ -738,6 +746,7 @@ void Sim::deriveNeedsGoals(Agent& a) const {
       if (goal::holds(a.G, jg.second)) held = true;
     float edge = (held && d.deficit) ? d.satisfied : d.threshold;  // hysteresis only for deficit (physiological) needs
     bool def = d.deficit ? (v >= edge) : (v <= edge);
+    if (m.needId == NEED_esteem && !canEarnRank(a)) def = false;  // nothing left to train for: ready for the next rank, or there is none
     if (!def && !d.deficit && m.altGoal != goal::kNoAtom && canAdvanceNPC(a)) def = true;  // a promotion waiting at the guild hall is an unmet status need
     return def;
   };
@@ -825,8 +834,28 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   set(PA_is_weekend, day % 7 >= 5);
   set(PA_has_work, true);
   set(PA_travelling, a.travelPhase != 0);
+  set(PA_has_explored, minute_ < a.exploreCooldownUntil);
+  for (int v = 0; v < VN_COUNT; ++v) set((PAtom)(PA_no_room_guild + v), minute_ < a.noRoomUntil[v]);
+  if (!isShift && !isNight) {
+    const uint8_t to = outing(a, hour);
+    set(to == LOC_tavern ? PA_outing_tavern : (to == LOC_temple ? PA_outing_temple : (to == LOC_plaza ? PA_outing_plaza : PA_outing_home)), true);
+  }
   // time to see what the market has: the tool of the trade is worn out, or it has been a couple of days
   set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || day - a.lastShopDay >= 2));
+}
+
+// Free time is spent an hour and a half here and an hour and a half there. Everybody has their own hours for moving on.
+uint8_t Sim::outing(const Agent& a, int hour) const {
+  constexpr int kStay = 90;
+  if (hour < 9 || inShift(a, (hour + 1) % 24)) return LOC_home;  // no going out before work
+  const int part = (minute_ + (int)(hash64(a.id * 41u) % (uint64_t)kStay)) / kStay;
+  const float u = hashFloat((int)a.id, part, 6203);
+  uint8_t to = LOC_home;
+  uint8_t venue = VN_COUNT;
+  if (u < 0.28f) to = LOC_tavern, venue = VN_tavern;
+  else if (u < 0.52f && season() != 3) to = LOC_plaza, venue = VN_square;
+  else if (u >= 0.52f && u < 0.66f) to = LOC_temple, venue = VN_temple;
+  return venue != VN_COUNT && minute_ < a.noRoomUntil[venue] ? (uint8_t)LOC_home : to;
 }
 
 bool Sim::inShift(const Agent& a, int hour) const {
@@ -916,6 +945,10 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
     die(a, td);
     return;
   }
+
+  // A visit to the guild hall lasts two hours at most, once a day: others are waiting for the place.
+  if (a.loc == LOC_guild && !a.moving && m - a.arrivedAt >= 120 && a.noRoomUntil[VN_guild] <= m)
+    a.noRoomUntil[VN_guild] = (m / kMinutesPerDay + 1) * kMinutesPerDay + 5 * 60;
 
   // ---------- 2. percepts
   goal::Percept pc;
@@ -1364,11 +1397,11 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       int stall = pickStall(a, true);
       startMove(a, LOC_plaza, stall);  // shop at a food stall on the plaza
     } break;
-    case V_go_plaza: startMove(a, LOC_plaza, -1); break;
-    case V_go_guild: startMove(a, LOC_guild, -1); break;
-    case V_go_tavern: startMove(a, LOC_tavern, -1); break;
+    case V_go_plaza: visit(a, VN_square); break;
+    case V_go_guild: visit(a, VN_guild); break;
+    case V_go_tavern: visit(a, VN_tavern); break;
     case V_go_healer: startMove(a, LOC_healer, -1); break;
-    case V_go_temple: startMove(a, LOC_temple, -1); break;
+    case V_go_temple: visit(a, VN_temple); break;
     case V_go_well: startMove(a, LOC_well, -1); break;
     case V_go_explore: {
       if (a.travelPhase != 0 || a.moving || m < a.exploreCooldownUntil) break;
@@ -1502,6 +1535,104 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
   }
 }
 
+// ============================================================ room for visitors
+
+int Sim::visitorLimit(const Building& b) {
+  // visitors keep to the room behind the front door, three square metres each
+  if (b.rooms.empty()) return std::max(4, (int)(b.w * b.d / 6.f));
+  const Room& r = b.rooms[0];
+  return std::max(4, (int)((r.u1 - r.u0) * (r.v1 - r.v0) / 3.f));
+}
+
+float Sim::squareRadius(const Settlement& s) const {
+  float r = 0;
+  for (int b : s.marketStalls) r += dist({world.buildings[(size_t)b].x, world.buildings[(size_t)b].y}, s.plaza) / (float)s.marketStalls.size();
+  return s.marketStalls.empty() ? 8.f : std::max(4.f, r - 3.f);
+}
+
+int Sim::squareLimit(int settlement) const {
+  const float r = squareRadius(world.settlements[(size_t)settlement]);
+  return (int)(3.1416f * r * r / 12.f);
+}
+
+static const uint8_t kVenueLoc[VN_COUNT] = {LOC_guild, LOC_tavern, LOC_temple, LOC_plaza};
+
+// The building somebody is in or going to; -1 if there is none, as on the square.
+static int whereabouts(const Agent& a) {
+  if (!a.alive || a.aboard || a.spell == Agent::Away || a.travelPhase != 0) return -1;
+  return a.moving ? (a.moveTo == LOC_travel ? -1 : a.moveBuilding) : a.locBuilding;
+}
+
+int Sim::peopleIn(int building) const {
+  int n = 0;
+  for (const Agent& a : agents) n += building >= 0 && whereabouts(a) == building;
+  return n;
+}
+
+void Sim::visit(Agent& a, uint8_t venue) {
+  const uint8_t loc = kVenueLoc[venue];
+  if (a.moving ? a.moveTo == loc : a.loc == loc) return;
+  if (a.welcomeAt == venue) {
+    a.welcomeAt = VN_COUNT;
+    startMove(a, loc, a.welcomeB);
+  } else {
+    a.askFor = venue;
+  }
+}
+
+// Agents think in parallel, so they cannot count each other on the way in. They ask, and are answered here one after
+// the other; those who are let in set off a minute later. Whoever works or lives in a building goes in without asking.
+void Sim::admitVisitors(int32_t m) {
+  bool asked = false;
+  for (Agent& a : agents) {
+    a.welcomeAt = VN_COUNT;  // did not go after all
+    asked = asked || a.askFor != VN_COUNT;
+  }
+  if (!asked) return;
+  crowdIn_.assign(world.buildings.size(), 0);
+  crowdOn_.assign(world.settlements.size(), 0);
+  for (const Agent& a : agents) {
+    const int b = whereabouts(a);
+    if (b >= 0 && b < (int)crowdIn_.size()) ++crowdIn_[(size_t)b];
+    if (a.alive && (a.moving ? a.moveTo : a.loc) == LOC_plaza) ++crowdOn_[a.settlement];
+  }
+  const size_t n = agents.size(), first = (size_t)(hash64((uint64_t)m) % (uint64_t)n);  // no one is always last in line
+  for (size_t i = 0; i < n; ++i) {
+    Agent& a = agents[(first + i) % n];
+    const uint8_t venue = a.askFor;
+    if (venue == VN_COUNT) continue;
+    a.askFor = VN_COUNT;
+    if (!a.alive || a.inCombat || a.spell) continue;
+    const Settlement& s = world.settlements[a.settlement];
+    auto enter = [&](int b) {
+      if (b < 0 || crowdIn_[(size_t)b] >= visitorLimit(world.buildings[(size_t)b])) return false;
+      ++crowdIn_[(size_t)b];
+      a.welcomeB = b;
+      return true;
+    };
+    bool in = false;
+    if (venue == VN_square) {
+      in = crowdOn_[a.settlement] < squareLimit(a.settlement);
+      if (in) ++crowdOn_[a.settlement], a.welcomeB = -1;
+    } else if (venue == VN_guild) {
+      const int hall = a.job < s.guildHall.size() ? s.guildHall[a.job] : -1;
+      in = hall < 0 || enter(hall);  // a guild too small for a hall meets on the square
+      if (hall < 0) a.welcomeB = -1;
+    } else if (venue == VN_temple) {
+      const Building* t = publicBuilding(a.settlement, "temple");
+      in = t && enter(t->id);
+    } else {  // the favourite of the day, or one of the next few
+      int b = -1;
+      locPoint(a, LOC_tavern, &b);
+      const auto at = std::find(s.taverns.begin(), s.taverns.end(), b);
+      for (size_t k = 0; !in && at != s.taverns.end() && k < std::min<size_t>(3, s.taverns.size()); ++k)
+        in = enter(s.taverns[((size_t)(at - s.taverns.begin()) + k) % s.taverns.size()]);
+    }
+    if (in) a.welcomeAt = venue;
+    else a.noRoomUntil[venue] = m + 30 + (int32_t)(hash64(a.id * 17u + (uint64_t)m) % 30u);
+  }
+}
+
 // ============================================================ movement
 
 bool Sim::streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const {
@@ -1521,7 +1652,7 @@ bool Sim::streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes)
 const Building* Sim::publicBuilding(int sid, const std::string& structureId) const { return world.findPublic(sid, structureId); }
 
 Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
-  const int stall = (loc == LOC_plaza || loc == LOC_market) ? *buildingIdx : -1;  // a market stall to shop at
+  const int stall = (loc == LOC_plaza || loc == LOC_market || loc == LOC_tavern) ? *buildingIdx : -1;  // a market stall to shop at, or the tavern that has room
   *buildingIdx = -1;
   const Settlement& s = world.settlements[(size_t)a.settlement];
   const Building* b = nullptr;
@@ -1538,7 +1669,7 @@ Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
       if (a.job < s.guildHall.size() && s.guildHall[(size_t)a.job] >= 0) *buildingIdx = s.guildHall[(size_t)a.job];
       break;
     case LOC_tavern:  // people have a few favourites and take turns between them
-      if (!s.taverns.empty()) *buildingIdx = s.taverns[hash64(a.id * 53u + (uint32_t)(day() % 3)) % s.taverns.size()];
+      if (!b && !s.taverns.empty()) *buildingIdx = s.taverns[hash64(a.id * 53u + (uint32_t)(day() % 3)) % s.taverns.size()];
       break;
     case LOC_healer: b = publicBuilding(a.settlement, "healer"); break;
     case LOC_temple: b = publicBuilding(a.settlement, "temple"); break;
@@ -1549,6 +1680,14 @@ Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
   if (*buildingIdx >= 0 && *buildingIdx < (int)world.buildings.size()) {
     const Building& bb = world.buildings[(size_t)*buildingIdx];
     return {bb.doorX, bb.doorY};
+  }
+  if (loc == LOC_plaza || loc == LOC_guild) {  // all over the square, not in a heap
+    const float r = squareRadius(s);
+    for (int t = 0; t < 6; ++t) {
+      const float ang = 6.2832f * hashFloat((int)a.id, t + 10 * day(), 6211), d = r * std::sqrt(hashFloat((int)a.id, t + 10 * day(), 6212));
+      const Vec2 p{s.plaza.x + std::cos(ang) * d, s.plaza.y + std::sin(ang) * d};
+      if (!world.blocked(p.x, p.y, 0.5f)) return p;
+    }
   }
   return s.plaza;
 }
@@ -1714,6 +1853,7 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
     return;
   }
   a.loc = a.moveTo;
+  a.arrivedAt = m;
   a.locBuilding = a.moveBuilding;
   if (a.loc == LOC_work && a.moveBuilding != (a.afield || a.workB < 0 ? -1 : a.workB)) {  // sent somewhere else on the way
     a.loc = LOC_none, a.locBuilding = -1, a.activity = ACT_idle;
@@ -2084,6 +2224,7 @@ void Sim::tick() {
     promotionsTotal_ += td.promotions;
   }
 
+  admitVisitors(m);
   sailBoats();
   if (m % 60 == 0) changePlaces();
   nobility.minute(*this);

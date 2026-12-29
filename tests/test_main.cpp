@@ -25,6 +25,7 @@
 #include "wild/birds.h"
 #include "wild/wildlife.h"
 #include "world/doorway.h"
+#include "world/signs.h"
 #include "world/town.h"
 
 static int gChecks = 0, gFails = 0;
@@ -978,6 +979,52 @@ TEST(police_beats) {
   sim.advance(60);
   for (auto& s : sim.world.settlements) order1 += s.safety;
   CHECK(order1 > order0);  // public order accrues while the watch works
+}
+
+// Nobody trains who has nothing to gain from it, evenings are spent somewhere, and no place is ever overrun.
+TEST(training_ends_and_evenings_have_room_for_all) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const uint16_t train = goal::find("train");
+  int visitors = 0, fullest = 0, overrun = 0, needless = 0, evening = 0, idle = 0, training = 0;
+  std::set<int> venues;
+  std::vector<char> done(sim.agents.size(), 0);  // a minute ago: nothing left to train for
+  for (int m = 0; m < 1440; ++m) {
+    if (m % 10 == 0)
+      for (size_t i = 0; i < done.size(); ++i) done[i] = !sim.canEarnRank(sim.agents[i]) && !sim.canAdvanceNPC(sim.agents[i]);
+    sim.tick();
+    if (m % 10) continue;
+    const int hour = (sim.minute() / 60) % 24;
+    std::vector<int> all(sim.world.buildings.size(), 0), guests(all.size(), 0), square(sim.world.settlements.size(), 0);
+    for (const Agent& a : sim.agents) {
+      if (!a.alive || a.travelPhase != 0) continue;
+      needless += goal::holds(a.G, train) && done[a.id];
+      const uint8_t loc = a.moving ? a.moveTo : a.loc;
+      const int b = a.moving ? a.moveBuilding : a.locBuilding;
+      if (b >= 0 && loc != LOC_plaza) ++all[(size_t)b], guests[(size_t)b] += loc == LOC_guild || loc == LOC_tavern || loc == LOC_temple;
+      if (hour >= 17 && hour < 21) {
+        ++evening;
+        idle += !a.moving && a.activity == ACT_idle;
+        training += a.activity == ACT_train;
+        if (!a.moving && (a.activity == ACT_social || a.activity == ACT_pray)) venues.insert(a.loc), square[a.settlement] += a.loc == LOC_plaza && b < 0;
+      }
+    }
+    for (size_t b = 0; b < all.size(); ++b) {
+      if (guests[b] == 0) continue;
+      const int limit = Sim::visitorLimit(sim.world.buildings[b]);
+      visitors += guests[b];
+      fullest = std::max(fullest, guests[b]);
+      overrun += guests[b] > limit;  // those who work there may come on top
+    }
+    for (size_t s = 0; s < square.size(); ++s) overrun += square[s] > sim.squareLimit((int)s);
+  }
+  std::printf("    at most %d visitors in one building; evenings: %.1f%% idle, %.1f%% training\n", fullest, 100.0 * idle / evening, 100.0 * training / evening);
+  CHECK(visitors > 0);
+  CHECK_EQ(overrun, 0);
+  CHECK_EQ(needless, 0);
+  CHECK(idle < evening / 10);
+  CHECK(training < evening / 6);  // the first evening: most still have something to learn
+  for (int loc : {LOC_home, LOC_tavern, LOC_plaza, LOC_temple}) CHECK(venues.count(loc) == 1);
 }
 
 TEST(dine_out) {
@@ -4707,6 +4754,37 @@ TEST(myth_villagers_and_woods_survive) {
   CHECK(t.villagersKilled < people / 20);
   CHECK(with > without * 0.8);
   CHECK(s.sim.lastStats().foodDays > 20.0);
+}
+
+TEST(signs_show_every_guild_and_tavern) {
+  Sim sim;
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err) && sim.createWorld(testParams(7), &err));
+  std::set<int> used;
+  for (int j = 0; j < sim.jobs.count(); ++j) {
+    const int s = signs::forGuild(sim.jobs.at(j).id);
+    if (s == signs::kPlain) std::printf("  no emblem for %s\n", sim.jobs.at(j).id.c_str());
+    CHECK(s != signs::kPlain);
+    CHECK(used.insert(s).second);
+    CHECK_EQ(std::string(signs::guild(s)), sim.jobs.at(j).id);
+  }
+  CHECK_EQ(signs::forGuild("no such trade"), signs::kPlain);
+  for (int m = 0; m < signs::kManners; ++m)
+    for (int c = 0; c < signs::kCharges; ++c) CHECK_EQ(signs::forTavern(signs::tavernName(m, c)), signs::kFirstTavern + m * signs::kCharges + c);
+  // on an island, every workshop, hall and alehouse has one, and homes have none
+  int taverns = 0;
+  for (const Building& b : sim.world.buildings) {
+    const int s = signs::forBuilding(b, b.job >= 0 ? sim.jobs.at(b.job).id : "");
+    if (b.structureId == "tavern") {
+      ++taverns;
+      CHECK(s >= signs::kFirstTavern && s < signs::kCount);
+    } else if (b.livery || b.yard || b.kind == BK_home || b.kind == BK_stall) {
+      CHECK_EQ(s, -1);
+    } else if (b.kind == BK_workplace || b.kind == BK_guildhall) {
+      CHECK(s >= 0 && s < signs::kPlain);
+    }
+  }
+  CHECK(taverns >= (int)sim.world.settlements.size());
 }
 
 TEST(wild_birds) {

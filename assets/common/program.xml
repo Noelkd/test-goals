@@ -22,6 +22,7 @@
   <!-- Thirst -->
   <line>if G(drink) and P(at(work)) then a(drink)</line>
   <line>if G(drink) and at_home then a(drink)</line>
+  <line>if G(drink) and P(at(tavern)) then a(drink)</line>
   <line>if G(drink) and not at_home and not G(work) then a(go(home))</line>
 
   <!-- Food: eat at home, buying first when the larder is bare -->
@@ -47,14 +48,24 @@
   <line>if G(earn) and P(at(work)) then a(work)</line>
   <line>if G(earn) and not G(work) and not P(at(work)) then a(go(work))</line>
 
-  <!-- Guild life: training, promotion, study -->
+  <!-- Guild life: training, promotion, study. no_room(guild): the hall is full, or they have had their two hours today -->
   <line>if G(advance_guild) and P(at(guild)) then a(request_advance)</line>
-  <line>if G(advance_guild) and not G(work) and not P(at(guild)) then a(go(guild))</line>
-  <line>if G(train) and not G(work) and not G(advance_guild) and P(at(guild)) then a(train)</line>
-  <line>if G(train) and not G(work) and not G(advance_guild) and not P(at(guild)) then a(go(guild))</line>
-  <line>if G(study) and not G(work) and P(at(guild)) then a(study)</line>
-  <line>if G(study) and not G(work) and not P(at(guild)) then a(go(guild))</line>
+  <line>if G(advance_guild) and not G(work) and not P(at(guild)) and P(not no_room(guild)) then a(go(guild))</line>
+  <line>if G(train) and not G(work) and not G(advance_guild) and P(at(guild)) and P(not no_room(guild)) then a(train)</line>
+  <line>if G(train) and not G(work) and not G(advance_guild) and not P(at(guild)) and P(not no_room(guild)) then a(go(guild))</line>
+  <line>if G(study) and not G(work) and P(at(guild)) and P(not no_room(guild)) then a(study)</line>
+  <line>if G(study) and not G(work) and not P(at(guild)) and P(not no_room(guild)) then a(go(guild))</line>
 
   <!-- Self-actualisation through travel -->
-  <line>if G(explore) and not G(work) then a(go(explore))</line>
+  <line>if G(explore) and not G(work) and P(not has_explored) then a(go(explore))</line>
+
+  <!-- Free time. The engine says where this part of it is spent, outing(...): one place after another, and home when there is no room -->
+  <line>if G(unwind) and not G(work) and P(outing(tavern)) and P(at(tavern)) then a(socialize)</line>
+  <line>if G(unwind) and not G(work) and P(outing(tavern)) then a(go(tavern))</line>
+  <line>if G(unwind) and not G(work) and P(outing(plaza)) and P(at(plaza)) then a(socialize)</line>
+  <line>if G(unwind) and not G(work) and P(outing(plaza)) then a(go(plaza))</line>
+  <line>if G(unwind) and not G(work) and P(outing(temple)) and P(at(temple)) then a(pray)</line>
+  <line>if G(unwind) and not G(work) and P(outing(temple)) then a(go(temple))</line>
+  <line>if G(unwind) and not G(work) and P(outing(home)) and at_home then a(visit(family))</line>
+  <line>if G(unwind) and not G(work) and P(outing(home)) then a(go(home))</line>
 </program>

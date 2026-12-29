@@ -7,8 +7,9 @@
 #include "game/app.h"
 #include "game/ui.h"
 #include "raymath.h"
+#include "world/signs.h"
 
-// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -137,6 +138,22 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.pos = {to.x + std::cos(a) * d, to.y + std::sin(a) * d};
       pl.yaw = facing(to), pl.pitch = -0.06f;
     }
+  } else if (what.rfind("sign:", 0) == 0) {
+    // under the nearest sign of a trade or an alehouse: sign:bakers, sign:Golden Boar, or sign:tavern for any of them
+    const std::string of = what.substr(5);
+    float best = 1e30f;
+    for (const Building& b : w.buildings) {
+      const std::string job = b.job >= 0 ? sim_.jobs.at(b.job).id : "";
+      const float d = dist2({b.x, b.y}, home);
+      if (signs::forBuilding(b, job) < 0 || d >= best || (of != job && b.name != "The " + of && (of != "tavern" || b.structureId != of))) continue;
+      best = d;
+      const float u = doorHalf(b) + 0.55f;
+      pl.pos = b.toWorld(u - 2.6f, b.d * 0.5f + 1.7f);
+      pl.yaw = facing(b.toWorld(u, b.d * 0.5f + 0.67f)), pl.pitch = 0.3f;
+    }
+    found = best < 1e30f;
+    if (found) pl.thirdPerson = false;
+    else toast("Nobody hangs out a sign of " + of + " on this island.", 1);
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {
@@ -188,10 +205,29 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     found = pick >= 0;
     if (found) {
       const Building& b = w.buildings[(size_t)pick];
-      const float d = within ? b.d * 0.5f - 0.7f : b.d * 0.5f + (b.yard ? 5.f : 11.f);
-      pl.pos = b.toWorld(within ? 0.f : b.w * 0.3f, d);
-      pl.yaw = facing({b.x, b.y}), pl.pitch = within ? -0.08f : 0.f;
-      inside = within && !b.yard, pl.y = b.floorY;
+      Vec2 look{b.x, b.y};
+      if (within && !b.yard) {  // across the room they are in, from the free spot furthest from them
+        float best = -1.f;
+        int room = 0, floor = 0;
+        for (const Agent& a : sim_.agents)
+          if (a.alive && a.loc == LOC_work && !a.moving && a.workB == pick && (id != "patient" || a.workAt == AT_patients)) look = {a.x, a.y}, room = std::max(0, (int)a.room);
+        if (room < (int)b.rooms.size()) floor = b.rooms[(size_t)room].floor;
+        const Room& r = b.rooms[(size_t)std::min(room, (int)b.rooms.size() - 1)];
+        look = b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f);
+        for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
+          for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f) {
+            const Vec2 q = b.toWorld(u, v);
+            if (dist(q, look) > best && !w.blocked(q.x, q.y, 0.35f, true, floor)) best = dist(q, look), pl.pos = q;
+          }
+        pl.y = floorLevel(b, floor);
+      } else {
+        for (float d = b.d * 0.5f + (b.yard ? 5.f : 11.f); d > b.d * 0.5f + 3.f; d -= 1.f) {
+          pl.pos = b.toWorld(b.w * 0.3f, d);
+          if (w.buildingAt(pl.pos.x, pl.pos.y, 3.f) < 0) break;
+        }
+      }
+      pl.yaw = facing(look), pl.pitch = within ? -0.08f : 0.f;
+      inside = within && !b.yard;
       if (b.settlement >= 0) pl.settlement = b.settlement;
     }
   }
@@ -202,7 +238,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     return;
   }
   static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
-  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }))) {
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0)) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

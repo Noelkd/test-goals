@@ -12,6 +12,7 @@
 
 #include "core/rng.h"
 #include "world/doorway.h"
+#include "world/signs.h"
 
 namespace {
 
@@ -1104,7 +1105,7 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
   }
 }
 
-void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground) {
+void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground, int sign) {
   const SpriteAtlas* A = wm.atlas;
   BSpec sp = specFor(b.spriteName);
   const std::string& id = b.structureId;
@@ -1386,14 +1387,21 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
       if (back) wm.quad(q[1], q[0], q[3], q[2], tFlat, col);
       else wm.quad(q[0], q[1], q[2], q[3], tFlat, col);
     }
-  } else if (b.kind == BK_workplace || b.kind == BK_guildhall) {
-    // hanging trade sign beside the door, coloured by guild
-    static const Color kJobCol[11] = {{214, 196, 128, 255}, {176, 70, 58, 255}, {84, 110, 170, 255}, {204, 110, 62, 255}, {130, 160, 92, 255},
-                                      {168, 140, 110, 255}, {164, 128, 86, 255}, {120, 104, 190, 255}, {96, 110, 96, 255}, {86, 142, 124, 255}, {196, 134, 78, 255}};
-    const Color jc = kJobCol[((b.job % 11) + 11) % 11];
-    const float su = doorHalf(b) + 0.55f, sTop = yF + 3.1f;
-    boxSides(su - 0.06f, su + 0.06f, hd, hd + 1.15f, sTop - 0.1f, sTop, tWood, Color{120, 92, 66, 255});
-    boxSides(su - 0.04f, su + 0.04f, hd + 0.25f, hd + 1.1f, sTop - 0.85f, sTop - 0.12f, tFlat, jc);
+  } else if (sign >= 0) {
+    // the sign beside the door, on an arm over the street
+    const bool hall = b.kind == BK_guildhall;
+    const Color iron{66, 62, 64, 255}, rim = hall ? Color{206, 166, 80, 255} : Color{122, 90, 62, 255};
+    const float su = doorHalf(b) + 0.55f, arm = yF + 3.2f, size = 0.94f, v0 = hd + 0.2f, v1 = v0 + size, y1 = arm - 0.2f, y0s = y1 - size, t = 0.035f;
+    boxSides(su - 0.05f, su + 0.05f, hd, v1 + 0.12f, arm - 0.1f, arm, tWood, Color{120, 92, 66, 255});
+    boxTop(su - 0.05f, su + 0.05f, hd, v1 + 0.12f, arm, tWood, Color{120, 92, 66, 255});
+    for (float v : {v0 + 0.14f, v1 - 0.14f}) boxSides(su - 0.012f, su + 0.012f, v - 0.012f, v + 0.012f, y1, arm - 0.1f, tFlat, iron);
+    boxSides(su - t, su + t, v0, v1, y0s, y1, tFlat, rim);
+    boxTop(su - t, su + t, v0, v1, y1, tFlat, rim);
+    Rectangle face = A->signUv(sign);
+    face.x += face.width, face.width = -face.width;  // u runs from right to left for somebody in the street
+    const float a = su - t - 0.004f, z = su + t + 0.004f;
+    wm.quad(P(a, y0s, v0), P(a, y0s, v1), P(a, y1, v1), P(a, y1, v0), face, white);
+    wm.quad(P(z, y0s, v1), P(z, y0s, v0), P(z, y1, v0), P(z, y1, v1), face, white);
   }
 }
 
@@ -1452,7 +1460,8 @@ bool WorldRenderer::buildBuildings() {
     wall.atlas = roof.atlas = atlas_;
     for (const Building* b : byTown[(size_t)s]) {
       wall.tag = roof.tag = Lamps::buildingTag(b->id);
-      addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f);
+      const std::string job = b->job >= 0 && b->job < (int)guilds_.size() ? guilds_[(size_t)b->job] : "";
+      addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f, signs::forBuilding(*b, job));
       ++count;
       if (wall.full() || roof.full()) flush();
     }
