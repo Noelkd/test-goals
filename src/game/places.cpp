@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -219,9 +219,11 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         if (h.kind == kind && !h.beasts.empty() && d < best) best = d, beside(at, wild::Herds::spreadOf(h, yard) * 0.8f + 1.f);
       }
     }
-  } else if (what == "debt" || what == "belongings" || what == "beggar") {
-    // a collector talking to a debtor out of doors, one on the way back with a sack, or a beggar on the square
-    if (skipTime && opt_.days <= 0) sim_.advance((what == "belongings" ? 14 : 7) * Sim::kMinutesPerDay);  // by then the first payments have been missed, or the second visits are made
+  } else if (what == "debt" || what == "belongings" || what == "beggar" || what == "quarrel") {
+    // a collector talking to a debtor out of doors, one on the way back with a sack, a beggar on the square, or two people falling out
+    if (what == "quarrel") {
+      if (skipTime) sim_.setHour(opt_.hour >= 0 ? opt_.hour : 9);
+    } else if (skipTime && opt_.days <= 0) sim_.advance((what == "belongings" ? 14 : 7) * Sim::kMinutesPerDay);  // by then the first payments have been missed, or the second visits are made
     const Agent* at = nullptr;
     // a place on open ground with somebody in full view
     auto view = [&](const Agent& a) {
@@ -238,7 +240,24 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     };
     for (int wait = 0; wait < (skipTime ? 12 * Sim::kMinutesPerDay : 1) && !at; ++wait) {
       if (wait) sim_.advance(1);
-      if (what == "beggar") {
+      if (what == "quarrel") {
+        for (const Grudges::Quarrel& q : sim_.grudges.quarrels) {
+          const int i = sim_.families.person(q.a).agent, j = sim_.families.person(q.b).agent;
+          if (at || i < 0 || j < 0 || q.until - sim_.minute() < 5 || sim_.hour() < 8 || sim_.hour() >= 18) continue;
+          const Agent &a = sim_.agents[(size_t)i], &b = sim_.agents[(size_t)j];
+          if (a.room >= 0 || b.room >= 0 || a.moving || b.moving || a.chatWith != b.id || b.chatWith != a.id || a.chatUntil <= sim_.minute() + 2 || w.blocked(b.x, b.y, 0.1f)) continue;
+          const auto close = std::count_if(sim_.agents.begin(), sim_.agents.end(), [&](const Agent& o) { return o.alive && o.room < 0 && dist2({o.x, o.y}, {a.x, a.y}) < 36.f; });
+          if (close > 4) continue;
+          const float along = std::atan2(b.y - a.y, b.x - a.x);
+          for (const float side : {PI * 0.5f, -PI * 0.5f}) {  // from the side, with nobody and no stall in the way
+            const Vec2 mid{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, from{mid.x + 3.6f * std::cos(along + side), mid.y + 3.6f * std::sin(along + side)};
+            if (at || w.blocked(from.x, from.y, 0.6f) || w.buildingAt(from.x, from.y, 1.5f) >= 0 || w.buildingAt(mid.x, mid.y, 1.f) >= 0 || !w.clearLine(from, mid)) continue;
+            pl.pos = from, pl.settlement = a.settlement, pl.thirdPerson = false;
+            pl.yaw = facing(mid), pl.pitch = -0.10f;
+            at = &a;
+          }
+        }
+      } else if (what == "beggar") {
         for (const Agent& a : sim_.agents)
           if (!at && a.alive && sim_.jobs.occ(a.occ).begs && a.loc == LOC_work && !a.moving && a.room < 0 && sim_.hour() < 18 && view(a)) at = &a;
       } else {
