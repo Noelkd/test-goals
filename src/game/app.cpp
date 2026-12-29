@@ -1142,12 +1142,16 @@ void App::drawAgentCard(ScreenSize screen) {
   std::string trade;  // what they live on
   if (sim_.salaried(sim_.jobs.occ(a->occ))) {
     if (!sim_.jobs.at(a->job).closed) trade = "Paid by the town";
+  } else if (sim_.jobs.occ(a->occ).begs) {
+    trade = "Lives on what people give";
   } else {
     trade = util::fmt("Earns %.0f coins a day", std::max(0.f, a->income));
     if (const std::string l = sim_.lacks(*a); !l.empty()) trade += "  ·  waiting for " + l;
     else if (const std::string s = sim_.storeText(a->store, 2); !s.empty()) trade += "  ·  has " + s;
   }
-  float w = 440, h = trade.empty() ? 218.f : 238.f;
+  const std::string debt = sim_.debts.debtText(*a);
+  const float more = debt.empty() ? 0.f : 20.f;
+  float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
@@ -1161,6 +1165,8 @@ void App::drawAgentCard(ScreenSize screen) {
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + (trade.empty() ? 126.f : 146.f);
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
+  ui::label(debt.c_str(), r.x + 14, by, 15, ui::th.warn);
+  by += more;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
   std::string how = a->fetching ? "Out " + sim_.workText(*a) : sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);

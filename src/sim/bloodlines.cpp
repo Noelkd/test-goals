@@ -24,7 +24,7 @@ void Sim::retire() {
     for (int k = 0; k < 200; ++k) {
       Agent& b = agents[(size_t)(r.next() % agents.size())];
       const JobDef& g = jobs.at(b.job);
-      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || b.spell || g.appointed || g.underworld || tooOldFor(a.person, b.occ)) continue;
+      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || b.spell || g.appointed || g.underworld || jobs.occ(b.occ).begs || tooOldFor(a.person, b.occ)) continue;
       const Person &p = families.person(a.person), &q = families.person(b.person);
       if (families.age(q.id) < 18.f || families.age(q.id) > 35.f || q.celibate || !suits(p, b.occ) || !suits(q, a.occ)) continue;
       const int was = a.occ;
@@ -737,7 +737,7 @@ void Sim::familyNight(DayStats& d) {
     if (a.alive) ++dayDeaths_, ++world.settlements[a.settlement].deaths;
     a.fate = families.person(a.person).cause;
     sellUp(a);
-    const float coin = a.coin + (float)planning.closeSavings(a.person), larder = a.larder;
+    const float coin = debts.settleEstate(*this, a.person, a.coin + (float)planning.closeSavings(a.person)), larder = a.larder;
     vacate((int)i, day);
     bequeath(a.person, coin, larder);
   }
@@ -814,12 +814,12 @@ void Sim::fillPlaces(int32_t day) {
         const Occupation& oc = jobs.occ(o);
         if (oc.guild == jobs.occ(left).guild && nobility.mayFollow(p, o) && s.occCounts[(size_t)o] - (o == left) < (s.isCity ? oc.perCity : oc.perTown) && families.age(p.id) < 45.f) return o;
       }
-    const bool ok = suits(p, left) && !was.closed;
+    const bool ok = suits(p, left) && !was.closed && !jobs.occ(left).begs;
     if (ok && (was.appointed || s.occCounts[(size_t)left] <= 1)) return left;  // posts and rare crafts are kept up
     Rng r = Rng::fromSeed(p.id, 6062);
     for (PersonId parent : {p.father, p.mother}) {
       const int t = families.person(parent).trade;
-      if (t >= 0 && suits(p, t) && !jobs.occ(t).celibate && !jobs.at(jobs.occ(t).guild).appointed && r.chance(0.6f)) return t;
+      if (t >= 0 && !jobs.occ(t).begs && suits(p, t) && !jobs.occ(t).celibate && !jobs.at(jobs.occ(t).guild).appointed && r.chance(0.6f)) return t;
     }
     if (ok) return left;
     const int o = commonTrade(p, town, r);

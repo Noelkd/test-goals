@@ -3935,6 +3935,185 @@ TEST(people_on_call_are_free_and_paid) {
   CHECK_EQ(idle(), 0);
 }
 
+// Somebody a collector can visit: a maker with a home in the town, who is not the last of their trade.
+static Agent* debtorIn(Sim& sim, int town) {
+  for (Agent& a : sim.agents)
+    if (a.alive && a.settlement == town && sim.villageOf(a) < 0 && a.workAt == AT_workshop && a.workB >= 0 && a.workB != a.homeB && sim.jobs.occ(a.occ).shift == SHIFT_day && !sim.salaried(sim.jobs.occ(a.occ)) &&
+        !sim.families.spouseOf(a.person) && sim.debts.mayFall(sim, a) && sim.jobs.occ(a.occ).tool >= 0)
+      return &a;
+  return nullptr;
+}
+
+TEST(collectors_go_after_real_debts) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Debts& b = sim.debts;
+  int town = -1;
+  for (const Agent& a : sim.agents)
+    if (Debts::collects(sim, a) && town < 0) town = a.settlement;
+  CHECK(town >= 0);
+  Agent* a = debtorIn(sim, town);
+  CHECK(a != nullptr);
+  if (!a) return;
+  // the bank lends out of its chest, one loan at a time
+  Planning::Vault& bank = sim.planning.banks[(size_t)town];
+  double chest = bank.coin;
+  const float purse = a->coin;
+  CHECK(b.lend(sim, *a, Debts::Tool, 12));
+  CHECK(!b.lend(sim, *a, Debts::Tool, 12));
+  CHECK(std::fabs(chest - bank.coin - 12) < 0.01 && std::fabs(a->coin - purse - 12) < 0.01);
+  CHECK(std::fabs(b.of(a->person)->left - 13.2f) < 0.01f);
+  // nobody is sent out while nothing is overdue
+  sim.setHour(8);
+  sim.advance(60);
+  CHECK(b.rounds.empty());
+  // a payment has been missed: a collector finds them, and what they get ends up in the bank
+  auto miss = [&](float coin) {
+    b.debts[0].overdue = b.debts[0].part, b.debts[0].nextVisit = 0;
+    a->coin = coin;
+  };
+  auto visit = [&](bool* met, bool* carried) {
+    sim.setHour(9);
+    const float coin = a->coin;
+    for (int m = 0; m < 6 * 60; ++m) {
+      if (!*met) a->coin = coin;  // whatever they sell meanwhile
+      sim.advance(1);
+      for (const Debts::Round& r : b.rounds) {
+        const Agent& c = sim.agents[(size_t)r.collector];
+        CHECK(Debts::collects(sim, c) && c.fetching);
+        CHECK(!sim.workText(c).empty());
+        if (r.stage == Debts::Round::Talk) {
+          *met = true;
+          CHECK(r.debtor == a->person);
+          CHECK(c.locBuilding >= 0 ? c.locBuilding == a->locBuilding : dist({c.x, c.y}, {a->x, a->y}) < 8.f);
+        }
+        *carried |= r.stage == Debts::Round::Carry && (r.coin > 0 || !r.goods.empty());
+      }
+      if (*met && b.rounds.empty()) break;
+    }
+    CHECK(b.rounds.empty());
+    for (const Agent& c : sim.agents)
+      if (Debts::collects(sim, c)) CHECK(!c.fetching || sim.orderFetchedBy(c));
+  };
+  miss(30);
+  chest = bank.coin;
+  bool met = false, carried = false;
+  visit(&met, &carried);
+  CHECK(met && carried);
+  CHECK(std::fabs(bank.coin - chest - 2.2) < 0.01);
+  CHECK(std::fabs(b.of(a->person)->left - 11.f) < 0.01f && b.of(a->person)->overdue == 0.f);
+  // the second time without coin they take belongings, which the market buys
+  a->store.clear();
+  Sim::stow(*a, sim.econ.index("bread"), 100);
+  miss(0);
+  CHECK_EQ(b.debts[0].visits, 1);
+  met = carried = false;
+  visit(&met, &carried);
+  CHECK(met && carried);
+  CHECK_EQ(b.tally.seizures, 1);
+  CHECK(Sim::stored(*a, sim.econ.index("bread")) < 99.f);
+  CHECK(b.of(a->person)->overdue < 0.01f);
+  // a payment on the day, and the bank forgets about the visits
+  const float left = b.of(a->person)->left;
+  a->coin = 50;
+  b.debts[0].given = sim.day() - b.rules.payEvery;
+  b.night(sim);
+  const Debts::Debt* d = b.of(a->person);
+  CHECK(d && d->visits == 0 && std::fabs(left - d->left - d->part) < 0.01f);
+  // debts are paid from the estate
+  const float owed = d->left;
+  CHECK(std::fabs(b.settleEstate(sim, a->person, 100.f) - (100.f - owed)) < 0.01f);
+  CHECK(b.of(a->person) == nullptr);
+}
+
+TEST(who_cannot_pay_loses_home_and_trade) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Debts& b = sim.debts;
+  int town = -1;
+  for (const Agent& a : sim.agents)
+    if (Debts::collects(sim, a) && town < 0) town = a.settlement;
+  Agent* a = debtorIn(sim, town);
+  CHECK(a != nullptr);
+  if (!a) return;
+  const PersonId who = a->person;
+  const int begs = sim.jobs.begging(), home = a->homeB;
+  CHECK(begs >= 0 && !sim.salaried(sim.jobs.occ(begs)));
+  CHECK(b.lend(sim, *a, Debts::Tool, 40));
+  b.debts[0].overdue = b.debts[0].part, b.debts[0].visits = b.rules.takesHome - 1;
+  a->coin = 0, a->store.clear(), a->toolWear = 1.f;
+  std::fill(a->wear.begin(), a->wear.end(), Agent::kNoUse);
+  sim.setHour(9);
+  for (int m = 0; m < 6 * 60 && b.fallen.empty(); ++m) a->coin = 0, a->store.clear(), sim.advance(1);
+  CHECK_EQ((int)b.fallen.size(), 1);
+  if (b.fallen.empty()) return;
+  CHECK_EQ((int)a->occ, begs);
+  CHECK(a->homeB != home && sim.world.buildings[(size_t)a->homeB].structureId == "temple");
+  CHECK(b.of(who) == nullptr);                      // the bank writes off the rest
+  CHECK(!b.lend(sim, *a, Debts::BadMonth, 10));     // and does not trust them any more
+  // they beg on the square in the afternoon, and passers-by give a little of their own
+  sim.setHour(13);
+  const double before = b.tally.alms;
+  for (int m = 0; m < 7 * 60; ++m) {
+    sim.advance(1);
+    if (a->loc == LOC_work && !a->moving) CHECK(a->room < 0);
+  }
+  std::printf("    beggars were given %.1f coins in an afternoon\n", b.tally.alms - before);
+  CHECK(b.tally.alms > before);
+  // with a trade they get a roof again
+  CHECK(sim.changeTrade(*a, b.fallen[0].trade));
+  b.night(sim);
+  CHECK(b.fallen.empty() && b.tally.risen == 1);
+  CHECK_EQ((int)sim.world.buildings[(size_t)a->homeB].kind, (int)BK_home);
+  // nobody has their post, their lord or the player's wife taken away
+  for (const Agent& x : sim.agents)
+    if (sim.jobs.at(x.job).appointed || sim.jobs.at(x.job).closed) CHECK(!b.mayFall(sim, x));
+}
+
+static double allCoin(const Sim& sim);
+
+TEST(debts_make_and_lose_no_coin) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Debts& b = sim.debts;
+  for (Agent& a : sim.agents)
+    if (a.id % 9 == 0 && !sim.jobs.at(a.job).closed) b.lend(sim, a, Debts::BadMonth, 10);
+  CHECK(b.tally.lent > 50);
+  for (Debts::Debt& d : b.debts) d.given = -b.rules.payEvery;
+  const double before = allCoin(sim);
+  for (Agent& a : sim.agents)
+    if (a.id % 27 == 0 && b.of(a.person)) sim.planning.banks[a.settlement].coin += a.coin, a.coin = 0;  // these cannot pay
+  b.night(sim);
+  CHECK(b.tally.missed > 10);
+  CHECK(std::fabs(allCoin(sim) - before) < 0.5);
+  // four visits to each of those who are behind, with a collector who is there already
+  int collector = -1;
+  for (const Agent& a : sim.agents)
+    if (Debts::collects(sim, a)) collector = (int)a.id;
+  CHECK(collector >= 0);
+  if (collector < 0) return;
+  std::vector<PersonId> late;
+  for (auto& d : b.debts)
+    if (d.overdue > 0) late.push_back(d.who);
+  CHECK(late.size() > 10);
+  sim.setHour(16);  // nobody else is sent out
+  for (int n = 0; n < b.rules.takesHome; ++n)
+    for (PersonId who : late) {
+      const Debts::Debt* d = b.of(who);
+      if (!d || d->overdue <= 0 || sim.families.person(who).agent == collector) continue;
+      Debts::Round r;
+      r.collector = collector, r.collectorWas = sim.agents[(size_t)collector].person, r.debtor = who, r.town = d->town, r.stage = Debts::Round::Talk;
+      r.began = r.until = sim.minute();
+      sim.agents[(size_t)collector].moving = false;
+      b.rounds.push_back(r);
+      b.minute(sim);
+      b.settleRounds(sim);
+    }
+  std::printf("    %d visits, %.0f coins and goods for %.0f, %d called in, %d lost everything\n", b.tally.visits, b.tally.collected, b.tally.goodsWorth, b.tally.called, b.tally.fallen);
+  CHECK(b.tally.seizures > 10);
+  CHECK(std::fabs(allCoin(sim) - before) < 0.5);
+}
+
 TEST(performers_draw_a_crowd) {
   Sim sim(4);
   std::string err;
@@ -4088,6 +4267,8 @@ static double allCoin(const Sim& sim) {
   for (auto& b : sim.planning.banks) sum += b.coin;
   for (auto& k : sim.planning.works) sum += k.purse;
   for (auto& p : sim.families.all()) sum += p.purse;
+  for (auto& o : sim.orders) sum += (o.picked ? 0.0 : (double)o.coin) + o.fee;
+  for (auto& r : sim.debts.rounds) sum += r.coin;
   return sum;
 }
 

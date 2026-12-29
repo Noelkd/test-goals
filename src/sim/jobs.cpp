@@ -111,6 +111,12 @@ static std::string lowered(std::string_view s) {
   return o;
 }
 
+int Jobs::begging() const {
+  for (size_t i = 0; i < occs.size(); ++i)
+    if (occs[i].begs) return (int)i;
+  return -1;
+}
+
 int Jobs::occIndex(std::string_view id) const {
   const std::string want = lowered(id);
   for (size_t i = 0; i < occs.size(); ++i)
@@ -399,6 +405,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " needs on-call between 0 and 8 hours";
           return false;
         }
+        o.begs = od->attr("begs", "false") == "true";
+        o.collects = od->attr("collects", "false") == "true";
         o.loot = std::strtof(od->attr("loot", "0").c_str(), nullptr);
         o.share = std::max(0.f, std::strtof(od->attr("headcount", "1").c_str(), nullptr));
         // -ess, -maid, -wife and the like are women's trades; -man and those in holy orders men's

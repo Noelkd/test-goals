@@ -19,8 +19,8 @@ namespace {
 const std::map<std::string, std::vector<std::string>>& knownSections() {
   static const std::map<std::string, std::vector<std::string>> k = {
       {"greeting", {}},
-      {"work", {"makes", "price", "tool", "lacks"}},
-      {"needs", {}},
+      {"work", {"makes", "price", "tool", "lacks", "was"}},
+      {"needs", {"owes", "was"}},
       {"town", {"days"}},
       {"family", {"age", "spouse", "spouse_trade"}},
       {"family_children", {"children"}},
@@ -47,6 +47,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_beasts", {"tiding"}},
       {"rumour_works", {"building", "client"}},
       {"rumour_built", {"building", "client"}},
+      {"rumour_fallen", {"other", "other_was"}},
       {"rumour_none", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
@@ -80,7 +81,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "debt", "overdue", "collecting", "collector", "beggar", "fallen",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -311,7 +312,12 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");
-  if (a.fetching) t.insert("fetching");
+  if (a.fetching && debts.roundOf((int)a.id)) t.insert("collecting");
+  else if (a.fetching) t.insert("fetching");
+  if (oc.collects) t.insert("collector");
+  if (oc.begs) t.insert("beggar");
+  if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");
+  if (debts.fellOn(a.person)) t.insert("fallen");
   if (!lacks(a).empty()) t.insert("no_materials");
   if (!oc.outputs.empty() && !salaried(oc) && !econ.def(oc.outputs[0].res).service && stored(a, oc.outputs[0].res) > 6.f * oc.outputs[0].qty) t.insert("unsold");
   if (a.rank >= 2) t.insert("master");
@@ -379,6 +385,8 @@ TalkVars Sim::talkVars(const Agent& a) const {
     v["house"] = nobility.houses[(size_t)seat.house].name;
     v["tax"] = Nobility::perHundred(seat.tax);
   }
+  if (const Debts::Debt* d = debts.of(a.person)) v["owes"] = util::fmt("%.0f", std::ceil(d->left));
+  if (const Debts::Fallen* f = debts.fellOn(a.person)) v["was"] = withArticle(util::lower(jobs.occ(f->trade).name));
   if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
   if (const std::string l = lacks(a); !l.empty()) v["lacks"] = l;
   if (!oc.outputs.empty()) {
@@ -491,6 +499,13 @@ std::string Sim::rumour(Conversation& c) const {
     if (k.town != s.id || k.stage == Planning::Asked || (k.stage == Planning::Standing && day() - k.finished > kFreshNews)) continue;
     facts.push_back({k.stage == Planning::Standing ? "rumour_built" : "rumour_works", {{"building", withArticle(util::lower(k.name))}, {"client", planning.clientName(*this, k)}}, {}});
     ++lots;
+  }
+  for (size_t i = debts.fallen.size(); i-- > 0;) {  // the last to lose house and trade
+    const Debts::Fallen& f = debts.fallen[i];
+    const Person& p = families.person(f.who);
+    if (p.town != s.id || f.who == a.person || day() - f.day > kFreshNews) continue;
+    facts.push_back({"rumour_fallen", {{"other", p.name()}, {"other_was", util::lower(jobs.occ(f.trade).name)}}, {}});
+    break;
   }
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});

@@ -126,6 +126,8 @@ struct Occupation {
   uint8_t herd = 255;          // the animals they keep: a StockKind (sim/livestock.h), 255 for none. The herd gives the outputs
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
+  bool begs = false;           // lives on what passers-by give (Debts)
+  bool collects = false;       // sent after those who owe the bank (Debts)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift
   float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
   float share = 0;             // starting share of the population
@@ -181,6 +183,7 @@ class Jobs {
   int index(std::string_view id) const;
   const JobDef& at(int i) const { return jobs[(size_t)i]; }
 
+  int begging() const;                      // the trade of those who have none; -1 if there is none
   int occIndex(std::string_view id) const;  // by id, name or alias; -1 unknown
   int occCount() const { return (int)occs.size(); }
   const Occupation& occ(int i) const { return occs[(size_t)i]; }

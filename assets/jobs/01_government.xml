@@ -24,7 +24,7 @@
     <occupation id="ale_conner" name="Ale-Conner" at="tavern" headcount="1.746" inputs="ale:2.5" shift="late"/>
     <occupation id="meter" name="Meter" at="market" headcount="2.328"/>
     <occupation id="gatekeeper" name="Gatekeeper" at="gate" headcount="5.819"/>
-    <occupation id="rent_collector" on-call="4" name="Rent-Collector" at="doors" headcount="3.492" tool="quills"/>
+    <occupation id="rent_collector" on-call="2" name="Debt Collector" at="hall" collects="true" aka="rent-collector" headcount="3.492" tool="quills"/>
   </occupations>
   <board>
     <posting id="charts_for_chancery" title="Charts for the chancery" item="maps" qty="1" reward-coin="14" reward-standing="5"

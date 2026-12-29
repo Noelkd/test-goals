@@ -63,6 +63,7 @@ enum class FigureAct : uint8_t {
   Juggle,  // the balls are props: see jugglerBall
   Tell,    // a story, with both arms
   Clap,
+  Beg,     // on the knees, a hand held out
   Reach,   // hold something up high, to a lantern
 };
 

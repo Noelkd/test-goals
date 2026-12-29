@@ -447,6 +447,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   nobility.found(*this);
   feuds.found(*this);
   planning.found(*this);
+  debts.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -1065,6 +1066,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   };
   const Occupation& oc = jobs.occ(a.occ);
   const bool own = a.locBuilding == a.homeB;
+  if (a.calledOn > minute_) return 0;  // at the door, with a debt collector
   if (oc.performs != PF_none && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
     if (own) {  // everyone has a bed of their own or shares one
@@ -1739,6 +1741,9 @@ Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
     case LOC_tavern:  // people have a few favourites and take turns between them
       if (!b && !s.taverns.empty()) *buildingIdx = s.taverns[hash64(a.id * 53u + (uint32_t)(day() % 3)) % s.taverns.size()];
       break;
+    case LOC_errand:
+      if (!b) return a.errandAt;
+      break;
     case LOC_healer: b = publicBuilding(a.settlement, "healer"); break;
     case LOC_temple: b = publicBuilding(a.settlement, "temple"); break;
     case LOC_well: b = publicBuilding(a.settlement, "well", villageOf(a)); break;
@@ -1784,7 +1789,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   Vec2 dest = locPoint(a, loc, &destB);
   const int toVillage = destB >= 0 ? world.buildings[(size_t)destB].village : world.villageNear(sid, dest);
   const Settlement& to = world.place(sid, toVillage);
-  int toNode = destB >= 0 ? world.buildings[(size_t)destB].doorNode : (loc == LOC_work ? nearestStreetNode(to, dest.x, dest.y) : 0);
+  int toNode = destB >= 0 ? world.buildings[(size_t)destB].doorNode : (loc == LOC_work || loc == LOC_errand ? nearestStreetNode(to, dest.x, dest.y) : 0);
   const Building* out = a.locBuilding >= 0 && a.locBuilding < (int)world.buildings.size() ? &world.buildings[(size_t)a.locBuilding] : nullptr;
   const int fromVillage = out ? out->village : world.villageNear(sid, {a.x, a.y});
   int fromNode = out ? out->doorNode : -1;
@@ -2306,6 +2311,7 @@ void Sim::tick() {
   runDrives(m);
   nobility.minute(*this);
   planning.minute(*this);
+  debts.minute(*this);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
@@ -2322,6 +2328,7 @@ void Sim::finishDay() {
   DayStats d;
   settleOrders();
   settleDrives();
+  debts.settleRounds(*this);
   familyNight(d);
   shareLanterns();
   d.day = minute_ / kMinutesPerDay;
@@ -2353,6 +2360,7 @@ void Sim::finishDay() {
   planning.night(*this);
   livestock.night(*this);
   sellToMarket();
+  debts.night(*this);
   pets.night(*this);
   settlePrices();
   tradeBetweenTowns();
@@ -2563,6 +2571,7 @@ void Sim::changeTrades() {
     // coin a day's work brings in after materials, at today's prices, relative to list prices
     auto prospects = [&](const Occupation& o) -> float {
       if (o.loot > 0) return s.marketCoin > s.population * 1.0 ? 1.35f - s.safety / 100.f : 0.1f;
+      if (o.begs) return 0.1f;
       if (o.outputs.empty()) return 1.f;
       float now = 0, list = 0;
       for (auto& i : o.outputs) {
@@ -2601,7 +2610,7 @@ void Sim::changeTrades() {
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12)) continue;
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
-      if (s.isCity && s.occCounts[a.occ] < 2) continue;  // the last of a craft keeps it going
+      if (s.isCity && s.occCounts[a.occ] < 2 && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
       if (isBuilder(a) && planning.sitesIn(s.id) > 0) continue;  // there is work waiting on the lots
       // a living is what the trade brings in, not what it might
       float now = prospects(cur);
@@ -2616,7 +2625,7 @@ void Sim::changeTrades() {
         const int o = c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
         const Occupation& oc = jobs.occ(o);
         const JobDef& g = jobs.at(oc.guild);
-        if (o == a.occ || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
+        if (o == a.occ || oc.begs || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
         if (oc.herd != SK_none) continue;  // every herd has its keeper
