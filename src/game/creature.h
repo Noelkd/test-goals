@@ -14,7 +14,8 @@
 #include "myth/realm.h"
 #include "raylib.h"
 
-enum class CampProp : uint8_t { Hearth = 0, HideTent, WarTent, Totem, Hold, Anvil, Stump, Stone, COUNT };
+enum class CampProp : uint8_t { Hearth = 0, HideTent, WarTent, Totem, Hold, Anvil, Stump, Stone,
+  Boat, BoatSailing, BoatKeelUp, Floats, NetRack, FishRack, Weir, COUNT };  // of the fishers, see game/fishing_view.cpp
 
 class CreatureRenderer {
  public:

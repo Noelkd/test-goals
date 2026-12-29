@@ -22,6 +22,7 @@ add_library(goalsim STATIC
   src/sim/needs.cpp
   src/sim/economy.cpp
   src/sim/farming.cpp
+  src/sim/fishing.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp
@@ -79,7 +80,7 @@ if(TEST_GOALS_BUILD_TESTS)
   set_tests_properties(economy_sustainability PROPERTIES COST 100 LABELS long-1)
   set_tests_properties(villagers_change_trades the_farming_year_goes_round PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(tools_wear_out_and_are_replaced PROPERTIES COST 30 LABELS long-2)
-  set_tests_properties(underworld prices_follow_want_and_plenty PROPERTIES COST 30)
+  set_tests_properties(underworld prices_follow_want_and_plenty fishers_go_out_in_boats PROPERTIES COST 30)
 endif()
 
 if(TEST_GOALS_BUILD_GAME)
@@ -113,6 +114,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/bird.cpp
     src/game/wild_view.cpp
     src/game/myth_view.cpp
+    src/game/fishing_view.cpp
     src/game/places.cpp
     src/game/cave_view.cpp
     src/game/lamps.cpp

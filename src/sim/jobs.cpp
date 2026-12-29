@@ -103,16 +103,25 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   t.tool = n.attr("tool");
   if (n.hasAttr("months") && !parseMonths(n.attr("months"), t.months)) return fail(" has months=\"" + n.attr("months") + "\"; write them like nov-feb or mar,sep");
   if (n.hasAttr("on")) {
-    const int on = nameIndex(n.attr("on"), {"fallow", "winter_corn", "spring_corn", "garden", "meadow"});
+    const int on = nameIndex(n.attr("on"), {"fallow", "winter_corn", "spring_corn", "garden", "meadow", "sea", "river", "weir"});
     if (on < 0) return fail(" is on unknown land \"" + n.attr("on") + "\"");
     t.on = (uint8_t)on;
+    if (t.on >= LU_sea) t.by = t.on == LU_sea ? WA_sea : WA_river;
   }
   if (n.hasAttr("step")) {
-    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh"});
+    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh", "tar"});
     if (step < 1) return fail(" has unknown step \"" + n.attr("step") + "\"");
     t.step = (uint8_t)step;
-    if (t.step != LS_thresh && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
+    if (t.step == LS_tar) t.by = WA_sea;
+    else if (t.step != LS_thresh && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
   }
+  if (n.hasAttr("by")) {
+    const int by = nameIndex(n.attr("by"), {"", "sea", "river"});
+    if (by < 1 || (t.by && t.by != by)) return fail(" cannot be by=\"" + n.attr("by") + "\"");
+    t.by = (uint8_t)by;
+  }
+  t.often = std::atoi(n.attr("often", "1").c_str());
+  if (t.often < 1) return fail(" needs often=\"1\" or more");
   t.days = std::strtof(n.attr("days", "0").c_str(), nullptr);
   t.yield = std::strtof(n.attr("yield", "0").c_str(), nullptr);
   t.rush = n.attr("rush") == "true";
@@ -299,12 +308,19 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           if (!parseTask(*td, path, o, parseItems, t, err)) return false;
           o.tasks.push_back(std::move(t));
         }
-        // whatever the month, there has to be something to do that never runs out
+        o.steady = od->hasAttr("steady") ? od->attr("steady") == "true" : j.steady;
+        o.leaveMonths = j.leaveMonths;
+        if (od->hasAttr("leave-months") && !parseMonths(od->attr("leave-months"), o.leaveMonths)) {
+          err = path + ": occupation " + o.id + " has leave-months=\"" + od->attr("leave-months") + "\"; write them like oct-nov";
+          return false;
+        }
+        // whatever the month, the water and the weather, there has to be something to do that never runs out
         for (int m = 0; m < 12 && !o.tasks.empty(); ++m)
-          if (std::none_of(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.step == LS_none && (t.months >> m & 1); })) {
-            err = path + ": occupation " + o.id + " has no task without a step in " + kMonths[m];
-            return false;
-          }
+          for (int by : {WA_sea, WA_river})
+            if (std::none_of(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.always() && (t.by == WA_any || t.by == by) && (t.months >> m & 1); })) {
+              err = path + ": occupation " + o.id + " has no task without a step in " + kMonths[m] + (o.at == AT_water ? (by == WA_sea ? " ashore in towns by the sea" : " on the bank in towns by a river") : "");
+              return false;
+            }
         occ.push_back(std::move(o));
       }
     }
@@ -372,6 +388,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         for (auto& i : o.inputs) i.qty *= r.perDay;
         for (auto& i : o.outputs) i.qty *= r.perDay;
         o.share = 1;
+        o.steady = j.steady, o.leaveMonths = j.leaveMonths;
         heads += 1;
         occ.push_back(std::move(o));
       }

@@ -385,6 +385,51 @@ void buildTreant(Shape& S, int look) {
 
 // ---------------------------------------------------------------- the camps
 
+// A fishing boat of overlapping planks, the bow towards x and the keel at y = 0.
+void buildBoat(Shape& S, bool sail, bool keelUp) {
+  const Color plank{118, 86, 56, 255}, tar{54, 44, 38, 255}, cloth{176, 112, 78, 255};
+  constexpr int kRibs = 11, kStrakes = 5;
+  auto rib = [&](int i, int k, float z) {  // k = 0 at the keel .. kStrakes at the rail
+    const float u = (float)i / (kRibs - 1) * 2.f - 1.f, up = (float)k / kStrakes, full = std::pow(std::max(0.f, 1.f - std::pow(std::fabs(u), 2.6f)), 0.7f);
+    const float lift = 0.42f * u * u * u * u;  // bow and stern rise
+    return Vector3{u * (3.35f + 0.30f * up), lift + 0.92f * std::pow(up, 1.25f) + 0.10f * u * u * up, z * (0.03f + 1.08f * full * std::pow(up, 0.55f))};
+  };
+  for (float z : {1.f, -1.f})
+    for (int i = 0; i + 1 < kRibs; ++i)
+      for (int k = 0; k < kStrakes; ++k) {
+        const Color c = k < 3 ? shade(tar, 0.9f + 0.12f * (float)(k & 1)) : shade(plank, 0.88f + 0.10f * (float)((k + i) & 1));
+        S.sheet(rib(i, k, z), rib(i + 1, k, z), rib(i + 1, k + 1, z), rib(i, k + 1, z), 0, c);
+      }
+  for (float z : {1.f, -1.f})  // the rail
+    for (int i = 0; i + 1 < kRibs; ++i) S.spike(rib(i, kStrakes, z), rib(i + 1, kStrakes, z), 0.045f, 0.045f, 0, shade(plank, 1.1f), 5);
+  S.spike(rib(0, 0, 0), Vector3Add(rib(0, kStrakes, 0), {0, 0.16f, 0}), 0.06f, 0.05f, 0, plank, 5), S.spike(rib(kRibs - 1, 0, 0), Vector3Add(rib(kRibs - 1, kStrakes, 0), {0.05f, 0.24f, 0}), 0.06f, 0.05f, 0, plank, 5);
+  S.spike({-3.2f, 0.02f, 0}, {3.2f, 0.02f, 0}, 0.055f, 0.055f, 0, tar, 5);
+  if (!keelUp) {
+    S.box({-2.3f, 0.26f, -0.62f}, {2.3f, 0.30f, 0.62f}, 0, shade(plank, 0.75f));  // bottom boards
+    for (int k = 0; k < 4; ++k) S.box({1.60f - 1.15f * (float)k, 0.52f, -0.86f}, {1.86f - 1.15f * (float)k, 0.57f, 0.86f}, 0, shade(plank, 1.05f));  // a bench for two
+    S.ball({-2.55f, 0.72f, 0}, {0.36f, 0.18f, 0.34f}, 0, {150, 134, 98, 255}, 8);  // the nets
+    S.spike({2.35f, 0.25f, 0}, {2.35f, sail ? 4.6f : 1.1f, 0}, 0.065f, 0.045f, 0, kWood, 7);
+    if (sail) {
+      S.spike({2.35f, 4.25f, -1.45f}, {2.35f, 4.25f, 1.45f}, 0.04f, 0.04f, 0, kWood, 5);
+      auto belly = [](float v, float z) { return Vector3{2.42f + 0.42f * std::sin(v * PI) * (1.f - 0.35f * z * z), 4.22f - 2.75f * v, z * (1.42f + 0.16f * v)}; };
+      for (int i = 0; i < 4; ++i)
+        for (int k = 0; k < 4; ++k) {
+          const float z0 = -1.f + 0.5f * (float)i, v0 = 0.25f * (float)k;
+          S.sheet(belly(v0, z0), belly(v0, z0 + 0.5f), belly(v0 + 0.25f, z0 + 0.5f), belly(v0 + 0.25f, z0), 0, shade(cloth, 0.94f + 0.08f * (float)(i & 1)));
+        }
+      for (float z : {1.f, -1.f}) S.spike(belly(1.f, z), {1.2f, 0.95f, z * 0.85f}, 0.012f, 0.012f, 0, {150, 130, 92, 255}, 4);
+    }
+    return;
+  }
+  // turned over on two trestles, to scrape and tar her
+  for (size_t v = 0; v < S.pos.size(); v += 3) S.pos[v + 1] = 1.62f - S.pos[v + 1], S.pos[v + 2] = -S.pos[v + 2], S.nrm[v + 1] = -S.nrm[v + 1], S.nrm[v + 2] = -S.nrm[v + 2];
+  for (float x : {-1.7f, 1.7f}) {
+    S.box({x - 0.07f, 0.50f, -1.25f}, {x + 0.07f, 0.62f, 1.25f}, 0, kWood);
+    for (float z : {1.f, -1.f})
+      for (float d : {-0.28f, 0.28f}) S.spike({x + d, -0.3f, z * 1.12f}, {x, 0.56f, z * 1.05f}, 0.045f, 0.045f, 0, kWood, 5);
+  }
+}
+
 void buildProp(Shape& S, CampProp what) {
   const Color rock{122, 120, 116, 255}, hide{136, 110, 82, 255}, ash{52, 48, 46, 255};
   S.grain = 1.3f;
@@ -466,6 +511,59 @@ void buildProp(Shape& S, CampProp what) {
     case CampProp::Stump:
       S.loft({{{0, -0.12f, 0.25f, 0.25f}, shade(kWood, 0.8f), {0, 0, 1}}, {{0, 0.30f, 0.21f, 0.21f}, kWood, {0, 0, 1}}, {{0, 0.36f, 0.20f, 0.20f}, {166, 132, 88, 255}, {0, 0, 1}}, {{0, 0.365f, 0.02f, 0.02f}, {176, 142, 96, 255}, {0, 0, 1}}}, 0, 9);
       break;
+    case CampProp::Boat: buildBoat(S, false, false); break;
+    case CampProp::BoatSailing: buildBoat(S, true, false); break;
+    case CampProp::BoatKeelUp: buildBoat(S, false, true); break;
+    case CampProp::Floats:  // the corks of a drift net, from the boat along -x
+      for (int k = 0; k < 22; ++k) {
+        const float x = -3.6f - 1.1f * (float)k, z = 0.9f * std::sin((float)k * 0.42f);
+        S.ball({x, 0.02f, z}, {0.13f, 0.09f, 0.13f}, 0, k == 21 ? Color{176, 62, 44, 255} : Color{186, 156, 108, 255}, 6);
+        if (k) S.spike({x + 1.1f, 0.03f, 0.9f * std::sin((float)(k - 1) * 0.42f)}, {x, 0.03f, z}, 0.014f, 0.014f, 0, {140, 122, 86, 255}, 4);
+      }
+      break;
+    case CampProp::NetRack: {  // nets hung up to dry and to be mended, along z
+      const Color net{128, 112, 80, 255};
+      for (int k = -2; k <= 2; ++k) S.spike({0, -0.5f, 1.5f * (float)k}, {0.03f, 1.75f, 1.5f * (float)k}, 0.05f, 0.04f, 0, kWood, 6);
+      S.spike({0.02f, 1.68f, -3.3f}, {0.02f, 1.68f, 3.3f}, 0.035f, 0.035f, 0, kWood, 5);
+      for (int k = 0; k < 11; ++k) {  // folds, with gaps between them, of cords
+        const float z = -3.05f + 0.55f * (float)k, low = 0.30f + 0.22f * (float)((k * 5) % 4) / 3.f, out = 0.10f + 0.10f * (float)(k & 1);
+        for (int c = 0; c < 5; ++c) S.spike({0.02f, 1.68f, z + 0.10f * (float)c}, {out, low, z + 0.10f * (float)c + 0.05f}, 0.009f, 0.007f, 0, shade(net, 0.9f + 0.05f * (float)c), 3);
+        for (int r = 0; r < 6; ++r) {
+          const float t = 0.12f + 0.16f * (float)r, y = 1.68f + (low - 1.68f) * t;
+          S.spike({0.02f + out * t, y, z}, {0.02f + out * t, y - 0.03f, z + 0.46f}, 0.007f, 0.007f, 0, net, 3);
+        }
+        S.ball({out, low, z + 0.22f}, {0.05f, 0.04f, 0.05f}, 0, {168, 140, 96, 255}, 5);  // a float
+      }
+    } break;
+    case CampProp::FishRack: {  // split cod drying in the wind
+      for (float x : {-0.55f, 0.55f})
+        for (int k = -1; k <= 1; ++k) S.spike({x, -0.4f, 1.7f * (float)k}, {x * 0.75f, 2.0f, 1.7f * (float)k}, 0.05f, 0.04f, 0, kWood, 6);
+      for (float y : {1.25f, 1.85f})
+        for (float x : {-0.45f, 0.45f}) {
+          S.spike({x, y, -2.0f}, {x, y, 2.0f}, 0.028f, 0.028f, 0, kWood, 5);
+          for (int k = 0; k < 9; ++k) {
+            const float z = -1.80f + 0.44f * (float)k;
+            S.loft({{{x, y - 0.46f, 0.008f, 0.03f}, {150, 148, 138, 255}, {0, 0, 1}}, {{x, y - 0.26f, 0.018f, 0.085f}, {204, 192, 160, 255}, {0, 0, 1}}, {{x, y - 0.02f, 0.010f, 0.035f}, {184, 172, 142, 255}, {0, 0, 1}}}, z, 6);
+          }
+        }
+    } break;
+    case CampProp::Weir: {  // from the bank along x: stakes and wattle, and baskets where it lets the water through
+      const Color wattle{120, 98, 68, 255};
+      auto line = [](int k) { return Vector3{0.6f + 0.95f * (float)k, 0, k % 8 < 4 ? 0.55f * (float)(k % 8) : 0.55f * (float)(8 - k % 8)}; };
+      for (int k = 0; k <= 24; ++k) {
+        const Vector3 p = line(k);
+        S.spike({p.x, -2.2f, p.z}, {p.x + 0.03f, 0.75f + 0.12f * (float)(k * 7 % 3), p.z}, 0.055f, 0.045f, 0, shade(kWood, 0.8f), 5);
+        if (k == 24 || k % 8 == 3) continue;
+        for (int r = 0; r < 9; ++r) {
+          const float y = -0.42f + 0.115f * (float)r, bulge = (r + k) & 1 ? 0.05f : -0.05f;
+          S.spike({p.x, y, p.z + bulge}, {line(k + 1).x, y + 0.02f, line(k + 1).z + bulge}, 0.062f, 0.062f, 0, shade(wattle, 0.85f + 0.08f * (float)(r % 3)), 4);
+        }
+      }
+      for (int k = 3; k < 24; k += 8) {
+        const Vector3 p = line(k);
+        S.loft({{{p.x + 0.12f, 0.05f, 0.34f, 0.34f}, wattle, {0, 0, 1}}, {{p.x + 0.50f, 0.03f, 0.26f, 0.26f}, wattle, {0, 0, 1}}, {{p.x + 0.86f, 0.0f, 0.34f, 0.34f}, wattle, {0, 0, 1}}}, p.z + 0.3f, 8);
+      }
+    } break;
     default:  // a standing stone
       S.loft({{{0, -0.4f, 0.42f, 0.30f}, shade(rock, 0.8f), {0, 0, 1}}, {{0.02f, 0.5f, 0.40f, 0.28f}, rock, {0, 0, 1}}, {{0.05f, 1.5f, 0.32f, 0.22f}, rock, {0, 0, 1}}, {{0.08f, 2.05f, 0.18f, 0.13f}, {118, 128, 92, 255}, {0, 0, 1}}, {{0.09f, 2.12f, 0.02f, 0.02f}, {112, 128, 82, 255}, {0, 0, 1}}}, 0, 7);
       break;

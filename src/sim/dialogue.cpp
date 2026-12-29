@@ -81,10 +81,10 @@ bool knownTag(const std::string& t) {
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
-      "married", "widowed", "single", "vowed", "parent", "young", "old", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
+      "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
   if (plain.count(t)) return true;
-  static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:other"};
+  static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:other"};
   if (steps.count(t)) return true;
   return util::startsWith(t, "need:") && needIdFromName(t.substr(5)) >= 0;
 }
@@ -301,9 +301,10 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
   t.insert(std::string("at:") + kAt[std::min<int>(oc.at, AT_COUNT - 1)]);
   if (const Task* task = taskOf(a)) {
-    static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh"};
-    t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_thresh)]);
+    static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh", "tar"};
+    t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_tar)]);
   }
+  if (a.boat >= 0) t.insert(roughSea(day()) ? "rough_sea" : "calm_sea");
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");

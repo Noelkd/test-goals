@@ -85,7 +85,7 @@ int App::run(int argc, char** argv) {
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, mountain, summit, gorge, cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, boats, beach, weir, mountain, summit, gorge, cave or chamber (in a cave),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
@@ -1001,6 +1001,8 @@ void App::drawGame() {
   poseFighters();
   drawWildlife();
   drawMyth();
+  drawFishing();
+  renderer_.minuteOfDay = (float)(sim_.minute() % Sim::kMinutesPerDay) + std::min(simAccum_, 1.f);
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
   EndMode3D();

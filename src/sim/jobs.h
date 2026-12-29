@@ -57,8 +57,10 @@ const char* workAtText(uint8_t at);  // "at home", "by the water"...
 enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota, SHIFT_lamps };  // lamps: at dusk and at dawn
 
 // The land a farm has. The three arable fields take turns: fallow, winter corn, spring corn, and fallow again.
-enum LandUse : uint8_t { LU_fallow = 0, LU_winter_corn, LU_spring_corn, LU_garden, LU_meadow, LU_COUNT, LU_none = 255 };
-enum LandStep : uint8_t { LS_none = 0, LS_plough, LS_sow, LS_weed, LS_reap, LS_thresh };
+// Fishers go out on the sea with a boat, to the bank of a river, or to a weir in it (sim/fishing.h).
+enum LandUse : uint8_t { LU_fallow = 0, LU_winter_corn, LU_spring_corn, LU_garden, LU_meadow, LU_sea, LU_river, LU_weir, LU_COUNT, LU_none = 255 };
+enum LandStep : uint8_t { LS_none = 0, LS_plough, LS_sow, LS_weed, LS_reap, LS_thresh, LS_tar };  // tar: a boat's hull
+enum Water : uint8_t { WA_any = 0, WA_sea, WA_river };
 
 // Something a trade does at certain times of the year. A trade without tasks does the same thing every day.
 // Every night each worker gets one task of their trade for the next day (Sim::planWork).
@@ -66,14 +68,17 @@ struct Task {
   std::string id, name;       // "reap_winter_corn", "reaping the winter corn"
   std::string tool;           // what is in their hands and how it is used, for the renderer (FigureRenderer)
   uint16_t months = 0x0FFF;   // bit 0 is March, the first month of the year; bit 11 February
-  uint8_t on = LU_none;       // done outdoors on this land of the farm; LU_none: at the usual place of work
-  uint8_t step = LS_none;     // what it does to the land or the crop
-  float days = 0;             // for a step: days of work a year it takes for each worker of the farm
+  uint8_t on = LU_none;       // done outdoors on this land of the farm, or this water; LU_none: at the usual place of work
+  uint8_t step = LS_none;     // what it does to the land, the crop or the boat
+  uint8_t by = WA_any;        // only in towns by the sea, or only in the others
+  int often = 1;              // how readily it is picked among the tasks of the month
+  float days = 0;             // for a step: days of work a year it takes for each worker of the farm, or for a boat each of its crew
   float yield = 0;            // sowing: what a field sown by one worker will bring in
   bool rush = false;          // all hands, until it is done
   int fromHour = -1, toHour = -1;  // working hours, when they are not those of the shift
   bool ownOutputs = false;    // makes `outputs` instead of what the trade usually makes (which may be nothing)
   std::vector<Recipe::Item> outputs;  // per 8-hour day
+  bool always() const { return step == LS_none && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
 };
 
 // A job a villager can hold. Guilds (JobDef) group any number of them.
@@ -91,9 +96,16 @@ struct Occupation {
   int perTown = 0, perCity = 0;  // posts every town, or city, has whatever its size
   std::vector<std::string> aka;  // other names for the same trade
   std::vector<Task> tasks;     // the year's work; empty = the same every day
+  bool steady = false;         // works on whatever is in store, and leaves plenty and want to the market's prices
+  uint16_t leaveMonths = 0x0FFF;  // when people give up this trade for another (bits as in Task::months)
   bool worksLand() const {     // ploughs, sows and reaps the fields of a farm
     for (auto& t : tasks)
-      if (t.step != LS_none) return true;
+      if (t.step >= LS_plough && t.step <= LS_thresh) return true;
+    return false;
+  }
+  bool sails() const {         // goes out in a boat, where there is a sea
+    for (auto& t : tasks)
+      if (t.on == LU_sea) return true;
     return false;
   }
 };
@@ -108,8 +120,8 @@ struct JobDef {
   bool appointed = false;   // office holders and the watch: nobody drifts in or out of these posts
   bool closed = false;      // the player cannot join at the hall
   bool underworld = false;  // unsavoury trades
-  bool steady = false;      // works on whatever is in store, and leaves plenty and want to the market's prices
-  uint16_t leaveMonths = 0x0FFF;  // when people give up a trade of this guild for another (bits as in Task::months)
+  bool steady = false;      // see Occupation: what its trades are unless they say otherwise
+  uint16_t leaveMonths = 0x0FFF;
   std::string agentProgram;  // shared GOAL program to use when the guild has none of its own
   int occFirst = 0, occCount = 0;  // its occupations: Jobs::occs[occFirst .. occFirst + occCount)
   std::vector<Recipe> recipes;

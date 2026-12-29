@@ -30,6 +30,7 @@ static void usage() {
       "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --farms          every ten days, print what the farmers do and how their corn stands\n"
+      "  --work TRADE     every ten days, print what the people of a trade do (fisher), and price and stock of what they make\n"
       "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
       "  --strict         exit 2 unless the run is healthy (steady population, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
@@ -57,11 +58,37 @@ static void printFarms(const Sim& sim) {
   std::printf("\n");
 }
 
+// What the people of one trade do today, with a price and the day's supply of what they make.
+static void printWork(const Sim& sim, int occ) {
+  static const char* kMonth[] = {"Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"};
+  const Occupation& oc = sim.jobs.occ(occ);
+  std::vector<int> doing(oc.tasks.size() + 1, 0);
+  int people = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && a.occ == occ) ++people, ++doing[sim.taskOf(a) ? (size_t)a.task : oc.tasks.size()];
+  std::printf("     %s %d, %d of %s", kMonth[sim.month()], sim.dayOfYear() % 10 + 1, people, oc.id.c_str());
+  for (auto& o : oc.outputs) {
+    double price = 0, stock = 0, supply = 0;
+    for (auto& s : sim.world.settlements)
+      price += s.priceMul[(size_t)o.res] / (double)sim.world.settlements.size(), stock += s.marketStock[(size_t)o.res], supply += s.supplyAvg[(size_t)o.res];
+    std::printf(", %s x%.2f, %.0f in store, %.0f a day", sim.econ.def(o.res).id.c_str(), price, stock, supply);
+  }
+  if (oc.sails()) {
+    int out = 0, laid = 0, at = 0;
+    for (auto& b : sim.fishery.boats) at += !b.crew.empty(), out += b.sails, laid += b.laidUp;
+    std::printf(", %d boats (%d sail, %d to be tarred)%s", at, out, laid, sim.roughSea(sim.day()) ? " ROUGH" : "");
+  }
+  std::printf(":");
+  for (size_t k = 0; k < doing.size(); ++k)
+    if (doing[k]) std::printf(" %s=%d", k < oc.tasks.size() ? oc.tasks[k].id.c_str() : "(none)", doing[k]);
+  std::printf("\n");
+}
+
 int main(int argc, char** argv) {
   uint32_t seed = 20260214;
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
-  std::string outDir, soundDir, assets, paramsFile, paramsOut;
+  std::string outDir, soundDir, workOf, assets, paramsFile, paramsOut;
   bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -77,6 +104,7 @@ int main(int argc, char** argv) {
     else if (a == "--params-out") paramsOut = next();
     else if (a == "--jobs") printJobs = true;
     else if (a == "--market") market = true;
+    else if (a == "--work") workOf = next();
     else if (a == "--farms") farms = true;
     else if (a == "--strict") strict = true;
     else if (a == "--quiet") quiet = true;
@@ -94,6 +122,11 @@ int main(int argc, char** argv) {
   std::string err;
   if (!sim.loadAssets(assets, err)) {
     std::fprintf(stderr, "failed to load assets: %s\n", err.c_str());
+    return 1;
+  }
+  const int workOcc = workOf.empty() ? -1 : sim.jobs.occIndex(workOf);
+  if (!workOf.empty() && workOcc < 0) {
+    std::fprintf(stderr, "no trade called '%s'\n", workOf.c_str());
     return 1;
   }
   if (printJobs) {
@@ -206,6 +239,7 @@ int main(int argc, char** argv) {
         std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f | %4d | %4d | %4d | %3d | %4d | %4d\n", s.day, s.population, s.foodDays,
                     s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order,
                     s.children, s.births, s.deaths, s.weddings, s.arrivals, s.departures);
+      if (workOcc >= 0 && (d % 10 == 0 || d == days - 1)) printWork(sim, workOcc);
       if (farms && (d % 10 == 0 || d == days - 1)) printFarms(sim);
     }
     double simSec = util::nowSeconds() - ts;

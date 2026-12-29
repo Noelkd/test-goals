@@ -168,6 +168,7 @@ class App {
   void startAtPlace(const std::string& what);  // places.cpp
   void startAtAnimal(const std::string& kind);
   // goblins, orcs, dwarves and beasts (myth_view.cpp)
+  void drawFishing();         // boats, nets and weirs, likewise; after drawMyth
   void drawMyth();            // hands them and their camps to the renderer; after poseFighters, before drawWorld
   bool startParley();
   void updateParley();

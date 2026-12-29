@@ -19,6 +19,7 @@
 #include "sim/economy.h"
 #include "sim/family.h"
 #include "sim/farming.h"
+#include "sim/fishing.h"
 #include "sim/goal.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -103,6 +104,8 @@ struct Agent {
   int16_t task = -1;        // what they do today: index into Occupation::tasks, -1 when the trade has none
   bool afield = false;      // today's task is out on the land of their farm (workB), at `pitch`
   uint8_t crewSlot = 0;     // their place in the row of those doing the same
+  int16_t boat = -1;        // fishers by the sea: index into Fishery::boats
+  bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
   float labour = 0;         // work done on the task today, in days of 8 hours
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
   bool toolAsked = false;   // the need for a new tool has been counted as demand
@@ -218,6 +221,7 @@ class Sim {
   int dayOfYear() const { return (day() + kFirstDay) % kDaysPerYear; }
   int month() const { return dayOfYear() / 10; }    // 0 March .. 11 February
   int season() const { return dayOfYear() / 30; }   // 0 spring, 1 summer, 2 autumn, 3 winter
+  bool roughSea(int day) const;                     // no boat goes out
   const Task* taskOf(const Agent& a) const {
     const Occupation& o = jobs.occ(a.occ);
     return a.task >= 0 && a.task < (int)o.tasks.size() ? &o.tasks[(size_t)a.task] : nullptr;
@@ -307,6 +311,7 @@ class Sim {
   // ---- data
   World world;
   Farmland farmland;
+  Fishery fishery;
   WorldStats worldStats;
   ThreadPool pool;
   Economy econ;
@@ -384,6 +389,13 @@ class Sim {
   void bookFarm(int farm, const std::vector<Agent*>& hands);
   void planFarm(int farm, std::vector<Agent*>& hands);
   void farmPitch(Agent& a, int32_t m);  // where they stand in the field at this minute
+  void startFishing();
+  void planBoats();                     // books the day of every boat and gives its crew their work for the next
+  void sailBoats();                     // every minute: who goes aboard, and where the boats are
+  void settleBoats();                   // as they would be at this hour, after a jump in time
+  bool takes(const Agent& a, const Task& t) const;  // whether it is among what they can do this month in their town
+  int pickTask(const Agent& a, uint64_t key) const;  // one of those, or -1
+  Vec2 waterPitch(const Agent& a, uint32_t salt) const;  // where a fisher stands for today's task
   void settlePrices();
   float foodTarget(const Settlement& s, int food) const;
   void tradeBetweenTowns();

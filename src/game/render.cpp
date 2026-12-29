@@ -1747,6 +1747,44 @@ static void setKin(FigureRenderer::Person& f, const Sim& sim, const Agent& a) {
   f.hair = p.hairShown();
 }
 
+// Those aboard a boat have no Body (sim/crowd.h): they go where she goes.
+void WorldRenderer::drawCrews(const Sim& sim, const Camera3D& cam, float timeSec, float night) {
+  for (const Boat& b : sim.fishery.boats) {
+    if (!b.out || !b.sails || dist(b.beach, {cam.position.x, cam.position.z}) > creatures.radius + 260.f) continue;
+    const Boat::Place at = b.where(minuteOfDay);
+    if (at.stage == Boat::Ashore) continue;
+    const float water = std::max(0.f, sim.world.surfaceAt(at.pos.x, at.pos.y)) + kBoatDraught;
+    for (size_t i = 0; i < b.crew.size(); ++i) {
+      const Agent& a = sim.agents[(size_t)b.crew[i]];
+      if (!a.alive || !a.aboard || (int)a.occ >= figures_.lookCount()) continue;
+      FigureRenderer::Person p;
+      p.look = a.occ;
+      setKin(p, sim, a);
+      const Vec2 s = b.seat(at, (int)i);
+      p.distance = dist(s, {cam.position.x, cam.position.z});
+      if (p.distance > creatures.radius) continue;
+      FigureMotion m;
+      m.time = timeSec + (float)(i / 2) * 0.15f;  // the oars keep time
+      const bool hauls = at.stage == Boat::Fishing && i % 3 != 2, helm = at.stage != Boat::Fishing && i + 1 == b.crew.size();
+      m.act = hauls ? FigureAct::Haul : (at.stage != Boat::Fishing && !helm ? FigureAct::Row : FigureAct::Stand);
+      if (hauls) m.time += (float)(a.id % 97) * 0.4f;
+      p.pose = poseFor(m);
+      p.yaw = hauls ? at.yaw + (i % 2 ? PI * 0.5f : -PI * 0.5f) : (at.stage != Boat::Fishing && !helm ? at.yaw + PI : at.yaw);  // rowers look astern
+      p.pos = {s.x, water + 0.30f, s.y};
+      if (!hauls) {  // on the benches
+        p.pose.grounded = false, p.pose.lift = -0.36f;
+        for (int leg : {FB_thighL, FB_thighR}) p.pose.j[leg] = {1.38f, 0.10f, 0.f}, p.pose.j[leg + 1].swing = -1.20f, p.pose.j[leg + 2].swing = 0.05f;
+      }
+      p.toolInHand = hauls;
+      p.tool = FigureRenderer::toolIndex("line");
+      if (p.distance > FigureRenderer::kPlain) figures_.addPlain(p, 0.f);
+      else figures_.add(p);
+      ++npcsDrawn;
+    }
+    if (night > 0.25f) lamps_.carry({at.pos.x + std::cos(at.yaw) * 2.3f, water + 1.35f, at.pos.y + std::sin(at.yaw) * 2.3f});  // a lantern at the mast
+  }
+}
+
 void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   refreshFarmland(sim.farmland);
   if (!ready_ || !world_) return;
@@ -2051,6 +2089,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     figures_.add(p);
     ++npcsDrawn;
   }
+
+  drawCrews(sim, cam, timeSec, light.night);
 
   // the player, seen from behind; in first person only the shadow
   {

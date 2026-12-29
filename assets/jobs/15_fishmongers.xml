@@ -15,13 +15,60 @@
     <structure id="fishmongers_workshop_great" name="Great Fish House" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="fishmongers_hall" name="Fishmongers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
+  <!--
+    The fishing year (12 months of 10 days from March; see docs/PROFESSIONS.md for what the attributes mean).
+    By the sea the fishers go out in boats of six, each season after another fish: with long lines for cod in winter until
+    Easter, with drift nets for mackerel in spring, with trammel nets for plaice in summer, and from September with drift
+    nets for the herring, which come up at dusk. When the sea is rough every boat stays on the beach. After some 24 days
+    afloat a boat is hauled up and tarred. Up the rivers it is salmon until the close season in September, then eels
+    in the weirs, and pike and roach in winter.
+    A day's catch is well above what a fisher brings home on average: on about two days in five by the sea, and one in five
+    on a river, there is none. When the market is full of fish they bring in less, and in April and November, between two
+    seasons, some take up another trade.
+  -->
   <occupations>
-    <occupation id="fisher" name="Fisher" at="water" headcount="71.853" tool="nets" outputs="fish:2"/>
-    <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5" aka="pessoner"/>
-    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5"/>
-    <occupation id="netmaker" name="Netmaker" at="home" headcount="0.291" tool="needles" inputs="hemp:3" outputs="nets:1.88" aka="netmaker (netter)"/>
-    <occupation id="saltstondere" name="Saltstondere" at="water" headcount="2.694" tool="baskets" outputs="salt:3"/>
-    <occupation id="salter" name="Salter" at="water" headcount="1.616" tool="cauldron" inputs="coal:6" outputs="salt:5"/>
+    <occupation id="fisher" name="Fisher" at="water" headcount="71.853" tool="nets" outputs="fish:2" leave-months="apr,nov">
+      <task id="lines"    name="fishing for cod with long lines"      on="sea" months="dec-mar" often="6" hours="5-14"  tool="line" outputs="fish:3.4"/>
+      <task id="mackerel" name="drifting for mackerel"                on="sea" months="apr-jun" often="4" hours="5-14"  tool="line" outputs="fish:3.2"/>
+      <task id="trammel"  name="netting plaice and soles"             on="sea" months="may-aug" often="3" hours="5-14"  tool="line" outputs="fish:2.9"/>
+      <task id="pots"     name="lifting the crab and lobster pots"    on="sea" months="jun-aug" often="2" hours="5-14"  tool="line" outputs="fish:2.6"/>
+      <task id="herring"  name="drifting for herring"                 on="sea" months="sep-nov" often="7" hours="15-23" tool="line" outputs="fish:5"/>
+      <task id="tar"      name="scraping and tarring the boat"        step="tar" days="2" months="mar-oct" tool="tar brush"/>
+      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" outputs=""/>
+      <task id="bark"     name="steeping the nets in oak bark"        by="sea" months="apr,aug" tool="cauldron" outputs=""/>
+      <task id="salmon"   name="netting salmon"                       on="river" months="mar-aug" often="5" hours="6-14" tool="nets" outputs="fish:2.7"/>
+      <task id="eels"     name="lifting eel baskets at the weir"      on="weir" months="sep-nov" often="6" hours="5-13" tool="eel basket" outputs="fish:3.2"/>
+      <task id="bream"    name="netting bream and perch"              on="river" months="sep-oct" often="3" tool="nets" outputs="fish:2.3"/>
+      <task id="pike"     name="fishing for pike and roach"           on="river" months="nov-feb" often="4" tool="nets" outputs="fish:2.1"/>
+      <task id="stakes"   name="driving new stakes into the weir"     on="weir" months="jul-aug" tool="axe" outputs=""/>
+      <task id="willow"   name="weaving eel baskets from willow"      by="river" months="dec-mar" tool="torn net" outputs=""/>
+      <task id="mend"     name="mending nets" often="2" tool="torn net" outputs=""/>
+    </occupation>
+    <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5" aka="pessoner">
+      <task id="herring" name="gutting and salting the herring" months="sep-nov" tool="knives"/>
+      <task id="cod"     name="splitting cod for the drying racks" months="dec-mar" tool="knives"/>
+      <task id="fresh"   name="cleaning and salting the morning's catch" months="apr-aug" tool="knives"/>
+    </occupation>
+    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5">
+      <task id="pack"  name="packing herring in barrels, a layer of salt to a layer of fish" months="sep-nov" tool="barrels"/>
+      <task id="lent"  name="selling dried cod for Lent" months="feb-mar" tool="baskets"/>
+      <task id="beat"  name="beating dried cod until it is soft" months="dec-jan,apr" tool="tools"/>
+      <task id="turn"  name="turning the salt fish in store" months="may-aug" tool="baskets"/>
+    </occupation>
+    <occupation id="netmaker" name="Netmaker" at="home" headcount="0.291" tool="needles" inputs="hemp:3" outputs="nets:1.88" aka="netmaker (netter)">
+      <task id="mackerel" name="knotting mackerel nets" months="jan-apr" tool="torn net"/>
+      <task id="herring"  name="knotting herring nets"  months="may-sep" tool="torn net"/>
+      <task id="lines"    name="twisting hemp into long lines" months="oct-dec" tool="rope"/>
+    </occupation>
+    <occupation id="saltstondere" name="Saltstondere" at="water" headcount="2.694" tool="baskets" outputs="salt:3">
+      <task id="sand"   name="raking up salty sand and washing out the brine" by="sea" months="apr-sep" tool="rake" outputs="salt:3.6"/>
+      <task id="pans"   name="clearing the salt pans" by="sea" months="oct-mar" tool="rake" outputs="salt:2.4"/>
+      <task id="spring" name="drawing brine from the salt spring" by="river" tool="baskets"/>
+    </occupation>
+    <occupation id="salter" name="Salter" at="water" headcount="1.616" tool="cauldron" inputs="coal:6" outputs="salt:5">
+      <task id="boil"  name="boiling brine down to salt" often="3" tool="cauldron"/>
+      <task id="stack" name="heaping up coal for the salt pans" months="oct-mar" tool="baskets"/>
+    </occupation>
   </occupations>
   <board>
     <posting id="fishmongers_supplies" title="Fishing Nets wanted" item="nets" qty="2" reward-coin="25" reward-standing="5"
