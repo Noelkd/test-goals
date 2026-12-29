@@ -72,6 +72,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
     else if (a == "--hour") opt_.hour = std::atoi(next().c_str());
     else if (a == "--day") opt_.dayOfYear = std::atoi(next().c_str());
+    else if (a == "--days") { opt_.autoGenerate = true; opt_.days = std::atoi(next().c_str()); }
     else if (a == "--shot") opt_.shot = next();
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
@@ -88,8 +89,11 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --at PLACE      like --play, but start at hills, plain, farm, boats, beach, weir, mountain, summit, gorge, cave or chamber (in a cave),\n"
+          "                  at a place of work (building_site), at the newest building (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
+          "  --planning      like --play, but start with the plans of the town: lots, loans, and what you can have built\n"
+          "  --days N        let N days pass before the start (some seconds each)\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
           "  --width N --height N   window size\n");
       return 0;
@@ -602,12 +606,15 @@ void App::drawEditorPreview(Rectangle area) {
 
 void App::enterGame() {
   TRACE("[trace] enterGame\n");
+  if (opt_.days > 0 && !demo_) sim_.advance(std::exchange(opt_.days, 0) * Sim::kMinutesPerDay);
   scene_ = Scene::Game;
   modal_ = Modal::None;
   std::vector<std::string> guilds;
   for (int j = 0; j < sim_.jobs.count(); ++j) guilds.push_back(sim_.jobs.at(j).id);
   renderer_.setGuilds(std::move(guilds));
+  const double t0 = GetTime();
   renderer_.setWorld(sim_.world);
+  TRACE("[trace] world made in %.0f ms\n", 1000 * (GetTime() - t0));
   combat_.reset(sim_);
   wild_.reset(sim_);
   birds_.reset(sim_);
@@ -897,7 +904,9 @@ void App::updateGame(float dt) {
   if (sim_.world.buildings.size() != lastBuildingCount_ || sim_.planning.revision != buildingsSeen_) {
     lastBuildingCount_ = sim_.world.buildings.size();
     buildingsSeen_ = sim_.planning.revision;
+    const double t0 = GetTime();
     renderer_.rebuildBuildings();
+    TRACE("[trace] buildings made anew in %.0f ms\n", 1000 * (GetTime() - t0));
   }
   const bool intro = showIntro_;  // the key that closes it does nothing else
   if (showIntro_) {
@@ -1504,6 +1513,7 @@ void App::drawTownPlan(Rectangle map) {
     else if (b.kind == BK_guildhall) c = Color{116, 82, 156, 255};
     else if (b.kind == BK_public) c = Color{66, 88, 116, 255};
     else if (b.kind == BK_stall) c = Color{196, 70, 54, 255};
+    if (b.structureId == "building_site") c = Color{222, 176, 64, 255};
     const Vector2 p = at({b.x, b.y});
     const Vec2 m = b.toLocal(s.center.x - span * 0.5f + (mouse.x - map.x) / k, s.center.y - span * 0.5f + (mouse.y - map.y) / k);
     if (std::fabs(m.x) < b.w * 0.5f && std::fabs(m.y) < b.d * 0.5f) hover = &b, c = ui::th.accent;
@@ -1521,8 +1531,12 @@ void App::drawTownPlan(Rectangle map) {
   key({116, 82, 156, 255}, "guild halls");
   key({66, 88, 116, 255}, "public");
   key({196, 70, 54, 255}, "stalls");
+  key({222, 176, 64, 255}, "being built");
   std::string what = "Point at a building to see what it is. Click anywhere to go there.";
   if (hover) what = hover->kind == BK_home && hover->structureId != "tenement" ? "The " + sim_.householdName(hover->id) + " household" : hover->name;
+  if (hover && hover->structureId == "building_site")
+    if (const Planning::Works* k = sim_.planning.siteAt(hover->id))
+      what = util::fmt("%s for %s, %.0f%% built", k->name.c_str(), sim_.planning.clientName(sim_, *k).c_str(), 100.f * k->progress());
   ui::label(what.c_str(), map.x, map.y + map.height + 10, 16, hover ? ui::th.accent : ui::th.dim);
 }
 

@@ -30,6 +30,7 @@ struct AppOptions {
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
   bool manor = false;         // ... or before the manor of the town
+  int days = 0;              // that pass before the start
   bool planning = false;      // ... or at the town hall, with the plans of the town
   std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
   std::string at;             // ... or at a sight of the island: see App::startAtPlace

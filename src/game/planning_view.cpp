@@ -23,9 +23,11 @@ bool App::orderRow(float x, float y, float cw, int guild, const std::string& str
   const double price = pl.priceOf(sim_, town, guild, structure);
   if (price <= 0) return false;
   std::string line = name;
-  if (site) line += util::fmt("  -  being built, %.0f%%", 100.f * site->progress());
-  else if (there > 0) line += there == 1 ? std::string("  -  stands") : util::fmt("  -  %d stand", there);
-  ui::label(line.c_str(), x + 4, y, 16, site ? ui::th.accent2 : (there > 0 ? ui::th.good : ui::th.text));
+  if (site) line += util::fmt("  -  %.0f%% built", 100.f * site->progress());
+  else if (there > 0) line += util::fmt("  (%d here)", there);
+  int size = 16;  // a long name is written smaller, short of the buttons
+  while (size > 11 && ui::textW(line.c_str(), size) > cw - 262) --size;
+  ui::label(line.c_str(), x + 4, y, size, site ? ui::th.accent2 : (there > 0 ? ui::th.good : ui::th.text));
   if (site && guild >= 0) return false;
   const double own = std::ceil(price * pl.rules.ownPart), coin = sim_.player.coin;
   bool pressed = false, loan = false;

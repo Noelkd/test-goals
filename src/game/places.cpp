@@ -202,6 +202,13 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     int pick = -1;
     for (size_t i = 0; i < w.buildings.size(); ++i)
       if ((id == "patient" ? busy[i] > 0 : w.buildings[i].structureId == id || w.buildings[i].spriteName == id) && (pick < 0 || busy[i] > busy[(size_t)pick])) pick = (int)i;
+    if (id == "built")  // what the builders finished last, where there is room to stand back and look at it
+      for (const Planning::Works& k : sim_.planning.works) {
+        if (k.stage != Planning::Standing || k.building <= pick) continue;
+        const Building& b = w.buildings[(size_t)k.building];
+        const Vec2 from = b.toWorld(b.w * 0.3f, b.d * 0.5f + 11.f);
+        if (w.buildingAt(from.x, from.y, 3.f) < 0) pick = k.building;
+      }
     found = pick >= 0;
     if (found) {
       const Building& b = w.buildings[(size_t)pick];
