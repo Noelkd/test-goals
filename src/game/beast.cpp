@@ -33,6 +33,8 @@ struct Build {
   bool eyeshine;          // eyes glow in the dark
 };
 
+bool ofHerd(Species s) { return s == SP_cow || s == SP_sheep || s == SP_goat; }  // their fourth coat is the bull, ram or billy
+
 Build buildOf(Species s, bool male, int coat = 0) {
   Build b;
   b.eyeshine = false;
@@ -176,6 +178,65 @@ Build buildOf(Species s, bool male, int coat = 0) {
       }
       b.hoofed = false;
       break;
+    case SP_cow:
+      b.body = {{-0.87f, 1.03f, 0.05f, 0.06f}, {-0.83f, 1.00f, 0.22f, 0.17f}, {-0.64f, 0.95f, 0.30f, 0.255f}, {-0.24f, 0.87f, 0.355f, 0.305f},
+                {0.12f, 0.87f, 0.345f, 0.285f}, {0.42f, 0.92f, 0.32f, 0.215f}, {0.60f, 0.96f, 0.25f, 0.155f}, {0.70f, 0.98f, 0.12f, 0.08f}};
+      b.neck = {{0.44f, 1.00f, 0.25f, 0.13f}, {0.66f, 1.08f, 0.19f, 0.10f}, {0.84f, 1.18f, 0.145f, 0.09f}};
+      b.head = {{0.77f, 1.24f, 0.07f, 0.07f}, {0.85f, 1.25f, 0.120f, 0.105f}, {0.98f, 1.18f, 0.112f, 0.085f}, {1.13f, 1.07f, 0.084f, 0.064f}, {1.24f, 0.99f, 0.074f, 0.068f}, {1.285f, 0.965f, 0.058f, 0.055f}, {1.295f, 0.96f, 0.01f, 0.01f}};
+      b.fore = {{0.42f, 0.90f, 0.18f, 0.085f}, {0.42f, 0.66f, 0.090f, 0.060f}, {0.43f, 0.42f, 0.053f, 0.047f}, {0.42f, 0.11f, 0.038f, 0.036f}, 0.130f, 0.105f};
+      b.hind = {{-0.64f, 0.94f, 0.24f, 0.115f}, {-0.58f, 0.69f, 0.155f, 0.080f}, {-0.73f, 0.46f, 0.060f, 0.048f}, {-0.69f, 0.11f, 0.040f, 0.038f}, 0.140f, 0.105f};
+      b.tail = {{-0.85f, 1.18f, 0.030f, 0.030f}, {-0.93f, 1.06f, 0.024f, 0.024f}, {-0.95f, 0.76f, 0.017f, 0.017f}, {-0.95f, 0.56f, 0.040f, 0.038f}, {-0.95f, 0.42f, 0.008f, 0.008f}};
+      b.ear = {0.83f, 1.29f}, b.earLen = 0.17f, b.earWide = 0.048f, b.earSpread = 5.f;
+      b.eye = {0.965f, 1.235f}, b.eyeSide = 0.082f, b.eyeSize = 0.018f;
+      {
+        static const Coat coats[4] = {{{140, 74, 40, 255}, {190, 146, 108, 255}, {124, 68, 40, 255}, {132, 72, 42, 255}, {52, 38, 34, 255}},     // red
+                                      {{48, 42, 40, 255}, {70, 62, 58, 255}, {46, 40, 38, 255}, {50, 44, 42, 255}, {26, 22, 22, 255}},           // black
+                                      {{222, 212, 194, 255}, {232, 224, 210, 255}, {214, 202, 184, 255}, {136, 78, 46, 255}, {60, 44, 38, 255}},  // white, with red patches
+                                      {{94, 56, 36, 255}, {124, 88, 62, 255}, {66, 44, 32, 255}, {74, 46, 34, 255}, {32, 26, 24, 255}}};          // a brown bull
+        b.coat = coats[coat & 3];
+      }
+      if (coat == 3) b.neck[0].up = 0.31f, b.neck[1].up = 0.265f, b.neck[2].up = 0.19f, b.neck[1].side = 0.145f, b.neck[2].side = 0.125f, b.body[5].up = 0.36f, b.body[6].up = 0.30f, b.body[5].side = 0.25f;
+      b.hoofed = true;
+      break;
+    case SP_sheep:
+      b.body = {{-0.47f, 0.52f, 0.05f, 0.05f}, {-0.45f, 0.52f, 0.150f, 0.130f}, {-0.34f, 0.51f, 0.200f, 0.185f}, {-0.12f, 0.50f, 0.215f, 0.205f},
+                {0.10f, 0.50f, 0.215f, 0.200f}, {0.26f, 0.52f, 0.200f, 0.175f}, {0.36f, 0.54f, 0.160f, 0.130f}, {0.41f, 0.55f, 0.07f, 0.06f}};
+      b.neck = {{0.24f, 0.57f, 0.150f, 0.115f}, {0.36f, 0.66f, 0.120f, 0.095f}, {0.45f, 0.74f, 0.088f, 0.078f}};
+      b.head = {{0.41f, 0.775f, 0.045f, 0.045f}, {0.455f, 0.785f, 0.072f, 0.062f}, {0.525f, 0.750f, 0.066f, 0.050f}, {0.600f, 0.695f, 0.047f, 0.038f}, {0.650f, 0.660f, 0.036f, 0.032f}, {0.670f, 0.650f, 0.014f, 0.014f}};
+      b.fore = {{0.24f, 0.48f, 0.090f, 0.045f}, {0.24f, 0.36f, 0.050f, 0.036f}, {0.245f, 0.22f, 0.026f, 0.023f}, {0.24f, 0.055f, 0.020f, 0.019f}, 0.080f, 0.058f};
+      b.hind = {{-0.34f, 0.50f, 0.120f, 0.060f}, {-0.31f, 0.36f, 0.078f, 0.045f}, {-0.40f, 0.23f, 0.030f, 0.024f}, {-0.375f, 0.055f, 0.021f, 0.019f}, 0.085f, 0.058f};
+      b.tail = {{-0.46f, 0.62f, 0.035f, 0.035f}, {-0.51f, 0.54f, 0.036f, 0.036f}, {-0.52f, 0.43f, 0.030f, 0.030f}, {-0.52f, 0.38f, 0.010f, 0.010f}};
+      b.ear = {0.448f, 0.805f}, b.earLen = 0.095f, b.earWide = 0.026f, b.earSpread = 4.f;
+      b.eye = {0.515f, 0.780f}, b.eyeSide = 0.049f, b.eyeSize = 0.011f;
+      {
+        static const Coat coats[4] = {{{222, 214, 194, 255}, {186, 176, 156, 255}, {208, 196, 174, 255}, {216, 206, 188, 255}, {70, 60, 54, 255}},  // white
+                                      {{218, 210, 190, 255}, {182, 172, 152, 255}, {58, 50, 46, 255}, {52, 45, 42, 255}, {30, 26, 26, 255}},       // black-faced
+                                      {{128, 104, 82, 255}, {104, 86, 70, 255}, {78, 60, 48, 255}, {84, 64, 50, 255}, {38, 30, 28, 255}},          // brown
+                                      {{214, 204, 182, 255}, {178, 168, 146, 255}, {198, 184, 160, 255}, {204, 190, 168, 255}, {64, 54, 48, 255}}};  // a ram
+        b.coat = coats[coat & 3];
+      }
+      b.hoofed = true;
+      break;
+    case SP_goat:
+      b.body = {{-0.44f, 0.58f, 0.035f, 0.035f}, {-0.42f, 0.57f, 0.115f, 0.085f}, {-0.31f, 0.55f, 0.155f, 0.125f}, {-0.10f, 0.52f, 0.175f, 0.150f},
+                {0.10f, 0.52f, 0.175f, 0.140f}, {0.25f, 0.55f, 0.165f, 0.115f}, {0.34f, 0.57f, 0.125f, 0.080f}, {0.39f, 0.58f, 0.06f, 0.045f}};
+      b.neck = {{0.25f, 0.60f, 0.125f, 0.075f}, {0.35f, 0.70f, 0.090f, 0.057f}, {0.43f, 0.80f, 0.070f, 0.052f}};
+      b.head = {{0.39f, 0.835f, 0.040f, 0.040f}, {0.435f, 0.845f, 0.064f, 0.055f}, {0.505f, 0.815f, 0.058f, 0.044f}, {0.585f, 0.760f, 0.040f, 0.031f}, {0.635f, 0.728f, 0.031f, 0.028f}, {0.655f, 0.718f, 0.012f, 0.012f}};
+      b.fore = {{0.23f, 0.52f, 0.090f, 0.045f}, {0.23f, 0.40f, 0.048f, 0.034f}, {0.235f, 0.25f, 0.026f, 0.022f}, {0.23f, 0.060f, 0.018f, 0.017f}, 0.070f, 0.055f};
+      b.hind = {{-0.31f, 0.54f, 0.115f, 0.055f}, {-0.28f, 0.40f, 0.075f, 0.040f}, {-0.375f, 0.26f, 0.028f, 0.022f}, {-0.35f, 0.060f, 0.019f, 0.017f}, 0.072f, 0.055f};
+      b.tail = {{-0.43f, 0.65f, 0.024f, 0.028f}, {-0.48f, 0.70f, 0.024f, 0.030f}, {-0.52f, 0.75f, 0.008f, 0.010f}};
+      b.ear = {0.428f, 0.870f}, b.earLen = 0.105f, b.earWide = 0.026f, b.earSpread = 2.6f;
+      b.eye = {0.495f, 0.845f}, b.eyeSide = 0.043f, b.eyeSize = 0.0105f;
+      {
+        static const Coat coats[4] = {{{226, 220, 206, 255}, {232, 226, 214, 255}, {218, 210, 194, 255}, {222, 214, 200, 255}, {72, 62, 56, 255}},   // white
+                                      {{136, 90, 54, 255}, {180, 144, 106, 255}, {84, 58, 40, 255}, {120, 80, 50, 255}, {38, 30, 28, 255}},         // brown
+                                      {{112, 108, 104, 255}, {164, 158, 150, 255}, {62, 56, 54, 255}, {98, 92, 88, 255}, {34, 30, 30, 255}},        // grey
+                                      {{70, 56, 48, 255}, {98, 80, 66, 255}, {48, 38, 34, 255}, {62, 48, 42, 255}, {28, 24, 24, 255}}};             // a dark billy
+        b.coat = coats[coat & 3];
+      }
+      if (coat == 3) b.neck[0].up = 0.155f, b.neck[1].up = 0.125f, b.neck[1].side = 0.075f;
+      b.hoofed = true;
+      break;
     default:  // bear
       b.body = {{-0.92f, 0.80f, 0.08f, 0.08f}, {-0.87f, 0.78f, 0.26f, 0.21f}, {-0.64f, 0.79f, 0.36f, 0.30f}, {-0.25f, 0.78f, 0.36f, 0.325f},
                 {0.12f, 0.80f, 0.37f, 0.32f}, {0.42f, 0.86f, 0.40f, 0.285f}, {0.64f, 0.84f, 0.30f, 0.22f}, {0.74f, 0.83f, 0.16f, 0.13f}};
@@ -237,12 +298,13 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
   S.grain = 1.1f / std::max(s == SP_mouse ? 0.08f : 0.3f, high);
   const bool canine = s == SP_fox || s == SP_wolf || s == SP_dog || s == SP_cat;
   const bool striped = s == SP_cat && (coat == 0 || coat == 2), patched = (s == SP_dog && coat == 2) || (s == SP_cat && coat == 3);
-  const Color saddle = patched && s == SP_dog ? c.back : blend(c.back, c.dark, s == SP_wolf ? 0.55f : (s == SP_boar ? 0.4f : 0.22f));  // darker along the spine
+  const bool pied = s == SP_cow && coat == 2;
+  const Color saddle = (patched && s == SP_dog) || pied || s == SP_sheep ? c.back : blend(c.back, c.dark, s == SP_wolf ? 0.55f : (s == SP_boar ? 0.4f : 0.22f));  // darker along the spine
   auto hide = [&](float up) { return up > 0.55f ? blend(c.back, saddle, (up - 0.55f) * 2.2f) : blend(c.belly, c.back, smooth(-0.85f, -0.15f, up)); };
 
   auto shade_ = [](int i) { return i & 1 ? Color{206, 200, 222, 255} : Color{226, 222, 238, 255}; };  // a unicorn's mane and tail
 
-  if (striped)  // enough rings to paint the stripes on
+  if (striped || pied || s == SP_sheep)  // enough rings to paint the stripes on, or for the locks of a fleece
     for (std::vector<Ring>* part : {&b.body, &b.tail}) {
       std::vector<Ring> fine;
       for (size_t i = 0; i + 1 < part->size(); ++i)
@@ -258,11 +320,19 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
   // ---- trunk, neck and head
   const float x0 = sk.pivot[BB_rump].x, x1 = striped ? b.fore.top.x : b.body[b.body.size() - 3].x;
   S.tube(b.body, 0, 12, [&](int i, float up) { 
+           if (pied) return up > -0.75f && std::sin((float)i * 0.62f + 0.9f) + 0.55f * std::sin((float)i * 1.7f + up * 2.6f) > 0.35f ? c.face : c.back;
            if (striped && i > 2 && (i & 1) && up > -0.35f) return blend(c.back, c.dark, 0.62f);
            if (patched && s == SP_dog && up > -0.1f && (i == 2 || i == 5)) return c.face;  // the colour of its head again
            return i >= (int)b.body.size() - 2 && !canine ? c.back : hide(up);
          },
-         [&](int i, Sculptor::Vert& v) { v.a = BB_chest, v.b = BB_rump, v.w = smooth(x0, x1, b.body[(size_t)i].x); });
+         [&](int i, Sculptor::Vert& v) {
+           v.a = BB_chest, v.b = BB_rump, v.w = smooth(x0, x1, b.body[(size_t)i].x);
+           if (s == SP_sheep) {  // locks of wool
+             const Ring& r = b.body[(size_t)i];
+             const float lock = 1.f + 0.055f * std::sin((float)i * 2.4f + 9.f * std::atan2(v.p.z, v.p.y - r.y));
+             v.p.y = r.y + (v.p.y - r.y) * lock, v.p.z *= lock;
+           }
+         });
   std::vector<Ring> neck = b.neck;
   S.tube(neck, 0, 10, [&](int, float up) { return canine ? blend(c.belly, c.back, smooth(-0.5f, 0.2f, up)) : (male && s == SP_deer ? blend(c.back, c.dark, 0.35f) : hide(std::max(up, -0.3f))); },
          [&](int i, Sculptor::Vert& v) {
@@ -276,6 +346,7 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
            if (i == nh - 1 || (s == SP_boar && i >= nh - 2)) return s == SP_boar ? Color{122, 86, 78, 255} : c.dark;  // the nose
            const Color face = blend(c.face, c.belly, (canine || s == SP_deer) && up < 0.1f ? smooth(0.1f, -0.5f, up) : 0.f);
            if (s == SP_cat || s == SP_mouse) return i >= nh - 2 && s == SP_cat ? c.belly : face;
+           if (s == SP_sheep || s == SP_goat) return face;
            return i >= nh - 3 && s != SP_fox ? blend(face, s == SP_bear ? Color{166, 134, 100, 255} : c.dark, s == SP_bear ? 0.75f : 0.25f) : face;
          },
          [&](int, Sculptor::Vert& v) { v.a = v.b = BB_head, v.w = 1; });
@@ -285,6 +356,7 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
            if (s == SP_hare) return Color{236, 230, 218, 255};
            if (s == SP_deer) return up > 0 ? c.back : Color{232, 220, 200, 255};
            if (s == SP_mouse) return Color{196, 150, 140, 255};
+           if (s == SP_cow && i >= (int)b.tail.size() - 2) return c.dark;  // the tuft
            if (striped) return i & 1 ? blend(c.back, c.dark, 0.5f) : c.back;
            if (patched && i >= (int)b.tail.size() - 2) return c.belly;
            if (s == SP_fox && i >= (int)b.tail.size() - 2) return Color{236, 228, 214, 255};
@@ -333,7 +405,7 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
     const Vector3 up = b.earSpread < 0.f ? Vector3Normalize({0.05f, -0.9f, sg * 0.42f}) : Vector3Normalize({lean, 1.f, sg * b.earSpread});  // below 0 it hangs
     const Color inner = blend(c.belly, {190, 130, 116, 255}, 0.35f);
     S.ear(base, Vector3Add(base, Vector3Scale(up, b.earLen)), b.earWide, b.earSpread < 0.f ? Vector3{0.25f, 0.f, -0.97f * sg} : Vector3Normalize({1.f, 0.05f, sg * 0.55f}), BB_head,
-          s == SP_fox ? c.dark : blend(s == SP_dog ? c.face : c.back, c.dark, s == SP_hare || s == SP_mouse || s == SP_cat ? 0.15f : 0.3f), s == SP_mouse ? Color{206, 156, 146, 255} : inner);
+          s == SP_fox ? c.dark : blend(s == SP_dog || ofHerd(s) ? c.face : c.back, c.dark, s == SP_hare || s == SP_mouse || s == SP_cat ? 0.15f : 0.3f), s == SP_mouse ? Color{206, 156, 146, 255} : inner);
     const Vector3 eye{b.eye.x, b.eye.y, sg * b.eyeSide};
     const Color pupil{22, 16, 14, (unsigned char)(b.eyeshine ? 60 : 160)};  // alpha below a half glows at night, below 200 glistens
     S.spike(Vector3Subtract(eye, {0, 0, sg * b.eyeSize * 0.8f}), Vector3Add(eye, {b.eyeSize * 0.1f, 0, sg * b.eyeSize * 0.35f}), b.eyeSize * 1.25f, b.eyeSize * 0.9f, BB_head, pupil, 6);
@@ -350,6 +422,20 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
       S.spike(beam[1], {0.78f, 1.90f, sg * 0.24f}, 0.012f, 0.003f, BB_head, horn);
       S.spike(beam[2], {0.52f, 2.20f, sg * 0.36f}, 0.012f, 0.003f, BB_head, horn);
       S.spike(Vector3Lerp(beam[2], beam[3], 0.45f), {0.58f, 2.27f, sg * 0.20f}, 0.010f, 0.003f, BB_head, horn);
+    }
+    if (ofHerd(s) && (s != SP_sheep || coat == 3)) {  // horns, each as a chain of points from the brow
+      static const std::vector<Vector3> cow = {{0.850f, 1.340f, 0.075f}, {0.860f, 1.375f, 0.185f}, {0.905f, 1.440f, 0.245f}, {0.945f, 1.530f, 0.235f}},
+                                        bull = {{0.850f, 1.340f, 0.080f}, {0.870f, 1.350f, 0.215f}, {0.940f, 1.390f, 0.300f}, {1.010f, 1.480f, 0.290f}},
+                                        ram = {{0.462f, 0.845f, 0.030f}, {0.420f, 0.890f, 0.075f}, {0.355f, 0.860f, 0.115f}, {0.345f, 0.780f, 0.140f}, {0.400f, 0.720f, 0.150f}, {0.465f, 0.735f, 0.150f}, {0.490f, 0.790f, 0.165f}},
+                                        nanny = {{0.455f, 0.895f, 0.022f}, {0.430f, 0.965f, 0.034f}, {0.375f, 1.020f, 0.046f}},
+                                        billy = {{0.460f, 0.890f, 0.026f}, {0.440f, 1.000f, 0.050f}, {0.370f, 1.090f, 0.085f}, {0.270f, 1.130f, 0.125f}, {0.180f, 1.110f, 0.160f}};
+      const std::vector<Vector3>& way = s == SP_cow ? (coat == 3 ? bull : cow) : (s == SP_sheep ? ram : (coat == 3 ? billy : nanny));
+      const float thick = s == SP_cow ? (coat == 3 ? 0.036f : 0.026f) : (s == SP_sheep ? 0.030f : (coat == 3 ? 0.024f : 0.015f));
+      for (size_t i = 0; i + 1 < way.size(); ++i) {
+        const float p = (float)i / (float)(way.size() - 1), q = (float)(i + 1) / (float)(way.size() - 1);
+        const Color tint = s == SP_cow && i + 2 == way.size() ? blend(horn, c.dark, 0.6f) : (s == SP_goat ? blend(horn, {92, 78, 64, 255}, 0.6f) : horn);
+        S.spike({way[i].x, way[i].y, sg * way[i].z}, {way[i + 1].x, way[i + 1].y, sg * way[i + 1].z}, thick * (1.f - 0.85f * p), thick * (1.f - 0.85f * q), BB_head, tint, 6);
+      }
     }
     if (s == SP_boar) {
       const float k = male ? 1.f : 0.55f;
@@ -380,6 +466,18 @@ Mesh sculpt(Species s, bool male, int coat = 0) {
       const float sg = k & 1 ? 1.f : -1.f, f = s == SP_cat ? 1.f : 0.32f, x = s == SP_cat ? 0.246f : 0.066f, y = s == SP_cat ? 0.264f : 0.0285f;
       S.spike({x, y, sg * 0.013f * f}, {x - 0.006f * f, y + (float)(k / 2 - 1) * 0.012f * f, sg * 0.062f * f}, 0.0008f * f, 0.0003f * f, BB_head, {222, 218, 210, 255}, 3);
     }
+  if ((s == SP_cow || s == SP_goat) && coat != 3) {  // the udder
+    const float k = s == SP_cow ? 1.f : 0.52f, x = s == SP_cow ? -0.46f : -0.24f, y = s == SP_cow ? 0.60f : 0.385f;
+    const Color pink{214, 164, 146, 255};
+    S.tube({{x - 0.13f * k, y + 0.05f * k, 0.03f * k, 0.04f * k}, {x - 0.08f * k, y, 0.105f * k, 0.115f * k}, {x + 0.04f * k, y + 0.01f * k, 0.100f * k, 0.110f * k}, {x + 0.14f * k, y + 0.07f * k, 0.04f * k, 0.05f * k}}, 0, 8,
+           [&](int, float) { return pink; }, [&](int, Sculptor::Vert& v) { v.a = v.b = BB_rump, v.w = 1; });
+    for (int q = 0; q < 4; ++q) {
+      const float tx = x + (q & 1 ? 0.035f : -0.075f) * k, tz = (q & 2 ? 0.05f : -0.05f) * k;
+      S.spike({tx, y - 0.08f * k, tz}, {tx, y - 0.145f * k, tz * 1.1f}, 0.017f * k, 0.011f * k, BB_rump, blend(pink, c.dark, 0.15f), 5);
+    }
+  }
+  if (s == SP_goat)  // the beard
+    S.spike({0.590f, 0.725f, 0}, {0.560f, coat == 3 ? 0.560f : 0.630f, 0}, 0.026f, 0.004f, BB_head, coat == 3 ? c.dark : c.back, 5);
   if (s == SP_boar)  // bristles along the back
     for (int i = 0; i < 34; ++i) {
       const float x = -0.36f + 0.027f * (float)i, k = smooth(-0.40f, 0.20f, x);
@@ -415,7 +513,7 @@ BeastPose poseFor(const Animal& a, float time) {
   auto& j = p.j;
   const Species s = a.species;
   const float t = time + (float)(a.id % 991) * 0.63f, breathe = std::sin(t * 2.f);
-  const bool deer = s == SP_deer || s == SP_unicorn, hare = s == SP_hare, cat = s == SP_cat, dog = s == SP_wolf || s == SP_fox || s == SP_dog || cat, bear = s == SP_bear;
+  const bool herd = ofHerd(s), deer = s == SP_deer || s == SP_unicorn || herd, hare = s == SP_hare, cat = s == SP_cat, dog = s == SP_wolf || s == SP_fox || s == SP_dog || cat, bear = s == SP_bear;
   const bool tame = s == SP_dog;
   // legs as (upper, joint, foot): a front knee bends back, a hock folds forward
   auto fore = [&](bool left, float up, float knee, float foot) {
@@ -445,7 +543,8 @@ BeastPose poseFor(const Animal& a, float time) {
   if (a.mood == MD_graze) {
     // down to the grass, now and then a little to the side
     const float chew = 0.06f * std::sin(t * 6.f), wander = 0.30f * std::sin(t * 0.37f);
-    if (deer) j[BB_chest].pitch = -0.16f, j[BB_neck] = {-1.62f, wander * 0.5f, 0}, j[BB_head] = {0.50f + chew, wander * 0.5f, 0}, fore(false, 0.24f, 0, 0), fore(true, -0.14f, 0, 0);
+    if (herd) j[BB_chest].pitch = -0.10f, j[BB_neck] = {-1.42f, wander * 0.5f, 0}, j[BB_head] = {0.42f + chew, wander * 0.4f, 0}, fore(false, 0.16f, 0, 0), fore(true, -0.10f, 0, 0);
+    else if (deer) j[BB_chest].pitch = -0.16f, j[BB_neck] = {-1.62f, wander * 0.5f, 0}, j[BB_head] = {0.50f + chew, wander * 0.5f, 0}, fore(false, 0.24f, 0, 0), fore(true, -0.14f, 0, 0);
     else if (hare) j[BB_neck] = {-0.45f, wander, 0}, j[BB_head] = {-0.10f + chew, 0, 0};
     else if (dog) j[BB_chest].pitch = -0.10f, j[BB_neck] = {-1.05f, wander, 0}, j[BB_head] = {0.30f + 0.5f * chew, 0, 0};
     else if (bear) j[BB_chest].pitch = -0.06f, j[BB_neck] = {-0.72f, wander, 0}, j[BB_head] = {0.10f + chew, 0, 0};
@@ -461,6 +560,10 @@ BeastPose poseFor(const Animal& a, float time) {
     j[BB_rump].pitch = 0.60f, hind(false, -0.40f, 0, 0), hind(true, -0.40f, 0, 0);
     fore(false, 0.55f + 0.12f * std::sin(t * 14.f), -0.5f, 0), fore(true, 0.55f + 0.12f * std::sin(t * 14.f + 0.8f), -0.5f, 0);
     j[BB_head].pitch = -0.35f + 0.08f * std::sin(t * 14.f);
+  } else if (a.mood == MD_lie && herd) {  // on its belly with the legs folded under, chewing the cud
+    hind(false, 1.45f, 2.95f, 1.50f), hind(true, 1.45f, 2.95f, 1.50f);
+    fore(false, 0.95f, 2.75f, 0.4f), fore(true, 0.80f, 2.65f, 0.4f);
+    j[BB_neck] = {-0.12f, 0.30f * std::sin(t * 0.17f), 0}, j[BB_head] = {0.05f + 0.03f * std::sin(t * 5.f), 0.05f * std::sin(t * 5.f), 0};
   } else if (a.mood == MD_lie) {  // on its belly, the head on its paws
     const float doze = 0.5f + 0.5f * std::sin(t * 0.21f);
     hind(false, 1.58f, 3.10f, 1.52f), hind(true, 1.58f, 3.10f, 1.52f);
@@ -577,7 +680,7 @@ BeastPose poseFor(const Animal& a, float time) {
 
 // ---------------------------------------------------------------- renderer
 
-static bool tame(int s) { return s == SP_cat || s == SP_dog || s == SP_mouse; }
+static bool tame(int s) { return s == SP_cat || s == SP_dog || s == SP_mouse || ofHerd((Species)s); }
 
 bool BeastRenderer::init(std::string* err) {
   if (!lit_.load(kBeastVS, kBeastFS) || !depth_.load(kBeastVS, "")) {
@@ -619,7 +722,7 @@ void BeastRenderer::begin(const Vector3& cam, const Vector3& forward, float time
 void BeastRenderer::add(const Animal& a, const World& w, const float* floor) {
   const float dx = a.f.pos.x - cam_.x, dz = a.f.pos.y - cam_.z, d = std::sqrt(dx * dx + dz * dz);
   // a hare cannot be made out as far away as a bear
-  const float far = tame(a.species) ? 320.f * kind(a.species).height + 12.f : std::min(radius, 100.f + 500.f * kind(a.species).height);
+  const float far = tame(a.species) && !ofHerd(a.species) ? 320.f * kind(a.species).height + 12.f : std::min(radius, 100.f + 500.f * kind(a.species).height);
   if (d > far) return;
   Memory& mem = memory_[a.id];
   const BeastPose want = poseFor(a, time_);
@@ -666,10 +769,12 @@ void BeastRenderer::add(const Animal& a, const World& w, const float* floor) {
   queue_.push_back(q);
 }
 
+static constexpr float kShadowFar = 110.f;  // a whole herd further off has no shadows one could make out
+
 void BeastRenderer::drawList(LitShader& sh, bool shadow) {
   mat_.shader = sh.sh;
   for (const Queued& q : queue_) {
-    if (!shadow && !q.visible) continue;
+    if (shadow ? q.distance > kShadowFar : !q.visible) continue;
     rlEnableShader(sh.sh.id);  // DrawMesh leaves no shader bound
     rlSetUniformMatrices(bonesLoc_[shadow ? 1 : 0], q.bones, BB_COUNT);
     if (!shadow) rlSetUniform(tintLoc_, &q.tint, SHADER_UNIFORM_FLOAT, 1);

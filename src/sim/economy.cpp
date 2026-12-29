@@ -66,6 +66,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     return false;
   }
   haulage = index("haulage");
+  livestock = index("livestock");
   retail = index("retail");
   if (auto* t = root.child("tuning")) {
     mealFoodUnits = std::strtof(t->attr("meal-food-units", "0.5").c_str(), nullptr);

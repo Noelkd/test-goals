@@ -113,7 +113,7 @@ Beggars are not `salaried`.
    `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
-   For the fishers there are `boats`, `beach` and `weir`. Any place of work can be named by its id: `--at quarry`,
+   For the fishers there are `boats`, `beach` and `weir`, for the herds `cattle`, `sheep`, `goats` and `drover`. Any place of work can be named by its id: `--at quarry`,
    `--at in:brewers_workshop` for the inside, `--at patient` for a physician's visit.
 
 ## How the farms work

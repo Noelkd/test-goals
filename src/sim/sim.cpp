@@ -573,6 +573,7 @@ void Sim::spawnAgents() {
   startFishing();
   startFarms();
   stockWorkshops();
+  livestock.found(*this);
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -1407,7 +1408,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     if (!waiting) a.offered += flow;
     for (auto& out : outputs) {
-      if (waiting) break;
+      if (waiting || oc.herd != SK_none) break;  // milk, wool and beasts come from the herd (sim/livestock.h)
       const float q = out.qty * flow;
       if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
       else stow(a, out.res, q);
@@ -2305,8 +2306,9 @@ void Sim::tick() {
   movePitches();
   sailBoats();
   if (m % 60 == 0) changePlaces();
-  if (m % 60 == 0) placeOrders(m);
+  if (m % 60 == 0) placeOrders(m), placeDrives(m);
   runOrders(m);
+  runDrives(m);
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
@@ -2325,6 +2327,7 @@ void Sim::finishDay() {
   diplomacy.passDay(minute_);
   DayStats d;
   settleOrders();
+  settleDrives();
   debts.settleRounds(*this);
   familyNight(d);
   shareLanterns();
@@ -2355,6 +2358,7 @@ void Sim::finishDay() {
   nobility.night(*this);
   feuds.night(*this);
   planning.night(*this);
+  livestock.night(*this);
   sellToMarket();
   debts.night(*this);
   pets.night(*this);
@@ -2606,7 +2610,7 @@ void Sim::changeTrades() {
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12)) continue;
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
-      if (s.isCity && s.occCounts[a.occ] < 2 && !cur.begs) continue;  // the last of a craft keeps it going
+      if (s.isCity && s.occCounts[a.occ] < 2 && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
       if (isBuilder(a) && planning.sitesIn(s.id) > 0) continue;  // there is work waiting on the lots
       // a living is what the trade brings in, not what it might
       float now = prospects(cur);
@@ -2624,6 +2628,7 @@ void Sim::changeTrades() {
         if (o == a.occ || oc.begs || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
+        if (oc.herd != SK_none) continue;  // every herd has its keeper
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first

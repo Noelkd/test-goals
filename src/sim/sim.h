@@ -23,6 +23,7 @@
 #include "sim/fishing.h"
 #include "sim/goal.h"
 #include "sim/goods.h"
+#include "sim/livestock.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
 #include "sim/feud.h"
@@ -308,6 +309,7 @@ class Sim {
   std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
   int townHall(int settlement) const;             // where the bank is, too; -1 if the town has none
   const Order* orderFetchedBy(const Agent& a) const;
+  Vec2 placeOfHerd(const Herd& h, bool* yard = nullptr) const;  // the middle of it: round its keeper on the pasture, or behind the farmhouse
   std::string fetchText(const Agent& a) const;    // "fetching flour from Tom Reed"; empty unless they are
   bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
   int structuresIn(int settlement, const std::string& structureId) const;
@@ -400,6 +402,7 @@ class Sim {
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
+  Livestock livestock;               // cattle, sheep and goats
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
@@ -497,6 +500,11 @@ class Sim {
   void stockWorkshops();
   void placeOrders(int32_t m);          // every hour: makers short of materials send for more
   void runOrders(int32_t m);
+  bool freeToFetch(const Agent& a, int32_t m) const;
+  void placeDrives(int32_t m);          // every hour: butchers short of beasts send for them
+  void runDrives(int32_t m);
+  void arriveWith(Drive& d);
+  void settleDrives();
   void settleOrders();                  // whatever is still under way arrives
   void pickUp(Order& o);
   void paySlate(Agent& a, float coin);  // of what they owe the stallkeepers for materials

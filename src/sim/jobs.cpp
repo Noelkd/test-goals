@@ -8,6 +8,7 @@
 #include "core/util.h"
 #include "core/xml.h"
 #include "sim/economy.h"
+#include "sim/livestock.h"
 
 const StructureDef* JobDef::structure(const std::string& sid) const {
   for (auto& s : structures)
@@ -374,6 +375,13 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 6, o.shift)) return false;
         static const char* kPerforms[PF_COUNT] = {"", "lute", "pipe", "drum", "juggle", "story"};
         if (!pick("performs", "", kPerforms, PF_COUNT, o.performs)) return false;
+        if (od->hasAttr("herd")) {
+          for (o.herd = 0; o.herd < SK_COUNT && od->attr("herd") != stock(o.herd).id;) ++o.herd;
+          if (o.herd == SK_COUNT) {
+            err = path + ": occupation " + o.id + " has unknown herd=\"" + od->attr("herd") + "\"; it is cattle, sheep or goats";
+            return false;
+          }
+        }
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {

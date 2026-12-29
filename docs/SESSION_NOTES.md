@@ -155,6 +155,9 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Each occupation is dressed by `NpcLook` / `FigureRenderer::setLooks`: guild colour, dress from a hash of the id, tool from `buildTool`.
 * See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
 * Adding or removing trades or resources needs a restart; changing their numbers hot-reloads.
+* **Livestock** (`src/sim/livestock.{h,cpp}`): `Sim::livestock.herds` holds every animal (`Beast`). A herd belongs to one keeper, somebody whose trade has `herd="cattle|sheep|goats"` in `05_farm.xml`; what that trade lists as `outputs` only tells the planner how many keepers are wanted, the goods themselves come from the animals. `Livestock::night` does milk, shearing (June and July), births (the first 20 days of the year), losses, and `assign`, which finds a keeper for a herd that lost its own. `changeTrades` never hands out these trades.
+* **To the butcher**: `placeDrives` (hourly, 6 to 15 o'clock) lets the butchers of one building share the price of a beast, `runDrives` sends a drover or one of them for it (`LOC_errand`), the keeper is paid on leaving, and the units of `livestock` go to the buyers' stores on arrival. A cow is 8 units, a sheep or a goat 2.
+* **What one sees** (`src/wild/herds.{h,cpp}`): `Sim::placeOfHerd` is the middle of a herd. A drover's `Body` walks much slower than the agent in the simulation, so sold beasts stay with that body as a `Party` until it gets in at a door, long after the `Drive` is over.
 
 ### 5b. Streets and rooms
 

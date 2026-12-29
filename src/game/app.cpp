@@ -633,6 +633,7 @@ void App::enterGame() {
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
   crowd_.reset(sim_);
   town_.reset(sim_, crowd_);
+  herds_.reset(sim_, crowd_);
   speed_ = 1;
   simAccum_ = 0;
   showIntro_ = !demo_;
@@ -1015,6 +1016,7 @@ void App::updateGame(float dt) {
     for (const std::string& news : realm_.takeNews()) toast(news, 1);
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
     town_.update(sim_, crowd_, dt * (float)speed_);
+    herds_.update(sim_, crowd_, dt * (float)speed_);
     if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
   }
 }
@@ -1299,6 +1301,8 @@ void App::drawHud() {
       prompt[0] = (char)std::toupper((unsigned char)prompt[0]);
       prompt = "[E]  " + prompt;
     }
+    if (prompt.empty() && !hall)
+      if (const wild::HerdAnimal* beast = herds_.inFront(sim_)) prompt = herds_.title(sim_, *beast);
     if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who || pet ? "     [F]" : "[E]", hall->name.c_str());
     else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who || pet ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if ((who || pet) && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";

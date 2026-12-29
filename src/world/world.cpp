@@ -307,7 +307,8 @@ void World::indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>
       const int from = zone(at), to = zone(p);
       if (from != to) {
         // straight past the end if that is clear of the corner, else round it
-        const float v = at.y + (p.y - at.y) * (st.inner() - at.x) / (std::fabs(p.x - at.x) > 1e-3f ? p.x - at.x : 1e-3f);
+        const float brush = st.inner() - (float)st.side * 0.2f;  // a little to the side of it
+        const float v = at.y + (p.y - at.y) * (brush - at.x) / (std::fabs(p.x - at.x) > 1e-3f ? p.x - at.x : 1e-3f);
         auto clear = [&](int z) { return z > 0 ? v > turn(z) : v < turn(z); };
         const bool direct = from == 0 ? clear(to) : (to == 0 && clear(from));
         if (!direct) {

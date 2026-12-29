@@ -53,7 +53,7 @@ class BeastRenderer {
   struct Memory { BeastPose pose; float slope = 0; bool fresh = true, seen = false; };
   void drawList(LitShader& sh, bool shadow);
 
-  static constexpr int kLooks = 4;               // coats of a cat, dog or mouse; the others have two, female and male
+  static constexpr int kLooks = 4;               // coats of a tame animal; the others have two, female and male
   Mesh meshes_[wild::SP_ALL][kLooks] = {};
   Texture2D tex_{};
   Material mat_{};

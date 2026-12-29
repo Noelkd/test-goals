@@ -123,6 +123,7 @@ struct Occupation {
   std::string gear;            // what they put up in their own house to work there: "still", "oven", "loom"
   uint8_t shift = SHIFT_day;
   uint8_t performs = PF_none;
+  uint8_t herd = 255;          // the animals they keep: a StockKind (sim/livestock.h), 255 for none. The herd gives the outputs
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   bool begs = false;           // lives on what passers-by give (Debts)

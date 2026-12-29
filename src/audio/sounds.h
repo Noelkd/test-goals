@@ -17,7 +17,7 @@ enum SoundId : uint8_t {
   // birds
   SND_songbird = SND_BEDS, SND_songbirdAlarm, SND_crow, SND_crowAlarm, SND_gull, SND_owl, SND_hen, SND_henAlarm, SND_rooster,
   // the fields and the town
-  SND_cricket, SND_bell, SND_voice, SND_anvil, SND_hammer, SND_saw, SND_chisel,
+  SND_moo, SND_baa, SND_bleat, SND_cricket, SND_bell, SND_voice, SND_anvil, SND_hammer, SND_saw, SND_chisel,
   // performers and their crowd (whole tunes, each take another one)
   SND_lute, SND_pipe, SND_drum, SND_applause, SND_coin,
   // fighting

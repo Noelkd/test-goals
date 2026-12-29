@@ -543,6 +543,14 @@ void TownAnimals::update(Sim& sim, const Crowd& crowd, float minutes) {
     if (!p) continue;  // gone at the next minute
     think(sim, crowd, t, *p, minutes);
     walk(sim, t, minutes);
+    if (t.building < 0 && !t.hidden && t.a.speed == 0.f && sim.world.blocked(t.a.f.pos.x, t.a.f.pos.y, 0.05f, false))  // it stopped against the edge of a well: clear of it
+      for (int k = 0; k < 16; ++k) {
+        const float r = k < 8 ? 0.12f : 0.3f, a = (float)k * kPi / 4.f;
+        const Vec2 q{t.a.f.pos.x + std::cos(a) * r, t.a.f.pos.y + std::sin(a) * r};
+        if (sim.world.blocked(q.x, q.y, 0.06f, false)) continue;
+        t.a.f.pos = q;
+        break;
+      }
     // nobody treads on them
     const float room = 0.3f + kind(t.a.species).bodyHalf * 0.8f, d = dist(t.a.f.pos, player_);
     if (t.hidden || t.a.species == SP_mouse || t.a.speed > 0.f || d > room || d < 0.01f || sim.player.floor > 0) continue;

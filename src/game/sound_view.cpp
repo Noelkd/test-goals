@@ -40,6 +40,7 @@ void App::updateSound(float dt) {
   if (scene_ == Scene::Game) {
     soundscape_.update(mixer_, sim_, crowd_, combat_, dt, (float)speed_);
     soundscape_.birds(mixer_, sim_, birds_.takeCalls());
+    soundscape_.herds(mixer_, sim_, herds_.all(), dt, (float)speed_);
   } else {
     audio::Soundscape::silence(mixer_);
   }

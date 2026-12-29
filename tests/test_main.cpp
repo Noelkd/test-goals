@@ -24,6 +24,7 @@
 #include "sim/goal.h"
 #include "sim/sim.h"
 #include "wild/birds.h"
+#include "wild/herds.h"
 #include "wild/town_animals.h"
 #include "wild/wildlife.h"
 #include "world/doorway.h"
@@ -6087,6 +6088,11 @@ TEST(strays_find_a_home) {
   // and is not left alone when the owner dies
   Agent& gone = sim.agents[(size_t)sim.families.person(keeper).agent];
   sim.killAgent(gone);
+  // households take in strays when there are fewer pets than people want, so some lose theirs
+  std::vector<uint32_t> lost;
+  for (const Pet& p : pets.all())
+    if (p.owner != kNoPerson && p.owner != me && p.owner != keeper && lost.size() < 40) lost.push_back(p.id);
+  for (uint32_t id : lost) pets.release(id, pets.find(id)->haunt, pets.find(id)->town);
   std::map<uint32_t, PersonId> before;
   for (const Pet& p : pets.all()) before[p.id] = p.owner;
   sim.advance(3 * Sim::kMinutesPerDay);
@@ -6332,6 +6338,226 @@ TEST(cats_chase_mice) {
   CHECK(caught >= 0 && caught <= chases);
   CHECK_EQ(s.jumps, 0);
   CHECK_EQ(s.inWall, 0);
+}
+
+// ============================================================ herds
+
+// Every herd has a keeper, gives milk and wool, bears young in spring and is about as big a year later. Butchers get
+// their meat only from beasts that were bought, and what the buyers paid the keeper and the drover have.
+TEST(herds_through_the_year) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams small = testParams();
+  small.townCount = 2, small.cityPopulation = 420, small.townPopulationMin = 120, small.townPopulationMax = 160;
+  CHECK(sim.createWorld(small, &err));
+  const int days = 125;
+  const std::vector<int> start = sim.livestock.heads();
+  for (int k = 0; k < SK_COUNT; ++k) CHECK(start[(size_t)k] > 50);
+  std::set<uint32_t> known;
+  for (const Herd& h : sim.livestock.herds) {
+    int cows = 0, bulls = 0;
+    for (const Beast& b : h.beasts) {
+      CHECK(known.insert(b.id).second);
+      cows += b.keep && !b.male, bulls += b.keep && b.male;
+    }
+    CHECK(cows > 0 && bulls > 0 && cows > bulls);
+  }
+  int32_t bornFrom = 1000, bornTo = -1;
+  int born = 0, unkept = 0, drives = 0;
+  std::set<int32_t> seen;
+  for (int d = 0; d < days; ++d) {
+    for (int q = 0; q < 72; ++q) {
+      sim.advance(20);
+      for (const Drive& x : sim.livestock.drives) {
+        CHECK(!x.beasts.empty() && !x.shares.empty() && x.driver >= 0);
+        if (seen.insert(x.placed * 64 + x.driver % 64).second) ++drives;
+        for (const Beast& b : x.beasts) CHECK(!b.keep || sim.livestock.ageOf(b, sim.day()) > Livestock::kGrown);
+      }
+    }
+    std::set<uint32_t> now;
+    for (const Herd& h : sim.livestock.herds) {
+      unkept += h.keeper < 0;
+      if (h.keeper >= 0) {
+        const Agent& a = sim.agents[(size_t)h.keeper];
+        // one who died or married away tonight is replaced tomorrow
+        if (sim.jobs.occ(a.occ).herd != h.kind || a.settlement != h.town || a.person != h.keeperWas) ++unkept;
+        else CHECK(sim.livestock.herdOf(sim, a) == &h);
+      }
+      for (const Beast& b : h.beasts) {
+        CHECK(now.insert(b.id).second);  // nowhere twice
+        if (known.insert(b.id).second) ++born, bornFrom = std::min(bornFrom, (int32_t)sim.dayOfYear()), bornTo = std::max(bornTo, (int32_t)sim.dayOfYear());
+      }
+    }
+  }
+  const std::vector<int> end = sim.livestock.heads();
+  std::printf("    %d days: cattle %d to %d, sheep %d to %d, goats %d to %d; %d born between day %d and %d of the year; %d drives; %d herds were a day without a keeper\n", days, start[0], end[0], start[1],
+              end[1], start[2], end[2], born, bornFrom, bornTo, drives, unkept);
+  CHECK(drives > days / 2);
+  CHECK(unkept * 50 < days * (int)sim.livestock.herds.size());
+  CHECK(born > start[1] / 2);
+  CHECK(bornFrom >= 0 && bornTo <= 20);
+  for (int k = 0; k < SK_COUNT; ++k) CHECK(end[(size_t)k] > start[(size_t)k] * 7 / 10 && end[(size_t)k] < start[(size_t)k] * 14 / 10);
+}
+
+TEST(beasts_are_driven_to_the_butcher) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.advance(2 * 1440);
+  auto total = [&](uint32_t id) {
+    int n = 0;
+    for (const Herd& h : sim.livestock.herds)
+      for (const Beast& b : h.beasts) n += b.id == id;
+    for (const Drive& d : sim.livestock.drives)
+      for (const Beast& b : d.beasts) n += b.id == id;
+    return n;
+  };
+  // follow one from the order to the shop
+  for (int m = 0; m < 2 * 1440 && sim.livestock.drives.empty(); ++m) sim.tick();
+  CHECK(!sim.livestock.drives.empty());
+  if (sim.livestock.drives.empty()) return;
+  const Drive d = sim.livestock.drives.back();
+  CHECK(!d.picked && d.coin > 0.f);
+  CHECK(!d.beasts.empty());
+  const uint32_t beast = d.beasts[0].id;
+  float units = 0;
+  for (const Drive::Share& s : d.shares) {
+    units += s.units;
+    CHECK_EQ(sim.agents[(size_t)s.buyer].workB, d.to);
+  }
+  CHECK(std::fabs(units - stock(d.kind).units * (float)d.beasts.size()) < 0.01f);
+  CHECK_EQ(total(beast), 1);
+  const Agent &driver = sim.agents[(size_t)d.driver], &keeper = sim.agents[(size_t)d.keeper];
+  bool reached = false, paid = false, back = false;
+  for (int m = 0; m < 300; ++m) {
+    const float purse = keeper.coin;
+    bool wasPicked = false, isPicked = false, on = false;
+    for (const Drive& x : sim.livestock.drives) if (!x.beasts.empty() && x.beasts[0].id == beast) wasPicked = x.picked;
+    sim.tick();
+    for (const Drive& x : sim.livestock.drives) if (!x.beasts.empty() && x.beasts[0].id == beast) isPicked = x.picked, on = true;
+    reached |= driver.loc == LOC_errand && driver.locBuilding == d.from;
+    if (isPicked && !wasPicked) paid = keeper.coin > purse;
+    back |= isPicked && driver.loc == LOC_errand && driver.locBuilding == d.to;
+    if (!on) break;
+  }
+  CHECK(reached);
+  CHECK(paid);
+  CHECK(back);
+  CHECK_EQ(total(beast), 0);
+  float have = 0;
+  for (const Drive::Share& s : d.shares) have += sim.agents[(size_t)s.buyer].store.empty() ? 0.f : sim.stored(sim.agents[(size_t)s.buyer], sim.econ.livestock);
+  std::printf("    %s from %s to %d butchers for %.1f; they have %.1f to slaughter now\n", countBeasts(d.kind, (int)d.beasts.size()).c_str(), keeper.name.c_str(), (int)d.shares.size(), d.coin, have);
+  CHECK(have > units * 0.5f);
+}
+
+// Without herds there is no meat from the butchers, no milk, no wool.
+TEST(no_beasts_no_meat) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.livestock.herds.clear();
+  sim.advance(8 * 1440);  // what was in store has been used by then
+  const int butcher = sim.jobs.occIndex("butcher"), milk = sim.econ.index("milk"), wool = sim.econ.index("wool");
+  int busy = 0, all = 0;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.occ == butcher) ++all, busy += a.offered > 0.05f;
+  std::printf("    %d of %d butchers have work\n", busy, all);
+  CHECK(all > 5);
+  CHECK(busy * 10 <= all);
+  float milkIn = 0, woolIn = 0;
+  for (const Settlement& s : sim.world.settlements) milkIn += s.supplyToday[(size_t)milk], woolIn += s.supplyToday[(size_t)wool];
+  sim.advance(1430);
+  for (const Settlement& s : sim.world.settlements) milkIn += s.supplyToday[(size_t)milk], woolIn += s.supplyToday[(size_t)wool];
+  CHECK(milkIn < 5.f);
+}
+
+// The animals one sees: all of the herd, round its keeper, on clear ground, without leaps; those sold follow the drover.
+TEST(herds_graze_and_follow) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(5);
+  sim.advance(5 * 60);
+  const Herd* herd = nullptr;
+  for (const Herd& h : sim.livestock.herds) {
+    bool yard = false;
+    sim.placeOfHerd(h, &yard);
+    if (!yard && h.kind == SK_sheep && (!herd || h.beasts.size() > herd->beasts.size())) herd = &h;
+  }
+  CHECK(herd != nullptr);
+  if (!herd) return;
+  const uint32_t id = herd->id;
+  const Vec2 mid = sim.placeOfHerd(*herd);
+  sim.player.pos = mid + Vec2{30.f, 0.f};
+  Crowd crowd;
+  wild::Herds herds;
+  crowd.reset(sim), herds.reset(sim, crowd);
+  int seen = 0, jumps = 0, blocked = 0, walked = 0, far = 0, looks = 0;
+  auto live = [&](int minutes, auto&& look) {
+    std::unordered_map<uint32_t, Vec2> was;
+    float acc = 0;
+    for (int f = 0; f < minutes * 10; ++f) {
+      for (acc += 0.1f; acc >= 0.999f; acc -= 1.f) sim.tick();
+      crowd.update(sim, 0.1f);
+      herds.update(sim, crowd, 0.1f);
+      std::unordered_map<uint32_t, Vec2> now;
+      for (const wild::HerdAnimal& h : herds.all()) {
+        const Vec2 p = h.a.f.pos;
+        CHECK(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(h.a.f.yaw) && std::isfinite(h.a.stride));
+        if (const auto it = was.find(h.beast); it != was.end()) jumps += dist(it->second, p) > 0.6f, walked += dist(it->second, p) > 1e-4f;
+        now[h.beast] = p, ++looks;
+        blocked += h.a.speed == 0.f && sim.world.blocked(p.x, p.y, 0.1f);
+      }
+      was = std::move(now);
+      look();
+    }
+  };
+  for (const wild::HerdAnimal& h : herds.all()) seen += h.herd == id;
+  CHECK_EQ(seen, (int)herd->beasts.size());
+  live(60, [&] {
+    for (const wild::HerdAnimal& h : herds.all()) far += h.herd == id && dist(h.a.f.pos, mid) > 25.f;
+  });
+  std::printf("    %d sheep; %.0f%% of the time they walk; %d leaps, %d of %d looks in something, %d strayed\n", seen, 100.f * (float)walked / (float)std::max(1, looks), jumps, blocked, looks, far);
+  CHECK(walked > 0 && walked * 2 < looks);
+  CHECK_EQ(jumps, 0);
+  CHECK_EQ(blocked, 0);
+  CHECK_EQ(far, 0);
+  // the one looked at has a name for what it is
+  const Vec2 at = herds.all()[0].a.f.pos;
+  sim.player.pos = at + Vec2{4.f, 0.f}, sim.player.yaw = 3.14159f;
+  CHECK(herds.inFront(sim) != nullptr);
+  if (herds.inFront(sim)) CHECK(!herds.title(sim, *herds.inFront(sim)).empty());
+  // on the road: beside a drover who is on the way back
+  const Drive* d = nullptr;
+  for (int m = 0; m < 3 * 1440 && !d; ++m) {
+    sim.tick();
+    for (const Drive& x : sim.livestock.drives) {
+      const Building& f = sim.world.buildings[(size_t)x.from];
+      const Agent& a = sim.agents[(size_t)x.driver];
+      if (x.picked && a.moving && dist({a.x, a.y}, {f.x, f.y}) > 60.f) d = &x;
+    }
+  }
+  CHECK(d != nullptr);
+  if (!d) return;
+  const int driver = d->driver, count = (int)d->beasts.size();
+  sim.player.pos = {sim.agents[(size_t)driver].x + 5.f, sim.agents[(size_t)driver].y};
+  crowd.reset(sim), herds.reset(sim, crowd);
+  jumps = 0;
+  float worst = 0, way = 0;
+  int least = count;
+  Vec2 last = crowd.bodyOf(driver)->pos;
+  live(40, [&] {
+    const Body* b = crowd.bodyOf(driver);
+    if (!b || b->building >= 0) return;
+    way += dist(b->pos, last), last = b->pos;
+    sim.player.pos = b->pos + Vec2{6.f, 0.f};
+    int n = 0;
+    for (const wild::HerdAnimal& h : herds.all())
+      if (h.party) ++n, worst = std::max(worst, dist(h.a.f.pos, b->pos) - 2.f * (float)(h.place / 2));
+    least = std::min(least, n);
+  });
+  std::printf("    %d driven %.0f m, at most %.1f m behind; %d leaps\n", count, way, worst, jumps);
+  CHECK_EQ(least, count);
+  CHECK(way > 30.f);
+  CHECK(worst < 9.f);
 }
 
 int main(int argc, char** argv) {
