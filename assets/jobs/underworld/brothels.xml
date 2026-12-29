@@ -16,8 +16,8 @@
     <structure id="brothels_hall" name="Red Lantern House" sprite="tavern" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="brothel_keeper" name="Brothel Keeper" at="workshop" headcount="0.295" inputs="wine:1" outputs="company:3.75" shift="late"/>
-    <occupation id="sex_worker" name="Sex Worker" at="workshop" headcount="0.491" outputs="company:2.25" shift="late"/>
+    <occupation id="brothel_keeper" name="Brothel Keeper" at="tavern" site="brothels_workshop" headcount="0.295" inputs="wine:1" outputs="company:3.75" shift="late"/>
+    <occupation id="sex_worker" name="Sex Worker" at="tavern" site="brothels_workshop" headcount="0.491" outputs="company:2.25" shift="late"/>
     <occupation id="procurer" name="Procurer" at="tavern" headcount="0.491" outputs="company:2.25" shift="late"/>
   </occupations>
   <board>

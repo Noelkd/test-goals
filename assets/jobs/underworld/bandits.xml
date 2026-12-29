@@ -5,7 +5,7 @@
          hall-sprite="lodge" hall-name="Outlaw Camp">
     <ranks>
       <rank name="Member" standing="0" fee="0" skill="0"/>
-      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="bandits_workshop"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24"/>
       <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="bandits_workshop_great"/>
       <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="bandits_workshop_great"/>
     </ranks>
@@ -17,10 +17,10 @@
   </structures>
   <occupations>
     <occupation id="bandit" name="Bandit" at="forest" headcount="1.047" tool="weapons" loot="7" shift="night"/>
-    <occupation id="highwayman" name="Highwayman" at="forest" headcount="1.047" tool="horses" inputs="hay:1.5" loot="9" shift="night"/>
-    <occupation id="brigand" name="Brigand" at="forest" headcount="1.047" tool="weapons" loot="7" shift="night"/>
+    <occupation id="highwayman" name="Highwayman" at="road" headcount="1.047" tool="horses" inputs="hay:1.5" loot="9" shift="night"/>
+    <occupation id="brigand" name="Brigand" at="road" headcount="1.047" tool="weapons" loot="7" shift="night"/>
     <occupation id="outlaw" name="Outlaw" at="forest" headcount="1.047" tool="bows" inputs="arrows:1.5" loot="6" shift="night"/>
-    <occupation id="cattle_rustler" name="Cattle Rustler" at="forest" headcount="1.047" tool="rope" outputs="hides:1.5,meat:0.9"/>
+    <occupation id="cattle_rustler" name="Cattle Rustler" at="road" headcount="1.047" tool="rope" outputs="hides:1.5,meat:0.9"/>
   </occupations>
   <board>
     <posting id="bandits_supplies" title="Weapons wanted" item="weapons" qty="1" reward-coin="20" reward-standing="5"

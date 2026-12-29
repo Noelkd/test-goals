@@ -11,19 +11,20 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="chandlers_workshop" name="Chandlers Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
-    <structure id="chandlers_workshop_great" name="Great Chandlers Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="chandlers_workshop" name="Chandlers Workshop" sprite="vathouse" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="chandlers_workshop_great" name="Great Chandlers Workshop" sprite="vathouse" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="chandlers_hall" name="Chandlers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+    <structure id="ropewalk" name="Ropewalk" sprite="ropewalk" width="22" depth="8" height="2" capacity="6" hands="1" ground="edge"/>
   </structures>
   <occupations>
     <occupation id="chandler" name="Chandler" at="market" headcount="1.239" outputs="retail:4.5"/>
-    <occupation id="tallowchandler" name="Tallowchandler" at="workshop" headcount="2.400" tool="cauldron" inputs="tallow:3" outputs="candles:15"/>
-    <occupation id="waxchandler" name="Waxchandler" at="workshop" headcount="2.400" tool="cauldron" inputs="wax:1.2" outputs="candles:15"/>
-    <occupation id="sopere" name="Sopere" at="workshop" headcount="2.689" tool="cauldron" inputs="tallow:3" outputs="soap:10"/>
+    <occupation id="tallowchandler" name="Tallowchandler" at="home" gear="vat" site="chandlers_workshop" headcount="2.400" tool="cauldron" inputs="tallow:3" outputs="candles:15"/>
+    <occupation id="waxchandler" name="Waxchandler" at="home" gear="vat" site="chandlers_workshop" headcount="2.400" tool="cauldron" inputs="wax:1.2" outputs="candles:15"/>
+    <occupation id="sopere" name="Sopere" at="home" gear="vat" site="chandlers_workshop" headcount="2.689" tool="cauldron" inputs="tallow:3" outputs="soap:10"/>
     <occupation id="basketmaker" name="Basketmaker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
     <occupation id="pannier_maker" name="Pannier-Maker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
-    <occupation id="roper" name="Roper" at="street" headcount="0.291" tool="tools" inputs="hemp:3" outputs="rope:3.75"/>
-    <occupation id="corder" name="Corder" at="market" headcount="0.291" inputs="hemp:3" outputs="rope:3.75"/>
+    <occupation id="roper" name="Roper" at="street" site="ropewalk" headcount="0.291" tool="tools" inputs="hemp:3" outputs="rope:3.75"/>
+    <occupation id="corder" name="Corder" at="market" site="ropewalk" headcount="0.291" inputs="hemp:3" outputs="rope:3.75"/>
   </occupations>
   <board>
     <posting id="chandlers_supplies" title="Tallow wanted" item="tallow" qty="6" reward-coin="20" reward-standing="5"

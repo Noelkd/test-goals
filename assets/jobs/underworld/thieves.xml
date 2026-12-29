@@ -5,7 +5,7 @@
          hall-sprite="lodge" hall-name="Thieves' Den">
     <ranks>
       <rank name="Member" standing="0" fee="0" skill="0"/>
-      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="thieves_workshop"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24"/>
       <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="thieves_workshop_great"/>
       <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="thieves_workshop_great"/>
     </ranks>
@@ -19,9 +19,9 @@
     <occupation id="thief" name="Thief" at="street" headcount="1.047" tool="knives" loot="6" shift="night"/>
     <occupation id="pickpocket" name="Pickpocket" at="market" headcount="1.047" loot="5"/>
     <occupation id="cutpurse" name="Cutpurse" at="market" headcount="1.047" tool="knives" loot="5"/>
-    <occupation id="burglar" name="Burglar" at="street" headcount="0.323" tool="tools" outputs="stolen_goods:1.8"/>
+    <occupation id="burglar" name="Burglar" at="doors" headcount="0.323" tool="tools" outputs="stolen_goods:1.8"/>
     <occupation id="rogue" name="Rogue" at="tavern" headcount="1.047" tool="knives" loot="5" shift="late"/>
-    <occupation id="grave_robber" name="Grave Robber" at="temple" headcount="1.047" tool="tools" outputs="trinkets:1"/>
+    <occupation id="grave_robber" name="Grave Robber" at="churchyard" headcount="1.047" tool="tools" outputs="trinkets:1"/>
     <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5"/>
     <occupation id="poacher" name="Poacher" at="forest" headcount="1.047" tool="bows" inputs="arrows:6" outputs="furs:0.625,hides:2.5"/>
   </occupations>

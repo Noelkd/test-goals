@@ -752,7 +752,7 @@ void Realm::daily(Sim& sim, int32_t m) {
     if (b.race == RC_treant) {  // whoever fells, digs or hunts in a grove is told to do it elsewhere
       int moved = 0;
       for (Agent& a : sim.agents) {
-        if (!a.alive || sim.jobs.occ(a.occ).at != AT_forest || a.workB >= 0 || dist(a.pitch, b.home) > kGrove) continue;
+        if (!a.alive || a.workAt != AT_forest || a.workB >= 0 || dist(a.pitch, b.home) > kGrove) continue;
         const Vec2 off = a.pitch - b.home;
         const float along = std::atan2(off.y, off.x);
         for (int t = 0; t < 14; ++t) {

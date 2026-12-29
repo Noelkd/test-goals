@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,7 @@ static void usage() {
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --farms          every ten days, print what the farmers do and how their corn stands\n"
       "  --work TRADE     every ten days, print what the people of a trade do (fisher), and price and stock of what they make\n"
+      "  --places         print where the people of every trade work, town by town, and which ranks no town lets them reach\n"
       "  --sounds DIR     write every sound of the game and a few scenes on the island there as WAV files, and exit\n"
       "  --strict         exit 2 unless the run is healthy (steady population, food >= 5 days, food surplus)\n"
       "  --quiet          only print the final summary\n");
@@ -84,12 +86,51 @@ static void printWork(const Sim& sim, int occ) {
   std::printf("\n");
 }
 
+static void printPlaces(const Sim& sim) {
+  std::map<std::string, std::map<std::string, int>> of;  // trade -> place -> people
+  int inHall = 0, onDuty = 0;
+  for (auto& a : sim.agents) {
+    if (!a.alive) continue;
+    of[sim.jobs.at(a.job).id + " / " + sim.jobs.occ(a.occ).name][sim.workPlaceText(a)]++;
+    onDuty += a.hallDay;
+    if (!a.hallDay && a.workB >= 0 && sim.world.buildings[(size_t)a.workB].kind == BK_guildhall && !sim.jobs.at(a.job).worksInHall) std::printf("  %s in %s\n", sim.jobs.occ(a.occ).id.c_str(), sim.world.buildings[(size_t)a.workB].name.c_str());
+    inHall += !a.hallDay && a.workB >= 0 && sim.world.buildings[(size_t)a.workB].kind == BK_guildhall && !sim.jobs.at(a.job).worksInHall;
+  }
+  std::printf("\nWhere people work:\n");
+  for (auto& [trade, places] : of) {
+    std::printf("  %-36s", trade.c_str());
+    for (auto& [place, n] : places) std::printf("  %s %d", place.c_str(), n);
+    std::printf("\n");
+  }
+  std::printf("On duty in the guild halls: %d. Doing everyday work there: %d.\n\nWorkplaces:\n", onDuty, inHall);
+  for (auto& s : sim.world.settlements) {
+    std::map<std::string, int> n;
+    for (auto& b : sim.world.buildings)
+      if (b.settlement == s.id && b.kind == BK_workplace) n[b.name]++;
+    std::printf("  %s:", s.name.c_str());
+    for (auto& [name, k] : n) std::printf(" %s x%d,", name.c_str(), k);
+    std::printf("\n");
+  }
+  std::printf("\nHighest rank a member can reach, by town (of the guild's highest):\n");
+  for (int j = 0; j < sim.jobs.count(); ++j) {
+    const auto& ranks = sim.jobs.at(j).guild.ranks;
+    std::printf("  %-14s", sim.jobs.at(j).id.c_str());
+    for (auto& s : sim.world.settlements) {
+      if (s.jobCounts[(size_t)j] == 0) { std::printf("  -"); continue; }
+      size_t r = 1;
+      while (r < ranks.size() && (ranks[r].requiresStructure.empty() || sim.structuresFor(s.id, ranks[r].requiresStructure) > 0)) ++r;
+      std::printf("  %d", (int)r - 1);
+    }
+    std::printf("  of %d\n", (int)ranks.size() - 1);
+  }
+}
+
 int main(int argc, char** argv) {
   uint32_t seed = 20260214;
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
   std::string outDir, soundDir, workOf, assets, paramsFile, paramsOut;
-  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false;
+  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false, places = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -106,6 +147,7 @@ int main(int argc, char** argv) {
     else if (a == "--market") market = true;
     else if (a == "--work") workOf = next();
     else if (a == "--farms") farms = true;
+    else if (a == "--places") places = true;
     else if (a == "--strict") strict = true;
     else if (a == "--quiet") quiet = true;
     else if (a == "--day-by-day") dayByDay = true;
@@ -224,6 +266,7 @@ int main(int argc, char** argv) {
     std::printf("Initial food: %.0f food-units for %ld people = %.1f days\n", fu, pop, pop ? fu / (double)pop : 0.0);
   }
 
+  if (places) printPlaces(sim);
   myth::Realm realm;
   if (!noMyth) realm.reset(sim);
   if (days > 0) {

@@ -11,18 +11,18 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="lawyers_workshop" name="Chambers" sprite="courthouse" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="lawyers_workshop" name="Chambers" said="in chambers" sprite="courthouse" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
     <structure id="lawyers_workshop_great" name="Great Chambers" sprite="courthouse" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="lawyers_hall" name="Inns of Court Hall" sprite="courthouse" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="lawyer" name="Lawyer" at="workshop" headcount="0.291" tool="books" inputs="parchment:1.5" outputs="legal:1"/>
-    <occupation id="apprentice_at_law" name="Apprentice-at-Law" at="workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="legal:1"/>
-    <occupation id="serjeant_at_law" name="Serjeant-at-Law" at="workshop" headcount="0.291" tool="books" inputs="parchment:1.5" outputs="legal:1"/>
-    <occupation id="judge" name="Judge" at="workshop" headcount="0.291" tool="books" outputs="legal:0.6"/>
-    <occupation id="notary" name="Notary" at="workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="legal:0.5,writing:1.88"/>
-    <occupation id="pleader" name="Pleader" at="workshop" headcount="0.291" tool="books" outputs="legal:0.6"/>
-    <occupation id="filazer" name="Filazer" at="workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
+    <occupation id="lawyer" name="Lawyer" at="home" site="lawyers_workshop" headcount="0.291" tool="books" inputs="parchment:1.5" outputs="legal:1"/>
+    <occupation id="apprentice_at_law" name="Apprentice-at-Law" at="home" site="lawyers_workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="legal:1"/>
+    <occupation id="serjeant_at_law" name="Serjeant-at-Law" at="home" site="courthouse,lawyers_workshop" headcount="0.291" tool="books" inputs="parchment:1.5" outputs="legal:1"/>
+    <occupation id="judge" name="Judge" at="home" site="courthouse,lawyers_workshop" headcount="0.291" tool="books" outputs="legal:0.6"/>
+    <occupation id="notary" name="Notary" at="home" site="lawyers_workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="legal:0.5,writing:1.88"/>
+    <occupation id="pleader" name="Pleader" at="home" site="lawyers_workshop" headcount="0.291" tool="books" outputs="legal:0.6"/>
+    <occupation id="filazer" name="Filazer" at="home" site="lawyers_workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
   </occupations>
   <board>
     <posting id="lawyers_supplies" title="Books wanted" item="books" qty="1" reward-coin="52" reward-standing="5"

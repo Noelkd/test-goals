@@ -749,6 +749,56 @@ struct Gen {
     return -1;
   }
 
+  // The nearest good place for something that belongs outside the streets; -1 if there is none within a walk.
+  int placeInCountry(int sid, const Spec& sp, uint8_t ground, Rng& r) {
+    const Settlement& s = w.settlements[(size_t)sid];
+    const float R = s.radius, near = ground == GR_edge || ground == GR_water ? R + 6.f : R + (ground == GR_hills ? 250.f : 120.f);
+    const float far = R + (ground == GR_edge ? 320.f : (ground == GR_water ? 900.f : (ground == GR_woods ? 1300.f : 3200.f)));
+    const float reach = 0.5f * std::sqrt(sp.w * sp.w + sp.d * sp.d);
+    struct Spot { float cost; Vec2 p; float rot; };
+    std::vector<Spot> spots;
+    const float way = r.range(0.f, 6.2831853f);  // the side of town where such work is done
+    for (int y = w.toCell(s.center.y - far); y <= w.toCell(s.center.y + far); ++y)
+      for (int x = w.toCell(s.center.x - far); x <= w.toCell(s.center.x + far); ++x) {
+        if (w.isWaterCell(x, y) || w.hAt(x, y) < 0.8f || x < 2 || y < 2 || x >= S - 2 || y >= S - 2) continue;
+        const uint8_t b = w.biomeAtCell(x, y);
+        if (w.roadFlag[(size_t)y * S + x] || b == B_Road || (ground == GR_woods && b != B_Forest)) continue;
+        Vec2 p = w.cellCenter(x, y);
+        const float d = dist(p, s.center);
+        if (d < near + reach || d > far) continue;
+        const float slope = w.slopeAt(x, y);
+        if (slope > (ground == GR_hills ? 0.45f : 0.16f)) continue;
+        float cost = d + 900.f * slope + (b == B_Farm ? 400.f : 0.f), rot = std::atan2(s.center.y - p.y, s.center.x - p.x);
+        if (ground == GR_edge) cost += 60.f * (1.f - std::cos(std::atan2(p.y - s.center.y, p.x - s.center.x) - way)) * R / 100.f;
+        if (ground == GR_hills) {  // dug into rising ground, open to the valley
+          if (slope < 0.10f) continue;
+          cost = d + 3000.f * std::fabs(slope - 0.2f);
+          rot = std::atan2(w.hAt(x, y - 1) - w.hAt(x, y + 1), w.hAt(x - 1, y) - w.hAt(x + 1, y));
+        }
+        if (ground == GR_water) {
+          bool wet = false;
+          static const int kD[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+          for (auto& v : kD) {
+            const uint8_t q = w.biomeAtCell(x + v[0], y + v[1]);
+            if (q != B_Sea && q != B_River) continue;
+            wet = true;
+            const float in = std::max(0.f, w.cell * 0.5f - reach - 1.f);  // close to the bank, and on dry land
+            p = w.cellCenter(x, y) + Vec2{(float)v[0], (float)v[1]} * std::min(in, 6.f);
+            rot = std::atan2((float)-v[1], (float)-v[0]);
+            break;
+          }
+          if (!wet) continue;
+        }
+        spots.push_back({cost, p, rot});
+      }
+    std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.cost != b.cost ? a.cost < b.cost : (a.p.x != b.p.x ? a.p.x < b.p.x : a.p.y < b.p.y); });
+    Spec q = sp;
+    q.gap = 4.f;
+    for (size_t i = 0; i < spots.size() && i < 400; ++i)
+      if (const int bi = tryPlace(sid, spots[i].p, spots[i].rot, q, w.biomeAt(spots[i].p.x, spots[i].p.y), 1e9f); bi >= 0) return bi;
+    return -1;
+  }
+
   static constexpr int kHallMembers = 4;  // residents a guild needs before a town has a hall for it
 
   void placeBuildings() {
@@ -881,49 +931,48 @@ struct Gen {
       }
 
       // --- Workplaces (non-farm jobs)
-      std::vector<Spec> workSpecs, extraSpecs;
+      // How many people would work in each kind of building: every trade counts for the first it names, and one whose
+      // work changes from day to day for each in proportion.
+      std::vector<float> hands(jobs.sites.size(), 0.f);
+      for (int o = 0; o < jobs.occCount(); ++o) {
+        const Occupation& oc = jobs.occ(o);
+        const float people = (float)s.occCounts[(size_t)o];
+        float often = 0, stays = 0;
+        for (auto& t : oc.tasks) often += (float)t.often, stays += t.moves ? 0.f : (float)t.often;
+        if (!oc.sites.empty()) hands[(size_t)oc.sites[0]] += people * (often > 0 ? stays / often : 1.f);
+        for (auto& t : oc.tasks)
+          if (t.moves && !t.place.sites.empty()) hands[(size_t)t.place.sites[0]] += people * (float)t.often / often;
+      }
+      std::vector<Spec> workSpecs, extraSpecs, countrySpecs;
+      std::vector<uint8_t> ground;
+      auto specOf = [&](const StructureDef& st, int j) { return Spec{st.id, st.sprite, st.name, st.width, st.depth, st.height, j, BK_workplace, std::max(1, st.capacity), true}; };
       for (int j = 0; j < J; ++j) {
-        if (j == farmJob) continue;
-        if (s.jobCounts[(size_t)j] <= 0) continue;
         const JobDef& job = jobs.at(j);
-        // only the trades that need a workshop get one; the rest work at home, outdoors or in public buildings
-        int workers = 0;
-        for (int o = job.occFirst; o < job.occFirst + job.occCount; ++o)
-          if (jobs.occ(o).at == AT_workshop) workers += s.occCounts[(size_t)o];
-        const bool established = s.guildHall[(size_t)j] >= 0;
-        if (s.isCity && established) workers = std::max(workers, 1);  // the guild's own workshop, open to its ranks
-        if (workers <= 0) continue;
-        // The workplace is the first non-public structure. If that is the guild hall itself, the
-        // members work in the hall (barracks, tower, town hall...) and no separate site is raised.
-        const StructureDef* ws = nullptr;
-        int wsIdx = -1;
+        if (job.worksInHall) s.structureCount[(size_t)j] = 1;
+        const bool established = s.isCity && s.guildHall[(size_t)j] >= 0 && s.jobCounts[(size_t)j] > 0;
+        bool first = true;
         for (int k = 0; k < (int)job.structures.size(); ++k) {
-          if (!job.structures[k].publicBuilding) {
-            ws = &job.structures[k];
-            wsIdx = k;
-            break;
+          const StructureDef& st = job.structures[(size_t)k];
+          if (st.publicBuilding || st.guildHall || (j == farmJob && k == 0)) continue;  // farmsteads come later
+          float people = 0;
+          for (size_t q = 0; q < jobs.sites.size(); ++q)
+            if (jobs.sites[q].guild == j && jobs.sites[q].structure == k) people = hands[q];
+          const int workers = (int)std::lround(people), cap = std::max(1, st.capacity);
+          int count = workers >= std::max(1, st.hands) ? (workers + cap - 1) / cap : 0;
+          // The city already supports the first workshop of each guild and the first tier of guild improvements; the
+          // highest tier can only be commissioned by a ranking guild member (the player).
+          const bool improvement = !first || job.worksInHall;
+          if (count == 0 && established && st.hands == 0 && j != farmJob && st.minRank <= 1) {
+            if (improvement) extraSpecs.push_back(specOf(st, j));
+            else count = 1;
           }
-        }
-        if (!ws) continue;
-        if (ws->guildHall) {
-          s.structureCount[(size_t)j] = 1;
-        } else {
-          int cap = std::max(1, ws->capacity);
-          int count = (workers + cap - 1) / cap;
-          s.structureCount[(size_t)j] = count;
+          // the watch has its jail, the fire brigade its cistern and the army its armoury in every town where they have a hall
+          if (count == 0 && job.worksInHall && !s.isCity && s.guildHall[(size_t)j] >= 0 && job.guild.ranks.size() > 1 && job.guild.ranks[1].requiresStructure == st.id) extraSpecs.push_back(specOf(st, j));
+          first = false;
+          s.structureCount[(size_t)j] += count;
           for (int c = 0; c < count; ++c) {
-            Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, j, BK_workplace, cap, true};
-            workSpecs.push_back(sp);
-          }
-        }
-        // The city already supports the first tier of guild improvements; the highest tier
-        // can only be commissioned by a ranking guild member (the player).
-        if (s.isCity && established) {
-          for (int k = wsIdx + 1; k < (int)job.structures.size(); ++k) {
-            const StructureDef& st = job.structures[k];
-            if (st.publicBuilding || st.guildHall || st.minRank > 1) continue;
-            Spec sp{st.id, st.sprite, st.name, st.width, st.depth, st.height, j, BK_workplace, std::max(1, st.capacity), true};
-            extraSpecs.push_back(sp);
+            if (st.ground == GR_street) workSpecs.push_back(specOf(st, j));
+            else countrySpecs.push_back(specOf(st, j)), ground.push_back(st.ground);
           }
         }
       }
@@ -935,6 +984,10 @@ struct Gen {
       // --- Guild improvements (first tier) go in before homes: the markets and keeps need the best plots
       for (auto& sp : extraSpecs)
         if (!placeWorkshop(sp)) log.warn(util::fmt("%s: %s did not fit", s.name.c_str(), sp.name.c_str()));
+
+      // --- Mills, tanneries, mines...: at the edge of town, by the water, in the woods and the hills
+      for (size_t i = 0; i < countrySpecs.size(); ++i)
+        if (placeInCountry(sid, countrySpecs[i], ground[i], r) < 0) --s.structureCount[(size_t)countrySpecs[i].job], log.info(util::fmt("%s has no place for a %s", s.name.c_str(), countrySpecs[i].name.c_str()));
 
       // --- Homes
       // Terraces fill the streets from the middle outwards; further out the houses stand apart among gardens.

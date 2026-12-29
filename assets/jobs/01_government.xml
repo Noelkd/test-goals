@@ -12,19 +12,19 @@
   </guild>
   <structures>
     <structure id="town_hall" name="Town Hall" sprite="town_hall" width="20" depth="14" height="13" capacity="8" cost-coin="200" cost-wood="40" guild-hall="true" min-rank="0"/>
-    <structure id="courthouse" name="Courthouse" sprite="courthouse" width="16" depth="12" height="11" capacity="2" cost-coin="120" cost-wood="20" cost-planks="10" min-rank="0"/>
+    <structure id="courthouse" name="Courthouse" sprite="courthouse" width="16" depth="12" height="11" capacity="24" cost-coin="120" cost-wood="20" cost-planks="10" min-rank="0"/>
     <structure id="chancery" name="Chancery" sprite="chancery" width="14" depth="11" height="11" capacity="2" cost-coin="180" cost-wood="25" cost-planks="14" min-rank="1"/>
     <structure id="exchequer" name="Exchequer" sprite="chancery" width="14" depth="11" height="12" capacity="2" cost-coin="260" cost-wood="30" cost-planks="18" cost-iron="6" min-rank="2"/>
   </structures>
   <occupations>
     <occupation id="clerk" name="Clerk" at="hall" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75" aka="clerk"/>
     <occupation id="royal_official" name="Royal Official" at="hall" headcount="2.910" tool="quills" inputs="parchment:0.75"/>
-    <occupation id="court_officer" name="Court Officer" at="hall" headcount="4.656"/>
+    <occupation id="court_officer" name="Court Officer" at="hall" site="courthouse" headcount="4.656"/>
     <occupation id="bailiff" name="Bailiff" at="street" headcount="5.819"/>
     <occupation id="ale_conner" name="Ale-Conner" at="tavern" headcount="1.746" inputs="ale:2.5" shift="late"/>
     <occupation id="meter" name="Meter" at="market" headcount="2.328"/>
-    <occupation id="gatekeeper" name="Gatekeeper" at="street" headcount="5.819"/>
-    <occupation id="rent_collector" name="Rent-Collector" at="street" headcount="3.492" tool="quills"/>
+    <occupation id="gatekeeper" name="Gatekeeper" at="gate" headcount="5.819"/>
+    <occupation id="rent_collector" name="Rent-Collector" at="doors" headcount="3.492" tool="quills"/>
   </occupations>
   <board>
     <posting id="charts_for_chancery" title="Charts for the chancery" item="maps" qty="1" reward-coin="14" reward-standing="5"

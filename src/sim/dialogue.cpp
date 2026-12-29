@@ -82,7 +82,8 @@ bool knownTag(const std::string& t) {
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
       "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
-      "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
+      "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
+      "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "hall_day"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:other"};
   if (steps.count(t)) return true;
@@ -253,7 +254,6 @@ constexpr float kGift = 25.f;              // coins offered to a lord at a time
 constexpr int kFreshNews = 4;              // days that the doings of the lord are talked about
 
 std::string coins(float c) { return util::fmt("%.1f", c); }
-std::string placeOf(const JobDef& jd, const Occupation& oc) { return jd.id == "farm" && oc.at == AT_workshop ? "in the fields" : workAtText(oc.at); }
 }  // namespace
 
 const Body* Sim::villagerInFront(const Crowd& crowd) const {
@@ -298,8 +298,8 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (player.job == a.job) t.insert("guildmate");
   if (jd.underworld) t.insert("underworld");
   t.insert(inShift(a, h) ? "on_shift" : "off_shift");
-  static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
-  t.insert(std::string("at:") + kAt[std::min<int>(oc.at, AT_COUNT - 1)]);
+  t.insert(std::string("at:") + workAtId(a.workAt));
+  if (a.hallDay) t.insert("hall_day");
   if (const Task* task = taskOf(a)) {
     static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh", "tar"};
     t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_tar)]);
@@ -365,7 +365,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
   const std::string trade = util::lower(oc.name);
   TalkVars v = {{"name", a.name}, {"trade", trade}, {"a_trade", withArticle(trade)}, {"guild", jd.guildName},
                 {"town", world.settlements[a.settlement].name}, {"rank", util::lower(jd.guild.ranks[a.rank].name)},
-                {"place", placeOf(jd, oc)}, {"doing", workText(a)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};
+                {"place", workPlaceText(a)}, {"doing", workText(a)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};
   if (a.settlement < nobility.seats.size()) {
     const Nobility::Seat& seat = nobility.seats[a.settlement];
     v["name"] = nobility.styled(*this, a);
@@ -455,7 +455,7 @@ std::string Sim::rumour(Conversation& c) const {
     const char* why = o.health < 50.f ? "other:health" : (o.hunger >= 70.f ? "other:hunger" : (jobs.occ(o.occ).tool >= 0 && o.toolWear >= 1.f ? "other:tool" : nullptr));
     if (!why) continue;
     const Occupation& oo = jobs.occ(o.occ);
-    facts.push_back({"rumour_neighbour", {{"other", o.name}, {"other_trade", util::lower(oo.name)}, {"other_place", placeOf(jobs.at(o.job), oo)}}, {why}});
+    facts.push_back({"rumour_neighbour", {{"other", o.name}, {"other_trade", util::lower(oo.name)}, {"other_place", workPlaceText(o)}}, {why}});
     ++told;
   }
   int weddings = 0, births = 0, deaths = 0;  // family news of the last days, the latest first
@@ -767,7 +767,7 @@ void Sim::talkChoose(Conversation& c, size_t option) {
       c.page = Conversation::Page::Offer;
       const Agent& to = agents[c.offer.target];
       const Occupation& oo = jobs.occ(to.occ);
-      TalkVars v = {{"reward", util::fmt("%.0f", c.offer.reward)}, {"other", to.name}, {"other_trade", util::lower(oo.name)}, {"other_place", placeOf(jobs.at(to.job), oo)}};
+      TalkVars v = {{"reward", util::fmt("%.0f", c.offer.reward)}, {"other", to.name}, {"other_trade", util::lower(oo.name)}, {"other_place", workPlaceText(to)}};
       if (c.offer.res >= 0) v["ware"] = util::lower(econ.def(c.offer.res).name);
       say(talkLine(c, c.offer.kind == Errand::Meal ? "errand_meal" : (c.offer.kind == Errand::Ware ? "errand_ware" : "errand_message"), v));
       break;

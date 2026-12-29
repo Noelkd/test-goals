@@ -17,12 +17,12 @@
   </structures>
   <occupations>
     <occupation id="tailor" name="Tailor" at="home" headcount="2.163" tool="needles" inputs="cloth:0.5" outputs="garments:0.6"/>
-    <occupation id="merchant_taylor" name="Merchant Taylor" at="workshop" headcount="2.163" tool="needles" inputs="cloth:0.25,furs:0.25" outputs="garments:0.6"/>
+    <occupation id="merchant_taylor" name="Merchant Taylor" at="home" site="tailors_workshop" headcount="2.163" tool="needles" inputs="cloth:0.25,furs:0.25" outputs="garments:0.6"/>
     <occupation id="free_sewer" name="Free Sewer" at="home" headcount="2.163" tool="needles" inputs="cloth:0.5" outputs="garments:0.6"/>
     <occupation id="shapster" name="Shapster" at="home" headcount="2.163" tool="needles" inputs="linen:0.667" outputs="garments:0.6"/>
     <occupation id="hosier" name="Hosier" at="home" headcount="1.365" tool="needles" inputs="yarn:1.5" outputs="hose:2.14"/>
     <occupation id="chaucer" name="Chaucer" at="home" headcount="1.365" tool="needles" inputs="cloth:0.25,leather:0.429" outputs="hose:2.14"/>
-    <occupation id="hatter" name="Hatter" at="workshop" headcount="0.291" tool="needles" inputs="felt:1" outputs="hats:2.14"/>
+    <occupation id="hatter" name="Hatter" at="home" site="tailors_workshop" headcount="0.291" tool="needles" inputs="felt:1" outputs="hats:2.14"/>
     <occupation id="capper" name="Capper" at="home" headcount="0.291" tool="needles" inputs="yarn:1.5" outputs="hats:2.14"/>
     <occupation id="hurer" name="Hurer" at="home" headcount="0.291" tool="needles" inputs="wool:3" outputs="hats:2.14"/>
     <occupation id="chapeler" name="Chapeler" at="home" headcount="0.291" tool="needles" inputs="felt:0.5,feathers:1.5" outputs="hats:2.14"/>
@@ -37,14 +37,14 @@
     <occupation id="quilter" name="Quilter" at="home" headcount="0.291" tool="needles" inputs="cloth:0.25,wool:1.5" outputs="bedding:0.833"/>
     <occupation id="stuffer" name="Stuffer" at="home" headcount="0.291" tool="sacks" inputs="wool:1.5,linen:0.333" outputs="bedding:0.833"/>
     <occupation id="mattress_maker" name="Mattress Maker" at="home" headcount="0.291" tool="needles" inputs="linen:0.333,feathers:1.5" outputs="bedding:0.833"/>
-    <occupation id="bedmaker" name="Bedmaker" at="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,rope:0.75" outputs="furniture:0.682"/>
-    <occupation id="upholster" name="Upholster" at="workshop" headcount="0.386" tool="needles" inputs="cloth:0.25,planks:0.5" outputs="furniture:0.682"/>
+    <occupation id="bedmaker" name="Bedmaker" at="home" site="tailors_workshop" headcount="0.386" tool="tools" inputs="planks:0.5,rope:0.75" outputs="furniture:0.682"/>
+    <occupation id="upholster" name="Upholster" at="home" site="tailors_workshop" headcount="0.386" tool="needles" inputs="cloth:0.25,planks:0.5" outputs="furniture:0.682"/>
     <occupation id="upholder" name="Upholder" at="market" headcount="1.239" outputs="retail:4.5"/>
     <occupation id="fripperer" name="Fripperer" at="market" headcount="0.548" tool="needles" outputs="old_clothes:1.5"/>
     <occupation id="botcher" name="Botcher" at="home" headcount="1.173" tool="needles" outputs="repairs:2.25,old_clothes:0.75"/>
     <occupation id="teldemaker" name="Teldemaker" at="home" headcount="1.549" tool="loom" inputs="linen_yarn:1.5" outputs="linen:1.67"/>
-    <occupation id="tentmaker" name="Tentmaker" at="workshop" headcount="0.291" tool="needles" inputs="linen:0.333,rope:0.75" outputs="tents:0.5"/>
-    <occupation id="linen_armourer" name="Linen Armourer" at="workshop" headcount="0.291" tool="needles" inputs="linen:0.467,wool:2.1" outputs="armour:0.348"/>
+    <occupation id="tentmaker" name="Tentmaker" at="home" site="tailors_workshop" headcount="0.291" tool="needles" inputs="linen:0.333,rope:0.75" outputs="tents:0.5"/>
+    <occupation id="linen_armourer" name="Linen Armourer" at="home" site="tailors_workshop" headcount="0.291" tool="needles" inputs="linen:0.467,wool:2.1" outputs="armour:0.348"/>
     <occupation id="sacker" name="Sacker" at="home" headcount="0.291" tool="needles" inputs="hemp:3" outputs="sacks:7.5"/>
   </occupations>
   <board>

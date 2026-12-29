@@ -12,12 +12,16 @@
   </guild>
   <structures>
     <structure id="crypt" name="Crypt" sprite="crypt" width="10" depth="10" height="9" capacity="3" cost-coin="120" cost-wood="8" cost-iron="6" guild-hall="true" min-rank="0"/>
-    <structure id="ossuary" name="Ossuary" sprite="ossuary" width="11" depth="9" height="7" capacity="2" cost-coin="100" cost-wood="8" cost-iron="8" min-rank="0"/>
-    <structure id="charnel_hall" name="Charnel Hall" sprite="ossuary" width="13" depth="11" height="10" capacity="3" cost-coin="200" cost-wood="12" cost-iron="10" cost-planks="8" min-rank="1"/>
+    <structure id="ossuary" name="Ossuary" sprite="ossuary" width="11" depth="9" height="7" capacity="12" cost-coin="100" cost-wood="8" cost-iron="8" min-rank="0"/>
+    <structure id="charnel_hall" like="ossuary" name="Charnel Hall" sprite="ossuary" width="13" depth="11" height="10" capacity="3" cost-coin="200" cost-wood="12" cost-iron="10" cost-planks="8" min-rank="1"/>
     <structure id="dark_spire" name="Dark Spire" sprite="dark_spire" width="8" depth="8" height="28" capacity="2" cost-coin="330" cost-wood="14" cost-iron="14" cost-elixirs="2" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="necromancer" name="Necromancer" at="workshop" headcount="3.492" tool="books" inputs="horn:1.5,potions:0.214" outputs="elixirs:0.682"/>
+    <occupation id="necromancer" name="Necromancer" at="home" gear="still" headcount="3.492" tool="books" inputs="horn:1.5,potions:0.214" outputs="elixirs:0.682">
+      <task id="bones" name="sorting bones" site="ossuary" at="churchyard" tool="books" often="3"/>
+      <task id="graves" name="reading the gravestones" at="churchyard" tool="books"/>
+      <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="2"/>
+    </occupation>
   </occupations>
   <board>
     <posting id="elixirs_for_crypt" title="Elixirs for the crypt" item="elixirs" qty="1" reward-coin="28" reward-standing="6"

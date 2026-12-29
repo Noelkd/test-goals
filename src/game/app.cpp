@@ -1290,7 +1290,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     Color c = cur ? ui::th.accent : (done ? ui::th.good : ui::th.dim);
     std::string line = util::fmt("%s %zu. %-18s standing %3.0f · skill %2.0f · fee %2.0f", cur ? ">" : " ", k + 1, rk.name.c_str(), rk.standing, rk.skill, rk.fee);
     if (!rk.requiresStructure.empty()) {
-      int cnt = sim_.world.countStructures(pl.settlement, rk.requiresStructure);
+      int cnt = sim_.structuresFor(pl.settlement, rk.requiresStructure);
       const StructureDef* sd = jd.structure(rk.requiresStructure);
       line += util::fmt(" · needs %s%s", sd ? sd->name.c_str() : rk.requiresStructure.c_str(), cnt > 0 ? " (built)" : " (not built here)");
     }
@@ -1341,7 +1341,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     ui::label("Guild structures  (commissioning them unlocks higher ranks for you and for every member)", x, y, 17, ui::th.accent2);
     y += 26;
     for (auto& st : jd.structures) {
-      if (st.publicBuilding) continue;
+      if (st.publicBuilding || st.hands > 0) continue;  // those the town raises by itself
       int built = sim_.world.countStructures(pl.settlement, st.id);
       std::string cost = util::fmt("◈ %.0f", st.costCoin);
       for (auto& c : st.cost) cost += util::fmt(" + %.0f %s", c.qty, sim_.econ.def(c.res).name.c_str());

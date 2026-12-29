@@ -2,7 +2,7 @@
 <job id="brewers" name="Brewer" colour="#b98a3c" share="0.0193" wage="6" civic="false" agent="townsfolk"
      description="Home to brewers, beerbrewers and maltmongers, and 4 more trades.">
   <guild id="brewers_guild" name="Brewers' Guild" join-fee="5" commission-item="ale" commission-qty="8" commission-standing="7"
-         hall-sprite="tavern" hall-name="Brewers' Guild Hall">
+         hall-sprite="guild_hall_timber" hall-name="Brewers' Guild Hall">
     <ranks>
       <rank name="Apprentice" standing="0" fee="0" skill="0"/>
       <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="brewers_workshop"/>
@@ -11,18 +11,20 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="brewers_workshop" name="Brewhouse" sprite="tavern" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
-    <structure id="brewers_workshop_great" name="Great Brewhouse" sprite="tavern" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
-    <structure id="brewers_hall" name="Brewers' Guild Hall" sprite="tavern" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+    <structure id="brewers_workshop" name="Brewhouse" sprite="brewhouse" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="brewers_workshop_great" name="Great Brewhouse" sprite="brewhouse" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="brewers_hall" name="Brewers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+    <structure id="malthouse" name="Malthouse" sprite="brewhouse" width="10" depth="8" height="7" capacity="6" hands="2"/>
+    <structure id="wine_cellar" name="Wine Cellar" sprite="brewhouse" width="10" depth="9" height="7" capacity="6" hands="2"/>
   </structures>
   <occupations>
-    <occupation id="brewer" name="Brewer" at="workshop" headcount="8.598" tool="cauldron" inputs="malt:1,barrels:0.6" outputs="ale:12.5"/>
-    <occupation id="beerbrewer" name="Beerbrewer" at="workshop" headcount="3.239" tool="cauldron" inputs="malt:1,barrels:0.6" outputs="beer:10"/>
-    <occupation id="maltmonger" name="Maltmonger" at="workshop" headcount="1.184" tool="sacks" inputs="grain:3" outputs="malt:5" aka="maltmonger/"/>
-    <occupation id="vintner" name="Vintner" at="workshop" headcount="3.241" tool="barrels" inputs="fruit:6" outputs="wine:2.5"/>
+    <occupation id="brewer" name="Brewer" at="home" gear="still" site="brewers_workshop" headcount="8.598" tool="cauldron" inputs="malt:1,barrels:0.6" outputs="ale:12.5"/>
+    <occupation id="beerbrewer" name="Beerbrewer" at="home" gear="still" site="brewers_workshop" headcount="3.239" tool="cauldron" inputs="malt:1,barrels:0.6" outputs="beer:10"/>
+    <occupation id="maltmonger" name="Maltmonger" at="home" gear="oven" site="malthouse" headcount="1.184" tool="sacks" inputs="grain:3" outputs="malt:5" aka="maltmonger/"/>
+    <occupation id="vintner" name="Vintner" at="home" gear="vat" site="wine_cellar" headcount="3.241" tool="barrels" inputs="fruit:6" outputs="wine:2.5"/>
     <occupation id="taverner" name="Taverner" at="tavern" headcount="1.239" tool="barrels" outputs="retail:4.5" shift="late"/>
     <occupation id="tapster" name="Tapster" at="tavern" headcount="1.239" outputs="retail:4.5" shift="late"/>
-    <occupation id="butler" name="Butler" at="home" headcount="0.609" inputs="wine:1" outputs="housework:7.5"/>
+    <occupation id="butler" name="Butler" at="household" headcount="0.609" inputs="wine:1" outputs="housework:7.5"/>
   </occupations>
   <board>
     <posting id="brewers_supplies" title="Malt wanted" item="malt" qty="4" reward-coin="20" reward-standing="5"

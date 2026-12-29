@@ -14,6 +14,7 @@
     <structure id="fishmongers_workshop" name="Fish House" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
     <structure id="fishmongers_workshop_great" name="Great Fish House" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="fishmongers_hall" name="Fishmongers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+    <structure id="saltern" name="Saltern" sprite="saltern" width="16" depth="14" height="2" capacity="12" hands="2" ground="water"/>
   </structures>
   <!--
     The fishing year (12 months of 10 days from March; see docs/PROFESSIONS.md for what the attributes mean).
@@ -49,7 +50,7 @@
       <task id="cod"     name="splitting cod for the drying racks" months="dec-mar" tool="knives"/>
       <task id="fresh"   name="cleaning and salting the morning's catch" months="apr-aug" tool="knives"/>
     </occupation>
-    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5">
+    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" site="fishmongers_workshop" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5">
       <task id="pack"  name="packing herring in barrels, a layer of salt to a layer of fish" months="sep-nov" tool="barrels"/>
       <task id="lent"  name="selling dried cod for Lent" months="feb-mar" tool="baskets"/>
       <task id="beat"  name="beating dried cod until it is soft" months="dec-jan,apr" tool="tools"/>
@@ -60,12 +61,12 @@
       <task id="herring"  name="knotting herring nets"  months="may-sep" tool="torn net"/>
       <task id="lines"    name="twisting hemp into long lines" months="oct-dec" tool="rope"/>
     </occupation>
-    <occupation id="saltstondere" name="Saltstondere" at="water" headcount="2.694" tool="baskets" outputs="salt:3">
+    <occupation id="saltstondere" name="Saltstondere" at="water" site="saltern" headcount="2.694" tool="baskets" outputs="salt:3">
       <task id="sand"   name="raking up salty sand and washing out the brine" by="sea" months="apr-sep" tool="rake" outputs="salt:3.6"/>
       <task id="pans"   name="clearing the salt pans" by="sea" months="oct-mar" tool="rake" outputs="salt:2.4"/>
       <task id="spring" name="drawing brine from the salt spring" by="river" tool="baskets"/>
     </occupation>
-    <occupation id="salter" name="Salter" at="water" headcount="1.616" tool="cauldron" inputs="coal:6" outputs="salt:5">
+    <occupation id="salter" name="Salter" at="water" site="saltern" headcount="1.616" tool="cauldron" inputs="coal:6" outputs="salt:5">
       <task id="boil"  name="boiling brine down to salt" often="3" tool="cauldron"/>
       <task id="stack" name="heaping up coal for the salt pans" months="oct-mar" tool="baskets"/>
     </occupation>
