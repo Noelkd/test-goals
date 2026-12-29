@@ -1639,7 +1639,12 @@ TEST(families_and_villagers) {
     sim.killAgent(*rich);
     sim.advance(1);
     CHECK(!sim.families.person(dead).alive() && sim.families.person(dead).cause == DC_violence);
-    if (sim.agents[(size_t)widowSlot].alive) CHECK(sim.agents[(size_t)widowSlot].coin > (had + 980.f) * (1.f - sim.nobility.rules.taxMax));  // the lord taxes savings the same night
+    if (sim.agents[(size_t)widowSlot].alive) {
+      double now = sim.agents[(size_t)widowSlot].coin;  // she may put some of it in the bank the same night
+      for (auto& b : sim.planning.banks)
+        if (auto it = b.savings.find(widow); it != b.savings.end()) now += it->second;
+      CHECK(now > (had + 980.f) * (1.f - sim.nobility.rules.taxMax) * (1.f - sim.planning.rules.dues));  // the lord taxes savings the same night, and guilds collect dues
+    }
   }
   // somebody marries into another town and gets a place there
   PersonId groom = kNoPerson, bride = kNoPerson;
