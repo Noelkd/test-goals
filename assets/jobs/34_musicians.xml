@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<job id="musicians" name="Musician" colour="#c46f9a" share="0.0049" wage="6" civic="false" agent="townsfolk"
-     description="Home to musicians, minstrels and lute-players, and 4 more trades.">
+<job id="musicians" name="Musician" colour="#c46f9a" share="0.0064" wage="6" civic="false" agent="townsfolk"
+     description="Home to musicians, minstrels and lute-players, jugglers and storytellers, and 4 more trades.">
   <guild id="musicians_guild" name="Society of Minstrels" join-fee="5" commission-item="instruments" commission-qty="1" commission-standing="7"
          hall-sprite="lodge" hall-name="Society of Minstrels Hall">
     <ranks>
@@ -16,12 +16,14 @@
     <structure id="musicians_hall" name="Society of Minstrels Hall" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="musician" name="Musician" at="tavern" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
-    <occupation id="minstrel" name="Minstrel" at="tavern" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
-    <occupation id="lute_player" name="Lute-Player" at="tavern" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
-    <occupation id="nakerer" name="Nakerer" at="street" headcount="0.776" tool="instruments" outputs="music:9"/>
-    <occupation id="piper" name="Piper" at="street" headcount="0.776" tool="instruments" outputs="music:9"/>
-    <occupation id="taborer" name="Taborer" at="market" headcount="0.776" tool="instruments" outputs="music:9"/>
+    <occupation id="musician" name="Musician" at="tavern" performs="lute" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
+    <occupation id="minstrel" name="Minstrel" at="stage" performs="lute" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
+    <occupation id="lute_player" name="Lute-Player" at="tavern" performs="lute" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
+    <occupation id="nakerer" name="Nakerer" at="stage" performs="drum" headcount="0.776" tool="instruments" outputs="music:9"/>
+    <occupation id="piper" name="Piper" at="stage" performs="pipe" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
+    <occupation id="taborer" name="Taborer" at="stage" performs="drum" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
+    <occupation id="juggler" name="Juggler" at="stage" performs="juggle" headcount="0.776" outputs="music:9" shift="late"/>
+    <occupation id="storyteller" name="Storyteller" at="stage" performs="story" headcount="0.776" outputs="music:9" shift="late"/>
     <occupation id="instrument_maker" name="Instrument Maker" at="home" headcount="0.291" tool="tools" inputs="planks:0.5,wire:0.5" outputs="instruments:0.682"/>
   </occupations>
   <board>

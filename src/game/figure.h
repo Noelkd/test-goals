@@ -57,6 +57,12 @@ enum class FigureAct : uint8_t {
   Sow,     // cast seed from a basket on the arm
   Row,     // sit and pull at an oar
   Haul,    // draw something in hand over hand: a line, a net
+  Strum,   // a lute before the chest
+  Pipe,    // both hands on a pipe at the lips
+  Drum,    // two sticks on a drum at the belt
+  Juggle,  // the balls are props: see jugglerBall
+  Tell,    // a story, with both arms
+  Clap,
   Reach,   // hold something up high, to a lantern
 };
 
@@ -68,6 +74,8 @@ struct FigureMotion {
   int carry = 0;     // 0 empty hands, 1 upright pole in the right hand, 2 load hanging from the right hand, 3 load held before the chest
 };
 
+// Where ball k of three is (model space) for FigureAct::Juggle at the same time.
+Vector3 jugglerBall(float time, int k);
 FigurePose poseFor(const FigureMotion& m);
 // A fighter's upper body: the right hand is brought to a point (model space), the left arm kept up in guard.
 // turn: how far the shoulders go round with the blow, positive to the right. Call it after everything else is posed.
@@ -112,6 +120,7 @@ class FigureRenderer {
 
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(), plain_.clear(); }
   Vector3 add(const Person& p);  // returns where the grip of the right hand is
+  void addProp(int tool, Vector3 pos, const Person& near);  // something that nobody holds: a ball in the air, a hat on the ground
   static constexpr float kPlain = 150.f;    // beyond this distance addPlain() will do
   void addPlain(const Person& p, float stride);  // somebody far away, all drawn in one go; stride: of the walk, 0 when standing
   void drawShadow(const SceneLight& s, int cascade);
