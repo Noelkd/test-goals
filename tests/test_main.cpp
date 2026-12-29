@@ -5625,11 +5625,14 @@ TEST(a_show_is_seen_and_heard) {
   Soundscape scape;
   std::vector<float> out(2 * 1470);
   int facing = 0, away = 0, watching = 0;
+  std::set<int> lutes;  // others may play within earshot
   for (int f = 0; f < 90 * 30; ++f) {  // a minute and a half at normal speed
     if (f % 30 == 29) sim.tick();
     crowd.update(sim, 1.f / 30.f);
     scape.update(mix, sim, crowd, sk, 1.f / 30.f, 1.f);
     mix.render(out.data(), 1470);
+    for (const Show& o : sim.shows.now)
+      if (o.act == PF_lute && dist(o.at, sim.player.pos) < 55.f) lutes.insert(o.performer);
     const Show* s = sim.shows.of(performer);
     if (!s || f % 30) continue;
     const Body* p = crowd.bodyOf(performer);
@@ -5644,9 +5647,9 @@ TEST(a_show_is_seen_and_heard) {
       CHECK(b->building < 0 && dist(b->pos, p->pos) < 9.f);
     }
   }
-  std::printf("    %d looks at the crowd, %d facing the performer; %d tunes, %d rounds of applause, %d coins\n", watching, facing, mix.played(SND_lute), mix.played(SND_applause), mix.played(SND_coin));
+  std::printf("    %d looks at the crowd, %d facing the performer; %d tunes of %d players, %d rounds of applause, %d coins\n", watching, facing, mix.played(SND_lute), (int)lutes.size(), mix.played(SND_applause), mix.played(SND_coin));
   CHECK(watching > 60 && away * 20 < facing);
-  CHECK(mix.played(SND_lute) >= 1 && mix.played(SND_lute) <= 8);
+  CHECK(mix.played(SND_lute) >= 1 && mix.played(SND_lute) <= 8 * (int)lutes.size());
   CHECK(mix.played(SND_applause) >= 1);
 }
 

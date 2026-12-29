@@ -315,6 +315,14 @@ void World::indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>
           if (to != 0) go({by, turn(to)}), go({st.mid(), turn(to)});
         }
       }
+      if (zone(at) == 0 && to == 0) {  // past the whole flight: not so close as to brush against it
+        const float along = std::fabs(p.y - at.y) > 1e-3f ? p.y - at.y : 1e-3f;
+        auto brushes = [&](float v) {  // where the way is level with this end of it, or as near as it gets
+          const float t = std::clamp((v - at.y) / along, 0.f, 1.f), y = at.y + along * t;
+          return y > st.v0 - 0.1f && y < st.v1 + 0.1f && (at.x + (p.x - at.x) * t - st.inner()) * (float)st.side > -0.15f;
+        };
+        if (brushes(st.v0) || brushes(st.v1)) go({by, std::clamp(at.y, turn(-1), turn(1))}), go({by, std::clamp(p.y, turn(-1), turn(1))});
+      }
     }
     go(p);
   };
