@@ -9,6 +9,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
+- Free evenings at the tavern, on the square, in the temple or at home with the family. Guild halls, taverns, temples and the square hold only so many people
 - 360 trades in 43 guilds (`assets/jobs/*.xml`), including every occupation listed by the [Medieval Londoners](https://medievallondoners.ace.fordham.edu/occupations/) project, plus an underworld (`assets/jobs/underworld/*.xml`): thieves, assassins, bandits, pirates, smugglers, swindlers and brothels
 - Towns laid out like medieval ones: crooked lanes around a market square, narrow houses wall to wall with jettied upper floors, yards and trees behind them, craft quarters, and alehouses on the busier streets
 - Every house, tavern, workshop and hall has two floors of furnished rooms, joined by stairs, that you can walk into. Villagers use them: they work at the bench, eat in the hall, drink in the taproom, and climb the stairs to sleep in their own beds. Indoors, a panel lists the rooms on your floor and who is in each

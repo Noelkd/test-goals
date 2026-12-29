@@ -1265,7 +1265,10 @@ void App::drawGuildPanel(ScreenSize screen) {
   ui::dim({0, 0, W, H}, 0.35f);
   float w = std::min(780.f, W - 40), h = std::min(720.f, H - 40);
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
-  ui::panelTitle(p, util::fmt("%s  -  %s %s", jd.guildName.c_str(), s.name.c_str(), jd.guildHall()->name.c_str()).c_str());
+  std::string title = util::fmt("%s  -  %s %s", jd.guildName.c_str(), s.name.c_str(), jd.guildHall()->name.c_str());
+  if (const int hall = s.guildHall[(size_t)guildJob_]; hall >= 0)
+    title += util::fmt("  (%d inside, room for %d)", sim_.peopleIn(hall), Sim::visitorLimit(sim_.world.buildings[(size_t)hall]));
+  ui::panelTitle(p, title.c_str());
   float x = p.x + 20, y = p.y + 48, cw = p.width - 40;
   ui::wrapText(jd.description.c_str(), {x, y, cw, 40}, 16, ui::th.dim, 1.2f);
   y += 30;
@@ -1793,7 +1796,9 @@ void App::drawHelp(ScreenSize screen) {
       "MASLOW'S HIERARCHY\n"
       "  Each agent has nine needs in five levels (assets/needs/maslow.xml): physiological (hunger, thirst, rest, warmth, health),\n"
       "  safety (security), belonging, esteem (rank/standing/skill), self-actualisation (purpose). Only the lowest level with a\n"
-      "  need in deficit contributes goals; those goals are adopted into the agent's GOAL goal base. Higher goals wait their turn.\n\n"
+      "  need in deficit contributes goals; those goals are adopted into the agent's GOAL goal base. Higher goals wait their turn.\n"
+      "  In their free time villagers go to the tavern, the square, the temple or home to the family. Guild halls, taverns, temples and\n"
+      "  the square only hold so many: whoever finds no room does something else.\n\n"
       "JOBS, GUILDS AND STRUCTURES (assets/jobs/*.xml)\n"
       "  Some 350 trades in 43 guilds, from spinsters and fullers to notaries and lute-players - and an underworld of thieves,\n"
       "  bandits, pirates and worse. Each guild has ranks and the structures that gate promotion. At a\n"

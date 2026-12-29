@@ -980,6 +980,52 @@ TEST(police_beats) {
   CHECK(order1 > order0);  // public order accrues while the watch works
 }
 
+// Nobody trains who has nothing to gain from it, evenings are spent somewhere, and no place is ever overrun.
+TEST(training_ends_and_evenings_have_room_for_all) {
+  Sim sim(8);
+  CHECK(makeTestWorld(sim));
+  const uint16_t train = goal::find("train");
+  int visitors = 0, fullest = 0, overrun = 0, needless = 0, evening = 0, idle = 0, training = 0;
+  std::set<int> venues;
+  std::vector<char> done(sim.agents.size(), 0);  // a minute ago: nothing left to train for
+  for (int m = 0; m < 1440; ++m) {
+    if (m % 10 == 0)
+      for (size_t i = 0; i < done.size(); ++i) done[i] = !sim.canEarnRank(sim.agents[i]) && !sim.canAdvanceNPC(sim.agents[i]);
+    sim.tick();
+    if (m % 10) continue;
+    const int hour = (sim.minute() / 60) % 24;
+    std::vector<int> all(sim.world.buildings.size(), 0), guests(all.size(), 0), square(sim.world.settlements.size(), 0);
+    for (const Agent& a : sim.agents) {
+      if (!a.alive || a.travelPhase != 0) continue;
+      needless += goal::holds(a.G, train) && done[a.id];
+      const uint8_t loc = a.moving ? a.moveTo : a.loc;
+      const int b = a.moving ? a.moveBuilding : a.locBuilding;
+      if (b >= 0 && loc != LOC_plaza) ++all[(size_t)b], guests[(size_t)b] += loc == LOC_guild || loc == LOC_tavern || loc == LOC_temple;
+      if (hour >= 17 && hour < 21) {
+        ++evening;
+        idle += !a.moving && a.activity == ACT_idle;
+        training += a.activity == ACT_train;
+        if (!a.moving && (a.activity == ACT_social || a.activity == ACT_pray)) venues.insert(a.loc), square[a.settlement] += a.loc == LOC_plaza && b < 0;
+      }
+    }
+    for (size_t b = 0; b < all.size(); ++b) {
+      if (guests[b] == 0) continue;
+      const int limit = Sim::visitorLimit(sim.world.buildings[b]);
+      visitors += guests[b];
+      fullest = std::max(fullest, guests[b]);
+      overrun += guests[b] > limit;  // those who work there may come on top
+    }
+    for (size_t s = 0; s < square.size(); ++s) overrun += square[s] > sim.squareLimit((int)s);
+  }
+  std::printf("    at most %d visitors in one building; evenings: %.1f%% idle, %.1f%% training\n", fullest, 100.0 * idle / evening, 100.0 * training / evening);
+  CHECK(visitors > 0);
+  CHECK_EQ(overrun, 0);
+  CHECK_EQ(needless, 0);
+  CHECK(idle < evening / 10);
+  CHECK(training < evening / 6);  // the first evening: most still have something to learn
+  for (int loc : {LOC_home, LOC_tavern, LOC_plaza, LOC_temple}) CHECK(venues.count(loc) == 1);
+}
+
 TEST(dine_out) {
   Sim sim(8);
   CHECK(makeTestWorld(sim));
