@@ -93,7 +93,6 @@ static void printPlaces(const Sim& sim) {
     if (!a.alive) continue;
     of[sim.jobs.at(a.job).id + " / " + sim.jobs.occ(a.occ).name][sim.workPlaceText(a)]++;
     onDuty += a.hallDay;
-    if (!a.hallDay && a.workB >= 0 && sim.world.buildings[(size_t)a.workB].kind == BK_guildhall && !sim.jobs.at(a.job).worksInHall) std::printf("  %s in %s\n", sim.jobs.occ(a.occ).id.c_str(), sim.world.buildings[(size_t)a.workB].name.c_str());
     inHall += !a.hallDay && a.workB >= 0 && sim.world.buildings[(size_t)a.workB].kind == BK_guildhall && !sim.jobs.at(a.job).worksInHall;
   }
   std::printf("\nWhere people work:\n");

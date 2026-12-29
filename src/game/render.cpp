@@ -814,6 +814,11 @@ static const BEntry kB[] = {
     {"tenement", "brick", "brick_front", 92, 100, 116, 0, 0.50f, 1.16f},
     {"farmhouse", "plaster", "plaster_front", 170, 142, 90, 0, 0.68f, 0.95f},
     {"tavern", "timberframe", "timberframe_front", 150, 74, 60, 0, 0.60f, 1.00f},
+    {"brewhouse", "timberframe", "timberframe_front", 158, 104, 58, 0, 0.60f, 1.00f},
+    {"bakehouse", "brick", "brick_front", 140, 90, 66, 0, 0.55f, 1.00f},
+    {"vathouse", "wood", "wood_front", 104, 90, 84, 0, 0.50f, 1.00f},
+    {"stables", "wood", "wood_front", 176, 146, 88, 0, 0.62f, 0.95f},
+    {"windmill", "whitewash", "whitewash_front", 126, 96, 68, 1, 0.60f, 1.30f},
     {"healer", "whitewash", "whitewash_front", 78, 110, 82, 0, 0.58f, 1.00f},
     {"temple", "stone", "stone_front", 190, 150, 66, 1, 0.50f, 1.18f},
     {"manor", "stone", "stone_front", 104, 58, 52, 0, 0.62f, 1.15f},
@@ -858,6 +863,247 @@ BSpec specFor(const std::string& sp) {
   return BSpec{"plaster", "plaster_front", Color{150, 74, 60, 255}, 0, 0.62f, 1.0f};
 }
 
+// The gear of a trade: the big pieces indoors, and everything that stands in an open-air place of work.
+// `level(u, v)` is the height of the floor or the ground there. False if it is not gear.
+template <class Level>
+bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
+  const Rectangle tFlat = m.atlas->tileUv("flat"), tWood = m.atlas->tileUv("wood_plain"), tStone = m.atlas->tileUv("stone_plain"), tWater = m.atlas->tileUv("water");
+  const Color oak{150, 112, 78, 255}, pale{196, 158, 112, 255}, dark{104, 80, 60, 255}, iron{90, 90, 96, 255}, copper{190, 112, 70, 255};
+  const Color stone{186, 180, 170, 255}, brick{164, 92, 70, 255}, clay{168, 110, 76, 255}, soot{44, 40, 40, 255}, fire{214, 74, 22, kEmber};
+  const float y0 = level(f.u, f.v), hu = f.w * 0.5f, hv = f.d * 0.5f;
+  auto P = [&](float u, float y, float v) {
+    const Vec2 q = b.toWorld(f.u + u, f.v + v);
+    return Vector3{q.x, y, q.y};
+  };
+  auto shade = [](Color c, float k) { return Color{(unsigned char)std::min(255.f, c.r * k), (unsigned char)std::min(255.f, c.g * k), (unsigned char)std::min(255.f, c.b * k), c.a}; };
+  // a block around (u, v), a0 x b0 at the foot and a1 x b1 (half sizes) at the top
+  auto block = [&](float u, float v, float a0, float b0, float a1, float b1, float ya, float yb, Rectangle t, Color c) {
+    if (t.x == tWood.x && t.y == tWood.y) c = shade(c, 1.5f);  // the grain darkens it
+    const Vector3 p[4] = {P(u - a0, ya, v + b0), P(u + a0, ya, v + b0), P(u + a0, ya, v - b0), P(u - a0, ya, v - b0)};
+    const Vector3 q[4] = {P(u - a1, yb, v + b1), P(u + a1, yb, v + b1), P(u + a1, yb, v - b1), P(u - a1, yb, v - b1)};
+    for (int i = 0; i < 4; ++i) m.quad(p[i], p[(i + 1) % 4], q[(i + 1) % 4], q[i], t, i & 1 ? shade(c, 0.86f) : c);
+    m.quad(q[0], q[1], q[2], q[3], t, shade(c, 1.1f));
+  };
+  auto box = [&](float u, float v, float a, float c, float ya, float yb, Rectangle t, Color col) { block(u, v, a, c, a, c, ya, yb, t, col); };
+  // a heap of loose stuff or a round thing: a few narrowing courses
+  auto heap = [&](float u, float v, float a, float c, float ya, float h, Rectangle t, Color col) {
+    static const float r[5] = {1.f, 0.86f, 0.64f, 0.36f, 0.12f}, y[5] = {0.f, 0.36f, 0.68f, 0.9f, 1.f};
+    for (int i = 0; i < 4; ++i) block(u, v, a * r[i], c * r[i], a * r[i + 1], c * r[i + 1], ya + h * y[i], ya + h * y[i + 1], t, shade(col, 0.9f + 0.06f * (float)i));
+  };
+  const float sunk = y0 - 0.5f;  // on a slope the foot goes into the ground
+  switch (f.type) {
+    case FU_still:  // a copper pot over a fire, its arm going down into a barrel
+      box(-hu * 0.35f, 0, hu * 0.55f, hv * 0.8f, y0, y0 + 0.4f, tStone, stone);
+      box(-hu * 0.35f, hv * 0.72f, hu * 0.3f, hv * 0.1f, y0 + 0.06f, y0 + 0.3f, tFlat, fire);
+      block(-hu * 0.35f, 0, hu * 0.42f, hv * 0.55f, hu * 0.5f, hv * 0.66f, y0 + 0.4f, y0 + 0.8f, tFlat, copper);
+      block(-hu * 0.35f, 0, hu * 0.5f, hv * 0.66f, hu * 0.12f, hv * 0.16f, y0 + 0.8f, y0 + 1.25f, tFlat, copper);
+      box(-hu * 0.35f, 0, hu * 0.1f, hv * 0.14f, y0 + 1.25f, y0 + 1.5f, tFlat, copper);
+      box(hu * 0.15f, 0, hu * 0.52f, 0.05f, y0 + 1.4f, y0 + 1.5f, tFlat, copper);
+      box(hu * 0.65f, 0, 0.05f, 0.05f, y0 + 0.7f, y0 + 1.42f, tFlat, copper);
+      box(hu * 0.65f, 0, hu * 0.3f, hv * 0.4f, y0, y0 + 0.72f, tWood, pale);
+      return true;
+    case FU_vat:
+      block(0, 0, hu * 0.82f, hv * 0.82f, hu * 0.94f, hv * 0.94f, y0, y0 + 0.92f, tWood, Color{204, 166, 124, 255});
+      for (float h : {0.22f, 0.66f}) box(0, 0, hu * (0.86f + 0.12f * h), hv * (0.86f + 0.12f * h), y0 + h, y0 + h + 0.06f, tFlat, iron);
+      box(0, 0, hu * 0.8f, hv * 0.8f, y0 + 0.92f, y0 + 0.93f, tFlat,
+          b.spriteName == "vathouse" ? (b.structureId == "dyehouse" ? (int(f.u * 3.f) & 1 ? Color{64, 84, 140, 255} : Color{150, 52, 60, 255}) : Color{112, 82, 52, 255}) : (b.yard ? soot : Color{206, 160, 84, 255}));
+      return true;
+    case FU_oven: {
+      box(0, 0, hu, hv, y0, y0 + 0.8f, tStone, Color{170, 150, 132, 255});
+      heap(0, 0, hu, hv, y0 + 0.8f, 0.8f, tFlat, Color{176, 126, 96, 255});
+      box(0, 0, 0.18f, 0.18f, y0 + 1.5f, y0 + 2.5f, tStone, Color{150, 142, 134, 255});  // flue
+      const bool back = f.w > f.d;  // the mouth looks into the room, away from the wall it stands at
+      const Room& r = b.rooms.empty() ? Room{} : b.rooms[f.room];
+      const float s = back ? (f.v < (r.v0 + r.v1) * 0.5f ? 1.f : -1.f) : (f.u < (r.u0 + r.u1) * 0.5f ? 1.f : -1.f);
+      if (back) box(0, s * (hv + 0.005f), 0.32f, 0.02f, y0 + 0.82f, y0 + 1.16f, tFlat, fire);
+      else box(s * (hu + 0.005f), 0, 0.02f, 0.32f, y0 + 0.82f, y0 + 1.16f, tFlat, fire);
+    } return true;
+    case FU_loom:
+      for (int i = 0; i < 4; ++i) box((i & 1 ? 1.f : -1.f) * (hu - 0.06f), (i & 2 ? 1.f : -1.f) * (hv - 0.06f), 0.06f, 0.06f, y0, y0 + (i & 2 ? 0.9f : 1.7f), tFlat, oak);
+      box(0, -hv + 0.06f, hu, 0.06f, y0 + 1.62f, y0 + 1.74f, tFlat, oak);
+      box(0, hv - 0.08f, hu - 0.05f, 0.09f, y0 + 0.72f, y0 + 0.9f, tFlat, pale);
+      m.quad(P(-hu + 0.15f, y0 + 0.86f, hv - 0.1f), P(hu - 0.15f, y0 + 0.86f, hv - 0.1f), P(hu - 0.15f, y0 + 1.62f, -hv + 0.1f), P(-hu + 0.15f, y0 + 1.62f, -hv + 0.1f), tFlat, Color{228, 218, 196, 255});
+      box(0, 0, hu, 0.05f, y0 + 1.2f, y0 + 1.34f, tFlat, dark);
+      return true;
+    case FU_manger:
+      for (int s = -1; s <= 1; s += 2) box((float)s * (hu - 0.1f), 0, 0.06f, hv * 0.8f, y0, y0 + 0.8f, tFlat, oak);
+      block(0, 0, hu, hv * 0.5f, hu, hv * 0.95f, y0 + 0.35f, y0 + 0.8f, tWood, oak);
+      heap(0, 0, hu * 0.9f, hv * 0.8f, y0 + 0.78f, 0.34f, tFlat, Color{206, 178, 92, 255});
+      return true;
+    case FU_adit:  // a mound with a timbered way in
+      block(0, -hv * 0.1f, hu, hv * 0.9f, hu * 0.62f, hv * 0.5f, sunk, y0 + 3.2f, tStone, Color{134, 122, 104, 255});
+      heap(0, -hv * 0.1f, hu * 0.62f, hv * 0.5f, y0 + 3.2f, 0.8f, tFlat, Color{110, 112, 72, 255});
+      box(0, hv * 0.55f, 1.f, 0.5f, y0, y0 + 2.2f, tFlat, Color{18, 16, 16, 255});
+      for (int s = -1; s <= 1; s += 2) box((float)s * 1.1f, hv * 0.72f, 0.14f, 0.5f, sunk, y0 + 2.3f, tWood, dark);
+      box(0, hv * 0.72f, 1.5f, 0.5f, y0 + 2.2f, y0 + 2.5f, tWood, dark);
+      return true;
+    case FU_rockface:
+      for (int k = 0; k < 7; ++k) {
+        const float w = hu / 7.f, u = -hu + w * (2.f * (float)k + 1.f), h = 2.6f + 1.6f * hashFloat(b.id, k, 611), front = hv * (0.35f + 0.6f * hashFloat(b.id, k, 612));
+        const float c = 0.88f + 0.2f * hashFloat(b.id, k, 613);
+        box(u, (front - hv) * 0.5f, w * 1.02f, (front + hv) * 0.5f, sunk, y0 + h, tStone, shade(Color{190, 182, 166, 255}, c));
+        box(u, (front - hv) * 0.5f + 0.2f, w * 0.9f, (front + hv) * 0.5f + 0.2f, sunk, y0 + h * 0.4f, tStone, shade(Color{202, 194, 178, 255}, c));
+      }
+      return true;
+    case FU_spoil: heap(0, 0, hu, hv, y0 - 0.2f, 0.7f + 0.2f * std::min(f.w, f.d), b.spriteName == "clay_pit" || b.spriteName == "kiln_yard" ? tFlat : tStone, b.spriteName == "clay_pit" || b.spriteName == "kiln_yard" ? clay : (b.spriteName == "quarry" ? Color{168, 162, 150, 255} : Color{104, 92, 82, 255})); return true;
+    case FU_cart:
+      box(0, 0, hu * 0.72f, hv * 0.72f, y0 + 0.6f, y0 + 0.7f, tWood, oak);
+      for (int s = -1; s <= 1; s += 2) {
+        box((float)s * hu * 0.7f, 0, 0.04f, hv * 0.72f, y0 + 0.7f, y0 + 1.05f, tWood, oak);
+        for (float t : {0.f, PI * 0.25f}) {  // a wheel: two crossed squares
+          const float r = 0.46f, u = (float)s * (hu * 0.72f + 0.1f);
+          Vector3 q[4];
+          for (int i = 0; i < 4; ++i) q[i] = P(u, y0 + r + r * std::sin(t + PI * 0.5f * (float)i), r * std::cos(t + PI * 0.5f * (float)i));
+          m.quad(q[0], q[1], q[2], q[3], tWood, dark), m.quad(q[3], q[2], q[1], q[0], tWood, dark);
+        }
+        box((float)s * hu * 0.45f, hv * 1.05f, 0.04f, hv * 0.4f, y0 + 0.62f, y0 + 0.7f, tFlat, dark);  // shafts
+      }
+      heap(0, 0, hu * 0.6f, hv * 0.62f, y0 + 0.7f, 0.6f, tFlat, b.spriteName == "clay_pit" ? clay : Color{140, 134, 126, 255});
+      return true;
+    case FU_blocks:
+      for (int k = 0; k < 5; ++k) {
+        const bool up = k > 2;
+        const float w = hu / 3.f, u = up ? ((float)k - 3.5f) * 2.f * w : ((float)k - 1.f) * 2.f * w, y = up ? y0 + 0.5f : sunk;
+        box(u, 0, w * 0.94f, hv * (0.86f + 0.12f * hashFloat(b.id, k, 614)), y, y0 + (up ? 0.98f : 0.5f), tStone, b.spriteName == "kiln_yard" ? brick : Color{206, 200, 186, 255});
+      }
+      return true;
+    case FU_timber: {
+      const bool along = f.w > f.d;
+      const float half = along ? hv : hu, len = along ? hu : hv, r = half / 3.f;
+      for (int k = 0; k < 6; ++k) {
+        const int row = k < 3 ? 0 : (k < 5 ? 1 : 2);
+        const float at = row == 0 ? ((float)k - 1.f) * 2.f * r : (row == 1 ? ((float)k - 3.5f) * 2.f * r : 0.f), y = y0 + (float)row * r * 1.8f, l = len * (0.9f + 0.1f * hashFloat(b.id, k, 615));
+        const Color c = shade(Color{150, 116, 80, 255}, 0.9f + 0.2f * hashFloat(b.id, k, 616));
+        if (along) box(0, at, l, r * 0.92f, row ? y : sunk, y + r * 1.8f, tWood, c);
+        else box(at, 0, r * 0.92f, l, row ? y : sunk, y + r * 1.8f, tWood, c);
+      }
+    } return true;
+    case FU_clamp:  // a stack of wood under turf, smouldering
+      heap(0, 0, hu, hv, y0 - 0.2f, 0.62f * f.w, tFlat, Color{74, 64, 52, 255});
+      box(0, 0, 0.22f, 0.22f, y0 + 0.62f * f.w - 0.5f, y0 + 0.62f * f.w - 0.1f, tFlat, soot);
+      return true;
+    case FU_kiln:
+      block(0, 0, hu, hv, hu * 0.86f, hv * 0.86f, sunk, y0 + 2.f, tStone, brick);
+      block(0, 0, hu * 0.86f, hv * 0.86f, hu * 0.3f, hv * 0.3f, y0 + 2.f, y0 + 4.2f, tStone, shade(brick, 0.9f));
+      box(0, 0, hu * 0.24f, hv * 0.24f, y0 + 4.2f, y0 + 4.24f, tFlat, soot);
+      box(0, hv * 0.97f, 0.5f, 0.06f, y0 + 0.1f, y0 + 1.1f, tFlat, soot);
+      box(0, hv * 0.98f, 0.34f, 0.07f, y0 + 0.12f, y0 + 0.55f, tFlat, fire);
+      return true;
+    case FU_scaffold: {  // the walls of a house going up, with poles and boards about them
+      const float a = hu - 1.f, c = hv - 0.8f;
+      const float hs[4] = {2.8f, 1.5f, 2.3f, 0.9f};
+      box(0, -c, a, 0.22f, sunk, y0 + hs[0], tStone, stone), box(a, 0, 0.22f, c, sunk, y0 + hs[1], tStone, stone);
+      box(-a, 0, 0.22f, c, sunk, y0 + hs[2], tStone, stone), box(-a * 0.6f, c, a * 0.4f, 0.22f, sunk, y0 + hs[3], tStone, stone), box(a * 0.65f, c, a * 0.35f, 0.22f, sunk, y0 + hs[3], tStone, stone);
+      for (int i = 0; i <= 4; ++i)
+        for (int s = -1; s <= 1; s += 2) box(-hu + 0.15f + (f.w - 0.3f) * (float)i / 4.f, (float)s * (hv - 0.15f), 0.07f, 0.07f, sunk, y0 + (s < 0 ? 4.6f : 3.4f), tFlat, pale);
+      for (int s = -1; s <= 1; s += 2) {
+        box(0, (float)s * (hv - 0.38f), hu, 0.32f, y0 + 2.05f, y0 + 2.13f, tWood, pale);
+        box(0, (float)s * (hv - 0.15f), hu, 0.05f, y0 + 2.9f, y0 + 3.f, tFlat, pale);
+      }
+      box(-hu * 0.3f, hv - 0.1f, 0.05f, 0.04f, y0, y0 + 2.7f, tFlat, oak), box(-hu * 0.3f + 0.5f, hv - 0.1f, 0.05f, 0.04f, y0, y0 + 2.7f, tFlat, oak);  // ladder
+      for (int k = 1; k < 8; ++k) box(-hu * 0.3f + 0.25f, hv - 0.1f, 0.25f, 0.03f, y0 + 0.32f * (float)k, y0 + 0.32f * (float)k + 0.05f, tFlat, oak);
+    } return true;
+    case FU_hull: {  // a boat on the stocks, planked up one half of the way
+      const float y = y0 + 0.5f;
+      box(0, 0, 0.12f, hv * 0.96f, y, y + 0.25f, tWood, dark);
+      for (float v : {-0.6f, 0.f, 0.6f}) box(0, v * hv, hu * 0.6f, 0.15f, sunk, y, tWood, oak);
+      auto half = [&](float t) { return hu * std::pow(std::max(0.f, 1.f - t * t), 0.6f); };
+      const int n = 10;
+      for (int k = 0; k <= n; ++k) {
+        const float t = -0.94f + 1.88f * (float)k / (float)n, a = half(t) + 0.06f, v = t * hv;
+        for (int s = -1; s <= 1; s += 2) {
+          const float S = (float)s;
+          for (int e = -1; e <= 1; e += 2) {
+            const float vv = v + 0.05f * (float)e;
+            const Vector3 q[4] = {P(S * 0.1f, y + 0.2f, vv), P(S * a * 0.8f, y + 0.55f, vv), P(S * a * 0.7f, y + 0.68f, vv), P(S * 0.1f, y + 0.34f, vv)};
+            if (e * s > 0) m.quad(q[0], q[1], q[2], q[3], tWood, pale); else m.quad(q[1], q[0], q[3], q[2], tWood, pale);
+          }
+          box(S * a * 0.9f, v, 0.06f, 0.06f, y + 0.5f, y + 1.75f, tWood, pale);
+          if (k == n) continue;
+          const float t2 = t + 1.88f / (float)n, a2 = half(t2) + 0.06f;
+          for (int p = 0; p < (s > 0 ? 3 : 2); ++p) {  // strakes
+            const float ya = y + 0.45f + 0.4f * (float)p, yb = ya + 0.38f, o = 0.94f + 0.05f * (float)p;
+            const Vector3 q[4] = {P(S * a * o, ya, v), P(S * a2 * o, ya, t2 * hv), P(S * a2 * (o + 0.05f), yb, t2 * hv), P(S * a * (o + 0.05f), yb, v)};
+            m.quad(q[0], q[1], q[2], q[3], tWood, oak), m.quad(q[1], q[0], q[3], q[2], tWood, shade(oak, 0.8f));
+          }
+        }
+      }
+      for (int s = -1; s <= 1; s += 2) box(0, (float)s * hv * 0.97f, 0.1f, 0.12f, y, y + 2.f, tWood, dark);  // stem and stern
+    } return true;
+    case FU_tenter: {  // cloth stretched to dry
+      static const Color kCloth[4] = {{226, 214, 190, 255}, {150, 62, 60, 255}, {78, 100, 146, 255}, {150, 146, 74, 255}};
+      const int n = std::max(1, (int)(f.w / 3.f));
+      const float step = f.w / (float)n;
+      for (int k = 0; k <= n; ++k) {
+        const float u = -hu + step * (float)k, g = level(f.u + u, f.v);
+        box(u, 0, 0.06f, 0.06f, g - 0.4f, g + 1.75f, tFlat, oak);
+        if (k == n) break;
+        const float g2 = level(f.u + u + step, f.v);
+        const Color c = kCloth[(int)(4.f * hashFloat(b.id, (int)(f.v * 10.f) + k / 2, 617)) & 3];
+        const Vector3 q[4] = {P(u, g + 0.45f, 0), P(u + step, g2 + 0.45f, 0), P(u + step, g2 + 1.65f, 0), P(u, g + 1.65f, 0)};
+        m.quad(q[0], q[1], q[2], q[3], tFlat, c), m.quad(q[1], q[0], q[3], q[2], tFlat, shade(c, 0.88f));
+      }
+    } return true;
+    case FU_dummy:
+      box(0, 0, 0.08f, 0.08f, sunk, y0 + 1.9f, tWood, dark);
+      box(0, 0, hu, 0.06f, y0 + 1.3f, y0 + 1.42f, tWood, dark);
+      block(0, 0, 0.2f, 0.16f, 0.27f, 0.2f, y0 + 0.75f, y0 + 1.5f, tFlat, Color{204, 176, 104, 255});
+      box(0, 0, 0.15f, 0.15f, y0 + 1.55f, y0 + 1.86f, tFlat, Color{214, 190, 126, 255});
+      return true;
+    case FU_fence: {
+      const bool along = f.w > f.d;
+      const float len = along ? f.w : f.d;
+      const int n = std::max(1, (int)std::lround(len / 2.f));
+      for (int k = 0; k <= n; ++k) {
+        const float s = -len * 0.5f + len * (float)k / (float)n, s2 = s + len / (float)n;
+        const float u = along ? s : 0.f, v = along ? 0.f : s, u2 = along ? s2 : 0.f, v2 = along ? 0.f : s2;
+        const float g = level(f.u + u, f.v + v), g2 = level(f.u + u2, f.v + v2);
+        box(u, v, 0.08f, 0.08f, g - 0.4f, g + 1.25f, tWood, oak);
+        for (int r = 0; r < 2 && k < n; ++r) {
+          const float h = 0.5f + 0.5f * (float)r;
+          const Vector3 q[4] = {P(u, g + h, v), P(u2, g2 + h, v2), P(u2, g2 + h + 0.13f, v2), P(u, g + h + 0.13f, v)};
+          m.quad(q[0], q[1], q[2], q[3], tWood, pale), m.quad(q[1], q[0], q[3], q[2], tWood, pale);
+        }
+      }
+    } return true;
+    case FU_pans:  // brine drying in a shallow bed
+      box(0, 0, hu, hv, sunk, y0 + 0.24f, tFlat, Color{150, 128, 98, 255});
+      box(0, 0, hu - 0.2f, hv - 0.2f, y0 + 0.24f, y0 + 0.26f, tWater, Color{216, 226, 226, 255});
+      heap(hu * 0.45f, hv * 0.4f, 0.45f, 0.45f, y0 + 0.24f, 0.45f, tFlat, Color{244, 242, 236, 255});
+      return true;
+    case FU_ropewalk:
+      for (int k = 0; k <= 5; ++k) {
+        const float u = -hu + f.w * (float)k / 5.f, g = level(f.u + u, f.v);
+        box(u, 0, 0.07f, 0.07f, g - 0.4f, g + (k % 5 ? 1.f : 1.5f), tFlat, oak);
+        box(u, 0, 0.06f, hv, g + 0.88f, g + 0.98f, tFlat, oak);
+        if (k == 5) break;
+        const float u2 = u + f.w / 5.f, g2 = level(f.u + u2, f.v);
+        for (float v : {-0.3f, 0.f, 0.3f}) {
+          const Vector3 q[4] = {P(u, g + 0.98f, v - 0.03f), P(u2, g2 + 0.98f, v - 0.03f), P(u2, g2 + 1.04f, v + 0.03f), P(u, g + 1.04f, v + 0.03f)};
+          m.quad(q[0], q[1], q[2], q[3], tFlat, Color{206, 178, 126, 255}), m.quad(q[1], q[0], q[3], q[2], tFlat, Color{206, 178, 126, 255});
+        }
+      }
+      block(-hu + 0.1f, 0, 0.08f, 0.5f, 0.08f, 0.5f, y0 + 0.6f, y0 + 1.6f, tWood, dark);
+      return true;
+    case FU_claypit:  // a wet pit within a bank
+      for (int s = -1; s <= 1; s += 2) block(0, (float)s * (hv - 0.5f), hu, 0.5f, hu - 0.3f, 0.2f, sunk, y0 + 0.6f, tFlat, clay), block((float)s * (hu - 0.5f), 0, 0.5f, hv, 0.2f, hv - 0.3f, sunk, y0 + 0.6f, tFlat, clay);
+      box(0, 0, hu - 0.4f, hv - 0.4f, sunk, y0 + 0.12f, tFlat, shade(clay, 0.75f));
+      box(hu * 0.2f, 0, hu * 0.4f, hv * 0.4f, y0 + 0.12f, y0 + 0.14f, tWater, Color{170, 150, 120, 255});
+      return true;
+    case FU_barrel: case FU_sack:
+      if (!b.yard) return false;
+      if (f.type == FU_barrel) box(0, 0, hu * 0.9f, hv * 0.9f, sunk, y0 + 0.85f, tWood, pale);
+      else block(0, 0, hu * 0.9f, hv * 0.9f, hu * 0.5f, hv * 0.5f, sunk, y0 + 0.65f, tFlat, Color{214, 198, 160, 255});
+      return true;
+    case FU_workbench:
+      if (!b.yard) return false;
+      for (int i = 0; i < 4; ++i) box((i & 1 ? 1.f : -1.f) * (hu - 0.1f), (i & 2 ? 1.f : -1.f) * (hv - 0.1f), 0.05f, 0.05f, sunk, y0 + 0.8f, tFlat, oak);
+      box(0, 0, hu, hv, y0 + 0.8f, y0 + 0.92f, tWood, pale);
+      return true;
+    default: return false;
+  }
+}
+
 void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground) {
   const SpriteAtlas* A = wm.atlas;
   BSpec sp = specFor(b.spriteName);
@@ -880,14 +1126,11 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     wm.quad(P(u0, y, v1), P(u1, y, v1), P(u1, y, v0), P(u0, y, v0), t, c);
   };
 
-  if (id == "training_yard") {
-    const float f = 0.35f, fh = 1.6f;
-    boxSides(-hw, hw, hd - f, hd, y0, y0 + fh, tWood, white);
-    boxSides(-hw, hw, -hd, -hd + f, y0, y0 + fh, tWood, white);
-    boxSides(-hw, -hw + f, -hd, hd, y0, y0 + fh, tWood, white);
-    boxSides(hw - f, hw, -hd, hd, y0, y0 + fh, tWood, white);
-    boxSides(-0.5f, 0.5f, -0.4f, 0.4f, y0, y0 + 2.2f, tWood, white);   // practice post
-    boxSides(-1.2f, 1.2f, -0.2f, 0.2f, y0 + 1.5f, y0 + 1.75f, tWood, white);
+  if (b.yard) {  // no house at all: only what the trade has put there
+    for (const Furniture& f : b.furniture) addGear(wm, b, f, [&](float u, float v) {
+        const Vec2 q = b.toWorld(u, v);
+        return w.surfaceAt(q.x, q.y);
+      });
     return;
   }
   if (id == "cistern") {
@@ -1076,6 +1319,36 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
       boxTop(-hw + 0.3f, -hw + 2.1f, lv, lv + 0.4f, ly + 0.4f, tWood, Color{170, 134, 94, 255});
     }
   }
+  if (b.spriteName == "brewhouse" || b.spriteName == "bakehouse") {
+    const float cu = hw * 0.6f, cv = -hd * 0.45f, cTop = topY + rhG + 1.6f;  // a tall flue
+    boxSides(cu - 0.55f, cu + 0.55f, cv - 0.55f, cv + 0.55f, topY - 0.5f, cTop, tStone, Color{158, 112, 92, 255});
+    boxSides(cu - 0.68f, cu + 0.68f, cv - 0.68f, cv + 0.68f, cTop, cTop + 0.35f, tStone, Color{96, 84, 78, 255});
+    boxTop(cu - 0.68f, cu + 0.68f, cv - 0.68f, cv + 0.68f, cTop + 0.35f, tFlat, Color{40, 36, 34, 255});
+  }
+  if (b.spriteName == "brewhouse" || b.structureId == "cooperage" || b.structureId == "warehouse") {
+    for (int k = 0; k < 5; ++k) {  // barrels by the wall, two on top
+      const bool up = k > 2;
+      const float bu = -hw + 0.75f + (up ? 0.42f + 0.84f * (float)(k - 3) : 0.84f * (float)k), ya = up ? y0 + 1.2f : gy, yb = up ? y0 + 2.f : y0 + 1.2f;
+      boxSides(bu - 0.38f, bu + 0.38f, hd + 0.05f, hd + 0.8f, ya, yb, tWood, Color{188, 148, 104, 255});
+      boxTop(bu - 0.38f, bu + 0.38f, hd + 0.05f, hd + 0.8f, yb, tWood, Color{204, 166, 122, 255});
+      boxSides(bu - 0.4f, bu + 0.4f, hd + 0.04f, hd + 0.82f, yb - 0.28f, yb - 0.2f, tFlat, Color{84, 84, 90, 255});
+    }
+  }
+  if (b.spriteName == "vathouse") {  // hides or cloth on a rail
+    for (int side = -1; side <= 1; side += 2) boxSides(hw * 0.62f + side * 1.3f - 0.06f, hw * 0.62f + side * 1.3f + 0.06f, hd + 0.5f, hd + 0.62f, gy, y0 + 2.3f, tWood, Color{120, 92, 66, 255});
+    boxSides(hw * 0.62f - 1.4f, hw * 0.62f + 1.4f, hd + 0.52f, hd + 0.6f, y0 + 2.2f, y0 + 2.3f, tWood, Color{120, 92, 66, 255});
+    static const Color kDyed[3] = {{150, 52, 60, 255}, {64, 84, 140, 255}, {176, 150, 70, 255}}, kHide[3] = {{150, 106, 70, 255}, {176, 136, 96, 255}, {126, 86, 58, 255}};
+    for (int k = 0; k < 3; ++k) {
+      const float u = hw * 0.62f - 0.85f + 0.85f * (float)k;
+      boxSides(u - 0.36f, u + 0.36f, hd + 0.54f, hd + 0.58f, y0 + 1.f, y0 + 2.24f, tFlat, id == "dyehouse" ? kDyed[k] : (id == "fulling_mill" ? Color{226, 216, 194, 255} : kHide[k]));
+    }
+  }
+  if (b.spriteName == "stables") {  // hay, and a rail to tie a horse to
+    boxSides(-hw + 0.3f, -hw + 1.9f, hd + 0.05f, hd + 0.95f, gy, y0 + 1.25f, tFlat, Color{206, 178, 92, 255});
+    boxTop(-hw + 0.3f, -hw + 1.9f, hd + 0.05f, hd + 0.95f, y0 + 1.25f, tFlat, Color{220, 194, 110, 255});
+    for (int side = -1; side <= 1; side += 2) boxSides(hw * 0.62f + side * 1.2f - 0.07f, hw * 0.62f + side * 1.2f + 0.07f, hd + 0.7f, hd + 0.84f, gy, y0 + 1.45f, tWood, Color{120, 92, 66, 255});
+    boxSides(hw * 0.62f - 1.3f, hw * 0.62f + 1.3f, hd + 0.72f, hd + 0.82f, y0 + 1.25f, y0 + 1.37f, tWood, Color{150, 116, 82, 255});
+  }
   if (isStore) {
     // sacks by the wall and a hoist beam
     for (int k = 0; k < 3; ++k) {
@@ -1196,7 +1469,7 @@ bool WorldRenderer::buildBuildings() {
   smoky_.clear();
   for (size_t i = 0; i < w.buildings.size(); ++i) {
     const std::string& k = w.buildings[i].spriteName;
-    if (k == "forge" || k == "grand_forge" || k == "engine_house") smoky_.push_back((int)i);
+    if (k == "forge" || k == "grand_forge" || k == "engine_house" || k == "brewhouse" || k == "bakehouse" || k == "charcoal_clamp" || k == "kiln_yard") smoky_.push_back((int)i);
   }
   nearAt_ = {1e9f, 0, 0};
   return true;
@@ -1408,7 +1681,7 @@ void addInterior(MB& m, const Building& b, bool upper) {
   int k = 0;
   for (auto& f : b.furniture) {
     ++k;
-    if (b.rooms[f.room].floor != floor) continue;
+    if (b.rooms[f.room].floor != floor || addGear(m, b, f, [&](float, float) { return y0; })) continue;
     const float u0 = f.u - f.w * 0.5f, u1 = f.u + f.w * 0.5f, v0 = f.v - f.d * 0.5f, v1 = f.v + f.d * 0.5f;
     auto legs = [&](float h) {
       for (int i = 0; i < 4; ++i) {
@@ -1590,7 +1863,7 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
           else kind = r < 0.42f ? PL_birch : PL_oak;
         }
         const float ground = w.surfaceAt(x, z) - 0.05f;
-        if (ground < 0.1f) continue;
+        if (ground < 0.1f || w.buildingAt(x, z, kind == PL_bush || kind == PL_rock ? 1.f : 3.f) >= 0) continue;  // cleared around what people have built
         const float q = hashFloat(cx * 9 + k, cy * 5 + k, 4323);
         const float hgt = kind == PL_bush ? 1.3f + 1.5f * q : (kind == PL_rock ? 0.6f + 2.4f * q * q : (kind == PL_pine ? 11.f + 9.f * q : 8.5f + 6.f * q));
         out.add({kind, x, ground, z, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs)});
@@ -2008,6 +2281,10 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
           if (a.loc == LOC_work || a.activity == ACT_train) m.act = figures_.workAct(a.occ), p.toolInHand = true;
           if (const Task* t = sim.taskOf(a); t && a.loc == LOC_work && a.activity == ACT_work && !t->tool.empty())
             p.tool = FigureRenderer::toolIndex(t->tool), m.act = FigureRenderer::toolUse(t->tool);
+          if (a.loc == LOC_work && a.activity == ACT_work && (a.hallDay || a.workAt == AT_patients)) {  // no tools: papers and talk, or a hand on the sick
+            m.act = a.workAt == AT_patients ? FigureAct::Reach : (a.id & 1 ? FigureAct::Fine : FigureAct::Talk);
+            p.toolInHand = false;
+          }
           break;
         default: break;
       }
@@ -2156,9 +2433,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       if (dist({b.x, b.y}, {camx, camz}) > tune.smokeRadius) continue;
       const float fx = std::cos(b.rot), fz = std::sin(b.rot);
       const float px = -fz, pz = fx;
-      const float cu = -b.w * 0.29f, cv = -b.d * 0.27f;  // chimney position in the building frame
+      float cu = -b.w * 0.29f, cv = -b.d * 0.27f;  // chimney position in the building frame
+      if (b.spriteName == "brewhouse" || b.spriteName == "bakehouse") cu = b.w * 0.3f, cv = -b.d * 0.225f;
+      if (b.yard)
+        for (const Furniture& f : b.furniture)
+          if (f.type == FU_clamp || f.type == FU_kiln) cu = f.u, cv = f.v;
       const float cxw = b.x + px * cu + fx * cv, czw = b.y + pz * cu + fz * cv;
-      const float baseY = (b.rooms.empty() ? w.heightAt(b.x, b.y) - 0.35f + b.h : wallTop(b)) + 5.2f;
+      const float baseY = (b.rooms.empty() ? w.heightAt(b.x, b.y) - 0.35f + b.h : wallTop(b)) + 5.2f - (b.yard ? b.h + 1.8f : 0.f);
       for (int k = 0; k < 3; ++k) {
         float ph = hashFloat(bi * 7 + k, 3, 99);
         float t = std::fmod(timeSec * 0.16f + ph, 1.f);

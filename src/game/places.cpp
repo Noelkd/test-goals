@@ -8,7 +8,7 @@
 #include "game/ui.h"
 #include "raymath.h"
 
-// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -170,7 +170,30 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     }
     found = pick != nullptr;
   } else {
-    found = false;
+    // a place of work by its id ("quarry", "brewers_workshop"), with "in:" before it to stand inside;
+    // "patient" is a sick person's bedside with the physician there. Where the most people are at work.
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    }
+    const bool within = what.rfind("in:", 0) == 0 || what == "patient";
+    const std::string id = what.rfind("in:", 0) == 0 ? what.substr(3) : what;
+    std::vector<int> busy(w.buildings.size(), 0);
+    for (const Agent& a : sim_.agents)
+      if (a.alive && a.loc == LOC_work && !a.moving && a.workB >= 0 && (id != "patient" || a.workAt == AT_patients)) ++busy[(size_t)a.workB];
+    int pick = -1;
+    for (size_t i = 0; i < w.buildings.size(); ++i)
+      if ((id == "patient" ? busy[i] > 0 : w.buildings[i].structureId == id || w.buildings[i].spriteName == id) && (pick < 0 || busy[i] > busy[(size_t)pick])) pick = (int)i;
+    found = pick >= 0;
+    if (found) {
+      const Building& b = w.buildings[(size_t)pick];
+      const float d = within ? b.d * 0.5f - 0.7f : b.d * 0.5f + (b.yard ? 5.f : 11.f);
+      pl.pos = b.toWorld(within ? 0.f : b.w * 0.3f, d);
+      pl.yaw = facing({b.x, b.y}), pl.pitch = within ? -0.08f : 0.f;
+      inside = within && !b.yard, pl.y = b.floorY;
+      if (b.settlement >= 0) pl.settlement = b.settlement;
+    }
   }
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
@@ -178,7 +201,8 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else toast("There is no " + what + " on this island.", 1);
     return;
   }
-  if (skipTime && what != "farm" && what != "boats" && what != "beach" && what != "weir") {
+  static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }))) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }
