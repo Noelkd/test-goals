@@ -183,7 +183,11 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `Sim::familyNight` (`src/sim/bloodlines.cpp`) runs first in `finishDay`: deaths, estates (a third to the widow, the rest to the
   children), births, weddings, homes, new villagers. `families.news()` lists what happened that night.
 * Births follow the room in a town (`room` in `Families::pass`), so the number of people stays near the number of places.
-* Children under 14 have no agent and are not seen in the streets; they eat from the family table and add nothing to food demand.
+* Children under 14 have no agent. `Children` (`src/sim/children.*`, owned by `Crowd`) shows those of three and older whose home is
+  within 110 m of the player: from about 7 to 19 they play near their door, six at most together, and go in at noon and at dusk. It only
+  reads the simulation. `Sim::feedChildren` takes their food from the fullest larder at home each night (`child-food`), but never
+  a grown villager's last meal. On a small island they eat 8 % of the food, and stores stayed near 50 days for 150 days.
+  They cannot be talked to or fought yet; `T` shows their family tree. In bed at night they are not drawn.
   A child who takes up a parent's trade starts with 60 % of that parent's skill. Without this, food stores end lower.
 * **Noble houses are families.** `Person::house` is the house somebody belongs to; whoever has one and an agent is a `lord` or
   `noble` of that town. `Sim::chooseHouse` picks one family per town when the world is made. `Nobility::heir` finds the next ruler
@@ -193,8 +197,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   `Sim::playerPropose` has the terms of a wedding; the talk panel offers it once their family has been asked about. A noble
   wife brings the player into her house (`Person::house`, `Player::nobleOf`), and the children too. A player who is raised or
   takes a seat brings wife and children along (`Sim::playerJoinsHouse`).
-* Tests: `family_model`, `families_and_villagers`, `noble_houses_are_families`, `the_player_marries`. The tree on screen is
-  `src/game/family_view.cpp`, demo shots `26_family_tree` and `27_your_family`.
+* Tests: `family_model`, `families_and_villagers`, `noble_houses_are_families`, `the_player_marries`, `children_play_in_the_streets`. The tree on screen is
+  `src/game/family_view.cpp`, demo shots `26_family_tree`, `27_your_family` and `28_children`.
 
 ### 5c. Conversations
 

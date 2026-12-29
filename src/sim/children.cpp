@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_map>
+#include <map>
 
 #include "core/util.h"
 #include "sim/crowd.h"
@@ -34,23 +34,49 @@ Vec2 Children::roomSpot(const Sim& sim, const Child& c, uint32_t key) const {
   return sim.world.roomSpot(b, 0, key);
 }
 
+// Which doorstep the children of each home play at. The whole town is shared out at once, and for the day, so that it does
+// not depend on where the player is.
+void Children::group(const Sim& sim, int town) {
+  const World& w = sim.world;
+  std::map<int, int> kids;  // by home
+  for (PersonId id : sim.families.living(town)) {
+    const Person& p = sim.families.person(id);
+    if (p.agent < 0 && p.home >= 0 && !sim.families.grown(id) && sim.families.age(id) >= kYoungest) ++kids[p.home];
+  }
+  struct Group { Vec2 spot; int size; };
+  std::vector<Group> groups;
+  for (const auto& [home, n] : kids) {  // neighbours play together where they can see each other's doors
+    const Vec2 own = step(w, home);
+    Group* with = nullptr;
+    for (Group& g : groups)
+      if (g.size + n <= kGroup && dist2(own, g.spot) < 30.f * 30.f && w.clearLine(own, g.spot)) {
+        with = &g;
+        break;
+      }
+    if (!with) with = &groups.emplace_back(Group{own, 0});
+    with->size += n;
+    spots_[home] = with->spot;
+  }
+}
+
 // Who lives near the player now. Children who are already here keep on with what they were doing.
 void Children::sync(const Sim& sim, bool fresh) {
   const World& w = sim.world;
-  from_ = sim.player.pos, minute_ = sim.minute(), day_ = sim.day();
+  from_ = sim.player.pos, minute_ = sim.minute();
+  if (fresh || sim.day() != day_) spots_.clear(), grouped_.clear();
+  day_ = sim.day();
   std::unordered_map<PersonId, size_t> old;
   for (size_t i = 0; i < all_.size(); ++i) old[all_[i].id] = i;
   std::vector<Child> now;
-  std::vector<int> homes;  // with children, in a fixed order
   const float hour = (float)sim.hour() + (float)sim.minuteOfHour() / 60.f;
   for (const Settlement& s : w.settlements) {
     if (dist(s.center, from_) > s.radius * 1.5f + kRadius) continue;
+    if (grouped_.insert(s.id).second) group(sim, s.id);
     for (PersonId id : sim.families.living(s.id)) {
       const Person& p = sim.families.person(id);
       if (p.agent >= 0 || p.home < 0 || sim.families.grown(id) || sim.families.age(id) < kYoungest) continue;
       const Building& b = w.buildings[(size_t)p.home];
       if (dist2({b.doorX, b.doorY}, from_) > kRadius * kRadius) continue;
-      if (std::find(homes.begin(), homes.end(), p.home) == homes.end()) homes.push_back(p.home);
       const auto it = old.find(id);
       if (it != old.end() && all_[it->second].home == p.home) {
         now.push_back(std::move(all_[it->second]));
@@ -62,25 +88,10 @@ void Children::sync(const Sim& sim, bool fresh) {
       now.push_back(std::move(c));
     }
   }
-  std::sort(homes.begin(), homes.end());
-  std::unordered_map<int, Vec2> spots;
-  for (int h : homes) {  // neighbours play together where they can see each other's doors
-    const Vec2 own = step(w, h);
-    Vec2 best = own;
-    for (int o : homes) {
-      if (o >= h) break;
-      const Vec2 q = spots[o];
-      if (dist2(own, q) < 40.f * 40.f && w.clearLine(own, q)) {
-        best = q;
-        break;
-      }
-    }
-    spots[h] = best;
-  }
   for (Child& c : now) {
     const bool known = old.count(c.id) && c.speed > 0 && !fresh;
     if (!known) {  // put where they would be by now
-      c.spot = spots[c.home];
+      c.spot = spots_[c.home];
       const bool out = outAt(sim, c.id, hour);
       c.building = out ? -1 : c.home;
       c.pos = out ? c.spot : roomSpot(sim, c, c.id);
@@ -93,7 +104,7 @@ void Children::sync(const Sim& sim, bool fresh) {
         }
       }
     } else if (c.building >= 0) {
-      c.spot = spots[c.home];  // those outdoors finish the day where they are
+      c.spot = spots_[c.home];  // those outdoors finish the day where they are
     }
   }
   all_ = std::move(now);

@@ -182,16 +182,24 @@ void App::demoChildren() {
     for (const Child& c : crowd_.children().all()) {
       if (c.building >= 0) continue;
       int n = 0;
-      for (const Child& o : crowd_.children().all()) n += o.building < 0 && dist2(o.pos, c.spot) < 64.f;
+      for (const Child& o : crowd_.children().all()) n += o.building < 0 && dist2(o.spot, c.spot) < 1.f;
       if (n > most) most = n, best = c.spot;
     }
   }
-  for (int k = 0; k < 16; ++k) {
-    const float a = (float)k * 0.3927f;
-    const Vec2 p{best.x + std::cos(a) * 9.f, best.y + std::sin(a) * 9.f};
-    if (!w.clearLine(p, best) || w.blocked(p.x, p.y, 1.5f)) continue;
-    teleport(p, a + PI);
-    break;
-  }
-  for (int i = 0; i < 100; ++i) crowd_.update(sim_, 0.1f);
+  auto look = [&](Vec2 at, float from) {
+    for (int k = 0; k < 16; ++k) {
+      const float a = (float)k * 0.3927f;
+      const Vec2 p{at.x + std::cos(a) * from, at.y + std::sin(a) * from};
+      if (w.blocked(p.x, p.y, 0.6f) || w.insideOf(p.x, p.y) >= 0 || !w.clearLine(p, at)) continue;
+      teleport(p, a + PI);
+      return;
+    }
+  };
+  look(best, 7.f);
+  // the middle of those who really are there now
+  Vec2 mid;
+  int n = 0;
+  for (const Child& c : crowd_.children().all())
+    if (c.building < 0 && dist2(c.spot, best) < 1.f) mid = mid + c.pos, ++n;
+  if (n > 0) look(mid * (1.f / (float)n), 5.f);
 }

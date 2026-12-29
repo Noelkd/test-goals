@@ -2130,9 +2130,9 @@ void App::demoStep(float dt) {
     }
     openTree(sim_.player.person);
     shot("27_your_family.png");
-    demoStep_ = 30;
+    demoStep_ = 40;
     demoReal_ = 0;
-  } else if (demoStep_ == 30 && demoReal_ > 0.8f) {
+  } else if (demoStep_ == 40 && demoReal_ > 0.8f) {
     // where most children play
     tree_ = kNoPerson;
     leaveTalk();
