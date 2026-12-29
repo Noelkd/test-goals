@@ -334,9 +334,10 @@ void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
   b.doorX = b.x + std::cos(b.rot) * (b.d * 0.5f + 1.f), b.doorY = b.y + std::sin(b.rot) * (b.d * 0.5f + 1.f);
   b.doorNode = sim.nearestStreetNode(s, b.doorX, b.doorY);
   town::finishBuilding(w, b);
-  // the garden trees that stood there are felled
+  // the garden trees that stood there, or before the door, are felled
   s.trees.erase(std::remove_if(s.trees.begin(), s.trees.end(), [&](const Vec2& t) {
     const Vec2 l = b.toLocal(t.x, t.y);
+    if (std::fabs(l.x) < 2.5f && l.y > 0.f && l.y < b.d * 0.5f + 6.f) return true;
     return std::fabs(l.x) < b.w * 0.5f + 1.2f && std::fabs(l.y) < b.d * 0.5f + 1.2f;
   }), s.trees.end());
   w.buildings.push_back(b);

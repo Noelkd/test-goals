@@ -45,7 +45,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 Fighting: push the mouse left, right, up (overhead) or down (thrust); hold the left button to draw back and release to strike; hold the right button to block that side. The arrow over an enemy's head shows the side to block. Everyone has a cudgel, which knocks people out; buy knives or weapons at the market for a blade, and armour to take less harm. `test_goals --fight` starts face to face with an outlaw, and `test_goals --wild wolf` near an animal (deer, hare, fox, boar, wolf or bear). `test_goals --myth goblin` starts near one of the other peoples (goblin, orc, dwarf, werewolf, vampire, unicorn or treant).
 
-To see the land: `test_goals --at hills` (or `plain`, `farm`, `boats`, `beach`, `weir`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, `built` for the newest building, or a place of work such as `building_site`, `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), `--days 20` lets some days pass first, and `--shot view.png` takes a picture and exits.
+To see the land: `test_goals --at hills` (or `plain`, `farm`, `boats`, `beach`, `weir`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, `built` for a building that was finished, or a place of work such as `building_site`, `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), `--days 20` lets some days pass first, and `--shot view.png` takes a picture and exits.
 
 ## Build
 

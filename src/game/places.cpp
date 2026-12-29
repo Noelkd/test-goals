@@ -202,13 +202,17 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     int pick = -1;
     for (size_t i = 0; i < w.buildings.size(); ++i)
       if ((id == "patient" ? busy[i] > 0 : w.buildings[i].structureId == id || w.buildings[i].spriteName == id) && (pick < 0 || busy[i] > busy[(size_t)pick])) pick = (int)i;
-    if (id == "built")  // what the builders finished last, where there is room to stand back and look at it
+    if (id == "built") {  // what the builders finished, where there is the most room to stand back and look at it
+      float most = -1.f;
       for (const Planning::Works& k : sim_.planning.works) {
-        if (k.stage != Planning::Standing || k.building <= pick) continue;
+        if (k.stage != Planning::Standing || k.building < 0) continue;
         const Building& b = w.buildings[(size_t)k.building];
-        const Vec2 from = b.toWorld(b.w * 0.3f, b.d * 0.5f + 11.f);
-        if (w.buildingAt(from.x, from.y, 3.f) < 0) pick = k.building;
+        float room = 0.f;
+        for (Vec2 q; room < 11.f; room += 1.f)
+          if (q = b.toWorld(b.w * 0.3f, b.d * 0.5f + room + 1.f); w.buildingAt(q.x, q.y, 1.f) >= 0 && w.buildingAt(q.x, q.y, 1.f) != k.building) break;
+        if (room >= most) most = room, pick = k.building;
       }
+    }
     found = pick >= 0;
     if (found) {
       const Building& b = w.buildings[(size_t)pick];
