@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 #include "core/rng.h"
 #include "game/foliage.h"
+#include "game/sign_art.h"
+#include "world/signs.h"
 
 namespace {
 
@@ -762,27 +765,43 @@ bool SpriteAtlas::buildFacades() {
   tile = kTile;
   tileCols = 8;
   tileRows = 4;
-  Image im = GenImageColor(tileCols * tile, tileRows * tile, Cc(200, 200, 200));
+  const int across = tileCols * tile / signTile, signRows = (signs::kCount + across - 1) / across;
+  Image im = GenImageColor(tileCols * tile, tileRows * tile + signRows * signTile, Cc(200, 200, 200));
   for (int i = 0; i < tileCols * tileRows; ++i) {
     int c = i % tileCols, r = i / tileCols;
     paintFacadeTile(im, c * tile, r * tile, kFacadeTiles[i]);
   }
+  std::vector<std::thread> painters;
+  for (int t = 0; t < 4; ++t)
+    painters.emplace_back([&, t] {
+      for (int i = t; i < signs::kCount; i += 4) paintSign(im, i % across * signTile, tileRows * tile + i / across * signTile, signTile, i);
+    });
+  for (auto& t : painters) t.join();
   facadeTex = loadTiledTexture(im, false);
   SetTextureFilter(facadeTex, TEXTURE_FILTER_ANISOTROPIC_4X);
   SetTextureWrap(facadeTex, TEXTURE_WRAP_CLAMP);
   return facadeTex.id != 0;
 }
 
+// A square of the texture, half a texel in from its edges.
+static Rectangle texels(const Texture2D& t, int x, int y, int size) {
+  const float w = (float)t.width, h = (float)t.height;
+  return {((float)x + 0.5f) / w, ((float)y + 0.5f) / h, (float)(size - 1) / w, (float)(size - 1) / h};
+}
+
 Rectangle SpriteAtlas::tileUv(const std::string& name) const {
   for (int i = 0; i < tileCols * tileRows; ++i) {
     if (name == kFacadeTiles[i]) {
       int c = i % tileCols, r = i / tileCols;
-      float e = 0.5f / (float)(tileCols * tile);
-      float ev = 0.5f / (float)(tileRows * tile);
-      return {(float)c / tileCols + e, (float)r / tileRows + ev, 1.f / tileCols - 2 * e, 1.f / tileRows - 2 * ev};
+      return texels(facadeTex, c * tile, r * tile, tile);
     }
   }
-  return {0, 0, 1.f / tileCols, 1.f / tileRows};
+  return texels(facadeTex, 0, 0, tile);
+}
+
+Rectangle SpriteAtlas::signUv(int sign) const {
+  const int across = tileCols * tile / signTile;
+  return texels(facadeTex, sign % across * signTile, tileRows * tile + sign / across * signTile, signTile);
 }
 
 int SpriteAtlas::find(const std::string& name) const {
