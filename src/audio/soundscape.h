@@ -8,6 +8,7 @@
 #include "audio/mixer.h"
 #include "combat/skirmish.h"
 #include "wild/birds.h"
+#include "wild/herds.h"
 
 namespace audio {
 
@@ -29,6 +30,8 @@ class Soundscape {
   void update(Mixer& mix, const Sim& sim, const Crowd& crowd, combat::Skirmish& fights, float dt, float speed);
   // The calls of this frame, each from the bird that makes it. After update().
   void birds(Mixer& mix, const Sim& sim, const std::vector<wild::BirdCall>& calls);
+  // Now and then a cow, sheep or goat close by calls. After update().
+  void herds(Mixer& mix, const Sim& sim, const std::vector<wild::HerdAnimal>& beasts, float dt, float speed);
   static void silence(Mixer& mix);
 
  private:
@@ -48,6 +51,7 @@ class Soundscape {
   bool started_ = false;
   float bustle_ = 0, look_ = 0, gust_ = 0.5f, gustTo_ = 0.5f;
   int32_t minute_ = 0;
+  float herdRest_ = 4;                           // seconds until the next beast is heard
   float birdRest_ = 0;                           // seconds until another far bird is heard
   std::unordered_map<int, Worker> workers_;      // agents one can hear working
   struct Playing { float next = 0, takings = 0; bool clapped = false, near = false; };

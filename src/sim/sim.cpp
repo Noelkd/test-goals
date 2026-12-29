@@ -572,6 +572,7 @@ void Sim::spawnAgents() {
   startFishing();
   startFarms();
   stockWorkshops();
+  livestock.found(*this);
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -1405,7 +1406,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     if (!waiting) a.offered += flow;
     for (auto& out : outputs) {
-      if (waiting) break;
+      if (waiting || oc.herd != SK_none) break;  // milk, wool and beasts come from the herd (sim/livestock.h)
       const float q = out.qty * flow;
       if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
       else stow(a, out.res, q);
@@ -2300,8 +2301,9 @@ void Sim::tick() {
   movePitches();
   sailBoats();
   if (m % 60 == 0) changePlaces();
-  if (m % 60 == 0) placeOrders(m);
+  if (m % 60 == 0) placeOrders(m), placeDrives(m);
   runOrders(m);
+  runDrives(m);
   nobility.minute(*this);
   planning.minute(*this);
   streetChats(m);
@@ -2319,6 +2321,7 @@ void Sim::finishDay() {
   diplomacy.passDay(minute_);
   DayStats d;
   settleOrders();
+  settleDrives();
   familyNight(d);
   shareLanterns();
   d.day = minute_ / kMinutesPerDay;
@@ -2348,6 +2351,7 @@ void Sim::finishDay() {
   nobility.night(*this);
   feuds.night(*this);
   planning.night(*this);
+  livestock.night(*this);
   sellToMarket();
   pets.night(*this);
   settlePrices();
@@ -2615,6 +2619,7 @@ void Sim::changeTrades() {
         if (o == a.occ || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
+        if (oc.herd != SK_none) continue;  // every herd has its keeper
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first

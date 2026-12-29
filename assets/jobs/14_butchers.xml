@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="butchers" name="Butcher" colour="#a84a42" share="0.0673" wage="6" civic="false" agent="townsfolk"
+<job id="butchers" name="Butcher" colour="#a84a42" share="0.0465" wage="6" civic="false" agent="townsfolk"
      description="Home to butchers, drovers and poulterers, and 4 more trades.">
   <guild id="butchers_guild" name="Butchers' Guild" join-fee="5" commission-item="hides" commission-qty="3" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Butchers' Guild Hall">
@@ -16,11 +16,11 @@
     <structure id="butchers_hall" name="Butchers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="butcher" name="Butcher" at="market" site="butchers_workshop" headcount="35.047" tool="knives" inputs="grain:3" outputs="meat:0.75,hides:1.25,tallow:1.88,horn:1.88"/>
-    <occupation id="drover" name="Drover" at="road" headcount="17.523" inputs="hay:6" outputs="meat:1.5,hides:2.5"/>
-    <occupation id="poulterer" name="Poulterer" at="market" headcount="7.910" tool="knives" inputs="grain:3" outputs="poultry:1.88,feathers:3.75"/>
-    <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="4.242" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
-    <occupation id="milkman" name="Milkman" at="doors" headcount="1.338" tool="cauldron" inputs="hay:6" outputs="milk:15"/>
+    <occupation id="butcher" name="Butcher" at="market" site="butchers_workshop" headcount="18" tool="knives" inputs="livestock:0.7" outputs="meat:2.8,hides:0.5,tallow:1,horn:0.42"/>
+    <occupation id="drover" name="Drover" at="road" headcount="5" outputs="haulage:2"/>
+    <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="grain:3" outputs="poultry:1.88,feathers:3.75"/>
+    <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="9.5" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
+    <occupation id="milkman" name="Milkman" at="doors" headcount="1.338" tool="cauldron" inputs="milk:6" outputs="milk:6,retail:2"/>
     <occupation id="feathermonger" name="Feathermonger" at="market" headcount="0.291" tool="sacks" inputs="poultry:1.5" outputs="feathers:7.5"/>
     <occupation id="hunter" name="Hunter" at="forest" headcount="0.929" tool="bows" inputs="arrows:6" outputs="furs:0.625,hides:2.5"/>
   </occupations>

@@ -41,6 +41,7 @@ class Economy {
   float reliefReserve = 0.5f;  // coins an agent keeps before buying food
 
   const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life
+  int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int haulage = -1;  // service used up carrying goods between towns
   int retail = -1;   // service used up selling goods over the counter
 

@@ -23,6 +23,7 @@ add_library(goalsim STATIC
   src/sim/economy.cpp
   src/sim/farming.cpp
   src/sim/goods.cpp
+  src/sim/livestock.cpp
   src/sim/fishing.cpp
   src/sim/workspots.cpp
   src/sim/shows.cpp
@@ -46,6 +47,7 @@ add_library(goalsim STATIC
   src/wild/wildlife.cpp
   src/wild/birds.cpp
   src/wild/town_animals.cpp
+  src/wild/herds.cpp
   src/myth/realm.cpp
   src/myth/bodies.cpp
   src/myth/parley.cpp

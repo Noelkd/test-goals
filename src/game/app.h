@@ -18,6 +18,7 @@
 #include "sim/crowd.h"
 #include "sim/sim.h"
 #include "wild/birds.h"
+#include "wild/herds.h"
 #include "wild/town_animals.h"
 #include "wild/wildlife.h"
 
@@ -222,6 +223,7 @@ class App {
   wild::Wildlife wild_;
   wild::Birds birds_;
   wild::TownAnimals town_;
+  wild::Herds herds_;
   combat::Skirmish combat_;
   combat::Dir fightDir_ = combat::DIR_right;
   Vector2 mousePush_{0, 0};

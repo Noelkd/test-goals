@@ -180,6 +180,45 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.settlement = pick->town, pl.thirdPerson = false;
       pl.yaw = facing(pick->at + Vec2{std::cos(pick->yaw), std::sin(pick->yaw)}), pl.pitch = -0.08f;
     }
+  } else if (what == "cattle" || what == "sheep" || what == "goats" || what == "drover") {
+    // beside the nearest big herd, or beasts on their way to the butcher
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 11) - 5) * 60));
+    }
+    auto beside = [&](Vec2 at, float away) {
+      float best = 1e9f;
+      for (int k = 0; k < 24; ++k) {
+        const float a = (float)k * PI / 12.f;
+        const Vec2 p{at.x + std::cos(a) * away, at.y + std::sin(a) * away};
+        const float worth = std::fabs(w.heightAt(p.x, p.y) - w.heightAt(at.x, at.y) - 1.f) + (w.buildingAt(p.x, p.y, 3.f) >= 0 ? 100.f : 0.f) + (w.clearLine(p, at) ? 0.f : 10.f);
+        if (worth < best) best = worth, pl.pos = p;
+      }
+      pl.yaw = facing(at), pl.pitch = -0.08f, pl.thirdPerson = false;
+      found = true;
+    };
+    if (what == "drover") {
+      size_t most = 0;
+      for (int wait = 0; wait < (skipTime ? 300 : 1) && !most; ++wait) {
+        if (wait) sim_.advance(1);
+        const size_t least = skipTime && wait < 150 ? 3 : 1;
+        for (const Drive& d : sim_.livestock.drives) {
+          const Agent& a = sim_.agents[(size_t)d.driver];
+          const Building& from = w.buildings[(size_t)d.from];
+          if (d.picked && a.moving && d.beasts.size() >= least && d.beasts.size() > most && dist2({a.x, a.y}, {from.x, from.y}) > 40.f * 40.f) most = d.beasts.size(), beside({a.x, a.y}, 7.f);
+        }
+      }
+    } else {
+      const uint8_t kind = what == "cattle" ? SK_cattle : (what == "sheep" ? SK_sheep : SK_goats);
+      float best = 1e30f;
+      for (const Herd& h : sim_.livestock.herds) {
+        bool yard = false;
+        const Vec2 at = sim_.placeOfHerd(h, &yard);
+        const float d = dist(at, home) / (float)std::max<size_t>(1, h.beasts.size()) + (dist(at, home) < 60.f ? 1e6f : 0.f);
+        if (h.kind == kind && !h.beasts.empty() && d < best) best = d, beside(at, wild::Herds::spreadOf(h, yard) * 0.8f + 1.f);
+      }
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {
@@ -273,6 +312,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
+    else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
     else toast("There is no " + what + " on this island.", 1);
     return;
@@ -324,7 +364,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
   const float x = r.x + 12, width = r.width - 24;

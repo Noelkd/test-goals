@@ -230,6 +230,21 @@ void Soundscape::birds(Mixer& mix, const Sim& sim, const std::vector<wild::BirdC
   }
 }
 
+void Soundscape::herds(Mixer& mix, const Sim& sim, const std::vector<wild::HerdAnimal>& beasts, float dt, float speed) {
+  herdRest_ -= dt;
+  if (herdRest_ > 0.f || speed <= 0.f || wild::Wildlife::night(sim)) return;
+  int n = 0;
+  const wild::HerdAnimal* who = nullptr;
+  for (const wild::HerdAnimal& h : beasts)
+    if (dist(h.a.f.pos, sim.player.pos) < 55.f && rng_.f() * (float)++n < 1.f) who = &h;
+  if (!who) return;
+  herdRest_ = rng_.range(3.f, 9.f) / std::min(2.f, 0.6f + 0.02f * (float)n);
+  const SoundId call = who->a.species == wild::SP_cow ? SND_moo : (who->a.species == wild::SP_sheep ? SND_baa : SND_bleat);
+  // the young have thin, high voices, and every beast its own
+  const float pitch = (1.f + 1.1f * std::max(0.f, 0.95f - who->a.size)) * (0.92f + 0.02f * (float)(who->beast % 9));
+  mix.play({call, who->a.f.pos, call == SND_moo ? 0.5f : 0.35f, call == SND_moo ? 8.f : 5.f, 70, pitch, here_.building >= 0 ? 0.7f : 0.f});
+}
+
 // The temple rings at six, at noon and at six.
 void Soundscape::bells(Mixer& mix, const Sim& sim, float speed) {
   const int32_t was = minute_;

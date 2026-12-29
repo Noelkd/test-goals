@@ -293,35 +293,38 @@ void Sim::giveFarmSpots() {
       if (yards[f].size() < (size_t)kYardSpots) yards[f].push_back(p);
     }
   }
-  for (Agent& a : agents) {
-    const bool was = a.afield;
-    a.afield = a.inYard = false;
-    const Task* t = a.alive && !a.hallDay ? taskOf(a) : nullptr;
-    const int farm = t && a.workB >= 0 ? farmland.farmAt(a.workB) : -1;
-    if (farm >= 0 && t->on != LU_none) {
-      const std::vector<int>& near = of[(size_t)farmland.farms[(size_t)farm].settlement];
-      const size_t at = (size_t)(std::find(near.begin(), near.end(), farm) - near.begin());
-      for (size_t k = 0; k < near.size() && !a.afield; ++k) {
-        size_t start = 0;
-        const std::vector<int>& land = farmland.landFor(farmland.farms[(size_t)near[(at + k) % near.size()]], *t, a.id + (uint32_t)day() / 3u, &start);
-        for (size_t i = 0; i < land.size() && !a.afield; ++i) {
-          const int cell = land[(start + i) % land.size()];
-          uint8_t& n = on[cell];
-          if (n >= kFieldSpots) continue;
-          a.crewSlot = n++;
-          a.afield = true;
-          a.pitch = world.cellCenter(cell % world.S, cell / world.S);
+  for (const bool herds : {true, false})  // a herd needs a piece of land to itself, so its keeper is seen to first
+    for (Agent& a : agents) {
+      if (herds != (jobs.occ(a.occ).herd != SK_none)) continue;
+      const bool was = a.afield;
+      a.afield = a.inYard = false;
+      const Task* t = a.alive && !a.hallDay ? taskOf(a) : nullptr;
+      const int farm = t && a.workB >= 0 ? farmland.farmAt(a.workB) : -1;
+      if (farm >= 0 && t->on != LU_none) {
+        const std::vector<int>& near = of[(size_t)farmland.farms[(size_t)farm].settlement];
+        const size_t at = (size_t)(std::find(near.begin(), near.end(), farm) - near.begin());
+        for (size_t k = 0; k < near.size() && !a.afield; ++k) {
+          size_t start = 0;
+          const std::vector<int>& land = farmland.landFor(farmland.farms[(size_t)near[(at + k) % near.size()]], *t, a.id + (uint32_t)day() / 3u, &start);
+          for (size_t i = 0; i < land.size() && !a.afield; ++i) {
+            const int cell = land[(start + i) % land.size()];
+            uint8_t& n = on[cell];
+            if (n >= (herds ? 1 : kFieldSpots)) continue;
+            a.crewSlot = herds ? 1 : n;
+            n = herds ? kFieldSpots : n + 1;
+            a.afield = true;
+            a.pitch = world.cellCenter(cell % world.S, cell / world.S);
+          }
         }
       }
+      if (farm >= 0 && !a.afield) {
+        int &in = barn[(size_t)farm], &out = yard[(size_t)farm];
+        const bool full = out >= (int)yards[(size_t)farm].size();
+        if ((t->step == LS_thresh && in < kBarnSpots) || full) ++in;
+        else a.afield = a.inYard = true, a.pitch = yards[(size_t)farm][(size_t)out++];
+      }
+      if ((was || a.afield) && a.loc == LOC_work) a.loc = LOC_none;  // off to another place
     }
-    if (farm >= 0 && !a.afield) {
-      int &in = barn[(size_t)farm], &out = yard[(size_t)farm];
-      const bool full = out >= (int)yards[(size_t)farm].size();
-      if ((t->step == LS_thresh && in < kBarnSpots) || full) ++in;
-      else a.afield = a.inYard = true, a.pitch = yards[(size_t)farm][(size_t)out++];
-    }
-    if ((was || a.afield) && a.loc == LOC_work) a.loc = LOC_none;  // off to another place
-  }
 }
 
 // ============================================================ on call

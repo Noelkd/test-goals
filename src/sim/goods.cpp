@@ -111,6 +111,10 @@ std::string Sim::lacks(const Agent& a) const {
 }
 
 std::string Sim::fetchText(const Agent& a) const {
+  if (const Drive* d = livestock.driveOf(a)) {
+    const std::string beasts = countBeasts(d->kind, (int)d->beasts.size());
+    return d->picked ? "driving " + beasts + " to the butcher" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name;
+  }
   const Order* o = orderFetchedBy(a);
   if (!o) return {};
   const std::string ware = util::lower(econ.def(o->res).name);
@@ -136,11 +140,16 @@ void Sim::stockWorkshops() {
     if (salaried(oc)) continue;
     for (auto& i : oc.inputs) stow(a, i.res, i.qty * (1.f + 3.f * hashFloat((int)a.id, i.res, 8101)));
     for (auto& o : oc.outputs)
-      if (!econ.def(o.res).service) stow(a, o.res, o.qty * 2.f * hashFloat((int)a.id, o.res, 8102));
+      if (!econ.def(o.res).service && o.res != econ.livestock) stow(a, o.res, o.qty * 2.f * hashFloat((int)a.id, o.res, 8102));
   }
 }
 
 // ============================================================ orders
+
+bool Sim::freeToFetch(const Agent& a, int32_t m) const {
+  return a.alive && !a.fetching && !a.onStage && a.listening < 0 && !a.moving && !a.inCombat && !a.spell && !a.aboard && a.boat < 0 && !a.patrolDuty && a.travelPhase == 0 && a.busyUntil <= m && a.loc == LOC_work &&
+         inShift(a, (m / 60) % 24) && !feuds.prisoner(a);
+}
 
 void Sim::placeOrders(int32_t m) {
   const int h = (m / 60) % 24;
@@ -148,10 +157,7 @@ void Sim::placeOrders(int32_t m) {
   for (auto& a : agents) placeStore(a);
   if (h < kFirstOrder || h > kLastOrder) return;
   std::vector<std::vector<int>> sellers(S * R), porters(S);
-  auto free = [&](const Agent& a) {
-    return a.alive && !a.fetching && !a.onStage && a.listening < 0 && !a.moving && !a.inCombat && !a.spell && !a.aboard && a.boat < 0 && !a.patrolDuty && a.travelPhase == 0 && a.busyUntil <= m && a.loc == LOC_work && inShift(a, h) &&
-           !feuds.prisoner(a);
-  };
+  auto free = [&](const Agent& a) { return freeToFetch(a, m); };
   for (auto& a : agents) {
     if (!a.alive) continue;
     const Occupation& oc = jobs.occ(a.occ);
@@ -185,8 +191,9 @@ void Sim::placeOrders(int32_t m) {
       if (slate > 0) s.marketCoin -= slate, a.coin += slate, a.slate += slate;
     }
     int lacking = 0;
-    for (auto& i : oc.inputs) lacking += stored(a, i.res) < i.qty * kReorderDays && !open.count(key(a, i.res));
+    for (auto& i : oc.inputs) lacking += i.res != econ.livestock && stored(a, i.res) < i.qty * kReorderDays && !open.count(key(a, i.res));
     for (auto& i : oc.inputs) {
+      if (i.res == econ.livestock) continue;  // see placeDrives
       const float have = stored(a, i.res);
       if (have >= i.qty * kReorderDays || open.count(key(a, i.res))) continue;
       const float budget = (a.coin - kFoodCoin) / (float)std::max(1, lacking--);
@@ -435,6 +442,9 @@ void Sim::sellToMarket() {
   for (size_t t = 0; t < S; ++t)
     for (Agent* a : makers[t])
       for (auto& w : a->store) shelves_[t * R + (size_t)w.res] += w.qty;
+  if (econ.livestock >= 0)  // of the herds, what may be sold in the next fortnight or so
+    for (auto& h : livestock.herds)
+      shelves_[(size_t)h.town * R + (size_t)econ.livestock] += (float)livestock.forSale(h, day()) * stock(h.kind).units * 15.f / (float)Livestock::daysToSpread(dayOfYear());
   // the guild keeps its poorest members in bread
   for (size_t t = 0; t < S; ++t)
     for (Agent* a : makers[t]) {

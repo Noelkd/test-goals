@@ -1,4 +1,4 @@
-// Wild animals in the game client: hands them to the renderer, and starts the game next to one (--wild).
+// Wild animals and herds in the game client: hands them to the renderer, and starts the game next to one (--wild).
 // How they behave is in src/wild, how they look in game/beast.cpp.
 #include <algorithm>
 #include <cmath>
@@ -11,6 +11,7 @@ void App::drawWildlife() {
   renderer_.beasts.begin(camera_.position, ahead, (float)GetTime(), std::min(dt_, 0.1f));
   for (const wild::Animal& a : wild_.animals()) renderer_.beasts.add(a, sim_.world);
   drawTownAnimals();
+  for (const wild::HerdAnimal& h : herds_.all()) renderer_.beasts.add(h.a, sim_.world);
   renderer_.birds.begin(camera_.position, ahead, (float)GetTime());
   for (const wild::Bird& b : birds_.birds()) renderer_.birds.add(b);
 }

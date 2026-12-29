@@ -411,6 +411,17 @@ Samples hen(bool alarm, Rng& r) {  // clucks; frightened, a squawk on top
   return s;
 }
 
+Samples lowing(Rng& r) {  // a cow: the mouth opens, and closes again
+  return voice({{260, 700, 2100}, {520, 1000, 2300}, {300, 760, 2100}}, {0.35f, r.range(0.7f, 1.1f), 0.35f}, r.range(120.f, 150.f), r.range(100.f, 115.f), 0.62f, 0.25f, r);
+}
+
+Samples bleat(bool goat, Rng& r) {  // the voice trembles
+  const float len = r.range(0.55f, 0.9f), rate = goat ? 11.f : 8.f;
+  Samples s = voice({goat ? Vowel{800, 1900, 3000} : Vowel{640, 1500, 2600}}, {len}, goat ? r.range(330.f, 400.f) : r.range(230.f, 280.f), goat ? 290.f : 205.f, goat ? 1.15f : 0.95f, 0.3f, r);
+  for (size_t i = 0; i < s.size(); ++i) s[i] *= 0.62f + 0.38f * std::sin(kTau * rate * (float)i / (float)kRate);
+  return s;
+}
+
 Samples songbirdAlarm(Rng& r) {  // hard, quick notes
   Samples s = blank(0.8f);
   float t = 0.01f;
@@ -646,7 +657,7 @@ Samples grunt(int k, Rng& r) {
 
 const char* soundName(uint8_t id) {
   static const char* n[] = {"wind", "sea", "river", "leaves", "murmur", "fire", "songbird", "songbird_alarm", "crow", "crow_alarm", "gull", "owl", "hen", "hen_alarm",
-                            "rooster", "cricket", "bell", "voice",
+                            "rooster", "moo", "baa", "bleat", "cricket", "bell", "voice",
                             "anvil", "hammer", "saw", "chisel", "lute", "pipe", "drum", "applause", "coin", "swish", "swish_heavy", "clang", "knock", "cut", "thump", "fall", "grunt", "draw",
                             "sheathe", "rustle"};
   static_assert(sizeof(n) / sizeof(n[0]) == SND_COUNT);
@@ -675,6 +686,9 @@ Bank makeBank(uint64_t seed) {
   make(SND_owl, 2, [](int, Rng& r) { return owl(r); });
   make(SND_hen, 5, [](int, Rng& r) { return hen(false, r); });
   make(SND_henAlarm, 3, [](int, Rng& r) { return hen(true, r); });
+  make(SND_moo, 4, [](int, Rng& r) { return lowing(r); });
+  make(SND_baa, 5, [](int, Rng& r) { return bleat(false, r); });
+  make(SND_bleat, 4, [](int, Rng& r) { return bleat(true, r); });
   make(SND_rooster, 1, [](int, Rng& r) { return rooster(r); });
   make(SND_bell, 1, [](int, Rng& r) { return bell(r); });
   make(SND_voice, 14, [](int, Rng& r) { return phrase(r); });

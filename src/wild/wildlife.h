@@ -19,6 +19,7 @@ namespace wild {
 enum Species : uint8_t { SP_deer = 0, SP_hare, SP_fox, SP_boar, SP_wolf, SP_bear, SP_COUNT,
   SP_unicorn = SP_COUNT,  // lives in myth/realm.h, and is drawn like the others
   SP_cat, SP_dog, SP_mouse,  // live in wild/town_animals.h, likewise
+  SP_cow, SP_sheep, SP_goat,  // live in wild/herds.h
   SP_ALL };
 
 struct Kind {
