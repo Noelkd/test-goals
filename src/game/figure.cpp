@@ -544,7 +544,7 @@ void buildBody(Builder& B, const BodySpec& s) {
 
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
-                                  "sickle", "scythe", "rake", "flail", "seed basket"};
+                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush"};
 
 void buildTool(Builder& B, const std::string& t) {
   const float hy = 0.80f, hz = 0.190f;
@@ -654,6 +654,18 @@ void buildTool(Builder& B, const std::string& t) {
     B.rod(at(-0.55f), at(0.75f), 0.013f, 0.013f, R, S_wood, T_wood);
     B.rod(at(0.75f), at(0.80f, -0.05f), 0.008f, 0.008f, R, S_dark, T_plain, 4);
     B.rod(at(0.80f, -0.05f), at(1.05f, -0.50f), 0.020f, 0.024f, R, S_wood, T_wood);
+  } else if (t == "line") {  // hauled in hand over hand, the wet end hanging over the side
+    B.rod(at(0.02f, 0.02f), lt(0.02f, -0.02f), 0.009f, 0.009f, R, S_straw, T_straw, 5);
+    B.rod(at(0.f, -0.02f), at(0.10f, -0.62f, 0.06f), 0.009f, 0.007f, R, S_straw, T_straw, 5);
+  } else if (t == "torn net") {  // a piece of net over the left arm and a netting needle
+    B.box(lt(-0.30f, -0.03f, -0.10f), lt(0.16f, 0.00f, 0.14f), L, S_straw, T_mail);
+    B.box(lt(0.13f, -0.42f, -0.12f), lt(0.17f, 0.00f, 0.16f), L, S_straw, T_mail);
+    B.rod(at(-0.04f), at(0.12f), 0.008f, 0.004f, R, S_wood, T_wood, 5);
+  } else if (t == "eel basket") {  // a long trap of willow with a narrow neck
+    B.loft({{at(-0.28f, -0.10f), 0.050f, 0.050f}, {at(-0.10f, -0.13f), 0.120f, 0.120f}, {at(0.30f, -0.13f), 0.130f, 0.130f}, {at(0.52f, -0.12f), 0.075f, 0.075f}, {at(0.62f, -0.12f), 0.110f, 0.110f}}, 9, R, S_straw, T_straw);
+  } else if (t == "tar brush") {
+    B.rod(at(-0.10f), at(0.34f), 0.012f, 0.012f, R, S_wood, T_wood);
+    B.rod(at(0.33f), at(0.47f), 0.030f, 0.045f, R, S_dark, T_hair, 7);
   } else if (t == "seed basket") {
     B.rod(lt(0.02f, -0.02f, 0.02f), lt(0.02f, 0.13f, 0.02f), 0.13f, 0.17f, L, S_wood, T_wood, 9);
   } else if (t == "hoe") {
@@ -878,6 +890,17 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(true, 0.35f, 1.35f, 0.06f, 0.35f);
       j[FB_chest] = {0.06f, 0.f, 0.32f * cast - 0.12f}, j[FB_head].swing = 0.10f;
     } break;
+    case FigureAct::Row: {
+      const float s = std::sin(t * 2.6f), c = std::cos(t * 2.6f);  // lean in, pull, lift the blade
+      arm(false, 0.85f + 0.32f * s, 0.75f - 0.55f * s, 0.05f, 0.18f, 0.12f * c), arm(true, 0.85f + 0.32f * s, 0.75f - 0.55f * s, 0.05f, 0.18f, 0.12f * c);
+      j[FB_pelvis].swing = 0.05f + 0.10f * s, j[FB_chest] = {0.12f + 0.24f * s, 0.f, 0.f}, j[FB_head] = {-0.10f, 0.f, 0.f};
+    } break;
+    case FigureAct::Haul: {
+      const float q = t * 2.2f, r = 0.5f + 0.5f * std::sin(q), l = 1.f - r;  // hand over hand
+      arm(false, 0.55f + 0.50f * r, 1.25f - 0.80f * r, 0.04f, 0.30f), arm(true, 0.55f + 0.50f * l, 1.25f - 0.80f * l, 0.04f, 0.30f);
+      j[FB_pelvis].swing = 0.14f, j[FB_chest] = {0.30f, 0.f, 0.14f * std::sin(q)}, j[FB_head] = {0.18f, 0.f, 0.f};
+      j[FB_thighL].swing = 0.40f, j[FB_shinL].swing = -0.44f, j[FB_thighR].swing = -0.04f, j[FB_shinR].swing = -0.30f;
+    } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
       j[FB_head].swing = -0.30f, j[FB_chest].swing = -0.05f;
@@ -1049,6 +1072,8 @@ FigureAct FigureRenderer::toolUse(const std::string& tool) {
   if (tool == "flail") return FigureAct::Thresh;
   if (tool == "rake") return FigureAct::Rake;
   if (tool == "seed basket") return FigureAct::Sow;
+  if (tool == "line" || tool == "eel basket") return FigureAct::Haul;
+  if (tool == "tar brush") return FigureAct::Stir;
   return FigureAct::Fine;
 }
 

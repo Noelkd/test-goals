@@ -37,6 +37,8 @@ struct RenderTuning {
 // Things near and far are drawn one after the other, each with the whole depth buffer to themselves.
 constexpr float kNearSceneFar = 2600.f, kFarSceneNear = 2500.f;
 
+constexpr float kBoatDraught = -0.34f;  // the keel of a fishing boat afloat, against the water
+
 class WorldRenderer {
  public:
   bool init(SpriteAtlas* atlas, std::string* err);
@@ -72,6 +74,7 @@ class WorldRenderer {
   CreatureRenderer creatures;  // goblins and their like, with their camps; likewise
   std::vector<Vec2> camps;     // no trees or boulders within kCampRoom of these; set before the first drawWorld
   static constexpr float kCampRoom = 16.f;
+  float minuteOfDay = 0;       // with the part of the minute that has gone by, for the boats; set before drawWorld
   std::vector<Vector3> fires;  // open fires, set before drawWorld
   std::vector<wild::Perch> perches;  // tops of the trees and bushes around the camera, from the last drawWorld
 
@@ -89,6 +92,7 @@ class WorldRenderer {
     bool seen = false;
     FigurePose pose;
   };
+  void drawCrews(const Sim& sim, const Camera3D& cam, float timeSec, float night);  // the fishers out at sea
   Vector3 addFighter(FigureRenderer::Person& p, FightPose& f, const Motion& a);
   void animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking = false);
   void buildDetailTexture();

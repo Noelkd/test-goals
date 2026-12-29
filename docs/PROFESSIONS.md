@@ -1,6 +1,8 @@
 # Giving a profession a real working year
 
-Farming (`assets/jobs/05_farm.xml`) is the first profession that works to a calendar, and the pattern for the others.
+Farming (`assets/jobs/05_farm.xml`) was the first profession to work to a calendar, and is the pattern for the others.
+Fishing (`assets/jobs/15_fishmongers.xml`) was the second, and shows a trade that depends on where the town lies and on
+the weather. To choose the next one, `test_goals_sim --days 1` prints how many people each trade has.
 A trade without `<task>` elements goes on as before: the same work, in the same place, every day.
 
 ## How it works
@@ -18,15 +20,18 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `hours` | `6-18`, if not those of the shift |
 | `tool` | what they hold: any name in `kToolNames` (`src/game/figure.cpp`); `FigureRenderer::toolUse` picks the movement |
 | `outputs` | per day, instead of what the trade makes otherwise; `outputs=""` makes nothing; left out: as usual |
-| `on` | outdoors on land of their farm: `fallow`, `winter_corn`, `spring_corn`, `garden`, `meadow` |
-| `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh` |
+| `on` | outdoors on land of their farm: `fallow`, `winter_corn`, `spring_corn`, `garden`, `meadow`; or on the water: `sea` (in a boat with a crew), `river` (from the bank), `weir` |
+| `by` | only in towns by the `sea`, or only in the others (`river`) |
+| `often` | how often it is picked against the other tasks of the month: `3` is three times as often as `1` |
+| `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh`; or to a boat: `tar` |
 | `days` | for a step: days of work a year it takes per worker |
 | `yield` | for `sow`: what a field sown by one worker brings in |
 | `rush` | `true`: all hands until it is done |
 
-Every month needs at least one task without a `step`, so that there is always something to do; the loader checks this.
+Every month needs at least one task without a `step` that can be done whatever the weather, in a town by the sea and in one
+that is not, so that there is always something to do; the loader checks this.
 
-On the `<job>`: `steady="true"` means they work on whatever is in store and leave plenty and want to prices;
+On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work on whatever is in store and leave plenty and want to prices;
 `leave-months` says when people give the trade up for another.
 
 ## The next profession, step by step
@@ -39,9 +44,10 @@ On the `<job>`: `steady="true"` means they work on whatever is in store and leav
    `farming.h`: what is done is added up in `Agent::labour` during the day and put to the account at night, in one thread.
 4. New tools go into `kToolNames` and `buildTool`, new movements into `FigureAct` and `poseFor`.
 5. Run a whole year (120 days) on two islands and compare prices, stores and head counts with the run before:
-   `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year). Small islands (a params file with
+   `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
+   For the fishers there are `boats`, `beach` and `weir`.
 
 ## How the farms work
 
@@ -54,3 +60,16 @@ On the `<job>`: `steady="true"` means they work on whatever is in store and leav
 * A farm has room for 12 people (`capacity` of the farmhouse), and takes on up to 15 % more.
 * First guesses, to be tuned by playing: the days and yields in the XML, the reluctance to leave the land and the room on
   a farm in `Sim::changeTrades`.
+
+## How the fishing works
+
+* `Fishery` (`src/sim/fishing.h`) knows the boats and weirs. A town whose nearest water is the sea has boats, any other
+  works the river bank and has weirs. On the default island only the port is by the sea.
+* Everybody in a sea town who fishes has a seat in a boat (`Agent::boat`). The crew of six does the same work: `planBoats`
+  picks one task for the boat each night, and `Agent::aboard` is set while they are out. Whoever is aboard has no body on
+  land and cannot be sent anywhere; `sailBoats` moves them along with the boat, and brings them back to the beach.
+* `Sim::roughSea` is the weather at sea: blows of two days, most of them in winter. No boat goes out then, and the crews
+  mend nets or bait lines. After 24 days afloat a boat is due to be hauled up and tarred (`step="tar"`).
+* `Boat::where` gives place and heading for any minute of the day, so the game can draw a boat smoothly between minutes.
+* First guesses, to be tuned by playing: the catches, the odds of a gale, 24 days between tarrings, and the fishing grounds
+  100 to 230 m from the beach, which are that near so that one can see the boats from the town.
