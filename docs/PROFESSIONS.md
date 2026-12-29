@@ -11,7 +11,7 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
   every worker of such a trade one task for the next day (`Agent::task`, `Sim::taskOf`).
 * The year has 12 months of 10 days and starts in March. The world begins on 1 July.
 * The task decides where somebody stands, when they work, what is in their hands and what they make. Its name is shown on
-  the card of the villager and can be used in dialogue as `{doing}`.
+  the card of the villager and can be used in dialogue as `{doing}`. `{plant}` in it becomes the plant they pick: "gathering blackberries".
 
 | attribute | meaning |
 |---|---|
@@ -20,10 +20,11 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `hours` | `6-18`, if not those of the shift |
 | `tool` | what they hold: any name in `kToolNames` (`src/game/figure.cpp`); `FigureRenderer::toolUse` picks the movement |
 | `outputs` | per day, instead of what the trade makes otherwise; `outputs=""` makes nothing; left out: as usual |
+| `inputs` | the same for what they use up; `inputs=""` needs nothing |
 | `on` | outdoors on land of their farm: `fallow`, `winter_corn`, `spring_corn`, `garden`, `meadow`; or on the water: `sea` (in a boat with a crew), `river` (from the bank), `weir` |
 | `by` | only in towns by the `sea`, or only in the others (`river`) |
 | `often` | how often it is picked against the other tasks of the month: `3` is three times as often as `1` |
-| `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh`; or to a boat: `tar` |
+| `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh`; `stack` puts the hay on the farm's stack; or to a boat: `tar` |
 | `days` | for a step: days of work a year it takes per worker |
 | `yield` | for `sow`: what a field sown by one worker brings in |
 | `rush` | `true`: all hands until it is done |
@@ -42,6 +43,16 @@ makers and have only what they sell, so the `outputs` of a new trade must be wor
 want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
 `test_goals_sim --market` ends with a table of what the people of each guild sell a day, how many are broke, and how many are
 idle for want of materials.
+
+More ways to write down what a trade uses and makes:
+
+* `inputs="fruit:3|berries:2.5|nuts:1.2"`: any one of these will do. They buy the cheapest that can be had, each to their own
+  taste (`cheapest` in `goods.cpp`).
+* **Dealers**: a ware that stands in both `inputs` and `outputs` is `resold` (`Jobs`, `markResold`). They only sell what they
+  bought, from makers and never from other dealers or the market, at 75 % of the price for the whole lot. It counts neither as made nor as
+  wanted in the plan of the island, and an empty shelf of it does not stop them working. Hay dealers and gem merchants live like this, with `retail` for their time.
+* `finds="gems:0.0015"`: the chance per day of coming upon a whole piece. The miners' gems are the island's only source.
+* `hens="2"`: how many layers each hand of a farm keeps, see below.
 
 ## Where a trade is done
 
@@ -124,6 +135,11 @@ Beggars are not `salaried`.
   so one sees the work move over the field (`Farmland::paint`, `WorldRenderer::refreshFarmland`).
 * The corn goes into the farm's barn in the sheaf. Only threshing brings grain to the market, by just so many people that
   the barn lasts until the next harvest. That is why food does not swing with the seasons.
+* **Hay** is made in June and July only, by as many hands as it takes to fill the stack by August (10 a hand, `kStackPerHand`),
+  and the farm sells it bit by bit until the next June. Every farm gives a lot to one of its hands every 8 days
+  (`Sim::sellFromFarm`), who sells it as their own.
+* **Hens** (`Sim::tendHens`): 2 to a hand. They hatch chicks in the spring; the chicks grow into pullets, which are sold over the
+  year to the poulterers, and eat a little of the farm's corn. There is no other source of poultry.
 * A farm has room for 12 people (`capacity` of the farmhouse), and takes on up to 15 % more.
 * First guesses, to be tuned by playing: the days and yields in the XML, the reluctance to leave the land and the room on
   a farm in `Sim::changeTrades`.
@@ -140,3 +156,14 @@ Beggars are not `salaried`.
 * `Boat::where` gives place and heading for any minute of the day, so the game can draw a boat smoothly between minutes.
 * First guesses, to be tuned by playing: the catches, the odds of a gale, 24 days between tarrings, and the fishing grounds
   100 to 230 m from the beach, which are that near so that one can see the boats from the town.
+
+## How the fruiterers and other foragers work
+
+* What grows wild is written down with the wares in `assets/economy/economy.xml`: `grows="wilds|forest|water"` and
+  `plants="blackberries:aug-oct,sloes:sep-nov,..."`. A ware is in season when one of its plants is (`ResourceDef::inSeason`).
+  The plants and months follow British foraging guides. Out of season nobody asks for it, and its price rests.
+* The fruiterers' tasks in `16_grocers.xml` bring in greens, flowers, berries, nuts and seaweed, and orchard fruit from the stall.
+  `Sim::pickTask` weighs the wild ones by what they fetch today; `Sim::plantPicked` names the plant.
+* **The poor** go out for themselves (`src/sim/foraging.{h,cpp}`): with less than 2 coins and an empty larder, by day and in their own time.
+  They pick for an hour and a half and bring home one unit of food, which never reaches the market.
+* `test_goals_sim --market` ends with the number of such trips, and `--farms` prints the hay stacks and hens.

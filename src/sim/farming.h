@@ -23,6 +23,9 @@ struct Farm {
   Field arable[3];         // see Farmland::fieldOf
   std::vector<int> garden, meadow;
   float barn = 0;          // corn in the sheaf, still to be threshed
+  float stack = 0;         // hay, made in June and July and sold until the next
+  float hens = 0;          // the layers; the hands look after them beside their work
+  float chicks = 0, pullets = 0;  // hatched since March; and grown, for sale over the year
   int hands = 0;           // who work its fields
 };
 
