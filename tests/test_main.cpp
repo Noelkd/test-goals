@@ -4432,6 +4432,7 @@ TEST(myth_folks_have_homes) {
     for (const Settlement& t : s.sim.world.settlements) CHECK(dist(t.center, b.home) > t.radius);
   }
   for (int r = 0; r < RC_COUNT; ++r) CHECK(bands[(size_t)r] > 0);
+  for (const Band& b : s.realm.bands()) CHECK_EQ(b.known, b.race == RC_dwarf);  // the others have to be found
   for (const Being& b : s.realm.beings()) {
     CHECK(!b.name.empty() && b.alive());
     CHECK_EQ(b.agent >= 0, b.race == RC_werewolf || b.race == RC_vampire);

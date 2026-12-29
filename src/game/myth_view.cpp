@@ -19,6 +19,8 @@ Color markOf(uint8_t race) {
     case RC_orc: return {214, 92, 58, 255};
     case RC_dwarf: return {226, 180, 88, 255};
     case RC_unicorn: return {238, 232, 250, 255};
+    case RC_werewolf: return {130, 150, 200, 255};
+    case RC_vampire: return {200, 40, 90, 255};
     default: return {92, 190, 104, 255};
   }
 }
@@ -197,16 +199,74 @@ bool App::drawBeingCard(ScreenSize screen) {
 
 void App::drawCamps(Rectangle map, float scale) {
   for (const Band& b : realm_.bands()) {
-    if (!b.known) continue;
-    const Vector2 p{map.x + b.home.x * scale, map.y + b.home.y * scale};
+    if (!onMap(b)) continue;
+    const Vec2 at = whereIs(b);
+    const Vector2 p{map.x + at.x * scale, map.y + at.y * scale};
     const Color c = markOf(b.race);
     DrawPoly(p, 3, 8.f, 30.f, {20, 20, 26, 230});
     DrawPoly(p, 3, 5.5f, 30.f, c);
-    if (!CheckCollisionPointCircle(GetMousePosition(), p, 9)) continue;
-    const std::string text = b.name + ", " + breed(b.race).plural;
+    if (campMarkAt(GetMousePosition(), map, scale) != (int)(&b - realm_.bands().data())) continue;
+    const Being& first = realm_.beings()[(size_t)b.first];
+    const std::string text = first.agent >= 0 ? util::fmt("%s, %s", first.name.c_str(), breed(b.race).name) : b.name + ", " + breed(b.race).plural;
     DrawRectangleRounded({p.x + 10, p.y - 12, ui::textW(text.c_str(), 16) + 12, 22}, 0.3f, 6, {18, 22, 32, 225});
     ui::label(text.c_str(), p.x + 16, p.y - 10, 16, c);
   }
+}
+
+bool App::onMap(const Band& b) const {
+  if (b.race == RC_werewolf || b.race == RC_vampire) return kShowAllFolk && realm_.beings()[(size_t)b.first].alive();
+  return kShowAllFolk || b.known;
+}
+
+Vec2 App::whereIs(const Band& b) const {
+  const Being& first = realm_.beings()[(size_t)b.first];
+  if (first.agent < 0) {
+    if (breed(b.race).folk != FK_none) return b.home;
+    for (int i = b.first; i < b.first + b.count; ++i)  // unicorns and treants wander about their woods
+      if (realm_.beings()[(size_t)i].alive()) return realm_.beings()[(size_t)i].f.pos;
+    return b.home;
+  }
+  if (first.present) return first.f.pos;
+  const Agent& a = sim_.agents[(size_t)first.agent];  // a villager like any other, by day
+  return {a.x, a.y};
+}
+
+int App::campMarkAt(Vector2 mouse, Rectangle map, float scale) const {
+  int best = -1;
+  float bd = 10.f;
+  for (size_t i = 0; i < realm_.bands().size(); ++i) {
+    const Band& b = realm_.bands()[i];
+    const float d = Vector2Distance(mouse, {map.x + whereIs(b).x * scale, map.y + whereIs(b).y * scale});
+    if (onMap(b) && d < bd) bd = d, best = (int)i;
+  }
+  return best;
+}
+
+bool App::standBefore(Vec2 at, float away) {
+  Player& pl = sim_.player;
+  bool found = false;
+  for (int k = 0; k < 24 && !found; ++k) {
+    const float ang = (float)k * 0.7f;
+    const Vec2 p{at.x + std::cos(ang) * away, at.y + std::sin(ang) * away};
+    if (sim_.world.blocked(p.x, p.y, 0.5f) || realm_.inTent(p, 1.f) || sim_.world.heightAt(p.x, p.y) < 0.6f || !combat::clearLine(sim_.world, p, at)) continue;
+    pl.pos = p;
+    found = true;
+  }
+  pl.yaw = yawTo(pl.pos, at);
+  pl.pitch = 0;
+  return found;
+}
+
+// From the map. Goblins and orcs stop whoever comes near, so there the player arrives at a distance.
+void App::visitCamp(int band) {
+  const Band& b = realm_.bands()[(size_t)band];
+  const Being& first = realm_.beings()[(size_t)b.first];
+  const Vec2 at = whereIs(b);
+  const bool villager = first.agent >= 0 && !first.present;
+  if (standBefore(at, villager ? 4.f : (breed(b.race).evil ? 35.f : (first.agent < 0 && breed(b.race).folk == FK_none ? 14.f : 19.f)))) arrive(sim_.world.groundAt(sim_.player.pos.x, sim_.player.pos.y));
+  else travelTo(at);
+  if (villager)
+    toast(util::fmt("By day the %s is %s, a villager. %s", breed(b.race).name, first.name.c_str(), b.race == RC_werewolf ? "They turn after 21:00, on three nights in eight." : "They go out after 21:00."), 0);
 }
 
 // --myth RACE: near one of them, when they are up and about.
@@ -230,16 +290,7 @@ void App::startAtMyth(const std::string& what) {
   const Vec2 at = camp ? realm_.bands()[(size_t)who->band].home : who->f.pos;
   Player& pl = sim_.player;
   pl.pos = at, pl.floor = 0;
-  const float away = camp ? 19.f : (r == RC_treant ? 16.f : 14.f);
-  for (int k = 0; k < 24; ++k) {
-    const float ang = (float)k * 0.7f;
-    const Vec2 p{at.x + std::cos(ang) * away, at.y + std::sin(ang) * away};
-    if (sim_.world.blocked(p.x, p.y, 0.5f) || realm_.inTent(p, 1.f) || sim_.world.heightAt(p.x, p.y) < 0.6f || !combat::clearLine(sim_.world, p, at)) continue;
-    pl.pos = p;
-    break;
-  }
-  pl.yaw = yawTo(pl.pos, at);
-  pl.pitch = 0;
+  standBefore(at, camp ? 19.f : (r == RC_treant ? 16.f : 14.f));
   playerY_ = pl.y = sim_.world.groundAt(pl.pos.x, pl.pos.y);
   const int swords = sim_.econ.index("weapons");
   if (swords >= 0) pl.goods[(size_t)swords] = std::max(1, pl.goods[(size_t)swords]);
