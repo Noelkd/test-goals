@@ -354,6 +354,11 @@ std::string Sim::workText(const Agent& a) const {
 }
 
 std::string Sim::workPlaceText(const Agent& a) const {
+  if (const Taverns::House* h = taverns.houseOf(a)) {
+    std::string name = world.buildings[(size_t)h->building].name;
+    if (util::startsWith(name, "The ")) name[0] = 't';
+    return "at " + name;
+  }
   if (a.hallDay) return workAtText(AT_hall);
   if (a.workB >= 0 && a.workB < (int)world.buildings.size()) {
     const Building& b = world.buildings[(size_t)a.workB];

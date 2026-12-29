@@ -11,6 +11,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)
 - Free evenings at the tavern, on the square, in the temple or at home with the family. Guild halls, taverns, temples and the square hold only so many people
+- Every tavern has an innkeeper or ale master who lives over the taproom. Bartenders carry trays of ale, beer or wine round, guests put a hand up and pay for what comes out of the cellar, and one sees them drink it. They go home one by one, and the drunker they are the longer they stay (`test_goals --at tavern`)
 - 362 trades in 43 guilds (`assets/jobs/*.xml`), including every occupation listed by the [Medieval Londoners](https://medievallondoners.ace.fordham.edu/occupations/) project, plus an underworld (`assets/jobs/underworld/*.xml`): thieves, assassins, bandits, pirates, smugglers, swindlers and brothels
 - Towns laid out like medieval ones: crooked lanes around a market square, narrow houses wall to wall with jettied upper floors, yards and trees behind them, craft quarters, and alehouses on the busier streets
 - Painted signs hang over the doors: every guild has its own emblem on its hall and workshops (a pretzel for the bakers, an anvil for the smiths), and every alehouse shows what it is named after, so the Golden Boar has a golden boar. `test_goals --at sign:bakers` starts under one
@@ -51,7 +52,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 Fighting: push the mouse left, right, up (overhead) or down (thrust); hold the left button to draw back and release to strike; hold the right button to block that side. The arrow over an enemy's head shows the side to block. Everyone has a cudgel, which knocks people out; buy knives or weapons at the market for a blade, and armour to take less harm. `test_goals --fight` starts face to face with an outlaw, and `test_goals --wild wolf` near an animal (deer, hare, fox, boar, wolf or bear). `test_goals --myth goblin` starts near one of the other peoples (goblin, orc, dwarf, werewolf, vampire, unicorn or treant).
 
-To see the land: `test_goals --at hills` (or `plain`, `farm`, `cattle`, `sheep`, `goats`, `drover`, `boats`, `beach`, `weir`, `show`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, `built` for a building that was finished, or a place of work such as `building_site`, `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), `--days 20` lets some days pass first, and `--shot view.png` takes a picture and exits.
+To see the land: `test_goals --at hills` (or `plain`, `farm`, `cattle`, `sheep`, `goats`, `drover`, `boats`, `beach`, `weir`, `show`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, `tavern`, `built` for a building that was finished, or a place of work such as `building_site`, `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), `--days 20` lets some days pass first, and `--shot view.png` takes a picture and exits.
 
 ## Build
 

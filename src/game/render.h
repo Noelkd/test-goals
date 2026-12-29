@@ -164,7 +164,7 @@ class WorldRenderer {
   Motion playerMotion_;
   float lastTime_ = 0;
   int idxSmoke_[2] = {-1, -1};
-  int idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
+  int idxBubbleMug_ = -1, idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
   bool spriteCapWarned_ = false;
   bool ready_ = false;
 };

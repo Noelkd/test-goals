@@ -72,6 +72,8 @@ inline bool atPitch(uint8_t at) { return at == AT_water || at == AT_forest || at
 // What performers do before a crowd (sim/shows.h).
 enum Performance : uint8_t { PF_none = 0, PF_lute, PF_pipe, PF_drum, PF_juggle, PF_story, PF_COUNT };
 
+enum TavernRole : uint8_t { TR_none = 0, TR_keeper, TR_server };
+
 // Where work is done: in the first of `sites` the town has, otherwise `at`.
 struct WorkPlace {
   uint8_t at = AT_workshop;
@@ -82,7 +84,7 @@ struct Site {
   std::string id, said;       // "brewers_workshop", "at the brewhouse"
   int guild = -1, structure = -1;
 };
-enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota, SHIFT_lamps };  // lamps: at dusk and at dawn
+enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota, SHIFT_lamps, SHIFT_tavern };  // lamps: at dusk and at dawn
 
 // The land a farm has. The three arable fields take turns: fallow, winter corn, spring corn, and fallow again.
 // Fishers go out on the sea with a boat, to the bank of a river, or to a weir in it (sim/fishing.h).
@@ -123,6 +125,7 @@ struct Occupation {
   std::string gear;            // what they put up in their own house to work there: "still", "oven", "loom"
   uint8_t shift = SHIFT_day;
   uint8_t performs = PF_none;
+  uint8_t tavern = TR_none;    // on the staff of a tavern (sim/taverns.h)
   uint8_t herd = 255;          // the animals they keep: a StockKind (sim/livestock.h), 255 for none. The herd gives the outputs
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day

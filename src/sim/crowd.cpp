@@ -478,7 +478,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.chatWith = -1;
   const bool nearPlayer = dist2(b.pos, player_.pos) < kCareRadius * kCareRadius;
   if (b.route.empty()) {
-    if (b.arrived && a.onStage) b.yaw = a.yaw;
+    if (b.arrived && (a.onStage || a.serveAt > sim.minute())) b.yaw = a.yaw;
     else if (b.arrived && a.listening >= 0 && a.activity == ACT_listen) {
       const Agent& p = sim.agents[(size_t)a.listening];
       const Body* seen = bodyOf(a.listening);
@@ -527,7 +527,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.noWayRound = -1;
   b.place = end;
   b.squeeze = 0;
-  if (a.lampAt < 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
+  if (a.lampAt < 0 && a.serveAt == 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
 }
 
 // On the way out of or into a house, and still in front of it: no place to stop, others want to get through.

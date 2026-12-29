@@ -6423,7 +6423,7 @@ TEST(beasts_are_driven_to_the_butcher) {
   float units = 0;
   for (const Drive::Share& s : d.shares) {
     units += s.units;
-    CHECK_EQ(sim.agents[(size_t)s.buyer].workB, d.to);
+    CHECK_EQ(sim.agents[(size_t)s.buyer].storeB, d.to);  // their shop, even on a day at the guild hall
   }
   CHECK(std::fabs(units - stock(d.kind).units * (float)d.beasts.size()) < 0.01f);
   CHECK_EQ(total(beast), 1);
@@ -6558,6 +6558,125 @@ TEST(herds_graze_and_follow) {
   CHECK_EQ(least, count);
   CHECK(way > 30.f);
   CHECK(worst < 9.f);
+}
+
+TEST(taverns_have_a_keeper_who_lives_there) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Taverns& t = sim.taverns;
+  size_t taverns = 0;
+  for (const Settlement* s : sim.world.places()) taverns += s->taverns.size();
+  CHECK_EQ(t.houses.size(), taverns);
+  CHECK(taverns > sim.world.villages.size());
+  auto lived = [&] {
+    int bad = 0;
+    for (const Taverns::House& h : t.houses) {
+      if (h.keeper < 0) { ++bad; continue; }
+      const Agent& k = sim.agents[(size_t)h.keeper];
+      const std::string title = sim.tradeOf(k);
+      bad += !k.alive || k.homeB != h.building || k.workB != h.building || sim.families.person(k.person).home != h.building || (title != "Innkeeper" && title != "Ale Master");
+      for (PersonId id : sim.families.atHome(h.building)) {  // with nobody but their own
+        const Person &p = sim.families.person(id), &me = sim.families.person(k.person);
+        bad += id != me.id && p.spouse != me.id && sim.families.grown(id) && p.father != me.id && p.mother != me.id && p.father != me.spouse && p.mother != me.spouse;
+      }
+    }
+    return bad;
+  };
+  CHECK_EQ(lived(), 0);
+  // they sleep there
+  sim.setHour(4);
+  int upstairs = 0;
+  sim.advance(30);
+  for (const Taverns::House& h : t.houses) {
+    const Agent& k = sim.agents[(size_t)h.keeper];
+    upstairs += k.loc == LOC_home && k.locBuilding == h.building && k.room > 0;
+  }
+  CHECK(upstairs > (int)taverns * 3 / 4);
+  // one dies, and the house is taken over
+  const int old = t.houses[0].keeper;
+  sim.killAgent(sim.agents[(size_t)old]);
+  sim.advance(2 * Sim::kMinutesPerDay);
+  CHECK(t.houses[0].keeper >= 0);
+  CHECK_EQ(lived(), 0);
+}
+
+TEST(tavern_drinks_are_carried_paid_and_drunk) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Taverns& t = sim.taverns;
+  sim.setHour(12);
+  sim.advance(8 * 60 + 20);
+  CHECK(t.mugs > 100);
+  auto stock = [&] {  // in mugs: in the cellar and on the trays
+    double sum = 0;
+    for (const Taverns::House& h : t.houses)
+      if (h.keeper >= 0)
+        for (int r : h.drinks) sum += Sim::stored(sim.agents[(size_t)h.keeper], r) / sim.econ.def(r).mug;
+    for (const Agent& a : sim.agents) sum += a.tray;
+    return sum;
+  };
+  int trays = 0, drinking = 0, wrong = 0;
+  for (const Agent& a : sim.agents) {
+    if (a.tray > 0) {
+      ++trays;
+      const Taverns::House* h = t.houseOf(a);  // only what this house pours, and only while at work there
+      wrong += !h || a.loc != LOC_work || a.locBuilding != h->building || std::find(h->drinks.begin(), h->drinks.end(), a.trayOf) == h->drinks.end() || a.tray > t.rules.tray;
+    }
+    if (a.drink >= 0) ++drinking, wrong += a.loc != LOC_tavern || a.moving || a.drunk <= 0.f;
+  }
+  std::printf("    %ld mugs by twenty past eight, %d trays about, %d with a mug\n", t.mugs, trays, drinking);
+  CHECK(trays > 0 && drinking > 10);
+  CHECK_EQ(wrong, 0);
+  // the clock stands still, so that nothing else happens on the island: every mug leaves the stock once, and no coin is lost
+  const double coin = allCoin(sim), before = stock();
+  const long mugs = t.mugs;
+  for (int k = 0; k < 60; ++k) {
+    for (Agent& a : sim.agents) {
+      a.serveAt = 0;
+      if (a.loc == LOC_tavern && a.drink >= 0) a.drinkUntil = 0;
+      a.nextDrink = 0;
+    }
+    t.minute(sim);
+  }
+  const double poured = (double)(t.mugs - mugs);
+  CHECK(poured > 100);
+  CHECK(std::fabs(before - stock() - poured) < 0.02 * poured);
+  CHECK(std::fabs(allCoin(sim) - coin) < 0.5);
+  // when the house closes the full mugs go back into the barrel
+  sim.advance(4 * 60);
+  for (const Agent& a : sim.agents) CHECK(a.tray == 0 && a.drink < 0 && a.asks < 0);
+}
+
+TEST(tavern_guests_leave_a_few_at_a_time) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(12);
+  sim.advance(8 * 60);
+  std::vector<char> was(sim.agents.size(), 0);
+  int peak = 0, rush = 0, out = 0, midnight = 0;
+  double soberSum = 0, drunkSum = 0;
+  int sober = 0, drunk = 0;
+  for (int m = 0; m < 4 * 60 + 5; ++m) {
+    sim.tick();
+    if (m % 10 == 0) out = 0;
+    int in = 0;
+    for (const Agent& a : sim.agents) {
+      const bool here = a.alive && a.loc == LOC_tavern && !a.moving;
+      in += here;
+      if (was[a.id] && !here) {
+        ++out;
+        if (m >= 60) (a.drunk >= 40.f ? drunkSum : soberSum) += m, ++(a.drunk >= 40.f ? drunk : sober);
+      }
+      was[a.id] = here;
+    }
+    peak = std::max(peak, in), rush = std::max(rush, out), midnight = in;
+  }
+  std::printf("    %d guests, at most %d leave within ten minutes; the sober at 20:00 + %.0f min, the drunk + %.0f min\n", peak, rush, soberSum / std::max(1, sober), drunkSum / std::max(1, drunk));
+  CHECK(peak > 40);
+  CHECK(rush < peak * 2 / 5);  // before, all but a handful of them
+  CHECK(sober > 10 && drunk > 3);
+  CHECK(drunkSum / drunk > soberSum / sober + 15.0);
+  CHECK_EQ(midnight, 0);
 }
 
 int main(int argc, char** argv) {

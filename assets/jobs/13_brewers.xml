@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="brewers" name="Brewer" colour="#b98a3c" share="0.0193" wage="6" civic="false" agent="townsfolk"
+<job id="brewers" name="Brewer" colour="#b98a3c" share="0.0241" wage="6" civic="false" agent="townsfolk"
      description="Home to brewers, beerbrewers and maltmongers, and 4 more trades.">
   <guild id="brewers_guild" name="Brewers' Guild" join-fee="5" commission-item="ale" commission-qty="8" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Brewers' Guild Hall">
@@ -22,8 +22,9 @@
     <occupation id="beerbrewer" name="Beerbrewer" at="home" gear="still" site="brewers_workshop" headcount="3.239" tool="cauldron" inputs="malt:1,barrels:0.6" outputs="beer:10"/>
     <occupation id="maltmonger" name="Maltmonger" at="home" gear="oven" site="malthouse" headcount="1.184" tool="sacks" inputs="grain:3" outputs="malt:5" aka="maltmonger/"/>
     <occupation id="vintner" name="Vintner" at="home" gear="vat" site="wine_cellar" headcount="3.241" tool="barrels" inputs="fruit:6" outputs="wine:2.5"/>
-    <occupation id="taverner" name="Taverner" at="tavern" headcount="1.239" tool="barrels" outputs="retail:4.5" shift="late"/>
-    <occupation id="tapster" name="Tapster" at="tavern" headcount="1.239" outputs="retail:4.5" shift="late"/>
+    <!-- tavern: keeper lives in the tavern and buys what is poured; server carries it round (sim/taverns.h) -->
+    <occupation id="taverner" name="Taverner" at="tavern" tavern="keeper" headcount="2.6" tool="barrels" outputs="retail:4.5" shift="tavern"/>
+    <occupation id="tapster" name="Tapster" at="tavern" tavern="server" headcount="4.68" outputs="retail:4.5" shift="tavern"/>
     <occupation id="butler" name="Butler" at="household" headcount="0.609" inputs="wine:1" outputs="housework:7.5"/>
   </occupations>
   <board>

@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -252,6 +252,44 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
     }
     found = at != nullptr;
+  } else if (what == "tavern") {
+    // in a full taproom, with a tray of drinks on its way between the tables
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(12);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 20) - 12) * 60 + 25));
+    }
+    const Agent* tray = nullptr;
+    int most = 0;
+    for (const Agent& s : sim_.agents) {
+      const Taverns::House* h = s.alive && s.tray > 0 && s.loc == LOC_work ? sim_.taverns.houseOf(s) : nullptr;
+      if (!h) continue;
+      int n = 0;
+      for (const Agent& a : sim_.agents)
+        if (a.alive && a.loc == LOC_tavern && !a.moving && a.locBuilding == h->building) n += 1 + 2 * (a.drink >= 0 && dist2({a.x, a.y}, {s.x, s.y}) < 16.f);
+      if (n > most) most = n, tray = &s;
+    }
+    found = tray != nullptr;
+    if (found) {
+      const Building& b = w.buildings[(size_t)sim_.taverns.houseOf(*tray)->building];
+      const Room& r = b.rooms[0];
+      const Vec2 at{tray->x, tray->y};
+      float best = -1e9f;
+      for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
+        for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f) {
+          const Vec2 q = b.toWorld(u, v);
+          if (w.onStairs(q.x, q.y) || w.blocked(q.x, q.y, 0.3f, true, 0)) continue;
+          const Vec2 mid = b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f), in = mid - q, to = at - q;
+          if (!w.clearLine(q, at)) continue;
+          float worth = -std::fabs(dist(q, at) - 2.6f) + 2.f * (in.x * to.x + in.y * to.y) / std::max(0.1f, dist(mid, q) * dist(at, q)) - 2.f * (std::cos(tray->yaw) * to.x + std::sin(tray->yaw) * to.y) / std::max(0.1f, dist(at, q));
+          for (const Agent& a : sim_.agents)
+            if (a.alive && a.room == 0 && !a.moving && a.locBuilding == b.id && dist2({a.x, a.y}, q) < 1.2f * 1.2f) worth -= 1.f;
+          if (worth > best) best = worth, pl.pos = q;
+        }
+      pl.yaw = facing(at), pl.pitch = -0.10f, pl.thirdPerson = false;
+      pl.settlement = b.settlement;
+      pl.y = floorLevel(b, 0), inside = true;
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {
@@ -345,6 +383,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
+    else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
     else toast("There is no " + what + " on this island.", 1);
