@@ -137,6 +137,7 @@ class App {
   void drawMapOverlay(ScreenSize screen);
   void drawTownPlan(Rectangle map);
   void drawRoomPanel();
+  bool mapPressed_ = false;  // the mouse button went down on the map
   bool townPlan_ = false;    // the map shows the plan of this town instead of the island
   bool cameraClose_ = false; // third-person camera pushed up against the player
   void drawPauseMenu(ScreenSize screen);
@@ -167,7 +168,11 @@ class App {
   void startAtOutlaw();
   // wild animals (wild_view.cpp)
   void drawWildlife();        // hands them to the renderer; before drawWorld
-  void startAtPlace(const std::string& what);  // places.cpp
+  // places.cpp
+  void startAtPlace(const std::string& what, bool skipTime = true);  // skipTime: to an hour when there is most to see
+  void travelTo(Vec2 to);     // from the map, for looking around: at once to the nearest place there one can stand
+  void arrive(float height);  // after the player was put somewhere else, on whatever is under this height
+  void drawTravelList(Rectangle r);
   void startAtAnimal(const std::string& kind);
   // goblins, orcs, dwarves and beasts (myth_view.cpp)
   void drawFishing();         // boats, nets and weirs, likewise; after drawMyth

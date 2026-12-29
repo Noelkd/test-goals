@@ -37,7 +37,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 ## Controls
 
-`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` talk to the villager in front of you, or use a guild hall door / market stall · `F` always the hall or stall · `1`-`9` choose what to say · `B` jobs board (in a guild hall) · `R` eat a meal · `Q` draw / put away weapon · `X` change weapon · `M` map (`T` switches between island and town plan) · `T` family tree of whoever is near, or your own · `H` help · `Esc` menu
+`WASD` move · `Shift` sprint · `Space` jump · `V` first/third person · `E` talk to the villager in front of you, or use a guild hall door / market stall · `F` always the hall or stall · `1`-`9` choose what to say · `B` jobs board (in a guild hall) · `R` eat a meal · `Q` draw / put away weapon · `X` change weapon · `M` map (`T` switches between island and town plan; click anywhere on it, or on a name in the list beside it, to go there at once) · `T` family tree of whoever is near, or your own · `H` help · `Esc` menu
 
 Fighting: push the mouse left, right, up (overhead) or down (thrust); hold the left button to draw back and release to strike; hold the right button to block that side. The arrow over an enemy's head shows the side to block. Everyone has a cudgel, which knocks people out; buy knives or weapons at the market for a blade, and armour to take less harm. `test_goals --fight` starts face to face with an outlaw, and `test_goals --wild wolf` near an animal (deer, hare, fox, boar, wolf or bear). `test_goals --myth goblin` starts near one of the other peoples (goblin, orc, dwarf, werewolf, vampire, unicorn or treant).
 
