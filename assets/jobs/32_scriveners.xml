@@ -17,9 +17,9 @@
   </structures>
   <occupations>
     <occupation id="scrivener" name="Scrivener" at="home" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
-    <occupation id="scribe" name="Scribe" at="home" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="books:0.429"/>
+    <occupation id="scribe" name="Scribe" at="home" headcount="0.291" tool="quills" inputs="parchment:1,vellum:0.33" outputs="books:0.429"/>
     <occupation id="court_hand_writer" name="Court-Hand Writer" at="home" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
-    <occupation id="limner" name="Limner" at="home" headcount="0.291" tool="quills" inputs="parchment:0.75,dyestuff:0.6" outputs="books:0.429"/>
+    <occupation id="limner" name="Limner" at="home" headcount="0.291" tool="quills" inputs="vellum:0.5,dyestuff:0.6" outputs="books:0.429"/>
     <occupation id="bookbinder" name="Bookbinder" at="home" site="scriveners_workshop" headcount="0.291" tool="needles" inputs="parchment:0.75,leather:0.429" outputs="books:0.429"/>
     <occupation id="bookseller" name="Bookseller" at="market" headcount="1.239" outputs="retail:4.5"/>
     <occupation id="printer" name="Printer" at="home" site="scriveners_workshop" headcount="0.291" tool="tools" inputs="parchment:1.5" outputs="books:0.429"/>

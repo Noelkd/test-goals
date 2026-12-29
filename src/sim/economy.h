@@ -42,6 +42,7 @@ class Economy {
 
   const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
+  int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int haulage = -1;  // service used up carrying goods between towns
   int retail = -1;   // service used up selling goods over the counter
 
