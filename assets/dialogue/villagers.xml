@@ -291,6 +291,15 @@
     <line>People talk of nothing else. {tiding}</line>
     <line if="night" priority="1">You should not be out at this hour. {tiding}</line>
   </section>
+  <section id="rumour_works">
+    <line>They are building {building} for {client}. The council gave out the lot.</line>
+    <line>Have you seen the scaffolding? That will be {building}, for {client}.</line>
+    <line>If you know anybody who can carry a hod, there is work. It is {building} this time, for {client}.</line>
+  </section>
+  <section id="rumour_built">
+    <line>The builders have packed up. There is {building} now, for {client}.</line>
+    <line>Have you seen it finished? It is {building}, for {client}. I hope it is paid for.</line>
+  </section>
   <section id="rumour_none">
     <line>That is all I have heard. Ask somebody else.</line>
     <line>I have told you everything I know, and a little more than I should.</line>

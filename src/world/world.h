@@ -111,6 +111,7 @@ struct Building {
   bool solid = true;
   bool yard = false;           // an open-air place of work: one walks in anywhere, and only the furniture is in the way
   bool playerBuilt = false;
+  float progress = 1;          // how much of it is seen to stand, while it is being built (sim/planning.h)
   uint32_t livery = 0;         // 0xRRGGBB: the colours of the noble house that lives there, 0 = none
   int doorNode = -1;           // settlement street-graph node
   int16_t stallRes = -1;       // resource sold here when kind == BK_stall

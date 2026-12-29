@@ -1,6 +1,7 @@
 #pragma once
 // Medieval town plans (streets, blocks, plots) and the insides of buildings (rooms, furniture).
 #include <cstdint>
+#include <functional>
 
 #include "core/rng.h"
 #include "world/world.h"
@@ -25,6 +26,16 @@ bool plotOnFrontage(const World& w, const Settlement& s, const Frontage& f, floa
 bool clearOfStreets(const World& w, const Settlement& s, const Plot& p, float width, float depth);
 
 bool rectsOverlap(const Building& a, const Building& b, float pad);
+
+struct Spot : Plot {
+  float cost = 0;
+};
+// Places outside the streets for a building on such ground (Ground in sim/jobs.h), the best first. Other buildings are
+// not checked. `way`: the side of town (radians) where the edge of it is preferred.
+std::vector<Spot> countrySpots(const World& w, const Settlement& s, float width, float depth, uint8_t ground, float way);
+// A free lot for a new building in a finished town: on a street, as near the square as can be, else in a yard, else at
+// the edge of town; or outside, if it has to stand on other ground. `taken` may rule out places for other reasons.
+bool findLot(const World& w, const Settlement& s, float width, float depth, uint8_t ground, Plot& out, const std::function<bool(Vec2)>& taken = {});
 
 // Sets the floor level and divides the building into furnished rooms. Call once its place and size are final.
 void finishBuilding(const World& w, Building& b);

@@ -3625,6 +3625,181 @@ TEST(ranks_follow_the_buildings) {
   CHECK_EQ(wrong(), 0);
 }
 
+// The builders are done with every lot, and the night comes.
+static void finishWorks(Sim& sim) {
+  const Vec2 was = sim.player.pos;
+  sim.player.pos = {0, 0};  // not in the way
+  for (auto& k : sim.planning.works)
+    if (k.stage == Planning::Building_) {
+      k.done = k.need;
+      for (auto& m : k.materials) m.bought = m.qty;
+    }
+  sim.planning.night(sim);
+  sim.player.pos = was;
+}
+
+static double allCoin(const Sim& sim) {
+  double sum = sim.player.coin;
+  for (auto& a : sim.agents) sum += a.coin;
+  for (auto& s : sim.world.settlements) sum += s.treasury + s.marketCoin;
+  for (auto& s : sim.nobility.seats) sum += s.coffer;
+  for (double p : sim.planning.purses) sum += p;
+  for (auto& b : sim.planning.banks) sum += b.coin;
+  for (auto& k : sim.planning.works) sum += k.purse;
+  for (auto& p : sim.families.all()) sum += p.purse;
+  return sum;
+}
+
+TEST(towns_plan_and_build) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  // the houses the story begins with are real works
+  CHECK(!pl.works.empty());
+  for (auto& b : sim.world.buildings)
+    if (b.structureId == "building_site") CHECK(pl.siteAt(b.id) != nullptr);
+  for (auto& a : sim.agents) a.coin = 400.f;
+  for (auto& a : sim.agents) a.standing = 200.f, a.skill = 80.f;  // many could rise if the buildings stood
+  const double before = allCoin(sim);
+  const size_t stood = sim.world.buildings.size();
+  int wishes = 0, guildLoans = 0;
+  for (int n = 0; n < 12; ++n) {
+    pl.night(sim);
+    for (auto& k : pl.works) wishes += k.stage == Planning::Asked && k.client == Planning::Guild;
+    if (n % 3 == 2) finishWorks(sim);
+    sim.skipToDay((sim.dayOfYear() + 1) % Sim::kDaysPerYear);
+  }
+  for (auto& v : pl.banks) {
+    CHECK(v.coin >= 0);
+    double saved = 0;
+    for (auto& [id, coin] : v.savings) saved += coin;
+    CHECK(std::fabs(saved - v.saved) < 1.0);
+    for (auto& l : v.loans)
+      for (auto& k : pl.works) guildLoans += k.id == l.works && k.client == Planning::Guild;
+  }
+  std::printf("    %d buildings finished, %d loans of %.0f coins, coin off by %.2f\n", pl.raised, pl.loansMade, pl.lentInAll, allCoin(sim) - before);
+  CHECK(wishes > 0);
+  CHECK(pl.raised > 6);
+  CHECK(pl.loansMade > 3 && guildLoans > 0);
+  CHECK(std::fabs(allCoin(sim) - before) < 5.0);  // coin changes hands, none is made or lost
+  for (size_t i = stood; i < sim.world.buildings.size(); ++i) {  // every lot is a proper place
+    const Building& b = sim.world.buildings[i];
+    CHECK_EQ(b.id, (int)i);
+    CHECK(b.doorNode >= 0 && b.doorNode < (int)sim.world.settlements[(size_t)b.settlement].streets.size());
+    CHECK(b.structureId == "building_site" || b.yard || !b.rooms.empty() || b.spriteName == "windmill" || b.w < 9.f || b.spriteName == "cistern");
+    for (auto& o : sim.world.buildings)
+      if (o.id != b.id && std::fabs(o.x - b.x) + std::fabs(o.y - b.y) < 60.f) CHECK(!town::rectsOverlap(b, o, 0.f));
+    for (auto& l : sim.world.settlements[(size_t)b.settlement].lanterns) {
+      const Vec2 at = b.toLocal(l.pos.x, l.pos.y);
+      CHECK(std::fabs(at.x) > b.w * 0.5f || std::fabs(at.y) > b.d * 0.5f);
+    }
+  }
+  for (auto& a : sim.agents) CHECK(!a.alive || a.workB < 0 || sim.world.buildings[(size_t)a.workB].settlement == a.settlement);
+}
+
+TEST(builders_work_on_the_lots) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  std::string msg;
+  sim.player.coin = 5000;
+  const int town = sim.player.settlement;
+  CHECK(pl.playerAsks(sim, town, -1, "", false, &msg) == Planning::Reply::Yes);
+  std::printf("    %s\n", msg.c_str());
+  sim.setHour(6);
+  sim.advance(5 * 60);
+  int here = 0;
+  float done = 0;
+  double left = 0;
+  for (auto& k : pl.works) {
+    if (k.stage != Planning::Building_) continue;
+    done += k.done, left += k.purse, here += k.hands;
+    for (auto& a : sim.agents)
+      if (a.workB == k.building && a.loc == LOC_work) CHECK(sim.world.buildings[(size_t)a.workB].structureId == "building_site");
+  }
+  CHECK(here > 4);  // the builders are there
+  sim.advance(2 * 60);
+  float later = 0;
+  double paid = 0;
+  for (auto& k : pl.works)
+    if (k.stage == Planning::Building_) later += k.done, paid += k.purse;
+  std::printf("    %d builders at work, %.1f days of work in two hours for %.0f coins\n", here, later - done, left - paid);
+  CHECK(later > done + 0.5f);
+  CHECK(std::fabs((left - paid) - (double)(later - done) * pl.rules.dayPay) < 1.0);
+  // without materials it goes no further than they reach
+  for (auto& k : pl.works) {
+    if (k.client != Planning::Player) continue;
+    k.materials[0].bought = 0;
+    const float was = k.done;
+    sim.advance(60);
+    CHECK_EQ(k.done, was);
+  }
+}
+
+TEST(the_player_builds_and_borrows) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  const int town = sim.player.settlement;
+  std::string msg;
+  sim.player.coin = 10;
+  CHECK(pl.playerAsks(sim, town, -1, "", false, &msg) == Planning::Reply::NoMoney);
+  CHECK(pl.playerAsks(sim, town, -1, "", true, &msg) == Planning::Reply::NoMoney);
+  CHECK(pl.playerAsks(sim, town, sim.jobs.index("farm"), "farmhouse", false, &msg) == Planning::Reply::Unknown);
+  // a quarter down, the rest from the bank
+  const double price = pl.priceOf(sim, town, -1, "");
+  sim.player.coin = std::ceil(price * pl.rules.ownPart);
+  CHECK(pl.playerAsks(sim, town, -1, "", true, &msg) == Planning::Reply::Yes);
+  CHECK(sim.player.coin < 1.0);
+  const Planning::Loan* l = pl.playerLoan(town);
+  CHECK(l != nullptr);
+  if (!l) return;
+  CHECK(l->left > price * 0.75 && l->left < price * 0.9);
+  sim.player.coin = 1000;
+  CHECK(pl.playerAsks(sim, town, -1, "", true, &msg) == Planning::Reply::NoLoan);  // one at a time
+  const double owed = l->left, daily = l->daily;
+  // it stands, people move in and pay rent
+  for (auto& a : sim.agents) a.coin = std::max(a.coin, 40.f);
+  finishWorks(sim);
+  int house = -1;
+  for (auto& k : pl.works)
+    if (k.client == Planning::Player && k.stage == Planning::Standing) house = k.building;
+  CHECK(house >= 0);
+  if (house < 0) return;
+  CHECK_EQ((int)sim.world.buildings[(size_t)house].kind, (int)BK_home);
+  CHECK(!sim.world.buildings[(size_t)house].rooms.empty());
+  CHECK(!pl.notes.empty());
+  int tenants = 0;
+  for (auto& a : sim.agents) tenants += a.alive && a.homeB == house;
+  CHECK(tenants >= 2);
+  l = pl.playerLoan(town);
+  CHECK(l && std::fabs(l->left - (owed - daily)) < 0.01);
+  const double coin = sim.player.coin;
+  pl.night(sim);
+  std::printf("    %d tenants pay %.0f, the bank takes %.1f a day\n", tenants, sim.player.coin - coin + daily, daily);
+  CHECK(std::fabs(sim.player.coin - (coin + tenants * pl.rules.rent - daily)) < 0.01);
+  CHECK(pl.playerRepays(sim, town));
+  CHECK(pl.playerLoan(town) == nullptr);
+  // savings go in and come out
+  sim.player.coin = 300;
+  CHECK(pl.playerSaves(sim, town, 200) && !pl.playerSaves(sim, town, 200) && pl.playerSaves(sim, town, -150));
+  CHECK(std::fabs(sim.player.coin - 250) < 0.01 && std::fabs(pl.playerSavings(sim, town) - 50) < 0.01);
+  // whoever does not pay loses the building
+  CHECK(pl.playerAsks(sim, town, -1, "", true, &msg) == Planning::Reply::Yes);
+  finishWorks(sim);
+  int second = -1;
+  for (auto& k : pl.works)
+    if (k.client == Planning::Player && k.building != house) second = k.building;
+  for (auto& k : pl.works)
+    if (k.building == house) k.client = Planning::Town;  // no rent to live on
+  for (int n = 0; n < 12; ++n) sim.player.coin = 0, pl.night(sim);
+  CHECK(pl.playerLoan(town) == nullptr);
+  const Planning::Works* lost = pl.ownerOf(second);
+  CHECK(lost && lost->client == Planning::Bank);
+  sim.player.coin = 5000;
+  CHECK(pl.playerAsks(sim, town, -1, "", true, &msg) == Planning::Reply::NoLoan);
+}
+
 TEST(player_guild_progression) {
   Sim sim(4);
   std::string err;
@@ -3674,6 +3849,9 @@ TEST(player_guild_progression) {
   CHECK_EQ(sim.world.countStructures(sim.player.settlement, "grand_forge"), 0);
   CHECK(sim.playerCommission(smith, "grand_forge", &msg));
   printf("    commission: %s\n", msg.c_str());
+  CHECK_EQ(sim.world.countStructures(sim.player.settlement, "grand_forge"), 0);  // it has to be built first
+  CHECK(!sim.playerCommission(smith, "grand_forge", &msg));
+  finishWorks(sim);
   CHECK_EQ(sim.world.countStructures(sim.player.settlement, "grand_forge"), 1);
   CHECK_EQ(sim.promotionBlocker(smith), std::string(""));
   CHECK(sim.playerPromote(smith, &msg));
@@ -3682,6 +3860,7 @@ TEST(player_guild_progression) {
   CHECK(sim.promotionBlocker(smith).find("Crucible") != std::string::npos);
   sim.player.coin = 5000;
   CHECK(sim.playerCommission(smith, "crucible", &msg));
+  finishWorks(sim);
   CHECK(sim.playerPromote(smith, &msg));
   CHECK_EQ(sim.player.rank, 3);
   CHECK(sim.promotionBlocker(smith).find("highest") != std::string::npos);

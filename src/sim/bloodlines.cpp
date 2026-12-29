@@ -673,7 +673,7 @@ void Sim::familyNight(DayStats& d) {
     if (a.vacantSince >= 0 || families.person(a.person).alive()) continue;
     if (a.alive) ++dayDeaths_, ++world.settlements[a.settlement].deaths;
     a.fate = families.person(a.person).cause;
-    const float coin = a.coin, larder = a.larder;
+    const float coin = a.coin + (float)planning.closeSavings(a.person), larder = a.larder;
     vacate((int)i, day);
     bequeath(a.person, coin, larder);
   }

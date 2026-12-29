@@ -44,6 +44,8 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_order", {}},
       {"rumour_ruler", {"news"}},
       {"rumour_beasts", {"tiding"}},
+      {"rumour_works", {"building", "client"}},
+      {"rumour_built", {"building", "client"}},
       {"rumour_none", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
@@ -476,6 +478,13 @@ std::string Sim::rumour(Conversation& c) const {
     if (w.seat != a.settlement) continue;
     facts.push_back({"rumour_ruler", {{"news", w.text}}, {}});
     break;
+  }
+  int lots = 0;
+  for (size_t i = planning.works.size(); i-- > 0 && lots < 2;) {  // what is going up in town, the latest first
+    const Planning::Works& k = planning.works[i];
+    if (k.town != s.id || k.stage == Planning::Asked || (k.stage == Planning::Standing && day() - k.finished > kFreshNews)) continue;
+    facts.push_back({k.stage == Planning::Standing ? "rumour_built" : "rumour_works", {{"building", withArticle(util::lower(k.name))}, {"client", planning.clientName(*this, k)}}, {}});
+    ++lots;
   }
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});

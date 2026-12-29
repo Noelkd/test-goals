@@ -992,7 +992,8 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
       return true;
     case FU_scaffold: {  // the walls of a house going up, with poles and boards about them
       const float a = hu - 1.f, c = hv - 0.8f;
-      const float hs[4] = {2.8f, 1.5f, 2.3f, 0.9f};
+      const float up = b.progress;  // the walls rise course by course
+      const float hs[4] = {0.5f + 3.1f * up, 0.35f + 2.4f * up, 0.4f + 2.9f * up, 0.3f + 1.7f * up};
       box(0, -c, a, 0.22f, sunk, y0 + hs[0], tStone, stone), box(a, 0, 0.22f, c, sunk, y0 + hs[1], tStone, stone);
       box(-a, 0, 0.22f, c, sunk, y0 + hs[2], tStone, stone), box(-a * 0.6f, c, a * 0.4f, 0.22f, sunk, y0 + hs[3], tStone, stone), box(a * 0.65f, c, a * 0.35f, 0.22f, sunk, y0 + hs[3], tStone, stone);
       for (int i = 0; i <= 4; ++i)

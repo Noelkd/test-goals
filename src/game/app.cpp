@@ -66,6 +66,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--play") opt_.autoGenerate = true;
     else if (a == "--fight") opt_.autoGenerate = opt_.fight = true;
     else if (a == "--manor") opt_.autoGenerate = opt_.manor = true;
+    else if (a == "--planning") opt_.autoGenerate = opt_.planning = true;
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
     else if (a == "--myth") { opt_.autoGenerate = true; opt_.myth = next(); }
     else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
@@ -640,10 +641,12 @@ void App::enterGame() {
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
   else if (opt_.manor && !demo_) startAtManor();
+  else if (opt_.planning && !demo_) startAtTownHall();
   else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
   newsSeen_ = sim_.minute();
   lastBuildingCount_ = sim_.world.buildings.size();
+  buildingsSeen_ = sim_.planning.revision;
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
 
@@ -891,8 +894,9 @@ void App::updateGame(float dt) {
     else toast("Hot reload rejected, previous rules kept - see the log", 2);
   }
   // a commissioned building needs its mesh
-  if (sim_.world.buildings.size() != lastBuildingCount_) {
+  if (sim_.world.buildings.size() != lastBuildingCount_ || sim_.planning.revision != buildingsSeen_) {
     lastBuildingCount_ = sim_.world.buildings.size();
+    buildingsSeen_ = sim_.planning.revision;
     renderer_.rebuildBuildings();
   }
   const bool intro = showIntro_;  // the key that closes it does nothing else
@@ -961,6 +965,8 @@ void App::updateGame(float dt) {
       boardMsg_.clear();
       boardMsgLevel_ = 0;
       setModal(Modal::Board);
+    } else if (IsKeyPressed(KEY_P)) {
+      openPlanning();
     }
   } else if (modal_ == Modal::Talk) {
     updateTalk();
@@ -970,13 +976,15 @@ void App::updateGame(float dt) {
     updateParley();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
-  } else if (modal_ == Modal::Court) {
+  } else if (modal_ == Modal::Court || modal_ == Modal::Planning) {
     if (IsKeyPressed(KEY_E)) closeModal();
   }
   updateNews();
   std::string lapsed;
   if (sim_.errandLapsed(&lapsed)) toast(lapsed, 1);
   familyToasts();
+  for (auto& note : sim_.planning.notes) toast(note.text, note.level);
+  sim_.planning.notes.clear();
   // simulate: 1 real second = 1 sim minute at 1x
   if (modal_ == Modal::None && !generating()) {
     simAccum_ += dt * (float)speed_;
@@ -1020,7 +1028,7 @@ void App::drawGame() {
     DrawRectangle(0, 0, (int)W, (int)H, {8, 12, 34, a});
   }
 
-  if (!opt_.shot.empty()) return;  // only the view
+  if (!opt_.shot.empty() && modal_ != Modal::Planning) return;  // only the view
   drawTalkMark();
   drawHud();
 
@@ -1035,6 +1043,7 @@ void App::drawGame() {
   if (tree_) drawFamilyTree({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
   if (modal_ == Modal::Court) drawCourtPanel({W, H});
+  if (modal_ == Modal::Planning) drawPlanningPanel({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
@@ -1284,6 +1293,7 @@ void App::drawGuildPanel(ScreenSize screen) {
   bool member = pl.job == guildJob_ && pl.joined[(size_t)guildJob_];
   ui::labelf(x, y, 17, ui::th.text, "You: %s  ·  skill %.0f  ·  standing %.0f  ·  ◈ %.0f", member ? jd.guild.ranks[(size_t)pl.rank].name.c_str() : "not a member",
              pl.skill, member ? pl.standing : 0.f, pl.coin);
+  if (ui::button({x + cw - 326, y - 4, 168, 28}, "Town planning  [P]")) return openPlanning();
   if (ui::button({x + cw - 150, y - 4, 150, 28}, "Jobs board  [B]")) {
     boardJob_ = guildJob_;
     boardMsg_.clear();
@@ -1350,25 +1360,11 @@ void App::drawGuildPanel(ScreenSize screen) {
     y += 50;
     DrawLineEx({x, y}, {x + cw, y}, 1.0f, ui::th.border);
     y += 10;
-    ui::label("Guild structures  (commissioning them unlocks higher ranks for you and for every member)", x, y, 17, ui::th.accent2);
+    ui::label("Guild buildings  (they unlock higher ranks for you and for every member)", x, y, 17, ui::th.accent2);
     y += 26;
     for (auto& st : jd.structures) {
-      if (st.publicBuilding || st.hands > 0) continue;  // those the town raises by itself
-      int built = sim_.world.countStructures(pl.settlement, st.id);
-      std::string cost = util::fmt("◈ %.0f", st.costCoin);
-      for (auto& c : st.cost) cost += util::fmt(" + %.0f %s", c.qty, sim_.econ.def(c.res).name.c_str());
-      std::string status = built > 0 ? util::fmt("built x%d", built) : (pl.rank < st.minRank ? util::fmt("needs rank %d", st.minRank + 1) : cost);
-      bool canBuild = built == 0 && pl.rank >= st.minRank;
-      if (built == 0) {
-        // affordability
-        if (pl.coin + 1e-6 < st.costCoin) canBuild = false;
-        for (auto& c : st.cost)
-          if (s.marketStock[(size_t)c.res] + 1e-4f < c.qty) canBuild = false;
-      }
-      ui::labelf(x + 4, y, 16, built > 0 ? ui::th.good : ui::th.text, "%s%s  -  %s  -  %s", st.guildHall ? "[hall] " : "", st.name.c_str(), st.id.c_str(), status.c_str());
-      if (built == 0 && ui::button({x + cw - 132, y - 4, 128, 28}, "Commission", canBuild)) {
-        guildMsgLevel_ = sim_.playerCommission(guildJob_, st.id, &guildMsg_) ? 0 : 1;
-      }
+      if (sim_.planning.priceOf(sim_, pl.settlement, guildJob_, st.id) <= 0) continue;
+      orderRow(x, y, cw, guildJob_, st.id, (st.guildHall ? "[hall] " : "") + st.name, &guildMsg_, &guildMsgLevel_);
       y += 32;
     }
   }
