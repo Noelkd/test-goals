@@ -155,6 +155,7 @@ void TownAnimals::sync(const Sim& sim, const Crowd& crowd, bool fresh) {
       here.push_back(t.pet), ++i;
       continue;
     }
+    here.push_back(t.pet);  // gone from sight: not back at its door in the same breath
     if (i + 1 < all_.size()) all_[i] = std::move(all_.back());
     all_.pop_back();
   }

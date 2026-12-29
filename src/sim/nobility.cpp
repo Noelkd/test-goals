@@ -488,6 +488,8 @@ void Nobility::night(Sim& sim) {
     seats[i].taxed = seats[i].spent = 0;
     if (sim.world.settlements[i].isCity) crownSeat = (int)i;
   }
+  std::vector<double> took;  // by every coffer tonight
+  for (const Seat& s : seats) took.push_back(s.coffer);
   // ---- taxes, from everybody but the households themselves
   std::vector<std::vector<int>> poor(seats.size()), watch(seats.size()), rogues(seats.size());
   for (Agent& a : sim.agents) {
@@ -517,6 +519,7 @@ void Nobility::night(Sim& sim) {
     Seat& s = seats[i];
     Settlement& town = sim.world.settlements[i];
     const double before = s.coffer;
+    took[i] = before - took[i];
     // ---- the household is kept
     for (const Member& m : household_[i]) {
       const double pay = std::min<double>(rules.upkeep, s.coffer);
@@ -549,7 +552,7 @@ void Nobility::night(Sim& sim) {
         if (!rogues[i].empty() && rng.chance(0.06f + 0.12f * c.valour)) {
           Agent& r = sim.agents[(size_t)rogues[i][(size_t)(rng.next() % rogues[i].size())]];
           const float fine = std::floor(r.coin * (0.6f - 0.4f * c.mercy));
-          if (fine >= 20.f) {
+          if (fine >= 5.f) {
             r.coin -= fine;
             town.treasury += fine;
             town.safety = std::min(100.f, town.safety + 1.f);
@@ -566,13 +569,17 @@ void Nobility::night(Sim& sim) {
       }
       // ---- alms
       const bool generous = day <= s.almsPromise;
-      if (generous || (!own && c.mercy > 0.25f))
-        for (int p : poor[i]) {
+      if (generous || (!own && c.mercy > 0.25f)) {
+        double purse = generous ? s.coffer : std::min(s.coffer, took[i] * 0.6 * c.mercy);  // unasked, only a part of the tax
+        const size_t first = poor[i].empty() ? 0 : rng.next() % poor[i].size();
+        for (size_t k = 0; k < poor[i].size(); ++k) {
+          const int p = poor[i][(first + k) % poor[i].size()];
           const float gift = rules.alms * (generous ? 2.f : 1.f);
-          if (s.coffer < gift) break;
-          s.coffer -= gift;
+          if (purse < gift) break;
+          s.coffer -= gift, purse -= gift;
           sim.agents[(size_t)p].coin += gift;
         }
+      }
       if (generous) target += 5.f;
       // ---- bread: a hungry town is fed from the best stocked one
       if (food < kHungryTown) {  // even for the player: the steward sees to it
@@ -591,7 +598,7 @@ void Nobility::night(Sim& sim) {
             other.marketCoin += (double)q * price;
             paid += (double)q * price;
           }
-          if (paid > 50.0) tell(sim, (int)i, 0, util::fmt("%s bought food for %s from %s.", who.c_str(), town.name.c_str(), other.name.c_str()));
+          if (paid > 10.0) tell(sim, (int)i, 0, util::fmt("%s bought food for %s from %s.", who.c_str(), town.name.c_str(), other.name.c_str()));
         }
       }
       const double price = feastPrice(sim, (int)i);
@@ -614,8 +621,8 @@ void Nobility::decree(Sim& sim, int seat) {
   const Agent& lord = sim.agents[(size_t)s.ruler];
   const Character c = character(sim, lord.id);
   float want = 0.012f + 0.058f * c.greed;
-  if (s.coffer < 3.0 * town.population) want += 0.01f;                       // the coffer is low
-  if (s.coffer > 60.0 * town.population) want -= 0.01f * (1.f + c.mercy);    // or overflowing
+  if (s.coffer < 0.4 * town.population) want += 0.01f;                       // the coffer is low
+  if (s.coffer > 6.0 * town.population) want -= 0.01f * (1.f + c.mercy);    // or overflowing
   if (s.loyalty < 40.f) want -= 0.02f * (0.4f + c.mercy);                    // some listen to the grumbling
   if (sim.day() <= s.taxPromise) want = std::min(want, s.tax);
   want = std::clamp(std::clamp(want, s.tax - 0.015f, s.tax + 0.015f), rules.taxMin, rules.taxMax);

@@ -37,6 +37,7 @@ class Economy {
   float thirstHours = 12.0f;
   float fatigueHours = 16.0f;
   float sleepHours = 8.0f;
+  float postPay = 1.f;         // part of a guild's hourly wage that the town pays those in its service
   float reliefReserve = 0.5f;  // coins an agent keeps before buying food
 
   const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life

@@ -1549,7 +1549,8 @@ void WorldRenderer::buildStreets() {
 namespace {
 
 // Floors, plaster, partitions, stairs and furniture of one building, with or without its upper floor.
-void addInterior(MB& m, const Building& b, bool upper) {
+// `store`: how full the stores of the house are, 0 .. 8.
+void addInterior(MB& m, const Building& b, bool upper, int store) {
   const SpriteAtlas* A = m.atlas;
   const Rectangle tFlat = A->tileUv("flat"), tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain");
   const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, dw = doorHalf(b);
@@ -1732,12 +1733,23 @@ void addInterior(MB& m, const Building& b, bool upper) {
           box(f.u + (float)q * 0.24f - 0.05f, f.u + (float)q * 0.24f + 0.05f, v0 + iv * 0.8f, v1 - iv * 0.8f, y0 + 0.47f, y0 + 0.57f, tWood, Color{70, 52, 42, 255});
         box(u0, u1, v0, v1, y0 + 1.5f, y1, tStone, Color{150, 142, 134, 255}, false);  // hood
       } break;
-      case FU_barrel:
-        box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v1 - 0.04f, y0, y0 + 0.85f, tWood, Color{220, 180, 140, 255});
-        box(u0 + 0.02f, u1 - 0.02f, v0 + 0.02f, v1 - 0.02f, y0 + 0.2f, y0 + 0.26f, tFlat, Color{90, 90, 96, 255}, false);
-        box(u0 + 0.02f, u1 - 0.02f, v0 + 0.02f, v1 - 0.02f, y0 + 0.6f, y0 + 0.66f, tFlat, Color{90, 90, 96, 255}, false);
-        break;
-      case FU_sack: box(u0 + 0.06f, u1 - 0.06f, v0 + 0.06f, v1 - 0.06f, y0, y0 + 0.62f, tFlat, Color{206, 188, 148, 255}); break;
+      case FU_barrel: case FU_sack: {  // as many as there are goods, up to three on top of each other
+        const int here = (store * 3 + (k * 5) % 8) / 8;  // they do not all fill at once
+        if (here == 0) {  // the boards they stand on
+          box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v0 + 0.16f, y0, y0 + 0.06f, tWood, oak);
+          box(u0 + 0.04f, u1 - 0.04f, v1 - 0.16f, v1 - 0.04f, y0, y0 + 0.06f, tWood, oak);
+        }
+        for (int q = 0; q < here; ++q) {
+          if (f.type == FU_barrel) {
+            const float y = y0 + 0.66f * (float)q, in = 0.04f + 0.02f * (float)q;
+            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.65f, tWood, Color{220, 180, 140, 255});
+            for (float h : {0.13f, 0.47f}) box(u0 + in - 0.02f, u1 - in + 0.02f, v0 + in - 0.02f, v1 - in + 0.02f, y + h, y + h + 0.06f, tFlat, Color{90, 90, 96, 255}, false);
+          } else {
+            const float y = y0 + 0.44f * (float)q, in = 0.05f + 0.03f * (float)((q + k) & 1);
+            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.43f, tFlat, (q + k) & 1 ? Color{198, 178, 136, 255} : Color{206, 188, 148, 255});
+          }
+        }
+      } break;
       case FU_shelf: {
         static const Color kWare[5] = {{176, 84, 66, 255}, {104, 132, 96, 255}, {196, 164, 96, 255}, {106, 120, 150, 255}, {214, 200, 172, 255}};
         for (int s = 0; s < 4; ++s) box(u0, u1, v0, v1, y0 + 0.12f + 0.5f * s, y0 + 0.16f + 0.5f * s, tFlat, oak);
@@ -1745,7 +1757,7 @@ void addInterior(MB& m, const Building& b, bool upper) {
         const int n = (int)((alongU ? f.w : f.d) / 0.28f);
         for (int s = 0; s < 3; ++s)
           for (int q = 0; q < n; ++q) {
-            if (hashFloat(b.id * 13 + k, s * 17 + q, 404) < 0.35f) continue;
+            if (hashFloat(b.id * 13 + k, s * 17 + q, 404) >= 0.05f + 0.12f * (float)store) continue;
             const float c = (alongU ? u0 : v0) + 0.16f + 0.28f * q, h = 0.16f + 0.16f * hashFloat(b.id + k, s * 5 + q, 405);
             const float cu = alongU ? c : f.u, cv = alongU ? f.v : c;
             box(cu - 0.09f, cu + 0.09f, cv - 0.09f, cv + 0.09f, y0 + 0.16f + 0.5f * s, y0 + 0.16f + 0.5f * s + h, tFlat, kWare[(q + s + k) % 5]);
@@ -1790,6 +1802,18 @@ void addInterior(MB& m, const Building& b, bool upper) {
 
 }  // namespace
 
+void WorldRenderer::refreshStores(const Sim& sim, const Vector3& cam) {
+  constexpr int kEvery = 10;  // minutes
+  if (storesAt_ >= 0 && std::abs(sim.minute() - storesAt_) < kEvery && !stores_.empty()) return;
+  storesAt_ = sim.minute();
+  std::vector<uint8_t> now = sim.storeLevels();
+  std::vector<int> ids;
+  world_->buildingsNear(cam.x, cam.z, tune.interiorRadius, ids);
+  for (int b : ids)
+    if ((size_t)b >= stores_.size() || (size_t)b >= now.size() || stores_[(size_t)b] != now[(size_t)b]) nearAt_ = {1e9f, 0, 0};
+  stores_ = std::move(now);
+}
+
 void WorldRenderer::buildNear(const Vector3& cam) {
   const float dx = cam.x - nearAt_.x, dz = cam.z - nearAt_.z;
   if (dx * dx + dz * dz < 16.f) return;
@@ -1810,7 +1834,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
     if (d < tune.interiorRadius) {
-      addInterior(m, b, upstairsShown(b, cam));
+      addInterior(m, b, upstairsShown(b, cam), (size_t)bi < stores_.size() && stores_[(size_t)bi] <= 8 ? stores_[(size_t)bi] : 5);
     } else if (!doors.full()) {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
       const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
@@ -2306,6 +2330,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       } else if (onDuty && light.night > 0.4f) {
         p.lantern = p.toolInHand = true, m.carry = 0;  // the night watch
       }
+      if (a.fetching) {  // with the goods before the chest on the way back, and empty hands before that
+        const Order* o = sim.orderFetchedBy(a);
+        p.toolInHand = o && o->picked;
+        if (p.toolInHand) p.tool = FigureRenderer::toolIndex("sacks"), m.carry = 3;
+      }
       const uint8_t act = sim.jobs.occ(a.occ).performs;
       const Show* show = act != PF_none && a.onStage && body.arrived ? sim.shows.of(body.agent) : nullptr;
       if (act != PF_none) {
@@ -2506,6 +2535,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   rlDrawRenderBatchActive();
   rlDisableBackfaceCulling();
   rlEnableDepthTest();
+  refreshStores(sim, cam.position);
   buildNear(cam.position);
 
   // ---- shadow maps: the scene as the sun sees it

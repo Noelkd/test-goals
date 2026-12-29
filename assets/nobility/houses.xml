@@ -19,9 +19,9 @@
   ransom-lord, ransom-noble : what a prisoner costs, in coins per resident of their town
 -->
 <nobility>
-  <rule tax-min="0.01" tax-max="0.08" tax-free="15" house-share="0.10" crown-share="0.20" upkeep="9"
-        watch-cost="0.15" feast-cost="4" feast-every="14" alms="5" riot-below="25"
-        wars="true" war-cost="4" war-fund="40" battle-every="3" war-days="24" truce-days="45" ransom-lord="10" ransom-noble="4"/>
+  <rule tax-min="0.01" tax-max="0.08" tax-free="15" house-share="0.3" crown-share="0.20" upkeep="1"
+        watch-cost="0.02" feast-cost="0.8" feast-every="14" alms="3" riot-below="25"
+        wars="true" war-cost="0.4" war-fund="2.5" battle-every="3" war-days="24" truce-days="45" ransom-lord="3" ransom-noble="1.2"/>
   <house name="Ravenscar" colour="#7a2636"/>
   <house name="Aldermere" colour="#28507e"/>
   <house name="Thornhold" colour="#2f6a46"/>

@@ -95,6 +95,7 @@ void Shows::leave(Sim& sim, Show& s, int agent, bool pleased) {
   const float coin = std::min(0.5f, 0.1f + 0.01f * a.coin);
   a.coin -= coin;
   p.coin += coin;
+  p.earned += coin;  // part of what they live on
   s.takings += coin;
 }
 
@@ -144,7 +145,7 @@ void Shows::begin(Sim& sim) {
   for (size_t i = 0; i < sim.agents.size(); ++i) {
     Agent& a = sim.agents[i];
     const uint8_t act = sim.jobs.occ(a.occ).performs;
-    if (act == PF_none || !a.alive || a.onStage || a.loc != LOC_work || a.moving || a.moveOn || a.hallDay || a.inCombat || a.spell || a.nextShow > m + 60) {
+    if (act == PF_none || !a.alive || a.onStage || a.loc != LOC_work || a.moving || a.fetching || a.moveOn || a.hallDay || a.inCombat || a.spell || a.nextShow > m + 60) {
       if (a.nextShow > m + 60) a.nextShow = m;  // the clock was set back
       continue;
     }
@@ -182,7 +183,7 @@ void Shows::gather(Sim& sim) {
     if (m >= s.from - 2 && m < s.until - 10) of[(size_t)s.town].push_back(&s);
   for (size_t i = 0; i < sim.agents.size(); ++i) {
     Agent& a = sim.agents[i];
-    if (of[a.settlement].empty() || !a.alive || a.listening >= 0 || a.onStage || a.listenAgain > m || a.chatUntil > m || a.travelPhase != 0) continue;
+    if (of[a.settlement].empty() || !a.alive || a.fetching || a.listening >= 0 || a.onStage || a.listenAgain > m || a.chatUntil > m || a.travelPhase != 0) continue;
     const bool walking = a.moving && (a.moveTo == LOC_home || a.moveTo == LOC_tavern || a.moveTo == LOC_temple || (a.moveTo == LOC_plaza && a.moveBuilding < 0));
     const bool about = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && (a.activity == ACT_idle || a.activity == ACT_social);
     if ((!walking && !about) || a.inCombat || a.spell || a.aboard || sim.feuds.prisoner(a) || !atEase(a, 66.f) || sim.busySoon(a)) continue;

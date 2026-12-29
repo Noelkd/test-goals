@@ -7,7 +7,7 @@
     buy-target      : how many food units an agent tries to keep in its larder
   -->
   <tuning meal-food-units="0.45" larder-cap="6" buy-target="3" hunger-per-meal="55"
-          hunger-hours="24" thirst-hours="12" fatigue-hours="18" sleep-hours="8" relief-reserve="0.5"/>
+          post-pay="0.15" hunger-hours="24" thirst-hours="12" fatigue-hours="18" sleep-hours="8" relief-reserve="0.5"/>
 
   <resource id="grain"      name="Grain"        category="food"     price="2.0"  nutrition="1.0" initial-share="0.50"/>
   <resource id="vegetables" name="Vegetables"   category="food"     price="2.4"  nutrition="1.0" initial-share="0.25"/>

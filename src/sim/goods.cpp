@@ -1,0 +1,462 @@
+// What makers make, keep, order, fetch and sell. Work itself is in Sim::doWork, shopping in Sim::doShop.
+#include <algorithm>
+#include <cmath>
+#include <unordered_set>
+
+#include "sim/sim.h"
+
+namespace {
+constexpr float kMakerPrice = 0.95f;   // what one maker pays another, of the price in the market
+constexpr float kMarketPrice = 0.88f;   // what the market pays makers; the rest keeps the stalls, the porters and the town's tax
+constexpr float kReorderDays = 1.f;    // days of materials left when more is ordered
+constexpr float kOrderDays = 4.f;      // days of materials to have after that
+constexpr float kMarketDays = 20.f;    // days of demand the market keeps in stock
+constexpr float kFoodPlenty = 1.1f;    // of the granary target, up to which the market buys food
+constexpr float kFoodCoin = 3.f;       // never spent on materials
+constexpr float kSlateDays = 3.f;      // days of materials the market advances to somebody without coin
+constexpr float kSlateShare = 0.4f;    // of every sale, until that is paid off
+constexpr float kAlms = 3.f;           // coins at most, a night, for whoever has less
+constexpr int kFirstOrder = 6, kLastOrder = 16;  // o'clock
+constexpr int kLate = 180;             // minutes after which an order is taken as delivered
+
+float dayWorth(const std::vector<Recipe::Item>& items, const Sim& sim, int town) {
+  float v = 0;
+  for (auto& i : items) v += i.qty * sim.priceOf(town, i.res);
+  return v;
+}
+}  // namespace
+
+bool Sim::salaried(const Occupation& o) const {
+  if (o.onCall > 0 || o.later == AT_patients) return true;  // paid to be there when they are wanted
+  return jobs.at(o.guild).appointed || (o.outputs.empty() && o.loot <= 0);
+}
+
+float Sim::postWage(const Agent& a) const {
+  return econ.postPay * jobs.at(a.job).baseWage * (0.7f + 0.3f * a.skill / 100.f) * (1.f + 0.12f * (float)a.rank) / 60.f;
+}
+
+float Sim::stored(const Agent& a, int res) {
+  for (auto& w : a.store)
+    if (w.res == res) return w.qty;
+  return 0;
+}
+
+void Sim::stow(Agent& a, int res, float qty) {
+  for (auto& w : a.store)
+    if (w.res == res) {
+      w.qty = std::max(0.f, w.qty + qty);
+      return;
+    }
+  if (qty > 0) a.store.push_back({res, qty});
+}
+
+float Sim::materialsCost(const Agent& a) const { return salaried(jobs.occ(a.occ)) ? 0.f : dayWorth(jobs.occ(a.occ).inputs, *this, a.settlement) * kMakerPrice; }
+
+std::vector<Ware> Sim::storeOf(int building) const {
+  std::vector<Ware> all;
+  for (auto& a : agents) {
+    if (!a.alive || a.storeB != building) continue;
+    for (auto& w : a.store) {
+      if (w.qty <= 0) continue;
+      auto it = std::find_if(all.begin(), all.end(), [&](const Ware& x) { return x.res == w.res; });
+      if (it == all.end()) all.push_back(w);
+      else it->qty += w.qty;
+    }
+  }
+  std::sort(all.begin(), all.end(), [](const Ware& x, const Ware& y) { return x.qty != y.qty ? x.qty > y.qty : x.res < y.res; });
+  return all;
+}
+
+std::string Sim::storeText(const std::vector<Ware>& wares, size_t most) const {
+  std::string s;
+  size_t n = 0;
+  for (auto& w : wares) {
+    if (w.qty < 0.5f) continue;
+    if (n++ == most) return s + "...";
+    s += (s.empty() ? "" : ", ") + util::fmt("%.0f %s", w.qty, util::lower(econ.def(w.res).name).c_str());
+  }
+  return s;
+}
+
+std::vector<uint8_t> Sim::storeLevels() const {
+  constexpr float kFull = 60.f;  // coins' worth for each who works there
+  std::vector<float> worth(world.buildings.size(), 0.f);
+  std::vector<int> keepers(world.buildings.size(), 0);
+  for (auto& a : agents) {
+    if (!a.alive || a.storeB < 0 || a.storeB >= (int)worth.size() || salaried(jobs.occ(a.occ))) continue;
+    bool keeps = !jobs.occ(a.occ).inputs.empty();
+    for (auto& o : jobs.occ(a.occ).outputs) keeps |= !econ.def(o.res).service;
+    if (!keeps) continue;
+    ++keepers[(size_t)a.storeB];
+    for (auto& w : a.store) worth[(size_t)a.storeB] += w.qty * econ.def(w.res).price;
+  }
+  std::vector<uint8_t> level(worth.size(), 255);
+  for (size_t i = 0; i < level.size(); ++i)
+    if (keepers[i]) level[i] = (uint8_t)std::clamp((int)std::ceil(8.f * worth[i] / (kFull * (float)keepers[i]) - 0.2f), 0, 8);
+  return level;
+}
+
+const Order* Sim::orderFetchedBy(const Agent& a) const {
+  if (a.fetching)
+    for (auto& o : orders)
+      if (o.runner == (int)a.id) return &o;
+  return nullptr;
+}
+
+std::string Sim::lacks(const Agent& a) const {
+  if (!a.shortOf) return {};
+  for (auto& i : jobs.occ(a.occ).inputs)
+    if (stored(a, i.res) < 0.05f * i.qty) return util::lower(econ.def(i.res).name);
+  return {};
+}
+
+std::string Sim::fetchText(const Agent& a) const {
+  const Order* o = orderFetchedBy(a);
+  if (!o) return {};
+  const std::string ware = util::lower(econ.def(o->res).name);
+  if (!o->picked) return "fetching " + ware + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string(" from the market"));
+  return "carrying " + ware + (o->buyer == o->runner ? std::string(" back to work") : " to " + agents[(size_t)o->buyer].name);
+}
+
+// Goods are kept where the trade is carried on, or at home by those who work out of doors.
+void Sim::placeStore(Agent& a) {
+  if (a.hallDay) return;  // the workshop is still theirs
+  const bool guest = a.workAt == AT_patients || a.workAt == AT_household || a.workAt == AT_hall;
+  a.storeB = a.workB >= 0 && !guest ? a.workB : a.homeB;
+}
+
+// Everybody starts part-way through their work: some materials in, some wares not yet sold.
+void Sim::stockWorkshops() {
+  orders.clear();
+  serviceCoin_.assign(world.settlements.size() * (size_t)econ.count(), 0.0);
+  shelves_.assign(serviceCoin_.size(), 0.f);
+  for (auto& a : agents) {
+    placeStore(a);
+    const Occupation& oc = jobs.occ(a.occ);
+    if (salaried(oc)) continue;
+    for (auto& i : oc.inputs) stow(a, i.res, i.qty * (1.f + 3.f * hashFloat((int)a.id, i.res, 8101)));
+    for (auto& o : oc.outputs)
+      if (!econ.def(o.res).service) stow(a, o.res, o.qty * 2.f * hashFloat((int)a.id, o.res, 8102));
+  }
+}
+
+// ============================================================ orders
+
+void Sim::placeOrders(int32_t m) {
+  const int h = (m / 60) % 24;
+  const size_t S = world.settlements.size(), R = (size_t)econ.count();
+  for (auto& a : agents) placeStore(a);
+  if (h < kFirstOrder || h > kLastOrder) return;
+  std::vector<std::vector<int>> sellers(S * R), porters(S);
+  auto free = [&](const Agent& a) {
+    return a.alive && !a.fetching && !a.onStage && a.listening < 0 && !a.moving && !a.inCombat && !a.spell && !a.aboard && a.boat < 0 && !a.patrolDuty && a.travelPhase == 0 && a.busyUntil <= m && a.loc == LOC_work && inShift(a, h) &&
+           !feuds.prisoner(a);
+  };
+  for (auto& a : agents) {
+    if (!a.alive) continue;
+    const Occupation& oc = jobs.occ(a.occ);
+    if (salaried(oc)) continue;
+    bool carries = false;
+    for (auto& o : oc.outputs) {
+      carries |= o.res == econ.haulage;
+      if (!econ.def(o.res).service && stored(a, o.res) > 0.05f) sellers[a.settlement * R + (size_t)o.res].push_back((int)a.id);
+    }
+    if (carries && free(a)) porters[a.settlement].push_back((int)a.id);
+  }
+  std::unordered_set<uint64_t> open;
+  auto key = [&](const Agent& a, int res) { return (uint64_t)a.id * R + (uint64_t)res; };
+  for (auto& o : orders) open.insert(key(agents[(size_t)o.buyer], o.res));
+
+  const size_t n = agents.size(), start = n ? (size_t)(hash64((uint64_t)m) % n) : 0;  // nobody is always first in line
+  for (size_t k = 0; k < n; ++k) {
+    Agent& a = agents[(start + k) % n];
+    const Occupation& oc = jobs.occ(a.occ);
+    if (!a.alive || a.spell || oc.inputs.empty() || salaried(oc) || a.storeB < 0 || !inShift(a, h)) continue;
+    const int sid = a.settlement;
+    Settlement& s = world.settlements[(size_t)sid];
+    // nobody buys materials only to lose coin on them
+    if (oc.loot <= 0 && dayWorth(oc.outputs, *this, sid) * kMarketPrice < dayWorth(oc.inputs, *this, sid) * kMakerPrice) continue;
+    if (const float day = materialsCost(a); a.coin < kFoodCoin + day) {  // the guild sees to it that nobody is idle for want of a few coins
+      double& purse = planning.purses[(size_t)sid * (size_t)jobs.count() + a.job];
+      const float gift = (float)std::min<double>(kFoodCoin + day - a.coin, purse);
+      if (gift > 0) purse -= gift, a.coin += gift;
+      // or the stallkeepers advance the materials, and take it back out of what is made of them
+      const float slate = (float)std::min<double>({(double)(kFoodCoin + day - a.coin), (double)(kSlateDays * day - a.slate), std::max(0.0, s.marketCoin) * 0.05});
+      if (slate > 0) s.marketCoin -= slate, a.coin += slate, a.slate += slate;
+    }
+    int lacking = 0;
+    for (auto& i : oc.inputs) lacking += stored(a, i.res) < i.qty * kReorderDays && !open.count(key(a, i.res));
+    for (auto& i : oc.inputs) {
+      const float have = stored(a, i.res);
+      if (have >= i.qty * kReorderDays || open.count(key(a, i.res))) continue;
+      const float budget = (a.coin - kFoodCoin) / (float)std::max(1, lacking--);
+      const float list = priceOf(sid, i.res);
+      const float want = std::min(i.qty * kOrderDays - have, budget / list);
+      if (want < i.qty * 0.2f) continue;
+      const ResourceDef& rd = econ.def(i.res);
+      float& shelf = s.marketStock[(size_t)i.res];
+      if (rd.food && foodDays(sid) < world.params.initialFoodDays * 0.3f) continue;  // the town eats before it brews
+      if (rd.service) {  // done on the spot
+        const float q = std::min(want, shelf);
+        shelf -= q, a.coin -= q * list, a.earned -= q * list, s.marketCoin += q * list;
+        serviceCoin_[(size_t)sid * R + (size_t)i.res] += q * list;
+        stow(a, i.res, q);
+        continue;
+      }
+      // the nearest maker who can fill at least half of it, else whoever has most
+      const Building& home = world.buildings[(size_t)a.storeB];
+      int from = -1;
+      float bestD = 1e30f, most = 0;
+      bool half = false;
+      for (int c : sellers[(size_t)sid * R + (size_t)i.res]) {
+        const Agent& o = agents[(size_t)c];
+        const float q = stored(o, i.res);
+        if (c == (int)a.id || o.storeB < 0 || q <= 0.05f) continue;
+        const Building& b = world.buildings[(size_t)o.storeB];
+        const float d = dist2({b.x, b.y}, {home.x, home.y});
+        if (q >= want * 0.5f ? (!half || d < bestD) : (!half && q > most)) from = c, half = q >= want * 0.5f, bestD = d, most = q;
+      }
+      if (!half && shelf > most) from = -1;
+      Order o;
+      o.town = sid, o.buyer = (int)a.id, o.buyerWas = a.person, o.res = i.res, o.placed = m, o.to = a.storeB;
+      if (from >= 0) {
+        const Agent& b = agents[(size_t)from];
+        o.seller = from, o.sellerWas = b.person, o.from = b.storeB;
+        o.qty = std::min(want, stored(b, i.res)), o.coin = o.qty * list * kMakerPrice;
+      } else {
+        o.qty = std::min(want, shelf), o.coin = o.qty * list;
+        if (!s.marketStalls.empty()) {
+          o.from = s.marketStalls[(size_t)i.res % s.marketStalls.size()];
+          for (int b : s.marketStalls)
+            if (world.buildings[(size_t)b].stallRes == i.res) o.from = b;
+        }
+      }
+      if (o.qty < i.qty * 0.1f) continue;
+      if (o.from >= 0 && o.from != o.to) {
+        std::vector<int>& idle = porters[(size_t)sid];
+        const float fee = std::min(1.f, 0.2f + 0.05f * o.coin);
+        if (!idle.empty() && a.coin >= o.coin + fee + kFoodCoin) {
+          const Building& b = world.buildings[(size_t)o.from];
+          size_t best = 0;
+          for (size_t q = 1; q < idle.size(); ++q) {
+            const Agent &x = agents[(size_t)idle[q]], &y = agents[(size_t)idle[best]];
+            if (dist2({x.x, x.y}, {b.x, b.y}) < dist2({y.x, y.y}, {b.x, b.y})) best = q;
+          }
+          o.runner = idle[best], o.fee = fee;
+          idle.erase(idle.begin() + (std::ptrdiff_t)best);
+        } else if (free(a)) {
+          o.runner = (int)a.id;
+        } else {
+          continue;  // nobody to send; again in an hour
+        }
+      }
+      a.coin -= o.coin + o.fee, a.earned -= o.coin + o.fee;
+      if (o.seller >= 0) stow(agents[(size_t)o.seller], o.res, -o.qty);
+      else shelf -= o.qty;
+      open.insert(key(a, i.res));
+      ++dayOrders_;
+      if (o.runner < 0) {  // from the next bench
+        pickUp(o);
+        deliver(o);
+        continue;
+      }
+      agents[(size_t)o.runner].fetching = true;
+      orders.push_back(o);
+    }
+  }
+}
+
+void Sim::paySlate(Agent& a, float coin) {
+  const float pay = std::clamp(coin, 0.f, a.slate);
+  a.coin -= pay, a.slate -= pay;
+  world.settlements[a.settlement].marketCoin += pay;
+}
+
+void Sim::pickUp(Order& o) {
+  o.picked = true;
+  if (o.seller < 0) {
+    world.settlements[(size_t)o.town].marketCoin += o.coin;
+    return;
+  }
+  Agent& s = agents[(size_t)o.seller];
+  dayMakerSales_ += o.coin;
+  if (s.person == o.sellerWas) s.coin += o.coin, s.earned += o.coin, paySlate(s, o.coin * kSlateShare);
+  else world.settlements[(size_t)o.town].treasury += o.coin;  // the seller is gone and the estate settled
+}
+
+void Sim::deliver(Order& o) {
+  Agent& b = agents[(size_t)o.buyer];
+  bool uses = false;
+  for (auto& i : jobs.occ(b.occ).inputs) uses |= i.res == o.res;
+  if (b.alive && b.person == o.buyerWas && uses) stow(b, o.res, o.qty);
+  else world.settlements[(size_t)o.town].marketStock[(size_t)o.res] += o.qty;
+  if (o.runner >= 0) {
+    Agent& r = agents[(size_t)o.runner];
+    r.coin += o.fee, r.earned += o.fee;
+    if (r.fetching && r.loc == LOC_errand) r.loc = LOC_none, r.activity = ACT_idle;  // back to work from here
+    r.fetching = false;
+  }
+}
+
+// Every minute: whoever is out for materials walks to the shop, picks them up, and brings them home.
+void Sim::runOrders(int32_t m) {
+  for (size_t k = 0; k < orders.size();) {
+    Order& o = orders[k];
+    Agent& r = agents[(size_t)o.runner];
+    bool done = !r.alive || m - o.placed > kLate || m < o.placed;  // or the clock was set back
+    if (!done && !r.inCombat && !r.spell && !r.moving) {
+      const int at = o.picked ? o.to : o.from;
+      if (r.loc == LOC_errand && r.locBuilding == at) {
+        if (o.waitUntil == 0) o.waitUntil = m + (o.picked ? 2 : 5);  // a word at the counter, and the loading
+        if (m >= o.waitUntil) {
+          if (o.picked) done = true;
+          else pickUp(o), o.waitUntil = 0;
+        }
+      } else {
+        if (r.loc == LOC_errand) r.loc = LOC_none;
+        r.busyUntil = m;
+        startMove(r, LOC_errand, at);
+      }
+    }
+    if (done) {
+      if (!o.picked) pickUp(o);
+      if (r.moving && r.moveTo == LOC_errand) r.moving = false, r.path.clear(), r.pathIdx = 0, r.loc = LOC_none, r.activity = ACT_idle;
+      deliver(o);
+      orders.erase(orders.begin() + (std::ptrdiff_t)k);
+    } else {
+      ++k;
+    }
+  }
+}
+
+void Sim::settleOrders() {
+  for (auto& o : orders) {
+    if (!o.picked) pickUp(o);
+    Agent& r = agents[(size_t)o.runner];
+    if (r.moving && r.moveTo == LOC_errand) r.moving = false, r.path.clear(), r.pathIdx = 0, r.loc = LOC_none, r.activity = ACT_idle;
+    deliver(o);
+  }
+  orders.clear();
+}
+
+// ============================================================ the night
+
+// Whoever gives up a trade, moves away or dies leaves nothing behind: the market takes it, for what it can pay.
+void Sim::sellUp(Agent& a) {
+  Settlement& s = world.settlements[a.settlement];
+  for (auto& w : a.store) {
+    const double worth = std::min((double)w.qty * priceOf(a.settlement, w.res) * kMarketPrice, std::max(0.0, s.marketCoin) * 0.05);
+    s.marketStock[(size_t)w.res] += w.qty;
+    s.marketCoin -= worth, a.coin += (float)worth;
+    paySlate(a, (float)worth);
+  }
+  paySlate(a, std::max(0.f, a.coin - kFoodCoin));
+  a.slate = 0;  // the rest is the stallkeepers' loss
+  a.store.clear();
+}
+
+// The evening after the market: the stallkeepers buy from the makers what they need to fill the shelves again, and
+// those who sold their services share what was paid for them.
+void Sim::sellToMarket() {
+  const size_t S = world.settlements.size(), R = (size_t)econ.count();
+  std::vector<std::vector<Agent*>> makers(S);
+  std::unordered_map<int, std::vector<Agent*>> farms;
+  for (auto& a : agents) {
+    if (!a.alive || salaried(jobs.occ(a.occ))) continue;
+    makers[a.settlement].push_back(&a);
+    if (jobs.occ(a.occ).worksLand() && a.storeB >= 0) farms[a.storeB * 4096 + a.occ].push_back(&a);
+  }
+  // one threshes while another ploughs: the corn of a farm belongs to all its hands
+  for (auto& [id, hands] : farms)
+    for (auto& out : jobs.occ(hands[0]->occ).outputs) {
+      float sum = 0;
+      for (Agent* a : hands) sum += stored(*a, out.res);
+      for (Agent* a : hands) stow(*a, out.res, sum / (float)hands.size() - stored(*a, out.res));
+    }
+  std::vector<float> offered(S * R, 0.f), served(S * R, 0.f);
+  for (size_t t = 0; t < S; ++t)
+    for (Agent* a : makers[t])
+      for (auto& o : jobs.occ(a->occ).outputs)
+        if (econ.def(o.res).service) served[t * R + (size_t)o.res] += o.qty * a->offered;
+        else offered[t * R + (size_t)o.res] += stored(*a, o.res);
+  // what the island as a whole is short of, a town with more than it needs sends abroad
+  std::vector<float> abroad(R, 0.f), offeredAll(R, 0.f);
+  for (size_t r = 0; r < R; ++r) {
+    if (econ.def((int)r).service) continue;
+    for (size_t t = 0; t < S; ++t) {
+      const Settlement& s = world.settlements[t];
+      const float target = econ.def((int)r).food ? kFoodPlenty * foodTarget(s, (int)r) : kMarketDays * s.demandAvg[r];
+      abroad[r] += std::max(-target * 0.2f, target - s.marketStock[r] - offered[t * R + r]);
+      offeredAll[r] += offered[t * R + r];
+    }
+  }
+  for (size_t t = 0; t < S; ++t) {
+    Settlement& s = world.settlements[t];
+    // services first: they were paid for over the counter today
+    std::vector<double> perUnit(R, 0.0);
+    for (size_t r = 0; r < R; ++r) {
+      double& due = serviceCoin_[t * R + r];
+      if (due <= 0) continue;
+      const double pay = std::min(due, std::max(0.0, s.marketCoin));
+      s.marketCoin -= pay, due = 0;
+      if (served[t * R + r] > 1e-4f) perUnit[r] = pay / served[t * R + r];
+      else s.treasury += pay;  // done by people in the town's own pay
+    }
+    std::vector<float> part(R, 0.f);
+    double cost = 0;
+    for (size_t r = 0; r < R; ++r) {
+      const float have = offered[t * R + r];
+      if (have <= 1e-4f) continue;
+      const float target = econ.def((int)r).food ? kFoodPlenty * foodTarget(s, (int)r) : kMarketDays * s.demandAvg[r] + 1.f;
+      const float out = abroad[r] > 0 ? abroad[r] * have / offeredAll[r] : 0.f;
+      part[r] = std::clamp((target + out - s.marketStock[r]) / have, 0.f, 1.f);
+      cost += (double)part[r] * have * priceOf((int)t, (int)r) * kMarketPrice;
+    }
+    const float can = cost > 0 ? (float)std::min(1.0, std::max(0.0, s.marketCoin) * 0.9 / cost) : 0.f;
+    for (Agent* a : makers[t]) {
+      for (auto& o : jobs.occ(a->occ).outputs) {
+        const size_t r = (size_t)o.res;
+        float coin;
+        if (econ.def(o.res).service) {
+          coin = (float)(perUnit[r] * o.qty * a->offered);
+        } else {
+          const float q = stored(*a, o.res) * part[r] * can;
+          coin = q * priceOf((int)t, o.res) * kMarketPrice;
+          stow(*a, o.res, -q);
+          s.marketStock[r] += q, s.marketCoin -= coin;
+        }
+        a->coin += coin, a->earned += coin;
+        paySlate(*a, coin * kSlateShare);
+        dayMakerSales_ += coin;
+      }
+    }
+  }
+  std::fill(shelves_.begin(), shelves_.end(), 0.f);
+  for (size_t t = 0; t < S; ++t)
+    for (Agent* a : makers[t])
+      for (auto& w : a->store) shelves_[t * R + (size_t)w.res] += w.qty;
+  // the guild keeps its poorest members in bread
+  for (size_t t = 0; t < S; ++t)
+    for (Agent* a : makers[t]) {
+      double& purse = planning.purses[t * (size_t)jobs.count() + a->job];
+      if (a->coin >= 2.f || a->larder > 1.5f || purse <= 0) continue;
+      const float gift = (float)std::min(purse, 2.5);
+      purse -= gift, a->coin += gift;
+    }
+  // and a town with more in its chest than it needs gives alms
+  for (size_t t = 0; t < S; ++t) {
+    Settlement& s = world.settlements[t];
+    std::vector<Agent*> poor;
+    for (Agent* a : makers[t])
+      if (a->coin < kAlms) poor.push_back(a);
+    const double spare = (s.treasury - 1.5 * s.population) * 0.15;
+    if (poor.empty() || spare <= 0) continue;
+    const float each = (float)std::min<double>(kAlms, spare / (double)poor.size());
+    for (Agent* a : poor) a->coin += each;
+    s.treasury -= (double)each * (double)poor.size();
+  }
+  for (auto& a : agents) {
+    a.income += (a.earned - a.income) * 0.12f;
+    a.earned = a.offered = 0;
+  }
+}

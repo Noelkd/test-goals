@@ -34,6 +34,15 @@ that is not, so that there is always something to do; the loader checks this.
 On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work on whatever is in store and leave plenty and want to prices;
 `leave-months` says when people give the trade up for another.
 
+## What a trade lives on
+
+`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, people on call (`on-call`, and the doctors with `later="patients"`), and trades with neither `outputs` nor `loot`,
+are paid by the hour from the town's chest: the guild's `wage` times `post-pay` in `assets/economy/economy.xml`. All others are
+makers and have only what they sell, so the `outputs` of a new trade must be worth more than its `inputs`, and somebody must
+want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
+`test_goals_sim --market` ends with a table of what the people of each guild sell a day, how many are broke, and how many are
+idle for want of materials.
+
 ## Where a trade is done
 
 Guild halls are for the senior ranks, for lessons and for giving out jobs: each day `Sim::callToHalls` puts one to four

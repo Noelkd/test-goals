@@ -1136,7 +1136,15 @@ void App::drawAgentCard(ScreenSize screen) {
   }
   const Agent* a = body ? &sim_.agents[(size_t)body->agent] : nullptr;
   if (!a || !a->alive) return;
-  float w = 440, h = 218;
+  std::string trade;  // what they live on
+  if (sim_.salaried(sim_.jobs.occ(a->occ))) {
+    if (!sim_.jobs.at(a->job).closed) trade = "Paid by the town";
+  } else {
+    trade = util::fmt("Earns %.0f coins a day", std::max(0.f, a->income));
+    if (const std::string l = sim_.lacks(*a); !l.empty()) trade += "  ·  waiting for " + l;
+    else if (const std::string s = sim_.storeText(a->store, 2); !s.empty()) trade += "  ·  has " + s;
+  }
+  float w = 440, h = trade.empty() ? 218.f : 238.f;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
@@ -1148,12 +1156,13 @@ void App::drawAgentCard(ScreenSize screen) {
   for (const Pet* p : sim_.pets.of(a->person)) pets += (pets.empty() ? "  ·  has " : ", ") + p->name + " the " + petKindName(p->kind);
   ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str(), pets.c_str());
   // needs bars (two columns)
-  float bx = r.x + 14, by = r.y + 126;
+  float bx = r.x + 14, by = r.y + (trade.empty() ? 126.f : 146.f);
+  ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
-  std::string how = sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
+  std::string how = a->fetching ? "Out " + sim_.workText(*a) : sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
   if (jd.closed) how = sim_.feuds.prisoner(*a) ? "Held here for a ransom" : "Works at the manor";
-  if (oc.tool >= 0) {
+  if (oc.tool >= 0 && !a->fetching) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
   }
@@ -1465,7 +1474,10 @@ void App::drawRoomPanel() {
   for (PersonId id : sim_.families.atHome(bi))
     if (!sim_.families.grown(id)) kids += (kids.empty() ? "Children: " : ", ") + util::fmt("%s (%d)", sim_.families.person(id).first.c_str(), (int)sim_.families.age(id));
   const float kidsH = kids.empty() ? 0.f : ui::wrapHeight(kids.c_str(), 302, 15) + 6.f;
-  h += kidsH;
+  std::string goods = sim_.storeText(sim_.storeOf(bi), 6);
+  if (!goods.empty()) goods = "In store: " + goods;
+  const float goodsH = goods.empty() ? 0.f : ui::wrapHeight(goods.c_str(), 302, 15) + 6.f;
+  h += kidsH + goodsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon
   if (r.y + r.height > (float)GetScreenHeight() - 350.f) r.x = (float)GetScreenWidth() - r.width - 16;  // keep clear of the cards on the left
   ui::panel(r);
@@ -1474,7 +1486,8 @@ void App::drawRoomPanel() {
   ui::label(title.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
   ui::labelf(r.x + 14, r.y + 33, 15, ui::th.dim, "%d %s here", total, total == 1 ? "person" : "people");
   if (!kids.empty()) ui::wrapText(kids.c_str(), {r.x + 14, r.y + 55, 302, kidsH}, 15, ui::th.dim);
-  float y = r.y + 58 + kidsH;
+  if (!goods.empty()) ui::wrapText(goods.c_str(), {r.x + 14, r.y + 55 + kidsH, 302, goodsH}, 15, ui::th.accent2);
+  float y = r.y + 58 + kidsH + goodsH;
   for (size_t i = 0; i < in.size(); ++i) {
     if (b.rooms[i].floor != pl.floor) continue;
     ui::label((roomName(b, (int)i) + ((int)i == here ? "  (you are here)" : "")).c_str(), r.x + 14, y, 16, (int)i == here ? ui::th.accent2 : ui::th.text);
