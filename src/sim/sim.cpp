@@ -574,6 +574,7 @@ void Sim::spawnAgents() {
   startFarms();
   stockWorkshops();
   livestock.found(*this);
+  dairy.found(*this);
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -1408,7 +1409,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     if (!waiting) a.offered += flow;
     for (auto& out : outputs) {
-      if (waiting || oc.herd != SK_none) break;  // milk, wool and beasts come from the herd (sim/livestock.h)
+      if (waiting || oc.herd != SK_none || oc.dairy) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h)
       const float q = out.qty * flow;
       if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
       else stow(a, out.res, q);
@@ -2309,6 +2310,7 @@ void Sim::tick() {
   if (m % 60 == 0) placeOrders(m), placeDrives(m);
   runOrders(m);
   runDrives(m);
+  dairy.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
@@ -2329,6 +2331,7 @@ void Sim::finishDay() {
   settleOrders();
   settleDrives();
   debts.settleRounds(*this);
+  dairy.settle(*this);
   familyNight(d);
   shareLanterns();
   d.day = minute_ / kMinutesPerDay;
@@ -2359,6 +2362,7 @@ void Sim::finishDay() {
   feuds.night(*this);
   planning.night(*this);
   livestock.night(*this);
+  dairy.night(*this);
   sellToMarket();
   debts.night(*this);
   pets.night(*this);
@@ -2628,7 +2632,7 @@ void Sim::changeTrades() {
         if (o == a.occ || oc.begs || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
-        if (oc.herd != SK_none) continue;  // every herd has its keeper
+        if (oc.herd != SK_none || oc.dairy) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first

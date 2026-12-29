@@ -6560,6 +6560,138 @@ TEST(herds_graze_and_follow) {
   CHECK(worst < 9.f);
 }
 
+// ============================================================ milk
+
+// At dawn the dairymaids walk out to the herds, milk each beast once, pay the keeper and carry the milk home.
+TEST(dairymaids_milk_the_herds) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int milk = sim.econ.index("milk");
+  while (sim.day() < 1 || sim.hour() < 5) sim.tick();
+  double fresh = 0;
+  for (const Herd& h : sim.livestock.herds) fresh += h.fresh;
+  sim.tick();
+  CHECK(!sim.dairy.milkings.empty());
+  if (sim.dairy.milkings.empty()) return;
+  std::map<uint32_t, int> booked;
+  for (const Dairy::Milking& k : sim.dairy.milkings) {
+    int n = 0;
+    CHECK_EQ((int)sim.jobs.occ(sim.agents[(size_t)k.maid].occ).dairy, (int)DW_milks);
+    for (const Dairy::Milking::Stop& s : k.stops) n += s.animals, booked[s.herd] += s.animals;
+    CHECK(n > 0 && n <= Dairy::kMostAnimals);
+  }
+  int twice = 0, forgotten = 0;
+  for (const Herd& h : sim.livestock.herds) twice += booked[h.id] > h.milkers, forgotten += booked[h.id] < h.milkers;
+  CHECK_EQ(twice, 0);
+  CHECK_EQ(forgotten, 0);
+  // follow one of them
+  const Dairy::Milking first = sim.dairy.milkings[0];
+  const Agent& maid = sim.agents[(size_t)first.maid];
+  bool beside = false, paid = false, said = false;
+  const float had = Sim::stored(maid, milk);
+  float most = had;
+  for (int m = 0; m < 7 * 60; ++m) {
+    const Dairy::Milking* k = sim.dairy.milkingOf(first.maid);
+    const Herd* herd = nullptr;
+    for (const Herd& h : sim.livestock.herds)
+      if (k && k->at < k->stops.size() && h.id == k->stops[k->at].herd) herd = &h;
+    if (sim.dairy.milkingNow(first.maid) && herd) {
+      beside |= dist({maid.x, maid.y}, sim.placeOfHerd(*herd)) < 8.f && maid.fetching && maid.activity == ACT_work;
+      said |= sim.workText(maid).rfind("milking the ", 0) == 0;
+      if (k->until == sim.minute() && herd->keeper >= 0) {
+        const float purse = sim.agents[(size_t)herd->keeper].coin, share = Sim::stored(sim.agents[(size_t)herd->keeper], milk);
+        sim.tick();
+        paid |= sim.agents[(size_t)herd->keeper].coin > purse || Sim::stored(sim.agents[(size_t)herd->keeper], milk) > share;
+        most = std::max(most, Sim::stored(maid, milk));
+        continue;
+      }
+    }
+    sim.tick();
+    most = std::max(most, Sim::stored(maid, milk));
+  }
+  CHECK(beside);
+  CHECK(said);
+  CHECK(paid);
+  CHECK(most > had + 2.f);
+  const Dairy::Tally& t = sim.dairy.today;
+  std::printf("    %d maids, %.0f of %.0f milk by noon, %.0f coins for the keepers\n", (int)sim.dairy.milkings.size(), t.milked, fresh, t.fees);
+  CHECK(t.milked > fresh * 0.95 && t.milked < fresh * 1.001);
+  CHECK(t.fees > 0);
+  for (const Dairy::Milking& k : sim.dairy.milkings) CHECK(!k.out && !sim.agents[(size_t)k.maid].fetching);
+  sim.advance(2 * 1440);
+  CHECK(sim.dairy.all.spilt < 0.1 * sim.dairy.all.milked);
+}
+
+// Milk is fetched from the maids and brought to the regulars; then the milkman asks elsewhere. No coin is made or lost.
+TEST(milkmen_walk_their_rounds) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int milk = sim.econ.index("milk"), man = sim.jobs.occIndex("milkman");
+  int want = -1;
+  for (size_t k = 0; k < sim.econ.wants().size(); ++k)
+    if (sim.econ.wants()[k] == milk) want = (int)k;
+  CHECK(want >= 0);
+  CHECK(!sim.dairy.rounds.empty());
+  if (sim.dairy.rounds.empty()) return;
+  std::set<int> homes;
+  for (const Dairy::Round& r : sim.dairy.rounds) {
+    CHECK(r.milkman >= 0 && !r.regulars.empty() && (int)r.regulars.size() <= Dairy::kRegulars);
+    for (const Dairy::Regular& g : r.regulars) CHECK(homes.insert(g.home).second);  // nobody has two milkmen
+  }
+  bool fetched = false, atDoor = false, asked = false;
+  int farStops = 0;
+  for (int m = 0; m < 3 * 1440; ++m) {
+    sim.tick();
+    for (const Dairy::Round& r : sim.dairy.rounds) {
+      if (r.stage == Dairy::Round::Rest || r.until == 0) continue;
+      const Agent& a = sim.agents[(size_t)r.milkman];
+      const Building& b = sim.world.buildings[(size_t)r.to];
+      fetched |= r.stage == Dairy::Round::Fetch && b.kind == BK_farmhouse && a.locBuilding == r.to;
+      if (r.stage == Dairy::Round::Fetch || a.moving) continue;
+      farStops += dist({a.x, a.y}, {b.doorX, b.doorY}) > 3.f;
+      atDoor |= r.stage == Dairy::Round::Deliver, asked |= r.stage == Dairy::Round::Ask;
+    }
+  }
+  CHECK(fetched);
+  CHECK(atDoor);
+  CHECK(asked);
+  CHECK_EQ(farStops, 0);
+  sim.advance(6 * 1440);
+  // whoever is on a round has milk in the house
+  int dry = 0, drink = 0, dryElsewhere = 0, elsewhere = 0;
+  homes.clear();
+  for (const Dairy::Round& r : sim.dairy.rounds)
+    for (const Dairy::Regular& g : r.regulars) homes.insert(g.home);
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.wear[(size_t)want] == Agent::kNoUse) continue;
+    if (homes.count(a.homeB)) ++drink, dry += a.wear[(size_t)want] == 0;
+    else ++elsewhere, dryElsewhere += a.wear[(size_t)want] == 0;
+  }
+  const Dairy::Tally& t = sim.dairy.all;
+  std::printf("    %d rounds with %d houses; %.0f milk in %d visits; %d knocks, %d nobody in, %d bought, %d new regulars, %d lost; %d of %d have none, %d of %d elsewhere\n", (int)sim.dairy.rounds.size(), (int)homes.size(),
+              t.delivered, t.visits, t.knocks, t.nobodyIn, t.sales, t.won, t.lost, dry, drink, dryElsewhere, elsewhere);
+  CHECK(t.visits > 50 && t.delivered > 20);
+  CHECK(t.knocks > 10 && t.sales > 0 && t.won > 0);
+  CHECK(drink > 50 && dry * 10 < drink);
+  // a round outlives the man
+  Dairy::Round* big = &sim.dairy.rounds[0];
+  for (Dairy::Round& r : sim.dairy.rounds)
+    if (r.milkman >= 0 && r.regulars.size() > big->regulars.size()) big = &r;
+  const int town = big->town, was = big->milkman, home = big->regulars[big->regulars.size() / 2].home;
+  const PersonId who = big->milkmanWas;
+  sim.killAgent(sim.agents[(size_t)was]);
+  sim.advance(5 * 1440);
+  const Dairy::Round* now = nullptr;
+  for (const Dairy::Round& r : sim.dairy.rounds)
+    for (const Dairy::Regular& g : r.regulars)
+      if (g.home == home) now = &r;
+  CHECK(now != nullptr);
+  if (now) {
+    CHECK(now->town == town && now->milkman >= 0 && now->milkmanWas != who);
+    if (now->milkman >= 0) CHECK_EQ((int)sim.agents[(size_t)now->milkman].occ, man);
+  }
+}
+
 int main(int argc, char** argv) {
   gAssets = argc > 1 ? argv[1] : util::findAssetsDir();
   if (gAssets.empty()) {

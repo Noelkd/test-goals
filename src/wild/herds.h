@@ -25,6 +25,7 @@ struct HerdAnimal {
   bool going = false;
   double until = 0;       // it stays where it is
   bool seen = false;
+  double met = 0;  // when it came into view
 };
 
 class Herds {
@@ -55,6 +56,7 @@ class Herds {
     std::vector<Vec2> steps;   // where the drover walked, the last at the end
   };
   void parties(const Sim& sim, const Crowd& crowd);
+  void milking(const Sim& sim, const Crowd& crowd);
   const Party* party(uint32_t id) const;
   void sync(const Sim& sim, const Crowd& crowd, bool fresh);
   bool spot(const Sim& sim, Vec2 middle, float spread, Vec2* out);
@@ -64,6 +66,8 @@ class Herds {
   std::vector<HerdAnimal> all_;
   std::unordered_map<uint32_t, std::pair<Vec2, float>> where_;  // herd -> middle and spread
   std::vector<Party> parties_;
+  struct Milked { uint32_t herd = 0, beast = 0; int turn = -1; Vec2 at; float yaw = 0; int maid = -1; };
+  std::vector<Milked> milked_;  // which beast stands before each dairymaid at work here
   double clock_ = 0;
   int32_t minute_ = -1;
   Vec2 from_{-1e9f, -1e9f}, player_{-1e9f, -1e9f};

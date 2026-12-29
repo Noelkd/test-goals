@@ -544,7 +544,7 @@ void buildBody(Builder& B, const BodySpec& s) {
 
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
-                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins"};
+                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins", "pail", "milk pail", "stool"};
 
 void buildTool(Builder& B, const std::string& t) {
   const float hy = 0.80f, hz = 0.190f;
@@ -691,6 +691,23 @@ void buildTool(Builder& B, const std::string& t) {
   } else if (t == "tar brush") {
     B.rod(at(-0.10f), at(0.34f), 0.012f, 0.012f, R, S_wood, T_wood);
     B.rod(at(0.33f), at(0.47f), 0.030f, 0.045f, R, S_dark, T_hair, 7);
+  } else if (t == "pail") {  // hangs from the right hand by its bail
+    B.rod(at(0.02f, -0.44f, 0.04f), at(0.02f, -0.18f, 0.04f), 0.105f, 0.135f, R, S_wood, T_wood, 11);
+    B.rod(at(0.02f, -0.38f, 0.04f), at(0.02f, -0.355f, 0.04f), 0.114f, 0.117f, R, S_steel, T_plain, 11);
+    B.rod(at(0.02f, -0.24f, 0.04f), at(0.02f, -0.215f, 0.04f), 0.130f, 0.133f, R, S_steel, T_plain, 11);
+    B.rod(at(0.02f, -0.182f, 0.04f), at(0.02f, -0.174f, 0.04f), 0.120f, 0.120f, R, S_paper, T_plain, 11);  // the milk
+    B.loft({{at(-0.11f, -0.18f, 0.04f), 0.006f, 0.006f}, {at(-0.08f, -0.05f, 0.02f), 0.006f, 0.006f}, {at(0.02f, 0.0f, 0.f), 0.007f, 0.007f}, {at(0.12f, -0.05f, 0.02f), 0.006f, 0.006f}, {at(0.15f, -0.18f, 0.04f), 0.006f, 0.006f}}, 4, R, S_steel, T_plain);
+  } else if (t == "milk pail") {  // on the ground
+    B.rod({0, 0.0f, 0}, {0, 0.26f, 0}, 0.115f, 0.145f, FB_pelvis, S_wood, T_wood, 11);
+    B.rod({0, 0.05f, 0}, {0, 0.075f, 0}, 0.124f, 0.127f, FB_pelvis, S_steel, T_plain, 11);
+    B.rod({0, 0.19f, 0}, {0, 0.215f, 0}, 0.140f, 0.143f, FB_pelvis, S_steel, T_plain, 11);
+    B.rod({0, 0.258f, 0}, {0, 0.266f, 0}, 0.128f, 0.128f, FB_pelvis, S_paper, T_plain, 11);
+  } else if (t == "stool") {
+    B.rod({0, 0.24f, 0}, {0, 0.28f, 0}, 0.16f, 0.16f, FB_pelvis, S_wood, T_wood, 11);
+    for (int k = 0; k < 3; ++k) {
+      const float c = std::cos(2.0944f * (float)k), s = std::sin(2.0944f * (float)k);
+      B.rod({0.13f * c, 0.f, 0.13f * s}, {0.08f * c, 0.25f, 0.08f * s}, 0.016f, 0.018f, FB_pelvis, S_dark, T_wood);
+    }
   } else if (t == "seed basket") {
     B.rod(lt(0.02f, -0.02f, 0.02f), lt(0.02f, 0.13f, 0.02f), 0.13f, 0.17f, L, S_wood, T_wood, 9);
   } else if (t == "hoe") {
@@ -977,6 +994,13 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(false, 0.95f + 0.05f * s, 0.45f, 0.02f, 0.10f, 0.f), arm(true, 0.35f, 1.55f, 0.02f, 0.55f);
       for (int th : {FB_thighL, FB_thighR}) j[th].swing = 0.06f, j[th + 1].swing = -1.52f, j[th + 2].swing = -0.9f;
       j[FB_pelvis].swing = 0.04f, j[FB_chest] = {0.24f + 0.03f * s, 0.f, 0.f}, j[FB_head] = {-0.14f, 0.f, 0.25f * std::sin(t * 0.31f)};
+    } break;
+    case FigureAct::Milk: {
+      const float s = std::sin(t * 5.2f);  // one hand draws while the other lets go
+      arm(false, 0.80f + 0.05f * s, 0.42f + 0.10f * s, 0.02f, 0.22f, 0.f), arm(true, 0.80f - 0.05f * s, 0.42f - 0.10f * s, 0.02f, 0.22f, 0.f);
+      j[FB_thighL].swing = 1.72f, j[FB_shinL].swing = -1.62f, j[FB_thighR].swing = 1.72f, j[FB_shinR].swing = -1.62f;
+      j[FB_thighL].side = j[FB_thighR].side = 0.30f;
+      j[FB_pelvis].swing = 0.10f, j[FB_chest] = {0.30f, 0.f, 0.f}, j[FB_head] = {0.12f, 0.f, 0.22f};
     } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);

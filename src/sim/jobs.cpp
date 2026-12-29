@@ -382,6 +382,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             return false;
           }
         }
+        static const char* kDairy[] = {"", "milks", "delivers"};
+        if (!pick("dairy", "", kDairy, 3, o.dairy)) return false;
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {

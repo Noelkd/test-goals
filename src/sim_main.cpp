@@ -343,6 +343,21 @@ int main(int argc, char** argv) {
                   t.goodsWorth, t.seizures);
       std::printf("  %d loans called in; %d lost home and trade, %d of them have found work again; beggars were given %.0f coins\n", t.called, t.fallen, t.risen, t.alms);
     }
+    {
+      const Dairy& y = sim.dairy;
+      const Dairy::Tally &t = y.all, &l = y.yesterday;
+      int men = 0, homes = 0, maids = 0, wanted = 0;
+      double maidIncome = 0, manIncome = 0;
+      for (auto& r : y.rounds) men += r.milkman >= 0, homes += (int)r.regulars.size();
+      for (size_t i = 0; i < sim.world.settlements.size(); ++i) wanted += y.maidsWanted(sim, (int)i);
+      for (auto& a : sim.agents)
+        if (a.alive && sim.jobs.occ(a.occ).dairy == DW_milks) ++maids, maidIncome += a.income;
+        else if (a.alive && sim.jobs.occ(a.occ).dairy == DW_delivers) manIncome += a.income;
+      std::printf("Milk: %.0f milked and %.0f spilt, last day %.0f and %.0f; %d dairymaids (%d wanted) who earn %.1f a day, and paid %.0f coins to the keepers\n", t.milked, t.spilt, l.milked, l.spilt, maids,
+                  wanted, maidIncome / std::max(1, maids), t.fees);
+      std::printf("  %d milkmen who earn %.1f a day, with %d houses on their rounds; %.0f delivered for %.0f coins, last day %.0f in %d visits; last day %d knocks, %d nobody in, %d bought, %d new and %d lost\n", men,
+                  manIncome / std::max(1, men), homes, t.delivered, t.takings, l.delivered, l.visits, l.knocks, l.nobodyIn, l.sales, l.won, l.lost);
+    }
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
       std::printf("Other folks and beasts:");

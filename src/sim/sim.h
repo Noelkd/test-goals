@@ -14,6 +14,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/dairy.h"
 #include "sim/debts.h"
 #include "sim/dialogue.h"
 #include "sim/diplomacy.h"
@@ -146,7 +147,7 @@ struct Agent {
   // what they have made and not yet sold, and the materials for more (sim/goods.h)
   std::vector<Ware> store;
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, or for a debt (Debts::Round); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round) or for milk (Dairy); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   bool shortOf = false;     // no work for want of materials
@@ -403,6 +404,7 @@ class Sim {
   Debts debts;                       // small loans, collectors, and those who lost everything
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Livestock livestock;               // cattle, sheep and goats
+  Dairy dairy;                       // dairymaids, milkmen and their rounds
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
@@ -412,6 +414,7 @@ class Sim {
   void feedChildren();                   // part of familyNight
 
  private:
+  friend class Dairy;
   friend class Debts;
   friend class Feuds;
   friend class Planning;

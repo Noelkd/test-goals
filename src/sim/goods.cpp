@@ -122,6 +122,7 @@ std::string Sim::fetchText(const Agent& a) const {
     const std::string beasts = countBeasts(d->kind, (int)d->beasts.size());
     return d->picked ? "driving " + beasts + " to the butcher" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name;
   }
+  if (const std::string s = dairy.workText(*this, a); !s.empty()) return s;
   const Order* o = orderFetchedBy(a);
   if (!o) return debts.roundText(*this, a);
   const std::string ware = util::lower(econ.def(o->res).name);
@@ -164,11 +165,12 @@ void Sim::placeOrders(int32_t m) {
   for (auto& a : agents) placeStore(a);
   if (h < kFirstOrder || h > kLastOrder) return;
   std::vector<std::vector<int>> sellers(S * R), porters(S);
+  const int milk = econ.index("milk");
   auto free = [&](const Agent& a) { return freeToFetch(a, m); };
   for (auto& a : agents) {
     if (!a.alive) continue;
     const Occupation& oc = jobs.occ(a.occ);
-    if (salaried(oc)) continue;
+    if (salaried(oc) || oc.dairy == DW_delivers) continue;  // the milkman's can is for his customers
     bool carries = false;
     for (auto& o : oc.outputs) {
       carries |= o.res == econ.haulage;
@@ -217,7 +219,7 @@ void Sim::placeOrders(int32_t m) {
         stow(a, i.res, q);
         continue;
       }
-      // the nearest maker who can fill at least half of it, else whoever has most
+      // the nearest maker who can fill at least half of it, else whoever has most; milk does not keep, so it comes from the fullest pails
       const Building& home = world.buildings[(size_t)a.storeB];
       int from = -1;
       float bestD = 1e30f, most = 0;
@@ -228,7 +230,7 @@ void Sim::placeOrders(int32_t m) {
         if (c == (int)a.id || o.storeB < 0 || q <= 0.05f) continue;
         const Building& b = world.buildings[(size_t)o.storeB];
         const float d = dist2({b.x, b.y}, {home.x, home.y});
-        if (q >= want * 0.5f ? (!half || d < bestD) : (!half && q > most)) from = c, half = q >= want * 0.5f, bestD = d, most = q;
+        if (i.res == milk ? q > most : q >= want * 0.5f ? (!half || d < bestD) : (!half && q > most)) from = c, half = q >= want * 0.5f, bestD = d, most = q;
       }
       if (!half && shelf > most) from = -1;
       Order o;

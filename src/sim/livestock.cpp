@@ -11,9 +11,9 @@
 namespace {
 // GUESS: herds and yields are first guesses that feed the island about as well as before there were animals.
 const StockDef kStock[SK_COUNT] = {
-    {"cattle", "a cow", "cattle", "cow", "bull", "calf", 9, 0.92f, 8.f, 0.40f, 0.f},
+    {"cattle", "a cow", "cattle", "cow", "bull", "calf", 9, 0.92f, 8.f, 0.50f, 0.f},
     {"sheep", "a sheep", "sheep", "ewe", "ram", "lamb", 22, 1.45f, 2.f, 0.f, 3.5f},
-    {"goats", "a goat", "goats", "nanny goat", "billy goat", "kid", 15, 1.5f, 2.f, 0.35f, 0.f},
+    {"goats", "a goat", "goats", "nanny goat", "billy goat", "kid", 15, 1.5f, 2.f, 0.44f, 0.f},
 };
 constexpr int kBirthDays = 20;      // the first of the year: March and April
 constexpr int kOld = 720;           // days after which a female is sold with the others
@@ -101,6 +101,8 @@ void Livestock::found(Sim& sim) {
     h.due = 2.f * roll(h.id, 3, 0);
     // the fleeces of this summer that are not sold yet
     if (def.wool > 0 && sim.econ.index("wool") >= 0) Sim::stow(a, sim.econ.index("wool"), def.wool * (float)def.breeders * 0.6f);
+    h.milkers = def.milk > 0 ? def.breeders : 0;
+    h.milk = h.fresh = def.milk * (float)h.milkers;
     herds.push_back(std::move(h));
   }
 }
@@ -145,7 +147,7 @@ void Livestock::night(Sim& sim) {
   if (sim.econ.livestock < 0) return;
   assign(sim);
   const int day = sim.day(), doy = sim.dayOfYear(), year = day / Sim::kDaysPerYear + 1;
-  const int milk = sim.econ.index("milk"), wool = sim.econ.index("wool");
+  const int wool = sim.econ.index("wool");
   for (Herd& h : herds) {
     const StockDef& def = stock(h.kind);
     Settlement& town = sim.world.settlements[(size_t)h.town];
@@ -166,7 +168,10 @@ void Livestock::night(Sim& sim) {
       Sim::stow(*keeper, res, q);
       town.supplyToday[(size_t)res] += q;
     };
-    give(milk, def.milk * (float)breeders * (0.3f + 0.7f * today));
+    // the milk waits for the dairymaids in the morning; what they did not come for today is lost
+    sim.dairy.yesterday.spilt += h.milk, sim.dairy.all.spilt += h.milk;
+    h.milkers = def.milk > 0 ? breeders : 0;
+    h.milk = h.fresh = def.milk * (float)h.milkers * (0.3f + 0.7f * today);
     give(wool, def.wool * (float)shorn * (0.6f + 0.4f * h.care));
     // ---- births in spring, and now and then a loss
     const int most = (int)((float)def.breeders * (1.f + 2.2f * def.young_));

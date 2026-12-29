@@ -2400,7 +2400,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       } else if (onDuty && light.night > 0.4f) {
         p.lantern = p.toolInHand = true, m.carry = 0;  // the night watch
       }
-      if (a.fetching) {  // with the goods before the chest on the way back, and empty hands before that
+      const bool milking = body.arrived && !body.walking && !indoors && sim.dairy.milkingNow(body.agent);
+      if (a.fetching && (sim.dairy.milkingOf(body.agent) || sim.dairy.roundOf(body.agent))) {
+        p.tool = FigureRenderer::toolIndex("pail"), p.toolInHand = !milking, m.carry = milking ? 0 : 2;
+        if (milking) m.act = FigureAct::Milk;
+        else if (!body.walking) m.act = FigureAct::Stand;
+      } else if (a.fetching) {  // with the goods before the chest on the way back, and empty hands before that
         const Order* o = sim.orderFetchedBy(a);
         const Debts::Round* r = o ? nullptr : sim.debts.roundOf(body.agent);  // or with somebody's belongings
         p.toolInHand = r ? !r->goods.empty() : o && o->picked;
@@ -2442,6 +2447,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       else {
         const Vector3 grip = figures_.add(p);
         if (p.lantern) lamps_.carry({grip.x, grip.y - 0.22f, grip.z});
+        if (milking && p.distance < 90.f) {
+          static const int kPail = FigureRenderer::toolIndex("milk pail"), kStool = FigureRenderer::toolIndex("stool");
+          const Vec2 h{px + std::cos(p.yaw) * 0.52f, pz + std::sin(p.yaw) * 0.52f}, back{px - std::cos(p.yaw) * 0.04f, pz - std::sin(p.yaw) * 0.04f};
+          figures_.addProp(kPail, {h.x, w.surfaceAt(h.x, h.y), h.y}, p);
+          figures_.addProp(kStool, {back.x, w.surfaceAt(back.x, back.y), back.y}, p);
+        }
         if (begs && p.distance < 90.f) {
           static const int kBowl = FigureRenderer::toolIndex("hat with coins");
           const Vec2 h{px + std::cos(p.yaw) * 0.75f, pz + std::sin(p.yaw) * 0.75f};
