@@ -228,7 +228,21 @@ void App::drawTravelList(Rectangle r) {
   const World& w = sim_.world;
   ui::panel(r);
   const float x = r.x + 12, width = r.width - 24;
-  const float step = std::min(32.f, (r.height - 82.f) / (float)(w.settlements.size() + std::size(sights)));
+  // one row for each of the other peoples and beasts that are on the map
+  static const std::pair<myth::Race, const char*> folks[] = {{myth::RC_dwarf, "Dwarf hold"}, {myth::RC_goblin, "Goblin camp"}, {myth::RC_orc, "Orc camp"},
+                                                             {myth::RC_unicorn, "Unicorn glade"}, {myth::RC_treant, "Treant grove"}, {myth::RC_werewolf, "Werewolf"}, {myth::RC_vampire, "Vampire"}};
+  std::vector<std::pair<int, const char*>> camps;
+  for (const auto& [race, name] : folks) {
+    int next = -1;  // the nearest one; from there the next nearest
+    float bd = 1e9f;
+    for (size_t i = 0; i < realm_.bands().size(); ++i) {
+      const myth::Band& b = realm_.bands()[i];
+      const float d = dist(whereIs(b), sim_.player.pos) + (dist(whereIs(b), sim_.player.pos) < 200.f ? 1e6f : 0.f);
+      if (b.race == race && onMap(b) && d < bd) bd = d, next = (int)i;
+    }
+    if (next >= 0) camps.push_back({next, name});
+  }
+  const float step = std::min(32.f, (r.height - 118.f) / (float)(w.settlements.size() + std::size(sights) + camps.size()));
   float y = r.y + 10;
   auto row = [&](const char* text) {
     const bool hit = ui::button({x, y, width, step - 4.f}, text);
@@ -244,4 +258,10 @@ void App::drawTravelList(Rectangle r) {
   y += 28;
   for (const auto& s : sights)
     if (row(s[1])) modal_ = Modal::None, startAtPlace(s[0], false);
+  if (camps.empty()) return;
+  y += 8;
+  ui::label("Go to other folk", x, y, 18, ui::th.accent);
+  y += 28;
+  for (const auto& [band, name] : camps)
+    if (row(name)) modal_ = Modal::None, visitCamp(band);
 }

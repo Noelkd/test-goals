@@ -1551,8 +1551,10 @@ void App::drawMapOverlay(ScreenSize screen) {
     const Vec2 at{(mouse.x - map.x) / side, (mouse.y - map.y) / side};  // 0 to 1 across the map
     const float span = townPlan_ && town ? town->radius * 2.12f : w.worldSizeMeters();
     const Vec2 corner = townPlan_ && town ? town->center - Vec2{span * 0.5f, span * 0.5f} : Vec2{0, 0};
+    const int camp = townPlan_ && town ? -1 : campMarkAt(mouse, map, side / span);
     modal_ = Modal::None;
-    travelTo(corner + at * span);
+    if (camp >= 0) visitCamp(camp);
+    else travelTo(corner + at * span);
     return;
   }
   if (townPlan_ && town) {
@@ -1594,8 +1596,7 @@ void App::drawMapOverlay(ScreenSize screen) {
   drawCamps(map, map.width / ws);
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
-  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "Click anywhere to go there. The dark arches are caves. You are in %s.",
-             w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str());
+  ui::label("Click anywhere to go there. The dark arches are caves, the triangles other folk.", map.x, map.y + side + 10, 16, ui::th.dim);
 }
 
 void App::drawPauseMenu(ScreenSize screen) {

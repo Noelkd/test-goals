@@ -182,6 +182,12 @@ class App {
   void drawParley(ScreenSize screen);
   bool drawBeingCard(ScreenSize screen);
   void drawCamps(Rectangle map, float scale);
+  static constexpr bool kShowAllFolk = true;  // for testing: false hides those the player has not found yet
+  bool onMap(const myth::Band& b) const;
+  Vec2 whereIs(const myth::Band& b) const;    // their camp, or where one of those without a camp is now
+  int campMarkAt(Vector2 mouse, Rectangle map, float scale) const;  // the band whose mark is there, or -1
+  bool standBefore(Vec2 at, float away);                             // puts the player there, looking at it
+  void visitCamp(int band);
   void startAtMyth(const std::string& race);
   myth::Realm realm_;
   myth::Parley parley_;
