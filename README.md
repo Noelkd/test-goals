@@ -28,6 +28,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Some villagers are werewolves or vampires, and nobody knows who until night. Unicorns heal those who come without a drawn weapon, and treants guard the old groves and send woodcutters away
 - Hunters go for villagers too: townsfolk run, the watch and outlaws strike back, and now and then a pack leaves its den to raid people working in the open
 - Birds: songbirds and crows in the trees and fields, gulls along the shore, owls at night, hens and roosters by the farmhouses. They feed, perch, circle, call, and fly up when you come close
+- Every trade works where its work is: brewers at the brewhouse or beside a still at home, miners in the hills, masons on a house being built, physicians on the square in the morning and at the bedside after that. In the guild halls sit the senior members, who teach and give out jobs
 - Animated villagers dressed for their trade, who walk, work, talk, eat, pray and sleep; a moving sun and moon with shadows, clouds, forests, corn fields and rivers
 - Talk to any villager who is awake: ask about their work, how they are, the town and the latest rumours, trade with them, and do small favours for coin. What they say depends on their trade, needs, town and how well they know you (`assets/dialogue/villagers.xml`)
 - Everybody belongs to a family that goes back 120 years. People marry, have children, grow old and die, a year of life every four days; the dead leave their coin to widow and children, and grown children take up a trade, often a parent's. Relatives look alike. Noble houses are families too: a lord is followed by their heir, and the houses marry each other. You can marry as well, even into a noble house once it thinks well of you, and have children. Press `T` near anybody to see their family tree, or alone to see your own (`assets/family/family.xml`)
@@ -43,7 +44,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 Fighting: push the mouse left, right, up (overhead) or down (thrust); hold the left button to draw back and release to strike; hold the right button to block that side. The arrow over an enemy's head shows the side to block. Everyone has a cudgel, which knocks people out; buy knives or weapons at the market for a blade, and armour to take less harm. `test_goals --fight` starts face to face with an outlaw, and `test_goals --wild wolf` near an animal (deer, hare, fox, boar, wolf or bear). `test_goals --myth goblin` starts near one of the other peoples (goblin, orc, dwarf, werewolf, vampire, unicorn or treant).
 
-To see the land: `test_goals --at hills` (or `plain`, `farm`, `boats`, `beach`, `weir`, `mountain`, `summit`, `gorge`, `cave`, `chamber`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), and `--shot view.png` takes a picture and exits.
+To see the land: `test_goals --at hills` (or `plain`, `farm`, `boats`, `beach`, `weir`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, or a place of work such as `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), and `--shot view.png` takes a picture and exits.
 
 ## Build
 
