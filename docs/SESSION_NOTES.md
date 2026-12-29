@@ -131,7 +131,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * **Occupation** = the job a villager holds (`Agent::occ` → `Jobs::occs`); **JobDef** = the guild (`Agent::job`). No limit on either.
   `<occupation id name at headcount tool inputs outputs shift loot aka/>`: quantities are per 8-hour day; `headcount` is relative within the guild (the shipped files use people per 1000 residents at the start), the guild's `share` sets its part of the population.
 * `at`: `workshop | home | water | forest | market | street | tavern | temple | healer | hall`. Only `workshop` gets buildings. `water/forest/market/street` workers have `workB == -1` and a `pitch` (`choosePitch`); home workers have `workB == homeB`.
-* `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts), `lamps` 17–23 and 4–9 (the lamplighters).
+* `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts), `lamps` 17–23 and 4–10 (the lamplighters).
 * **Tools**: a resource with `tool-days`. `Agent::toolWear` rises while working; at 1 the work goes at 35 % until a new one is bought.
 * **Wants**: a resource with `life-days` and `want` (share of people who use it). `Agent::wear[]` runs down each night (`wearOut`); at 0 it counts as demand and is bought on the next market trip (`doShop`). `category="service"` perishes; `larder` feeds the pantry.
 * **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers leave only in October and November, and few do).
@@ -188,7 +188,16 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Births follow the room in a town (`room` in `Families::pass`), so the number of people stays near the number of places.
 * Children under 14 have no agent and are not seen in the streets; they eat from the family table and add nothing to food demand.
   A child who takes up a parent's trade starts with 60 % of that parent's skill. Without this, food stores end lower.
-* Tests: `family_model`, `families_and_villagers`. The tree on screen is `src/game/family_view.cpp`, demo shot `26_family_tree`.
+* **Noble houses are families.** `Person::house` is the house somebody belongs to; whoever has one and an agent is a `lord` or
+  `noble` of that town. `Sim::chooseHouse` picks one family per town when the world is made. `Nobility::heir` finds the next ruler
+  in the family tree; children, brothers and sisters are called back from common trades and other towns (`joinHouse`). `Sim::nobleNight` marries the houses to each other;
+  younger children without a place, or who marry a commoner, leave the house (`leaveHouse`). `Seat::person` is the ruler for life.
+* **The player** is `Player::person`, a man of 22 without an agent, in no town's list, who ages but does not die.
+  `Sim::playerPropose` has the terms of a wedding; the talk panel offers it once their family has been asked about. A noble
+  wife brings the player into her house (`Person::house`, `Player::nobleOf`), and the children too. A player who is raised or
+  takes a seat brings wife and children along (`Sim::playerJoinsHouse`).
+* Tests: `family_model`, `families_and_villagers`, `noble_houses_are_families`, `the_player_marries`. The tree on screen is
+  `src/game/family_view.cpp`, demo shots `26_family_tree` and `27_your_family`.
 
 ### 5c. Conversations
 
@@ -213,7 +222,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The tax is a part of what each villager has put by above 15 coins. It replaced the flat poll tax. 90 % goes to
   the town's treasury and 10 % to the house. All rates are first guesses, in `assets/nobility/houses.xml` (hot-reloaded).
 * A lord's temper (`character`: greed, mercy, valour) is a hash of the person, so it needs no storage.
-* When a lord dies the first living noble of the manor follows; with none left the seat is free (`rulerOf` is -1).
+* When a lord dies their heir follows (`Nobility::heir`, §5d), by family tree, then whoever else was taken into the house;
+  with none left the seat is free (`rulerOf` is -1). Heirs held prisoner are passed over, but keep the house from dying out.
 * The player asks for things through the conversation (`TalkAct::Petition`), once in 3 days; promises hold 14 days.
 * `src/game/court_view.cpp`: the panel at the manor door and the news. `Building::livery` dyes banners and clothes.
   `test_goals --manor` starts at the manor; the headless runner prints the state of every house after a run.
@@ -222,7 +232,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   the lord's valour; nobody acts them out in the field. The dead are real agents (`Feuds::slain` counts them).
 * Rising: `Nobility::fillPosts` raises the worthiest commoner to a free noble post and knights a soldier for a free
   knight's. An empty seat waits 10 days, then somebody from the town takes it and the house gets their name. A dead noble's
-  post goes first to a grown child of a noble (`Nobility::mayFollow`, asked by `Sim::fillPlaces`), who also takes an empty seat.
+  post goes first to a grown child of the house (`Nobility::mayFollow`, asked by `Sim::fillPlaces`). Whoever is raised joins the
+  house with husband or wife and small children and takes its name. On an island of 7 towns 10 were raised in 200 days.
 * The player: `Plea::Nobility` (favour 80, 500 coins, a free post) sets `Player::nobleOf`; `playerTakesSeat` takes an empty
   seat. The ruler is then -1 with `Seat::playerRules`, and the orders in `App::drawRule` are kept like promises.
 * The crown speaks for all humans to the other peoples: `Feuds::crownAndPeoples` sets `Diplomacy::humansDecide` and calls

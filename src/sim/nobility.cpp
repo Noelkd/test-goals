@@ -131,7 +131,7 @@ void Nobility::tell(const Sim& sim, int seat, int level, const std::string& text
 
 // ============================================================ founding and succession
 
-void Nobility::found(Sim& sim) {
+void Nobility::raise(Sim& sim) {
   houses.clear(), seats.clear(), news.clear(), household_.clear();
   guild_ = sim.jobs.index("nobility");
   lord_ = sim.jobs.occIndex("lord"), noble_ = sim.jobs.occIndex("noble");
@@ -157,33 +157,19 @@ void Nobility::found(Sim& sim) {
     seat.lastFeast = -(int)(hash64(sim.world.params.seed + s * 131u) % (uint64_t)rules.feastEvery);  // not all on one day
     seats.push_back(seat);
   }
-  // the household moves into the manor
+}
+
+void Nobility::found(Sim& sim) {
+  if (seats.empty()) return;
   for (Agent& a : sim.agents) {
     if (a.job != guild_) continue;
-    const House& h = houses[a.settlement];
     const bool blood = a.occ == lord_ || a.occ == noble_;
     a.rank = a.occ == lord_ ? 2 : (blood ? 1 : 0);
     a.coin = a.occ == lord_ ? 400.f : (blood ? 200.f : 50.f);
     a.skill = std::max(a.skill, 45.f);
     a.standing = 0;
     a.patrolDuty = false;
-    if (h.manor >= 0) {
-      const Building& m = sim.world.buildings[(size_t)h.manor];
-      const PersonId spouse = sim.families.spouseOf(a.person);
-      for (PersonId id : {a.person, spouse}) {  // with their families
-        if (!id) continue;
-        sim.setHome(id, h.manor);
-        const int i = sim.families.person(id).agent;
-        if (i < 0) continue;
-        Agent& b = sim.agents[(size_t)i];
-        b.loc = LOC_home;
-        b.locBuilding = h.manor;
-        b.x = m.doorX, b.y = m.doorY;
-        sim.placeIndoors(b);
-      }
-      a.workB = h.manor;
-    }
-    if (a.occ == lord_ && seats[a.settlement].ruler < 0) seats[a.settlement].ruler = (int)a.id;
+    if (a.occ == lord_ && seats[a.settlement].ruler < 0) seats[a.settlement].ruler = (int)a.id, seats[a.settlement].person = a.person;
   }
   for (Seat& s : seats)
     if (s.ruler >= 0) {
@@ -215,11 +201,32 @@ void Nobility::gather(const Sim& sim) {
   household_ = std::move(now);
 }
 
-// The only place that says who inherits a seat: for now the first of the family who is alive.
-int Nobility::successor(const Sim& sim, int seat) const {
-  for (const Agent& a : sim.agents)
-    if (inHousehold(sim, a, seat) && a.occ == noble_ && a.travelPhase == 0) return (int)a.id;
-  return -1;
+PersonId Nobility::heir(const Sim& sim, int seat) const {
+  const Seat& s = seats[(size_t)seat];
+  const PersonId of = s.person ? s.person : s.last;
+  if (!of) return kNoPerson;
+  const Families& f = sim.families;
+  auto near = [&](const Person& p) {  // of those who left the house only children, grandchildren, brothers and sisters are called back
+    const Person& o = f.person(of);
+    for (PersonId q : {p.father, p.mother})
+      if (q && (q == of || q == o.father || q == o.mother || f.person(q).father == of || f.person(q).mother == of)) return true;
+    return false;
+  };
+  auto fit = [&](const Person& p) {
+    if (p.id == of || p.id == sim.player.person || !f.grown(p.id) || (p.house >= 0 && (p.house != s.house || p.town != seat))) return false;  // or they belong to another house now
+    if (p.house < 0 && p.id != f.spouseOf(of) && !near(p)) return false;
+    return p.agent < 0 || (sim.agents[(size_t)p.agent].alive && !sim.feuds.prisoner(sim.agents[(size_t)p.agent]));
+  };
+  PersonId next = f.heirOf(of, fit);
+  const PersonId spouse = f.spouseOf(of);
+  if (!next)  // no kin at all: the eldest of those who were taken into the house
+    for (PersonId id : f.living(seat))
+      if (const Person& p = f.person(id); p.house == s.house && fit(p) && (!next || p.born < f.person(next).born)) next = id;
+  if (!next || !spouse || next == spouse || !fit(f.person(spouse))) return next;
+  const auto kids = f.childrenOf(of);
+  const bool small = std::any_of(kids.begin(), kids.end(), [&](PersonId k) { return !f.grown(k); });
+  const bool line = std::any_of(kids.begin(), kids.end(), [&](PersonId k) { return fit(f.person(k)); });
+  return small && !line ? spouse : next;
 }
 
 void Nobility::crown(Sim& sim, int seat, int agent) {
@@ -234,30 +241,45 @@ void Nobility::crown(Sim& sim, int seat, int agent) {
   }
   a.rank = 2;
   s.ruler = agent;
+  s.person = a.person;
+  s.last = kNoPerson;
   s.rulesSince = sim.day();
   s.taxPromise = s.almsPromise = s.watchPromise = -1;  // promises die with those who made them
   s.feastPromise = false;
   s.loyalty += (55.f - s.loyalty) * 0.5f;              // a fresh start, half way
 }
 
-void Nobility::checkRulers(Sim& sim) {
+void Nobility::checkRulers(Sim& sim, bool tonight) {
+  const int32_t now = sim.minute();
   for (size_t i = 0; i < seats.size(); ++i) {
     Seat& s = seats[i];
-    if (s.ruler < 0) continue;
-    const Agent& old = sim.agents[(size_t)s.ruler];
-    if (old.alive && old.occ == lord_ && (s.captive || inHousehold(sim, old, (int)i))) continue;
-    s.captive = false;
-    const std::string town = sim.world.settlements[i].name;
-    std::string text = styled(sim, old) + " of " + town + " is dead.";
-    const int next = successor(sim, (int)i);
-    if (next >= 0) {
-      crown(sim, (int)i, next);
-      text += " " + styled(sim, sim.agents[(size_t)next]) + " rules now.";
-    } else {
-      s.ruler = -1;
-      text += " Nobody of House " + houses[(size_t)s.house].name + " is left to take the seat.";
+    if (s.playerRules) continue;
+    std::string text;
+    if (s.ruler >= 0) {
+      const Agent& old = sim.agents[(size_t)s.ruler];
+      if (old.person == s.person && old.alive && old.occ == lord_ && (s.captive || inHousehold(sim, old, (int)i))) continue;
+      text = styled(sim, old) + " of " + sim.world.settlements[i].name + " is dead.";
+      s.last = s.person;
+      s.ruler = -1, s.person = kNoPerson;
+      s.captive = false;
+    } else if (!s.last || (!tonight && now % 60)) {
+      continue;
     }
-    tell(sim, (int)i, 2, text);
+    const bool died = !text.empty();
+    const PersonId next = heir(sim, (int)i);
+    if (!next) {  // small children of the house may still grow into the seat
+      if (died) tell(sim, (int)i, 2, text + " Nobody of House " + houses[(size_t)s.house].name + " is left to take the seat.");
+      if (died) gather(sim);
+      continue;
+    }
+    const Person& p = sim.families.person(next);
+    const bool here = p.town == (int)i && p.agent >= 0;
+    if (here ? sim.agents[(size_t)p.agent].travelPhase == 0 && !sim.agents[(size_t)p.agent].inCombat && !sim.agents[(size_t)p.agent].spell : tonight || now % Sim::kMinutesPerDay == 0 || (p.town == (int)i && p.house < 0)) {
+      if (p.house != s.house) sim.joinHouse(next, (int)i, true);
+      if (here) crown(sim, (int)i, p.agent);
+    }
+    if (s.ruler >= 0) tell(sim, (int)i, 2, (died ? text + " " : std::string()) + styled(sim, sim.agents[(size_t)s.ruler]) + (died ? " rules now." : " rules " + sim.world.settlements[i].name + " now."));
+    else if (died) tell(sim, (int)i, 2, text + " " + p.name() + " is called to the seat.");
     gather(sim);
   }
 }
@@ -268,21 +290,20 @@ int Nobility::freePosts(const Sim& sim, int seat, int occ) const {
   if (seat < 0 || seat >= (int)seats.size() || occ < 0) return 0;
   const Occupation& o = sim.jobs.occ(occ);
   int n = sim.world.settlements[(size_t)seat].isCity ? o.perCity : o.perTown;
-  for (const Agent& a : sim.agents) {
-    if (!a.alive || (int)a.occ != occ) continue;
-    const Feuds::Prisoner* p = sim.feuds.prisoner(a);
-    n -= (p ? p->home : (int)a.settlement) == seat;
+  if (occ == noble_) {  // grown children who wait for a place of their own count, and so do those held prisoner
+    for (PersonId id : sim.families.living(seat)) {
+      const Person& p = sim.families.person(id);
+      n -= p.house >= 0 && id != seats[(size_t)seat].person && sim.families.grown(id) && (p.agent < 0 || sim.agents[(size_t)p.agent].alive);
+    }
+    return std::max(0, n - (sim.player.nobleOf == seat));
   }
-  return std::max(0, n - (occ == noble_ && sim.player.nobleOf == seat));
+  for (const Agent& a : sim.agents) n -= a.alive && (int)a.occ == occ && a.settlement == seat;
+  return std::max(0, n);
 }
 
-bool Nobility::mayFollow(const Sim& sim, const Person& p, int occ) const {
-  if (occ != noble_ && occ != lord_ && occ != knight_) return true;
-  for (PersonId parent : {p.father, p.mother}) {
-    const int t = sim.families.person(parent).trade;
-    if (t >= 0 && (t == noble_ || t == lord_)) return true;
-  }
-  return false;
+bool Nobility::mayFollow(const Person& p, int occ) const {
+  if (occ == noble_ || occ == lord_) return p.house >= 0;
+  return occ != knight_;  // knights are picked from the soldiers
 }
 
 int Nobility::worthiest(const Sim& sim, int seat, bool soldier) const {
@@ -301,15 +322,16 @@ int Nobility::worthiest(const Sim& sim, int seat, bool soldier) const {
 void Nobility::ennoble(Sim& sim, int agent, int occ) {
   Agent& a = sim.agents[(size_t)agent];
   const int seat = a.settlement;
-  if (houses[(size_t)seat].manor < 0 || !sim.changeTrade(a, occ)) return;
+  if (houses[(size_t)seat].manor < 0) return;
+  const bool blood = occ == lord_ || occ == noble_;
+  if (blood) sim.joinHouse(a.person, seat, true);  // husband or wife and small children too; they take its name
+  if (a.occ != occ && !sim.changeTrade(a, occ)) return;
   a.rank = occ == lord_ ? 2 : (occ == noble_ ? 1 : 0);
   a.standing = 0;
   a.patrolDuty = false;
   a.skill = std::max(a.skill, 45.f);
   const int manor = houses[(size_t)seat].manor;
-  const PersonId spouse = sim.families.spouseOf(a.person);
-  sim.setHome(a.person, manor);
-  if (spouse) sim.setHome(spouse, manor);
+  if (!sim.families.spouseOf(a.person)) sim.setHome(a.person, manor);  // a married knight sleeps at home
   a.workB = manor;
   gather(sim);
 }
@@ -318,11 +340,14 @@ void Nobility::foundHouse(Sim& sim, int seat, int agent) {
   Seat& s = seats[(size_t)seat];
   Agent& a = sim.agents[(size_t)agent];
   const std::string trade = util::lower(sim.jobs.occ(a.occ).name), full = a.name;
-  ennoble(sim, agent, lord_);
-  if (a.occ != lord_) return;  // no manor to live in
   House& h = houses[(size_t)s.house];
+  if (h.manor < 0) return;  // nowhere to live
+  const std::vector<PersonId> town_ = sim.families.living(seat);
+  for (PersonId id : town_)  // small children of the old house go to live in the town
+    if (sim.families.person(id).house == s.house) sim.leaveHouse(id);
   h.name = sim.families.person(a.person).surname;
   if (h.manor >= 0) sim.world.buildings[(size_t)h.manor].name = manorName(s.house);
+  ennoble(sim, agent, lord_);
   crown(sim, seat, agent);
   s.freeSince = -1;
   gather(sim);
@@ -335,14 +360,10 @@ void Nobility::fillPosts(Sim& sim) {
     Seat& s = seats[i];
     Rng rng = Rng::fromSeed(hash2(sim.day(), (int)i, sim.world.params.seed), 808);
     if (s.ruler < 0 && !s.playerRules) {
-      if (const int heir = successor(sim, (int)i); heir >= 0) {  // a child of the house has grown up
-        crown(sim, (int)i, heir);
-        s.freeSince = -1;
-        tell(sim, (int)i, 2, styled(sim, sim.agents[(size_t)heir]) + " has come to rule " + sim.world.settlements[i].name + ".");
-        continue;
-      }
       if (s.freeSince < 0) s.freeSince = sim.day();
-      const int who = sim.day() - s.freeSince >= kSeatWaits ? worthiest(sim, (int)i, false) : -1;
+      bool kin = s.last && heir(sim, (int)i);  // on the way, or held prisoner
+      for (PersonId id : sim.families.living((int)i)) kin |= sim.families.person(id).house == s.house && sim.families.grown(id);
+      const int who = !kin && sim.day() - s.freeSince >= kSeatWaits ? worthiest(sim, (int)i, false) : -1;
       if (who >= 0) foundHouse(sim, (int)i, who);
       continue;
     }
@@ -355,7 +376,7 @@ void Nobility::fillPosts(Sim& sim) {
       const std::string was = sim.agents[(size_t)who].name, trade = util::lower(sim.jobs.occ(sim.agents[(size_t)who].occ).name);
       ennoble(sim, who, occ);
       if ((int)sim.agents[(size_t)who].occ == occ)
-        tell(sim, (int)i, 0, occ == noble_ ? was + ", a " + trade + " of " + town + ", was raised to the nobility." : was + " of " + town + " was knighted.");
+        tell(sim, (int)i, 0, occ == noble_ ? was + ", a " + trade + " of " + town + ", was raised to the nobility and is now " + styled(sim, sim.agents[(size_t)who]) + "." : was + " of " + town + " was knighted.");
     }
   }
 }
@@ -373,11 +394,12 @@ bool Nobility::playerTakesSeat(Sim& sim, int seat) {
   s.coffer += price;
   s.playerRules = true;
   s.freeSince = -1;
+  s.last = kNoPerson;
   s.rulesSince = sim.day();
   s.taxPromise = s.almsPromise = s.watchPromise = -1;
   s.feastPromise = false;
   s.loyalty += (55.f - s.loyalty) * 0.5f;
-  sim.player.nobleOf = seat;
+  sim.playerJoinsHouse(seat);
   tell(sim, seat, 2, "A stranger from over the sea rules " + sim.world.settlements[(size_t)seat].name + " now.");
   return true;
 }
@@ -457,7 +479,7 @@ double Nobility::feastPrice(const Sim& sim, int seat) const { return (double)rul
 
 void Nobility::night(Sim& sim) {
   if (seats.empty()) return;
-  checkRulers(sim);  // some have died this very night
+  checkRulers(sim, true);  // some have died this very night
   fillPosts(sim);
   gather(sim);
   const int day = sim.day();
@@ -660,7 +682,7 @@ Nobility::Answer Nobility::plead(Sim& sim, int seat, Plea what) {
     if (sim.player.coin < kNobleGift) return Answer::NoMoney;
     sim.player.coin -= kNobleGift;
     s.coffer += kNobleGift;
-    sim.player.nobleOf = seat;
+    sim.playerJoinsHouse(seat);
     tell(sim, seat, 0, lordName(sim, seat) + " raised a stranger from over the sea to the nobility.");
     return Answer::Yes;
   }

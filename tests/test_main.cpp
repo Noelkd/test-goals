@@ -944,7 +944,7 @@ TEST(lamplighters) {
   };
   step(7 * 60);
   for (auto& s : sim.world.settlements) CHECK(lit(s) >= (int)s.lanterns.size() * 85 / 100);
-  step(10 * 60);  // 9 in the morning
+  step(11 * 60);  // 10 in the morning, when the last of them goes home
   for (auto& s : sim.world.settlements) CHECK(lit(s) <= (int)s.lanterns.size() / 4);
   CHECK(changed > 100);
   CHECK_EQ(remote, 0);
@@ -1650,6 +1650,83 @@ TEST(nobles_rule_every_town) {
   CHECK(!sim.playerJoinGuild(sim.jobs.index("nobility"), &msg));
 }
 
+// Everybody of a noble house is a noble of its town, and the other way round.
+static void checkHouses(const Sim& sim) {
+  const int noble = sim.jobs.occIndex("noble"), lord = sim.jobs.occIndex("lord");
+  int wrong = 0, notHome = 0;
+  for (auto& a : sim.agents) {
+    if (!a.alive) continue;
+    const Person& p = sim.families.person(a.person);
+    wrong += (a.occ == noble || a.occ == lord) != (p.house >= 0);
+    if (p.house < 0) continue;
+    wrong += p.house != sim.nobility.seats[(size_t)p.town].house;
+    if (sim.feuds.prisoner(a)) continue;
+    notHome += a.homeB != sim.nobility.houses[(size_t)p.house].manor;
+  }
+  for (auto& s : sim.world.settlements)
+    for (PersonId id : sim.families.living(s.id)) {
+      const int h = sim.families.person(id).house;
+      wrong += h >= 0 && h != sim.nobility.seats[(size_t)s.id].house;
+    }
+  for (auto& s : sim.nobility.seats) wrong += s.ruler >= 0 && (sim.agents[(size_t)s.ruler].person != s.person || sim.agents[(size_t)s.ruler].occ != lord);
+  CHECK_EQ(wrong, 0);
+  CHECK_EQ(notHome, 0);
+}
+
+TEST(noble_houses_are_families) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p = testParams(23);
+  p.cityPopulation = 500, p.townPopulationMin = 200, p.townPopulationMax = 220, p.townCount = 4;
+  CHECK(sim.createWorld(p, &err));
+  checkFamilies(sim);
+  checkHouses(sim);
+  Nobility& nob = sim.nobility;
+  Families& f = sim.families;
+  int married = 0, withHeir = 0;
+  for (size_t i = 0; i < nob.seats.size(); ++i) {
+    const PersonId lord = nob.seats[i].person, heir = nob.heir(sim, (int)i);
+    CHECK(f.person(lord).surname == nob.houses[i].name);
+    married += f.spouseOf(lord) != kNoPerson;
+    withHeir += heir != kNoPerson;
+    CHECK(!heir || !f.kinship(lord, heir).empty());
+    for (PersonId id : f.living((int)i))
+      if (const Person& q = f.person(id); q.house >= 0 && q.maiden != q.surname) CHECK(q.woman);
+  }
+  CHECK(married >= (int)nob.seats.size() - 1);
+  CHECK_EQ(withHeir, (int)nob.seats.size());
+  // a dead lord is followed by the heir the family tree names, at once or as soon as they have come
+  sim.advance(600);
+  std::vector<PersonId> next;
+  for (size_t i = 0; i < nob.seats.size(); ++i) {
+    next.push_back(nob.heir(sim, (int)i));
+    sim.killAgent(sim.agents[(size_t)nob.rulerOf((int)i)]);
+  }
+  sim.advance(3 * 1440);
+  int followed = 0;
+  for (size_t i = 0; i < nob.seats.size(); ++i) followed += nob.seats[i].person == next[i];
+  std::printf("    %d of %zu heirs took the seat\n", followed, nob.seats.size());
+  CHECK(followed >= (int)nob.seats.size() - 1);  // one may have died in the meantime
+  // three generations: the seats stay with their families, and the houses marry each other
+  f.rules.daysPerYear = 0.4f;
+  int free = 0, between = 0;
+  for (int d = 0; d < 16; ++d) {
+    sim.advance(1440);
+    checkFamilies(sim);
+    checkHouses(sim);
+    for (size_t i = 0; i < nob.seats.size(); ++i) free += nob.rulerOf((int)i) < 0;
+  }
+  for (auto& q : f.all())
+    if (q.house >= 0 && q.woman && q.spouse)
+      for (auto& h : nob.houses) between += h.name != q.surname && h.name == q.maiden;
+  int members = 0;
+  for (auto& a : sim.agents) members += a.alive && nob.isNoble(a);
+  std::printf("    40 years: %d of %zu nights with a free seat, %d weddings between houses, %d nobles\n", free, 16 * nob.seats.size(), between, members);
+  CHECK(free < 16 * (int)nob.seats.size() / 5);
+  CHECK(between > 0);
+}
+
 TEST(lords_do_their_duties) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -1719,6 +1796,19 @@ TEST(taxes_move_coin_and_tempers) {
   CHECK(riot);
 }
 
+// The whole house dies, and every relative who could be called to its seat.
+static void endHouse(Sim& sim, int seat) {
+  Nobility& nob = sim.nobility;
+  for (auto& a : sim.agents)
+    if (a.settlement == seat && nob.isNoble(a)) sim.killAgent(a);
+  for (PersonId p = 1; p <= sim.families.count(); ++p)
+    if (sim.families.person(p).house == nob.seats[(size_t)seat].house && sim.families.person(p).agent < 0) sim.families.die(p, DC_illness, 0);
+  while (const PersonId kin = nob.heir(sim, seat)) {  // nor any relative among the common people
+    if (const int i = sim.families.person(kin).agent; i >= 0) sim.killAgent(sim.agents[(size_t)i]);
+    else sim.families.die(kin, DC_illness, 0);
+  }
+}
+
 TEST(a_dead_lord_is_followed) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -1732,11 +1822,10 @@ TEST(a_dead_lord_is_followed) {
   CHECK_EQ(sim.jobs.occ(sim.agents[(size_t)next].occ).id, std::string("lord"));
   CHECK_EQ((int)nob.news.size(), 1);
   // when nobody of the house is left the seat is free, and the town lives on without a court
-  for (auto& a : sim.agents)
-    if (a.settlement == 1 && nob.isNoble(a)) sim.killAgent(a);
+  endHouse(sim, 1);
   sim.tick();
   CHECK_EQ(nob.rulerOf(1), -1);
-  sim.advance(2 * 1440);
+  sim.advance(1440);
   CHECK(!nob.seats[1].courtHeld);
   CHECK_EQ(nob.rulerOf(1), -1);
   int living = 0;
@@ -1744,6 +1833,119 @@ TEST(a_dead_lord_is_followed) {
   int counted = 0;
   for (int n : sim.world.settlements[1].occCounts) counted += n;
   CHECK(living <= counted);
+}
+
+// Makes the player welcome and asks for their hand, as the talk panel does.
+static std::string askHand(Sim& sim, uint32_t agent) {
+  const Agent& a = sim.agents[agent];
+  standBefore(sim, a);
+  sim.player.settlement = a.settlement;
+  Conversation c;
+  if (!sim.startTalk(bodyFor(a), c)) return "no talk";
+  CHECK(!choose(sim, c, TalkAct::Propose));
+  CHECK(choose(sim, c, TalkAct::Family));
+  CHECK(choose(sim, c, TalkAct::Propose));
+  CHECK(plainLine(c.log.back().text));
+  CHECK(c.options.size() <= 10);
+  const std::string said = c.log.back().text;
+  sim.endTalk(c);
+  return said;
+}
+
+TEST(the_player_marries) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Families& f = sim.families;
+  const PersonId me = sim.player.person;
+  CHECK(me != kNoPerson && f.person(me).alive() && f.person(me).agent < 0);
+  sim.setHour(17);
+  auto find = [&](bool noble) {
+    for (auto& a : sim.agents)
+      if (sim.playerMayCourt(a) && (f.person(a.person).house >= 0) == noble && f.age(a.person) < (noble ? 40.f : 30.f) && a.activity != ACT_sleep && a.travelPhase == 0) return (int)a.id;
+    return -1;
+  };
+  int bride = find(false);
+  CHECK(bride >= 0);
+  if (bride < 0) return;
+  sim.player.coin = 100;
+  askHand(sim, (uint32_t)bride);
+  CHECK(!f.spouseOf(me));  // they hardly know each other
+  sim.player.known[(uint32_t)bride].favours = 2;
+  sim.player.coin = 10;
+  askHand(sim, (uint32_t)bride);
+  CHECK(!f.spouseOf(me));  // and who pays for the feast?
+  sim.player.coin = 100;
+  askHand(sim, (uint32_t)bride);
+  const PersonId wife = sim.agents[(size_t)bride].person;
+  CHECK_EQ(f.spouseOf(me), wife);
+  CHECK_EQ(f.spouseOf(wife), me);
+  CHECK(sim.agents[(size_t)bride].name == f.person(wife).name() && f.person(wife).surname == f.person(me).surname);
+  CHECK_EQ((int)sim.player.coin, 60);
+  CHECK(find(false) < 0);  // one wife is enough
+  {  // supper at home
+    const Agent& a = sim.agents[(size_t)bride];
+    standBefore(sim, a);
+    sim.agents[(size_t)bride].larder = 3.f;
+    sim.player.hunger = 80.f;
+    Conversation c;
+    CHECK(sim.startTalk(bodyFor(a), c));
+    CHECK(choose(sim, c, TalkAct::Family));
+    CHECK(choose(sim, c, TalkAct::Supper));
+    CHECK(sim.player.hunger < 60.f);
+    sim.endTalk(c);
+  }
+  // children come, and carry the player's name and looks
+  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f;
+  sim.advance(3 * 1440);
+  checkFamilies(sim);
+  CHECK(!f.person(me).children.empty());
+  for (PersonId c : f.person(me).children) CHECK(f.person(c).surname == f.person(me).surname && f.person(c).mother == wife);
+  {  // raised to the nobility, the player brings wife and children along, even from another town
+    Sim& s = sim;
+    const int seat = (f.person(wife).town + 1) % (int)s.world.settlements.size();
+    s.player.nobleOf = -1;
+    s.nobility.seats[(size_t)seat].favour = 100.f;
+    for (PersonId id : std::vector<PersonId>(f.living(seat)))
+      if (const Person& q = f.person(id); q.house >= 0 && id != s.nobility.seats[(size_t)seat].person && q.agent >= 0) s.killAgent(s.agents[(size_t)q.agent]);
+    s.player.coin = 600;
+    CHECK(s.nobility.plead(s, seat, Nobility::Plea::Nobility) == Nobility::Answer::Yes);
+    CHECK_EQ(s.player.nobleOf, seat);
+    CHECK_EQ(f.person(me).house, s.nobility.seats[(size_t)seat].house);
+    CHECK_EQ(f.person(wife).town, seat);
+    CHECK_EQ(f.person(wife).home, s.nobility.houses[(size_t)seat].manor);
+    s.advance(2 * 1440);
+    CHECK(f.person(wife).agent >= 0);
+    checkFamilies(s);
+    checkHouses(s);
+    s.player.nobleOf = -1, f.person(me).house = -1;  // and back to the start
+  }
+  // a widower inherits, and may marry again: this time a lady, once her house thinks well enough of him
+  if (const int i = f.person(wife).agent; i >= 0) {
+    sim.agents[(size_t)i].coin = 900.f;
+    const double had = sim.player.coin;
+    sim.killAgent(sim.agents[(size_t)i]);
+    sim.advance(1440);
+    CHECK(sim.player.coin > had + 250.0);
+  }
+  f.person(me).born = f.now() - 24.f;
+  int lady = find(true);
+  for (int d = 0; d < 6 && lady < 0; ++d) sim.advance(1440), f.person(me).born = f.now() - 24.f, lady = find(true);
+  CHECK(lady >= 0);
+  if (lady < 0) return;
+  f.person(me).born = f.person(sim.agents[(size_t)lady].person).born;
+  sim.player.coin = 500;
+  sim.player.known[(uint32_t)lady].favours = 2;
+  Nobility::Seat& seat = sim.nobility.seats[sim.agents[(size_t)lady].settlement];
+  seat.favour = 10.f;
+  CHECK(sim.playerPropose((uint32_t)lady) == Sim::Courted::TooHigh);
+  seat.favour = 80.f;
+  CHECK(sim.playerPropose((uint32_t)lady) == Sim::Courted::Yes);
+  CHECK_EQ(f.person(me).house, seat.house);
+  CHECK_EQ(sim.player.nobleOf, seat.house);
+  CHECK(f.person(me).surname == sim.nobility.houses[(size_t)seat.house].name);
+  sim.advance(2 * 1440);
+  checkFamilies(sim);
+  checkHouses(sim);
 }
 
 TEST(asking_a_lord) {
@@ -1937,8 +2139,7 @@ TEST(commoners_rise_to_free_seats) {
   CHECK_EQ(nob.freePosts(sim, 2, noble), 0);
   // when a house dies out somebody from the town takes the seat, and the house gets their name
   const std::string old = nob.houses[1].name;
-  for (auto& a : sim.agents)
-    if (a.settlement == 1 && nob.isNoble(a)) sim.killAgent(a);
+  endHouse(sim, 1);
   sim.tick();
   CHECK_EQ(nob.rulerOf(1), -1);
   sim.advance(13 * Sim::kMinutesPerDay);
@@ -1953,8 +2154,7 @@ TEST(commoners_rise_to_free_seats) {
   CHECK(a.name.find(nob.houses[1].name) != std::string::npos);
   checkFamilies(sim);
   // a child of the house who has grown up takes an empty seat before any stranger does
-  for (auto& o : sim.agents)
-    if (o.settlement == 3 && nob.isNoble(o)) sim.killAgent(o);
+  endHouse(sim, 3);
   sim.tick();
   CHECK_EQ(nob.rulerOf(3), -1);
   const std::string house = nob.houses[3].name;
@@ -1966,6 +2166,20 @@ TEST(commoners_rise_to_free_seats) {
   nob.night(sim);
   CHECK(nob.governs(3));
   CHECK_EQ(nob.houses[3].name, house);
+  CHECK(sim.families.person(nob.seats[3].person).surname == house);
+  checkHouses(sim);
+  // wife and small children of whoever is raised belong to the house as well
+  for (auto& o : sim.agents) {
+    const PersonId wife = sim.families.spouseOf(o.person);
+    if (!o.alive || o.settlement != 4 || nob.houseOf(sim, o) >= 0 || !wife || sim.families.childrenOf(o.person).empty()) continue;
+    nob.ennoble(sim, (int)o.id, noble);
+    CHECK_EQ(sim.families.person(wife).house, nob.seats[4].house);
+    CHECK_EQ(sim.families.person(wife).home, nob.houses[4].manor);
+    for (PersonId c : sim.families.childrenOf(o.person)) CHECK(sim.families.grown(c) || sim.families.person(c).house == nob.seats[4].house);
+    break;
+  }
+  checkHouses(sim);
+  checkFamilies(sim);
   for (auto& s : sim.world.settlements) {
     int counted = 0;
     for (int n : s.occCounts) counted += n;
@@ -1997,8 +2211,7 @@ TEST(the_player_becomes_a_lord) {
   CHECK_EQ((int)sim.player.coin, 500);
   CHECK_EQ(nob.freePosts(sim, 2, nob.nobleOccupation()), 0);  // the player's now
   CHECK(!nob.playerTakesSeat(sim, 2));                         // somebody rules
-  for (auto& a : sim.agents)
-    if (a.settlement == 2 && nob.isNoble(a)) sim.killAgent(a);
+  endHouse(sim, 2);
   sim.tick();
   CHECK_EQ(nob.rulerOf(2), -1);
   CHECK(nob.playerTakesSeat(sim, 2));

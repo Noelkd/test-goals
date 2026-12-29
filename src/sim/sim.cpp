@@ -432,6 +432,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   simMsTotal_ = 0;
   promotionsTotal_ = 0;
   resetDayAccumulators();
+  nobility.raise(*this);
   spawnAgents();
   nobility.found(*this);
   feuds.found(*this);
@@ -585,6 +586,8 @@ void Sim::startPlayer() {
   player = Player{};
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
+  player.person = families.traveller(22.f);
+  families.person(player.person).town = sid;
   player.settlement = sid;
   player.pos = s.isPort ? s.spawn : s.plaza;
   float yaw = std::atan2(s.center.y - player.pos.y, s.center.x - player.pos.x);
@@ -831,7 +834,7 @@ bool Sim::inShift(const Agent& a, int hour) const {
     case SHIFT_early: return hour >= 5 && hour < 13;
     case SHIFT_late: return hour >= 13 && hour < 21;
     case SHIFT_night: return hour >= 19 || hour < 3;
-    case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 9);
+    case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 10);
     default: break;
   }
   const std::string& id = jobs.at(a.job).id;
