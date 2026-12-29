@@ -169,6 +169,9 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   beyond, rebuilt every 4 m). `DrawMesh` unbinds the shader: enable it again before setting a uniform.
 * Upper rooms, and the people and lamps in them, are drawn only for a camera in the building or within about 9 m of it
   (`upstairsShown`). Windows glow by floor: `Lamps::buildingTag(building, floor)`.
+* The windows are painted on, so the front door is the only way to see into a house or out of one. `drawWorld` leaves out
+  people who cannot be seen through it, nor their shadows (`world/doorway.h`). Give a house another opening, such as a
+  real window, and this has to learn of it.
 * `paintMap(w, rgb, true)` colours the 3D ground; without `ground` it is the island map with roofs on it.
 
 ### 5d. Families
