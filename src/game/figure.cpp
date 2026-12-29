@@ -972,6 +972,12 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(false, 0.80f, 1.25f, 0.02f + 0.03f * c, 0.42f - 0.30f * c), arm(true, 0.80f, 1.25f, 0.02f + 0.03f * c, 0.42f - 0.30f * c);
       j[FB_head].twist = 0.f;
     } break;
+    case FigureAct::Beg: {
+      const float s = std::sin(t * 0.7f);
+      arm(false, 0.95f + 0.05f * s, 0.45f, 0.02f, 0.10f, 0.f), arm(true, 0.35f, 1.55f, 0.02f, 0.55f);
+      for (int th : {FB_thighL, FB_thighR}) j[th].swing = 0.06f, j[th + 1].swing = -1.52f, j[th + 2].swing = -0.9f;
+      j[FB_pelvis].swing = 0.04f, j[FB_chest] = {0.24f + 0.03f * s, 0.f, 0.f}, j[FB_head] = {-0.14f, 0.f, 0.25f * std::sin(t * 0.31f)};
+    } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
       j[FB_head].swing = -0.30f, j[FB_chest].swing = -0.05f;
@@ -1189,6 +1195,7 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "explorer") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(76, 116, 100), o.hatCol = rgb(98, 82, 56);
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
     if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
+    if (l.id == "beggar") o.body = 0, o.hat = H_hood, o.boots = o.apron = false, tool.clear(), o.cloth = rgb(98, 86, 70), o.legs = rgb(82, 72, 60), o.hatCol = rgb(84, 74, 62), o.trim = rgb(70, 60, 50);
     o.tool = toolIndex(tool);
     o.work = l.guild == "nobility" && tool.empty() ? (l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk) : toolUse(tool);
     if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "staff" || tool == "lamp pole") o.carry = 1;

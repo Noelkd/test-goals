@@ -331,6 +331,18 @@ int main(int argc, char** argv) {
           std::printf("    %-18s %-26s for %-32s %-8s asked %3d started %3d finished %3d  %3.0f%% price %.0f\n", sim.world.settlements[(size_t)k.town].name.c_str(), k.name.c_str(),
                       pl.clientName(sim, k).c_str(), k.stage == Planning::Asked ? "waiting" : (k.stage == Planning::Building_ ? "building" : "stands"), k.asked, k.started, k.finished, 100.f * k.progress(), k.price);
     }
+    {
+      const Debts& b = sim.debts;
+      const Debts::Tally& t = b.tally;
+      double owed = 0;
+      int late = 0, collectors = 0;
+      for (auto& x : b.debts) owed += x.left, late += x.overdue > 0;
+      for (auto& a : sim.agents) collectors += a.alive && Debts::collects(sim, a);
+      std::printf("Small loans: %d of %.0f coins in all, %d paid back, %.0f coins never seen again; now %d, %.0f coins, %d of them behind\n", t.lent, t.lentCoin, t.repaid, t.lost, (int)b.debts.size(), owed, late);
+      std::printf("  %d payments missed; %d collectors made %d visits, %d in vain, and got %.0f coins, and belongings worth %.0f from %d people\n", t.missed, collectors, t.visits, t.notFound, t.collected,
+                  t.goodsWorth, t.seizures);
+      std::printf("  %d loans called in; %d lost home and trade, %d of them have found work again; beggars were given %.0f coins\n", t.called, t.fallen, t.risen, t.alms);
+    }
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
       std::printf("Other folks and beasts:");

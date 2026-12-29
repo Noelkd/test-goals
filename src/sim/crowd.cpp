@@ -578,4 +578,16 @@ void Crowd::chats(const Sim& sim) {
     b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
     o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
   }
+  // a debt collector and the one who owes, as long as the visit lasts
+  for (const Debts::Round& r : sim.debts.rounds) {
+    if (r.stage != Debts::Round::Talk) continue;
+    const int c = slot_[(size_t)r.collector], who = sim.families.person(r.debtor).agent, d = who >= 0 ? slot_[(size_t)who] : -1;
+    if (c < 0 || d < 0) continue;
+    Body &b = bodies_[(size_t)c], &o = bodies_[(size_t)d];
+    if (!b.route.empty() || !o.route.empty() || b.building != o.building || b.floor != o.floor || dist2(b.pos, o.pos) > 36.f) continue;
+    b.chatUntil = o.chatUntil = clock_ + 1.2f;
+    b.chatWith = o.agent, o.chatWith = b.agent;
+    b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
+    o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
+  }
 }

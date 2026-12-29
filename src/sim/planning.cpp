@@ -196,7 +196,10 @@ void Planning::collect(Sim& sim) {
     }
   for (Vault& v : banks)
     for (const Loan& l : v.loans)
-      if (const Works* k = standing(l.works); k && k->client == Guild) goal[(size_t)k->town * J + (size_t)k->guild] += 4.0 * l.daily;
+      if (const Works* k = standing(l.works); k && k->client == Guild) {
+        const size_t g = (size_t)k->town * J + (size_t)k->guild;
+        goal[g] += 4.0 * l.daily, part[g] = std::max(part[g], rules.dues * rules.loanDues);
+      }
   std::unordered_map<int, size_t> owned;
   for (size_t i = 0; i < works.size(); ++i)
     if (works[i].stage == Standing) owned[works[i].building] = i;
@@ -216,7 +219,7 @@ void Planning::collect(Sim& sim) {
       if (a.homeB == a.workB) break;  // they live there and work there: one rent
     }
     Vault& v = banks[a.settlement];
-    if (a.coin > rules.saveAbove && v.saved < 4000.0 + 2.0 * v.lent) {  // more than it can lend it does not take
+    if (a.coin > rules.saveAbove && v.saved < 500.0 + 2.0 * v.lent) {  // more than it can lend it does not take
       const double put = std::floor((a.coin - rules.saveAbove) * rules.savePart);
       if (put >= 1.0) a.coin -= (float)put, v.coin += put, v.saved += put, v.savings[a.person] += put;
     } else if (a.coin < rules.saveFloor && !v.savings.empty()) {
@@ -261,13 +264,18 @@ void Planning::collect(Sim& sim) {
       v.loans.erase(v.loans.begin() + (std::ptrdiff_t)i);
     }
     if (v.loans.empty()) v.lent = 0;
-    if (earned > 0 && v.saved > 0) {  // it stays in the chest, but is theirs
-      const double part = earned * rules.saversShare / v.saved;
-      double sum = 0;
-      for (auto& [id, coin] : v.savings) coin += coin * part, sum += coin;
-      v.saved = sum;
-    }
+    shareInterest((int)t, earned);
   }
+}
+
+// It stays in the chest, but is theirs.
+void Planning::shareInterest(int town, double earned) {
+  Vault& v = banks[(size_t)town];
+  if (earned <= 0 || v.saved <= 0) return;
+  const double part = earned * rules.saversShare / v.saved;
+  double sum = 0;
+  for (auto& [id, coin] : v.savings) coin += coin * part, sum += coin;
+  v.saved = sum;
 }
 
 // ============================================================ the council
@@ -278,8 +286,8 @@ Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
   k.price = priceOf(sim, k.town, k.guild, k.structure);
   const double own = available(sim, k);
   double loan = 0;
-  // villagers keep half their money in hand, and the player asks for the most the bank gives
-  const double pays = k.client == Player ? std::ceil(k.price * rules.ownPart) : (k.client == Villager ? std::min(own, std::max(own * 0.5, k.price * rules.ownPart)) : own);
+  // villagers keep half their money in hand and guilds a quarter, for the first payments; the player asks for the most the bank gives
+  const double pays = k.client == Player ? std::ceil(k.price * rules.ownPart) : (k.client == Villager ? std::min(own, std::max(own * 0.5, k.price * rules.ownPart)) : (k.client == Guild && own < k.price ? std::min(own, std::max(own * 0.75, k.price * rules.ownPart)) : own));
   if (wantsLoan && pays < k.price) {
     loan = std::ceil(k.price - pays);
     if (own + 1e-6 < k.price - loan || k.price - loan < k.price * rules.ownPart - 1.0) return Reply::NoMoney;

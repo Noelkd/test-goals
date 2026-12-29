@@ -18,18 +18,18 @@ class Sim;
 struct Agent;
 struct StructureDef;
 
-// First guesses, all of them. Coins and days.
+// First guesses, all of them, for purses of about 20 coins and a day's living of about 4. Coins and days.
 struct PlanningRules {
-  float dues = 0.005f, duesFree = 15, purseKept = 200, firstDues = 10;   // a guild short of money takes this part of what each member has above duesFree, nightly; firstDues times as much for a building the town has none of
-  float dayPay = 12;                                     // on top of a builder's wage, for each day's work on a lot
+  float dues = 0.005f, duesFree = 15, purseKept = 200, firstDues = 10, loanDues = 4;   // a guild short of money takes this part of what each member has above duesFree, nightly; firstDues times as much for a building the town has none of, loanDues times while it owes the bank
+  float dayPay = 5;                                      // on top of a builder's wage, for each day's work on a lot
   float workPerArea = 0.5f, yardWork = 0.15f;            // days of work per square metre of a building, and of an open yard
   float lotFee = 0.05f;                                  // of the price, to the town; a greedy lord doubles it
   float ownPart = 0.25f, interest = 0.10f;               // the least a client pays themselves; the interest on a loan, in all
-  int loanDays = 30, patience = 10;                      // paid back in so many days; missed payments before the bank takes the building
+  int loanDays = 60, patience = 10;                      // paid back in so many days; missed payments before the bank takes the building
   float reserve = 0.2f;                                  // part of the savings a bank never lends
-  float saveAbove = 150, savePart = 0.1f, saveFloor = 30;  // villagers put by savePart of what they have above the first, and fetch it below the last
+  float saveAbove = 40, savePart = 0.1f, saveFloor = 10;   // villagers put by savePart of what they have above the first, and fetch it below the last
   float saversShare = 0.6f;                              // of the interest earned
-  float rent = 2;                                        // a day, from everybody who lives or works in a building somebody owns
+  float rent = 0.8f;                                     // a day, from everybody who lives or works in a building somebody owns
   float crowded = 0.75f;                                 // grown people per place in the homes of a town, above which houses are wanted
 };
 
@@ -99,6 +99,7 @@ class Planning {
   const Works* siteAt(int building) const; // the works going on there, or nullptr
   const Works* ownerOf(int building) const;  // of a building that pays rent, or nullptr
   std::string clientName(const Sim& sim, const Works& k) const;  // "the Bakers' Company", "Anna Reed", "you"
+  void shareInterest(int town, double earned);  // the savers' part of it
   int sitesIn(int town) const;
   static int mostSites(const Sim& sim, int town);    // that its council lets go on at a time
   double closeSavings(PersonId id);        // everything somebody had put by, when they die

@@ -89,7 +89,7 @@ void App::drawPlanningPanel(ScreenSize screen) {
   y += 22;
   const Planning::Loan* owed = pl.playerLoan(planTown_);
   if (owed) {
-    ui::labelf(x + 4, y + 4, 16, owed->missed ? ui::th.bad : ui::th.warn, "You owe %.0f, %.0f a day%s", owed->left, owed->daily, owed->missed ? util::fmt("  (%d missed)", owed->missed).c_str() : "");
+    ui::labelf(x + 4, y + 4, 16, owed->missed ? ui::th.bad : ui::th.warn, "You owe %.0f, %.1f a day%s", owed->left, owed->daily, owed->missed ? util::fmt("  (%d missed)", owed->missed).c_str() : "");
     if (ui::button({x + half - 130, y, 130, 28}, "Pay it all back", sim_.player.coin >= owed->left)) pl.playerRepays(sim_, planTown_);
   } else {
     ui::labelf(x + 4, y + 4, 16, ui::th.dim, "Loans are paid back in %d days, with %.0f%% interest.", pl.rules.loanDays, 100.f * pl.rules.interest);
@@ -106,7 +106,7 @@ void App::drawPlanningPanel(ScreenSize screen) {
   y += 28;
   orderRow(x2, y, half, -1, "", "A house to let", &planMsg_, &planLevel_);
   y += 26;
-  ui::labelf(x2 + 4, y, 15, ui::th.dim, "Whoever lives or works in what you own pays you %.0f a day.", pl.rules.rent);
+  ui::labelf(x2 + 4, y, 15, ui::th.dim, "Whoever lives or works in what you own pays you %.1f a day.", pl.rules.rent);
   y += 30;
   std::vector<int> guilds;  // those the council has lots for
   for (int j = 0; j < sim_.jobs.count(); ++j)

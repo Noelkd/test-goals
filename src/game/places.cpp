@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|show|show:juggle|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -179,6 +179,33 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
       pl.settlement = pick->town, pl.thirdPerson = false;
       pl.yaw = facing(pick->at + Vec2{std::cos(pick->yaw), std::sin(pick->yaw)}), pl.pitch = -0.08f;
+    }
+  } else if (what == "debt" || what == "belongings" || what == "beggar") {
+    // a collector talking to a debtor out of doors, one on the way back with a sack, or a beggar on the square
+    if (skipTime && opt_.days <= 0) sim_.advance(7 * Sim::kMinutesPerDay);  // by then the first payments have been missed
+    const Agent* at = nullptr;
+    for (int wait = 0; wait < (skipTime ? 3 * Sim::kMinutesPerDay : 1) && !at; ++wait) {
+      if (wait) sim_.advance(1);
+      if (what == "beggar") {
+        for (const Agent& a : sim_.agents)
+          if (a.alive && sim_.jobs.occ(a.occ).begs && a.loc == LOC_work && !a.moving && a.room < 0 && sim_.hour() < 18) at = &a;
+      } else {
+        for (const Debts::Round& r : sim_.debts.rounds) {
+          const Agent& c = sim_.agents[(size_t)r.collector];
+          if (what == "debt" ? r.stage == Debts::Round::Talk && c.room < 0 && r.until - sim_.minute() > 12 : r.stage == Debts::Round::Carry && !r.goods.empty() && c.moving && c.pathIdx > 0) at = &c;
+        }
+      }
+    }
+    found = at != nullptr;
+    if (found) {
+      const Vec2 to{at->x, at->y};
+      for (int k = 0; k < 12; ++k) {
+        const float a = at->yaw + 0.9f + (float)k * PI / 6.f;
+        pl.pos = {to.x + std::cos(a) * 4.f, to.y + std::sin(a) * 4.f};
+        if (!w.blocked(pl.pos.x, pl.pos.y, 0.6f) && w.clearLine(pl.pos, to)) break;
+      }
+      pl.settlement = at->settlement, pl.thirdPerson = false;
+      pl.yaw = facing(to), pl.pitch = -0.10f;
     }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
