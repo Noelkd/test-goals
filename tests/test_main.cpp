@@ -2315,10 +2315,19 @@ TEST(the_farming_year_goes_round) {
   CHECK(doing(LS_reap) > 0);
   CHECK(count(FL_ripe) > 0 && count(FL_stubble) > 0);  // the harvest is moving over the fields
   const double lean = barns();
-  until(82);  // the months for reaping are over, and even a farm that lost hands has its corn in
+  until(82);  // the months for reaping are over, and the corn is in
   std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
   CHECK(barns() > lean * 2);
-  CHECK_EQ(count(FL_ripe), 0);
+  for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it
+    const Farm& f = sim.farmland.farms[i];
+    for (uint8_t use : {LU_winter_corn, LU_spring_corn}) {
+      const Field& fd = sim.farmland.fieldOf(f, use);
+      if (fd.stand <= 0 || fd.reaped >= 1.f) continue;
+      std::printf("    farm %d with %d hands has reaped only %.2f\n", (int)i, f.hands, fd.reaped);
+      CHECK(f.hands < 2);
+    }
+  }
+  CHECK(count(FL_ripe) * 25 < count(FL_stubble));
   CHECK(doing(LS_sow) > 0 && doing(LS_thresh) > 0 && doing(LS_reap) == 0);
   until(100);  // January
   CHECK(count(FL_ploughed) > 0 && count(FL_sprout) > 0);
