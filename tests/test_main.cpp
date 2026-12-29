@@ -3690,7 +3690,7 @@ TEST(people_on_call_are_free_and_paid) {
   const int fire = sim.jobs.occIndex("firefighter");
   CHECK_EQ(sim.jobs.occ(fire).onCall, 2);
   sim.setHour(6);
-  sim.advance(5 * 60 + 30);  // half past eleven
+  sim.advance(5 * 60 + 15);  // a quarter past eleven; at 11:25 those with duty at noon set off for the station
   int free = 0, away = 0, station = 0, duty = 0;
   std::map<int, float> coin;
   for (const Agent& a : sim.agents) {
