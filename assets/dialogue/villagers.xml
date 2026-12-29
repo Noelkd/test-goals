@@ -8,7 +8,9 @@
                  need:esteem need:purpose  (the need that presses most, see needs/maslow.xml), or content
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
-                 tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) | at:workshop at:home at:water at:forest at:market at:street at:tavern
+                 tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) |
+                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor)
+                 beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
                  rough_sea calm_sea (crews of boats)
@@ -63,6 +65,10 @@
     <line if="ruler known" priority="3">You again. {town} must be treating you well.</line>
     <line if="noble !ruler" priority="2">You may address me as {name}. What is it?</line>
     <line if="retainer" priority="2">I serve the house. State your business.</line>
+    <line if="beggar" priority="3">A coin for bread? Even half a coin.</line>
+    <line if="beggar" priority="3">Bless you for stopping. Most look at the sky when they pass me.</line>
+    <line if="collecting" priority="2">Unless you owe the bank, make it quick.</line>
+    <line if="overdue !friend" priority="1">You are not from the bank, are you?</line>
     <line if="captive" priority="5">A visitor? They let me have those, it seems. I am {name}, and I should not be here.</line>
     <line if="captive" priority="5">Do you bring word of my ransom? No? Then sit down anyway.</line>
   </section>
@@ -92,6 +98,12 @@
     <line if="no_materials" priority="2">I am {a_trade} with no {lacks}. I have asked all over {town}, and until some turns up I can only sit here.</line>
     <line if="no_materials" priority="2">Work? I would, if I had {lacks}. No {lacks}, no work, and no work, no supper.</line>
     <line if="unsold makes" priority="1">My store is full of {makes} and nobody is buying. I only eat when somebody does.</line>
+    <line if="collecting" priority="4">I collect for the bank, and I am {doing}. Nobody is ever pleased to see me.</line>
+    <line if="collector !collecting" priority="1">I collect for the bank. When somebody misses a payment I get the name, and I go and find them.</line>
+    <line if="collector !collecting" priority="1">First I ask for coin. The second time I bring a sack for their belongings. I do not like the fourth time.</line>
+    <line if="beggar" priority="3">Work? You are looking at it. I hold out my hand and the square walks by.</line>
+    <line if="fallen" priority="4">I was {was}, with a roof and a door of my own. Then I borrowed from the bank.</line>
+    <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>
     <line if="fetching" priority="3">I cannot stand about. I am {doing}.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
@@ -156,6 +168,11 @@
     <line if="need:esteem" priority="1">I am still only {rank} in the {guild}. I mean to be more than that.</line>
     <line if="need:esteem" priority="1">I work as hard as anyone, and does the {guild} notice? It does not.</line>
     <line if="need:purpose" priority="1">I have all I need, and still I wonder whether this is all there is.</line>
+    <line if="debt" priority="1">I borrowed from the bank, and there are {owes} coins still to pay. I count them every night.</line>
+    <line if="overdue" priority="2">I owe the bank {owes} coins and I have missed the day. Every knock at the door, I think it is the collector.</line>
+    <line if="overdue" priority="2">Badly. I am behind with the bank. First they take the coin, then the pots, then the house.</line>
+    <line if="beggar" priority="1">I get by. Some days there is bread, and some days only the smell of it.</line>
+    <line if="fallen" priority="3">I sleep on the floor of the temple. The bank took the rest. I used to be {was}, you know.</line>
     <line if="need:purpose master" priority="1">I have mastered my trade. I keep asking myself what comes next.</line>
   </section>
 
@@ -311,6 +328,10 @@
   <section id="rumour_built">
     <line>The builders have packed up. There is {building} now, for {client}.</line>
     <line>Have you seen it finished? It is {building}, for {client}. I hope it is paid for.</line>
+  </section>
+  <section id="rumour_fallen">
+    <line>You know {other}, the {other_was}? Could not pay the bank. Now there is no house, no trade, and a place on the square to beg.</line>
+    <line>They put {other} out over a debt. That was the best {other_was} in the street. Be careful what you borrow.</line>
   </section>
   <section id="rumour_none">
     <line>That is all I have heard. Ask somebody else.</line>

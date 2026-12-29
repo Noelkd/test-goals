@@ -21,7 +21,7 @@
     <occupation id="forger" name="Forger" at="home" headcount="1.047" tool="quills" inputs="parchment:0.375" loot="7" shift="night"/>
     <occupation id="coin_clipper" name="Coin Clipper" at="home" headcount="1.047" tool="knives" outputs="precious:0.36"/>
     <occupation id="quack" name="Quack" at="market" headcount="1.047" outputs="care:1.5"/>
-    <occupation id="beggar" name="Beggar" at="street" headcount="1.047" loot="2" shift="night"/>
+    <occupation id="beggar" name="Beggar" at="market" headcount="1.047" begs="true" shift="late"/>
     <occupation id="false_relic_seller" name="False Relic Seller" at="market" headcount="1.047" tool="knives" inputs="horn:3" outputs="beads:3.75"/>
   </occupations>
   <board>

@@ -14,6 +14,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/debts.h"
 #include "sim/dialogue.h"
 #include "sim/diplomacy.h"
 #include "sim/economy.h"
@@ -46,7 +47,7 @@ int needIdFromName(const std::string& s);  // -1 unknown
 enum Loc : uint8_t {
   LOC_none = 0, LOC_home, LOC_work, LOC_market, LOC_guild, LOC_plaza, LOC_tavern,
   LOC_healer, LOC_temple, LOC_well, LOC_travel,
-  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders)
+  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders); or out for a debt (sim/debts.h)
 };
 const char* locName(uint8_t loc);
 
@@ -144,7 +145,9 @@ struct Agent {
   // what they have made and not yet sold, and the materials for more (sim/goods.h)
   std::vector<Ware> store;
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to; the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, or for a debt (Debts::Round); the daily round waits
+  Vec2 errandAt;            // LOC_errand out of doors
+  int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   bool shortOf = false;     // no work for want of materials
   float offered = 0;        // days of service offered today
   float earned = 0;         // coin from sales today, less what was paid for materials
@@ -303,6 +306,7 @@ class Sim {
   std::vector<uint8_t> storeLevels() const;       // per building: how full its stores are, 0 bare .. 8 full; 255 nobody keeps any there
   float materialsCost(const Agent& a) const;      // coin for a day's materials
   std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
+  int townHall(int settlement) const;             // where the bank is, too; -1 if the town has none
   const Order* orderFetchedBy(const Agent& a) const;
   std::string fetchText(const Agent& a) const;    // "fetching flour from Tom Reed"; empty unless they are
   bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
@@ -394,6 +398,7 @@ class Sim {
   Feuds feuds;
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
+  Debts debts;                       // small loans, collectors, and those who lost everything
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
@@ -404,6 +409,7 @@ class Sim {
   void feedChildren();                   // part of familyNight
 
  private:
+  friend class Debts;
   friend class Feuds;
   friend class Planning;
   friend class Nobility;  // moves households into their manors

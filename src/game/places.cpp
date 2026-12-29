@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|show|show:juggle|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -180,6 +180,39 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.settlement = pick->town, pl.thirdPerson = false;
       pl.yaw = facing(pick->at + Vec2{std::cos(pick->yaw), std::sin(pick->yaw)}), pl.pitch = -0.08f;
     }
+  } else if (what == "debt" || what == "belongings" || what == "beggar") {
+    // a collector talking to a debtor out of doors, one on the way back with a sack, or a beggar on the square
+    if (skipTime && opt_.days <= 0) sim_.advance((what == "belongings" ? 14 : 7) * Sim::kMinutesPerDay);  // by then the first payments have been missed, or the second visits are made
+    const Agent* at = nullptr;
+    // a place on open ground with somebody in full view
+    auto view = [&](const Agent& a) {
+      if (w.blocked(a.x, a.y, 0.1f)) return false;
+      for (int k = 0; k < 12; ++k) {
+        const float turn = a.yaw + 0.5f + (float)k * PI / 6.f;
+        const Vec2 from{a.x + std::cos(turn) * 4.f, a.y + std::sin(turn) * 4.f};
+        if (w.blocked(from.x, from.y, 0.6f) || !w.clearLine(from, {a.x, a.y})) continue;
+        pl.pos = from, pl.settlement = a.settlement, pl.thirdPerson = false;
+        pl.yaw = facing({a.x, a.y}), pl.pitch = -0.10f;
+        return true;
+      }
+      return false;
+    };
+    for (int wait = 0; wait < (skipTime ? 12 * Sim::kMinutesPerDay : 1) && !at; ++wait) {
+      if (wait) sim_.advance(1);
+      if (what == "beggar") {
+        for (const Agent& a : sim_.agents)
+          if (!at && a.alive && sim_.jobs.occ(a.occ).begs && a.loc == LOC_work && !a.moving && a.room < 0 && sim_.hour() < 18 && view(a)) at = &a;
+      } else {
+        for (const Debts::Round& r : sim_.debts.rounds) {
+          const Agent& c = sim_.agents[(size_t)r.collector];
+          if (at || (what == "debt" ? r.stage != Debts::Round::Talk || c.room >= 0 || r.until - sim_.minute() <= 12 : r.stage != Debts::Round::Carry || r.goods.empty() || !c.moving || c.pathIdx <= 0)) continue;
+          const int who = what == "debt" ? sim_.families.person(r.debtor).agent : -1;
+          if (who >= 0 && w.blocked(sim_.agents[(size_t)who].x, sim_.agents[(size_t)who].y, 0.1f)) continue;
+          if (view(c)) at = &c;
+        }
+      }
+    }
+    found = at != nullptr;
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {

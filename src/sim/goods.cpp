@@ -27,6 +27,7 @@ float dayWorth(const std::vector<Recipe::Item>& items, const Sim& sim, int town)
 }  // namespace
 
 bool Sim::salaried(const Occupation& o) const {
+  if (o.begs) return false;
   if (o.onCall > 0 || o.later == AT_patients) return true;  // paid to be there when they are wanted
   return jobs.at(o.guild).appointed || (o.outputs.empty() && o.loot <= 0);
 }
@@ -96,6 +97,12 @@ std::vector<uint8_t> Sim::storeLevels() const {
   return level;
 }
 
+int Sim::townHall(int settlement) const {
+  const int gov = jobs.index("government");
+  const std::vector<int>& halls = world.settlements[(size_t)settlement].guildHall;
+  return gov >= 0 && (size_t)gov < halls.size() ? halls[(size_t)gov] : -1;
+}
+
 const Order* Sim::orderFetchedBy(const Agent& a) const {
   if (a.fetching)
     for (auto& o : orders)
@@ -112,7 +119,7 @@ std::string Sim::lacks(const Agent& a) const {
 
 std::string Sim::fetchText(const Agent& a) const {
   const Order* o = orderFetchedBy(a);
-  if (!o) return {};
+  if (!o) return debts.roundText(*this, a);
   const std::string ware = util::lower(econ.def(o->res).name);
   if (!o->picked) return "fetching " + ware + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string(" from the market"));
   return "carrying " + ware + (o->buyer == o->runner ? std::string(" back to work") : " to " + agents[(size_t)o->buyer].name);

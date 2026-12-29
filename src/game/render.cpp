@@ -2402,9 +2402,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       }
       if (a.fetching) {  // with the goods before the chest on the way back, and empty hands before that
         const Order* o = sim.orderFetchedBy(a);
-        p.toolInHand = o && o->picked;
+        const Debts::Round* r = o ? nullptr : sim.debts.roundOf(body.agent);  // or with somebody's belongings
+        p.toolInHand = r ? !r->goods.empty() : o && o->picked;
         if (p.toolInHand) p.tool = FigureRenderer::toolIndex("sacks"), m.carry = 3;
       }
+      const bool begs = sim.jobs.occ(a.occ).begs && a.loc == LOC_work && body.arrived && !body.walking && !indoors;
+      if (begs) m.act = FigureAct::Beg, p.toolInHand = false;
       const uint8_t act = sim.jobs.occ(a.occ).performs;
       const Show* show = act != PF_none && a.onStage && body.arrived ? sim.shows.of(body.agent) : nullptr;
       if (act != PF_none) {
@@ -2439,6 +2442,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       else {
         const Vector3 grip = figures_.add(p);
         if (p.lantern) lamps_.carry({grip.x, grip.y - 0.22f, grip.z});
+        if (begs && p.distance < 90.f) {
+          static const int kBowl = FigureRenderer::toolIndex("hat with coins");
+          const Vec2 h{px + std::cos(p.yaw) * 0.75f, pz + std::sin(p.yaw) * 0.75f};
+          figures_.addProp(kBowl, {h.x, w.surfaceAt(h.x, h.y), h.y}, p);
+        }
         if (show && p.distance < 90.f && !chatting) {
           static const int kBall = FigureRenderer::toolIndex("ball"), kHat = FigureRenderer::toolIndex("hat"), kCoins = FigureRenderer::toolIndex("hat with coins");
           const float c = std::cos(p.yaw), s = std::sin(p.yaw), hx = std::cos(a.yaw), hz = std::sin(a.yaw);
