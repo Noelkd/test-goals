@@ -33,7 +33,7 @@ const char* locName(uint8_t loc) {
 
 const char* activityName(uint8_t a) {
   static const char* n[] = {"idle", "walking", "eating", "working", "sleeping", "resting", "visiting", "studying",
-                            "training", "healing", "praying", "exploring", "drinking", "warming up"};
+                            "training", "healing", "praying", "exploring", "drinking", "warming up", "listening"};
   return a < sizeof(n) / sizeof(n[0]) ? n[a] : "?";
 }
 
@@ -483,6 +483,7 @@ bool Sim::onFarm(int occ) const {
 
 void Sim::spawnAgents() {
   agents.clear();
+  shows.clear();
   Rng rng = Rng::fromSeed(world.params.seed, 9001);
   findPitches();
   mapWorkplaces();
@@ -962,6 +963,15 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
     return;
   }
 
+  // In the crowd round a performer whatever they were about to do waits. Sim::shows lets them go.
+  if (a.seated && a.listening >= 0) {
+    a.activity = ACT_listen;
+    a.belonging = std::min(100.f, a.belonging + 0.8f);
+    a.purpose = std::min(100.f, a.purpose + 0.05f);
+    if (onCall(a, hour)) onCallWage(a, td);
+    return;
+  }
+
   // A visit to the guild hall lasts two hours at most, once a day: others are waiting for the place.
   if (a.loc == LOC_guild && !a.moving && m - a.arrivedAt >= 120 && a.noRoomUntil[VN_guild] <= m)
     a.noRoomUntil[VN_guild] = (m / kMinutesPerDay + 1) * kMinutesPerDay + 5 * 60;
@@ -1024,6 +1034,8 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   }
   (void)job;
 
+  if (a.listening >= 0 && a.activity == ACT_social) a.activity = ACT_listen;  // a guest of the tavern where somebody plays
+
   // ---------- 8. indoors: be in the room that suits what one is doing
   placeIndoors(a);
 }
@@ -1049,6 +1061,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   };
   const Occupation& oc = jobs.occ(a.occ);
   const bool own = a.locBuilding == a.homeB;
+  if (oc.performs != PF_none && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
     if (own) {  // everyone has a bed of their own or shares one
       int bed = bedOf(a, b);
@@ -1724,6 +1737,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
     a.locBuilding = a.homeB;
     return true;
   }
+  a.listening = -1, a.seated = false;
   // Setting off ends a conversation the agent was having while standing still; otherwise the
   // movement step below would pause them mid-street until chatUntil (up to 8 sim minutes).
   if (!a.moving) {
@@ -2130,7 +2144,7 @@ void Sim::streetChats(int32_t m) {
       const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
       if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
     }
-    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.chatUntil > m) continue;
+    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.chatUntil > m || a.listening >= 0 || a.onStage) continue;
     const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
     const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;
     if (!walking && !atSquare) continue;
@@ -2249,6 +2263,7 @@ void Sim::tick() {
   }
 
   admitVisitors(m);
+  shows.minute(*this);
   movePitches();
   sailBoats();
   if (m % 60 == 0) changePlaces();
@@ -2627,6 +2642,7 @@ void Sim::findPitches() {
     keep(sh, shore_[k], 100);
     keep(wd, woods_[k], 60);
   }
+  findStages();
 }
 
 void Sim::mapWorkplaces() {

@@ -27,6 +27,7 @@
 #include "sim/nobility.h"
 #include "sim/pets.h"
 #include "sim/planning.h"
+#include "sim/shows.h"
 #include "world/world.h"
 #include "world/worldgen.h"
 
@@ -49,7 +50,7 @@ const char* locName(uint8_t loc);
 
 enum Activity : uint8_t {
   ACT_idle = 0, ACT_walk, ACT_eat, ACT_work, ACT_sleep, ACT_rest, ACT_social, ACT_study,
-  ACT_train, ACT_heal, ACT_pray, ACT_explore, ACT_drink, ACT_warm
+  ACT_train, ACT_heal, ACT_pray, ACT_explore, ACT_drink, ACT_warm, ACT_listen
 };
 const char* activityName(uint8_t a);
 
@@ -108,6 +109,12 @@ struct Agent {
   int32_t chatUntil = 0;
   float chatYaw = 0;
   uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
+  // performances (sim/shows.h)
+  bool onStage = false;     // performing: Shows::of
+  int32_t nextShow = 0;     // performers: not before this minute
+  int listening = -1;       // to this performer
+  bool seated = false;      // out of doors, in a place of the half circle: whatever they were about to do waits
+  int32_t listenUntil = 0, listenAgain = 0;
   bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
   enum Spell : uint8_t { Free = 0, Away, Entombed };
   uint8_t spell = Free;     // set by src/myth, and the daily round waits: Away, nobody sees them (they are out as a beast); Entombed, lying in bed all day
@@ -234,6 +241,9 @@ class Sim {
   static constexpr int kFieldSpots = 4;       // people at work on one piece of land, 35 m square
   static constexpr int kBarnSpots = 4, kYardSpots = 8;  // and at a farmstead, indoors and round it
   int spotsIn(const Building& b) const;       // work spots of a building
+  bool busySoon(const Agent& a) const {       // at work, or due there within the hour
+    return onDuty(a, hour()) || onDuty(a, (hour() + 1) % 24);
+  }
   bool onShift(const Agent& a) const { return inShift(a, hour()); }
   int day() const { return minute_ / 1440; }
   int minuteOfHour() const { return minute_ % 60; }
@@ -355,6 +365,7 @@ class Sim {
   Feuds feuds;
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
+  Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
@@ -428,6 +439,7 @@ class Sim {
   void countSpots();                // from scratch, once a night: the dead have left theirs
   void movePitches();               // every minute, for those whose work takes them from place to place
   void findPitches();
+  void findStages();
   void mapWorkplaces();             // which buildings each kind of workplace has in each town
   void setWorkplace(Agent& a);      // the building of their trade if the town has one, else home or a pitch
   void changePlaces();              // every hour: who goes on to work somewhere else, and which patient is next
@@ -531,7 +543,7 @@ class Sim {
   double daySold_ = 0, dayHauled_ = 0;
   int dayTradeChanges_ = 0;
   std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell
-  std::vector<std::vector<Vec2>> gates_, roads_, wilds_;  // where roads leave the town, places along them, and lonely ones
+  std::vector<std::vector<Vec2>> gates_, roads_, wilds_, stages_;  // where roads leave the town, places along them, lonely ones, and those with room for a crowd
   std::vector<int> posts_;                        // building -> people who have their work spot there
   std::unordered_map<uint64_t, uint16_t> spots_;  // outdoor place -> which of its spots are taken
   std::vector<std::vector<int>> sites_;           // settlement * Jobs::sites -> buildings to work in

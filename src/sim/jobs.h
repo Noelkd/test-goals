@@ -60,13 +60,17 @@ struct BoardPosting {
 // Where a trade is carried on. Only `workshop` needs a building of the guild's own: home trades (spinning,
 // weaving, sewing...) and outdoor ones (fishing, felling, portering...) need nothing but their tool.
 // gate: where the roads leave the town; road: along them; wilds: hills, woods and shores around; doors: from one house
-// door to the next; patients: at the bedside of the sick, in their homes; household: in one of the big houses; churchyard: beside the temple.
+// door to the next; patients: at the bedside of the sick, in their homes; household: in one of the big houses; churchyard: beside the temple;
+// stage: on the square or at a crossing, where there is room for a crowd.
 enum WorkAt : uint8_t { AT_workshop = 0, AT_home, AT_water, AT_forest, AT_market, AT_street, AT_tavern, AT_temple, AT_healer, AT_hall,
-                        AT_gate, AT_road, AT_wilds, AT_doors, AT_household, AT_churchyard, AT_patients, AT_COUNT };
+                        AT_gate, AT_road, AT_wilds, AT_doors, AT_household, AT_churchyard, AT_patients, AT_stage, AT_COUNT };
 const char* workAtText(uint8_t at);  // "at home", "by the water"...
 const char* workAtId(uint8_t at);    // "home", "water"... as written in the XML
 // Trades without a building of their own to go to stand at a pitch out of doors.
-inline bool atPitch(uint8_t at) { return at == AT_water || at == AT_forest || at == AT_market || at == AT_street || at == AT_gate || at == AT_road || at == AT_wilds || at == AT_doors || at == AT_churchyard; }
+inline bool atPitch(uint8_t at) { return at == AT_water || at == AT_forest || at == AT_market || at == AT_street || at == AT_gate || at == AT_road || at == AT_wilds || at == AT_doors || at == AT_churchyard || at == AT_stage; }
+
+// What performers do before a crowd (sim/shows.h).
+enum Performance : uint8_t { PF_none = 0, PF_lute, PF_pipe, PF_drum, PF_juggle, PF_story, PF_COUNT };
 
 // Where work is done: in the first of `sites` the town has, otherwise `at`.
 struct WorkPlace {
@@ -118,6 +122,7 @@ struct Occupation {
   uint8_t later = AT_COUNT;    // where the work goes on from eleven o'clock, if not in the same place all day
   std::string gear;            // what they put up in their own house to work there: "still", "oven", "loom"
   uint8_t shift = SHIFT_day;
+  uint8_t performs = PF_none;
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift

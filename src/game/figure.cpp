@@ -544,7 +544,7 @@ void buildBody(Builder& B, const BodySpec& s) {
 
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
-                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush"};
+                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins"};
 
 void buildTool(Builder& B, const std::string& t) {
   const float hy = 0.80f, hz = 0.190f;
@@ -585,6 +585,31 @@ void buildTool(Builder& B, const std::string& t) {
   } else if (t == "instruments") {  // lute
     B.ball(at(-0.02f, 0.02f, -0.12f), {0.15f, 0.05f, 0.11f}, R, S_wood, T_wood, 9);
     B.rod(at(0.10f, 0.03f, -0.14f), at(0.50f, 0.04f, -0.26f), 0.017f, 0.014f, R, S_dark, T_wood);
+  } else if (t == "lute") {  // on a strap before the chest, the neck to the left
+    const Vector3 body{0.20f, 1.13f, 0.10f}, neck{0.27f, 1.20f, -0.16f}, head{0.33f, 1.29f, -0.46f};
+    B.ball(body, {0.075f, 0.13f, 0.18f}, FB_chest, S_wood, T_wood, 10);
+    B.ball({0.262f, 1.145f, 0.08f}, {0.022f, 0.028f, 0.030f}, FB_chest, S_dark, T_plain, 8);  // the rose
+    B.rod({0.25f, 1.17f, -0.05f}, neck, 0.030f, 0.021f, FB_chest, S_wood, T_wood);
+    B.rod(neck, head, 0.021f, 0.017f, FB_chest, S_dark, T_wood);
+    B.rod(head, {0.24f, 1.33f, -0.50f}, 0.018f, 0.012f, FB_chest, S_dark, T_wood);  // bent back
+  } else if (t == "pipe") {
+    B.rod({0.125f, 1.565f, 0.f}, {0.42f, 1.36f, 0.f}, 0.010f, 0.013f, FB_head, S_wood, T_wood);
+    B.rod({0.42f, 1.36f, 0.f}, {0.46f, 1.33f, 0.f}, 0.013f, 0.028f, FB_head, S_wood, T_wood, 7);
+  } else if (t == "tabor") {
+    B.rod({0.27f, 0.90f, 0.f}, {0.30f, 1.08f, 0.f}, 0.150f, 0.150f, FB_pelvis, S_red, T_wood, 12);
+    B.rod({0.301f, 1.08f, 0.f}, {0.303f, 1.092f, 0.f}, 0.156f, 0.150f, FB_pelvis, S_paper, T_plain, 12);
+    B.rod({0.27f, 0.895f, 0.f}, {0.272f, 0.915f, 0.f}, 0.156f, 0.156f, FB_pelvis, S_accent, T_plain, 12);
+    B.rod(at(-0.05f), at(0.26f), 0.008f, 0.010f, R, S_wood, T_wood, 5), B.rod(lt(-0.05f), lt(0.26f), 0.008f, 0.010f, L, S_wood, T_wood, 5);
+  } else if (t == "ball") {
+    B.ball({0, 0, 0}, {0.045f, 0.045f, 0.045f}, R, S_red, T_cloth, 8);
+  } else if (t == "hat" || t == "hat with coins") {  // upside down on the ground
+    B.loft({{{0, 0.01f, 0}, 0.08f, 0.09f}, {{0, 0.10f, 0}, 0.10f, 0.11f}, {{0, 0.11f, 0}, 0.19f, 0.20f}, {{0, 0.10f, 0}, 0.19f, 0.20f}}, 10, R, S_leather, T_leather, 2.f, true, false);
+    B.loft({{{0, 0.105f, 0}, 0.098f, 0.108f}, {{0, 0.05f, 0}, 0.085f, 0.095f}}, 10, R, S_dark, T_leather, 2.f, false, true);
+    if (t != "hat")
+      for (int k = 0; k < 9; ++k) {
+        const float a = 2.4f * (float)k, r = 0.020f * std::sqrt((float)k) * 1.3f, y = 0.055f + 0.006f * (float)(k % 3);
+        B.rod({std::cos(a) * r, y, std::sin(a) * r}, {std::cos(a) * r + 0.001f, y + 0.006f, std::sin(a) * r}, 0.019f, 0.019f, R, S_glow, T_plain, 7);
+      }
   } else if (t == "boats") {  // oar
     B.rod(at(-0.85f), at(1.00f), 0.016f, 0.015f, R, S_wood, T_wood);
     B.rod(at(-1.00f), at(-0.60f), 0.065f, 0.030f, R, S_wood, T_wood, 6, 0.2f);
@@ -797,6 +822,17 @@ float strideAdvance(float metres, float speed) {
   return metres * 2.f * PI / (1.45f + 2.1f * run);
 }
 
+constexpr float kThrows = 1.5f;  // a second
+
+Vector3 jugglerBall(float time, int k) {
+  // from hand to hand and back; the hands throw in turn
+  const float u = time * kThrows / 2.f + (float)k / 3.f * 1.f, v = (u - std::floor(u)) * 2.f;
+  const bool back = v >= 1.f;
+  const float w = back ? v - 1.f : v, side = back ? -1.f : 1.f;  // starts at the right hand
+  const float held = 0.22f, f = std::max(0.f, (w - held) / (1.f - held));
+  return {0.40f, 1.10f + (f > 0.f ? 4.f * 0.62f * f * (1.f - f) : -0.05f * std::sin(w / held * PI)), side * (0.21f - 0.42f * f)};
+}
+
 FigurePose poseFor(const FigureMotion& m) {
   FigurePose p;
   auto& j = p.j;
@@ -900,6 +936,41 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(false, 0.55f + 0.50f * r, 1.25f - 0.80f * r, 0.04f, 0.30f), arm(true, 0.55f + 0.50f * l, 1.25f - 0.80f * l, 0.04f, 0.30f);
       j[FB_pelvis].swing = 0.14f, j[FB_chest] = {0.30f, 0.f, 0.14f * std::sin(q)}, j[FB_head] = {0.18f, 0.f, 0.f};
       j[FB_thighL].swing = 0.40f, j[FB_shinL].swing = -0.44f, j[FB_thighR].swing = -0.04f, j[FB_shinR].swing = -0.30f;
+    } break;
+    case FigureAct::Strum: {
+      const float s = std::sin(t * 9.f), l = std::sin(t * 1.3f);
+      arm(false, 0.18f, 1.45f + 0.10f * s, 0.16f, 0.55f + 0.10f * s, 0.f);
+      arm(true, 0.62f, 1.30f + 0.06f * l, 0.38f, -0.10f + 0.05f * l, 0.f);
+      j[FB_pelvis].side = 0.03f * std::sin(t * 2.2f), j[FB_chest].side = -0.05f * std::sin(t * 2.2f);
+      j[FB_head] = {0.10f + 0.05f * std::sin(t * 4.4f), 0.08f * l, -0.12f};
+    } break;
+    case FigureAct::Pipe: {
+      const float s = std::sin(t * 7.f);
+      arm(false, 0.95f, 1.45f + 0.02f * s, 0.02f, 0.50f), arm(true, 0.80f, 1.55f - 0.02f * s, 0.02f, 0.50f);
+      j[FB_pelvis].side = 0.04f * std::sin(t * 2.6f), j[FB_chest] = {-0.03f, -0.06f * std::sin(t * 2.6f), 0.08f * std::sin(t * 1.3f)};
+      j[FB_head] = {0.04f, 0.f, 0.f};
+    } break;
+    case FigureAct::Drum: {
+      const float r = std::pow(0.5f + 0.5f * std::sin(t * 8.5f), 2.f), l = std::pow(0.5f - 0.5f * std::sin(t * 8.5f), 2.f);
+      arm(false, 0.12f + 0.10f * r, 1.25f + 0.35f * r, 0.12f, 0.35f, -0.25f), arm(true, 0.12f + 0.10f * l, 1.25f + 0.35f * l, 0.12f, 0.35f, -0.25f);
+      j[FB_chest] = {0.04f, 0.04f * std::sin(t * 4.2f), 0.f}, j[FB_head] = {0.10f + 0.06f * std::sin(t * 8.5f), 0.f, 0.f};
+    } break;
+    case FigureAct::Juggle: {
+      const float a = t * kThrows * PI, r = std::sin(a), l = -r;
+      arm(false, 0.22f + 0.05f * r, 1.42f + 0.16f * r, 0.06f, 0.05f), arm(true, 0.22f + 0.05f * l, 1.42f + 0.16f * l, 0.06f, 0.05f);
+      j[FB_head] = {-0.22f, 0.f, 0.04f * r}, j[FB_chest].swing = -0.03f;
+    } break;
+    case FigureAct::Tell: {
+      const float g = ease(0.5f + 0.5f * std::sin(t * 0.8f)), h = ease(0.5f + 0.5f * std::sin(t * 0.53f + 1.f)), w = std::sin(t * 3.1f);
+      arm(false, 0.45f + 1.05f * g, 0.70f + 0.35f * (1.f - g) + 0.10f * w, 0.25f + 0.35f * g, -0.15f);
+      arm(true, 0.35f + 0.80f * h, 0.80f + 0.30f * (1.f - h) - 0.10f * w, 0.25f + 0.45f * h, -0.15f);
+      j[FB_pelvis].swing = 0.05f * g, j[FB_chest] = {0.10f * h, 0.f, 0.30f * std::sin(t * 0.45f)};
+      j[FB_head] = {0.05f * std::sin(t * 2.9f), 0.f, 0.35f * std::sin(t * 0.45f)};
+    } break;
+    case FigureAct::Clap: {
+      const float c = std::pow(0.5f + 0.5f * std::sin(t * 13.f), 2.f);
+      arm(false, 0.80f, 1.25f, 0.02f + 0.03f * c, 0.42f - 0.30f * c), arm(true, 0.80f, 1.25f, 0.02f + 0.03f * c, 0.42f - 0.30f * c);
+      j[FB_head].twist = 0.f;
     } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
@@ -1223,6 +1294,18 @@ Vector3 FigureRenderer::add(const Person& p) {
   for (Matrix& b : q.bones) b = MatrixMultiply(b, w);
   people_.push_back(q);
   return Vector3Add(xform(q.bones[FB_handR], kGrip), cam_);
+}
+
+void FigureRenderer::addProp(int tool, Vector3 pos, const Person& near) {
+  if (tool < 0) return;
+  Queued q;
+  const Dress d = dress(near);
+  std::copy(std::begin(d.pal), std::end(d.pal), q.pal);
+  q.body = &tools_[(size_t)tool];
+  q.visible = near.visible, q.indoors = near.indoors, q.distance = near.distance;
+  const Vector3 at = Vector3Subtract(pos, cam_);
+  for (Matrix& b : q.bones) b = MatrixTranslate(at.x, at.y, at.z);
+  people_.push_back(q);
 }
 
 void FigureRenderer::drawList(LitShader& sh, int cascade) {
