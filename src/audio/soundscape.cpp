@@ -101,6 +101,7 @@ void Soundscape::update(Mixer& mix, const Sim& sim, const Crowd& crowd, Skirmish
   beds(mix, sim, day, dt);
   insects(mix, sim, day, dt);
   people(mix, sim, crowd, dt);
+  shows(mix, sim, crowd, dt, speed);
   bells(mix, sim, speed);
   fight(mix, sim, fights, jumped);
   started_ = true;
@@ -173,6 +174,39 @@ void Soundscape::people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt
     const Body& b = *talkers_[(size_t)rng_.irange(0, (int)talkers_.size() - 1)];
     mix.play({SND_voice, b.pos, 0.3f, 2.5f, 30, rng_.range(0.93f, 1.07f)});
   }
+}
+
+// Performers: one tune after the other, a story told in many sentences, coins in the hat and the applause at the end.
+void Soundscape::shows(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt, float speed) {
+  constexpr float kHear = 55.f;
+  for (auto& [id, p] : playing_) p.near = false;
+  for (const Show& s : sim.shows.now) {
+    if (speed > 8.f || dist(s.at, sim.player.pos) > kHear) continue;  // no tunes while time flies
+    const Body* b = crowd.bodyOf(s.performer);
+    if (!b || !b->arrived || b->held) continue;
+    const auto [it, fresh] = playing_.try_emplace(s.performer);
+    Playing& p = it->second;
+    p.near = true;
+    if (fresh) p.takings = s.takings;
+    const float wall = muffleTo(*b);
+    if (s.takings > p.takings) p.takings = s.takings, mix.play({SND_coin, s.at, 0.2f, 2.f, 18, rng_.range(0.95f, 1.1f), wall, rng_.range(0.f, 0.8f)});
+    const int listeners = s.listeners();
+    if (s.applause(sim.minute()) && !p.clapped && listeners > 1) {
+      mix.play({SND_applause, s.at, std::min(0.45f, 0.12f + 0.025f * (float)listeners), 4.f, 50, rng_.range(0.95f, 1.05f), wall});
+      p.clapped = true;
+    }
+    if (!s.playing(sim.minute()) || (p.next -= dt) > 0.f) continue;
+    const bool tune = s.act == PF_lute || s.act == PF_pipe || s.act == PF_drum;
+    if (tune) {
+      const SoundId id = s.act == PF_lute ? SND_lute : (s.act == PF_pipe ? SND_pipe : SND_drum);
+      mix.play({id, b->pos, s.act == PF_lute ? 0.6f : 0.42f, 5.f, kHear, 1.f, wall});
+      p.next = rng_.range(14.f, 17.f);
+    } else {
+      mix.play({SND_voice, b->pos, 0.5f, 3.5f, 35, s.act == PF_story ? rng_.range(0.88f, 0.98f) : rng_.range(1.f, 1.12f), wall});
+      p.next = s.act == PF_story ? rng_.range(1.8f, 3.2f) : rng_.range(5.f, 12.f);  // a juggler has their hands full
+    }
+  }
+  for (auto it = playing_.begin(); it != playing_.end();) it = it->second.near ? std::next(it) : playing_.erase(it);
 }
 
 void Soundscape::birds(Mixer& mix, const Sim& sim, const std::vector<wild::BirdCall>& calls) {

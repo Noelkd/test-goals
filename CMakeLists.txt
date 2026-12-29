@@ -24,6 +24,7 @@ add_library(goalsim STATIC
   src/sim/farming.cpp
   src/sim/fishing.cpp
   src/sim/workspots.cpp
+  src/sim/shows.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp

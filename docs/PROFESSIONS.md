@@ -42,9 +42,10 @@ senior members on duty there (`Agent::hallDay`). Everybody else works where the 
 | attribute | meaning |
 |---|---|
 | `site` | the buildings it is done in, by the id of the `<structure>`, the best first: `quarry,masons_workshop` |
-| `at` | where, when the town has none of these or they are full: `home`, `market`, `street`, `water`, `forest`, `gate`, `road`, `wilds`, `doors` (from door to door), `household` (in service in a big house), `churchyard`, `patients`, ... |
+| `at` | where, when the town has none of these or they are full: `home`, `market`, `street`, `water`, `forest`, `gate`, `road`, `wilds`, `doors` (from door to door), `household` (in service in a big house), `churchyard`, `patients`, `stage` (on the square or at a crossing, with room for a crowd), ... |
 | `gear` | what they put up in their own house to work there: `still`, `oven`, `loom`, `vat` |
 | `later` | where the work goes on from eleven o'clock: physicians and surgeons stand on the square in the morning, then go to the sick (`later="patients"`, `Sim::changePlaces`) |
+| `performs` | `lute`, `pipe`, `drum`, `juggle` or `story`: draws a crowd at a `stage` or in a tavern, see below |
 
 A `<task>` can have `at` and `site` as well, for work that is somewhere else on some days. On the `<structure>`:
 
@@ -69,6 +70,18 @@ the people of every trade work, which town has which place, and the highest rank
   spots all over the square. A full gate sends people out along the road, a full market into the streets.
 * a piece of land (35 m square) takes `kFieldSpots`, a farmstead `kBarnSpots` threshers indoors and `kYardSpots` round the house.
 * spots are handed out on the main thread only. In the parallel part of a tick set `Agent::moveOn`; `movePitches` does the rest.
+
+### Performers
+
+`src/sim/shows.cpp`, once a minute on the main thread. A performer at a stage (`Sim::findStages`) or in a tavern plays for 45 to
+75 minutes, rests, and goes to another stage. `Shows::gather` picks listeners among those who are off work, not hungry or tired, and on
+the square or walking past; the more there are, the more stop. Out of doors a listener has a seat in the half circle
+(`Agent::seated`), and whatever they were about to do waits until `Shows` lets them go: a walker keeps their path. In a tavern the
+guests carry on and only turn to the performer. The tips go from purse to purse (`Shows::leave`); what the town pays for
+entertainment is the trade's output, as for any other.
+
+A new kind of show needs an entry in `Performance` and `kPerforms` (`jobs.h`, `jobs.cpp`), words in `Sim::workText`, a movement and
+a tool in `kActs` (`render.cpp`) and a sound in `Soundscape::shows`.
 
 `on-call="2"` on an `<occupation>` means two hours of duty in a shift. For the rest of it they are free, as after work, and
 paid by the town (`Sim::onCall`, `onCallWage`). Soldiers are all on duty while their town is at war. Doctors are on call whenever
