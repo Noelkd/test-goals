@@ -27,6 +27,9 @@ const Kind kKinds[SP_ALL] = {
     {"wolf", true, 45.f, 0.f, 0.52f, 0.78f, 1.3f, 8.0f, 6.0f, 12.f, 15.f, WP_fangs, 3, 5, 0, 0, 1},
     {"bear", true, 100.f, 0.45f, 0.80f, 1.10f, 1.0f, 7.4f, 5.4f, 9.f, 22.f, WP_claws, 1, 1, 4, 0, 2},
     {"unicorn", false, 100.f, 0.1f, 0.70f, 1.38f, 1.3f, 11.f, 7.f, 20.f, 22.f, WP_horn, 2, 3, 0, 0, 0},
+    {"cat", false, 10.f, 0.f, 0.17f, 0.27f, 0.8f, 6.5f, 4.f, 5.f, 8.f, WP_fists, 1, 1, 0, 0, 0},
+    {"dog", false, 25.f, 0.f, 0.34f, 0.55f, 1.3f, 9.0f, 6.f, 20.f, 12.f, WP_fists, 1, 1, 0, 0, 0},
+    {"mouse", false, 1.f, 0.f, 0.05f, 0.055f, 0.35f, 3.2f, 2.5f, 5.f, 3.f, WP_fists, 1, 1, 0, 0, 0},
 };
 
 float len(Vec2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }

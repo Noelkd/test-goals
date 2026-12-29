@@ -25,6 +25,7 @@
 #include "sim/needs.h"
 #include "sim/feud.h"
 #include "sim/nobility.h"
+#include "sim/pets.h"
 #include "sim/planning.h"
 #include "world/world.h"
 #include "world/worldgen.h"
@@ -342,6 +343,7 @@ class Sim {
   Feuds feuds;
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
+  Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
   std::vector<Agent> agents;
