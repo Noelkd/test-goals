@@ -834,7 +834,7 @@ bool Sim::inShift(const Agent& a, int hour) const {
     case SHIFT_early: return hour >= 5 && hour < 13;
     case SHIFT_late: return hour >= 13 && hour < 21;
     case SHIFT_night: return hour >= 19 || hour < 3;
-    case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 9);
+    case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 10);
     default: break;
   }
   const std::string& id = jobs.at(a.job).id;

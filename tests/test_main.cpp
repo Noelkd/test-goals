@@ -943,7 +943,7 @@ TEST(lamplighters) {
   };
   step(7 * 60);
   for (auto& s : sim.world.settlements) CHECK(lit(s) >= (int)s.lanterns.size() * 85 / 100);
-  step(10 * 60);  // 9 in the morning
+  step(11 * 60);  // 10 in the morning, when the last of them goes home
   for (auto& s : sim.world.settlements) CHECK(lit(s) <= (int)s.lanterns.size() / 4);
   CHECK(changed > 100);
   CHECK_EQ(remote, 0);
