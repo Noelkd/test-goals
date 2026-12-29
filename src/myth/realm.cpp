@@ -126,7 +126,7 @@ bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
         }
       if (flat > 6.f || !dry(w, p) || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
       float town = 1e9f, other = 1e9f;
-      for (const Settlement& s : w.settlements) town = std::min(town, dist(p, s.center) - s.radius);
+      for (const Settlement* s : w.places()) town = std::min(town, dist(p, s->center) - s->radius);
       for (const Band& b : bands_) other = std::min(other, dist(p, b.home));
       if (town < 500.f || other < 400.f) continue;
       const float score = rng_.f() - std::fabs(town - (r == RC_orc ? 3000.f : 1500.f)) / 1500.f - flat * 0.4f;
@@ -140,7 +140,7 @@ bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
     const float h = w.heightAt(p.x, p.y), slope = w.slopeAt(w.toCell(p.x), w.toCell(p.y));
     if (h < 2.f || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
     float town = 1e9f, other = 1e9f;
-    for (const Settlement& s : w.settlements) town = std::min(town, dist(p, s.center) - s.radius);
+    for (const Settlement* s : w.places()) town = std::min(town, dist(p, s->center) - s->radius);
     // evil and good keep well apart, and so do two camps of one kind
     for (const Band& b : bands_) other = std::min(other, dist(p, b.home) * (b.race == r || breed(b.race).evil != breed(r).evil ? 1.f : 1.8f));
     if (town < (r == RC_treant || r == RC_unicorn ? 260.f : 700.f) || other < 700.f) continue;

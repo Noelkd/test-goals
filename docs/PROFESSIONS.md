@@ -114,7 +114,7 @@ nobody is ill or old enough to need them.
 
 ## How the farms work
 
-* Land around a town goes to the nearest farmstead (`Farmland::share`). Each farm has three arable fields that take turns:
+* Farms lie around the villages (`docs/SESSION_NOTES.md`, §5h), not the towns. Land around a village goes to the nearest farmstead (`Farmland::share`). Each farm has three arable fields that take turns:
   fallow, winter corn, spring corn. The rest is garden and meadow.
 * Every field knows how far it is ploughed, sown, weeded and reaped (0 to 1). Cells change their look one after the other,
   so one sees the work move over the field (`Farmland::paint`, `WorldRenderer::refreshFarmland`).

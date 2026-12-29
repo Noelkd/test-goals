@@ -316,11 +316,14 @@ class Sim {
   bool canAdvanceNPC(const Agent& a) const;
   bool canEarnRank(const Agent& a) const;  // short of the next rank's skill or standing: training would help
   static int visitorLimit(const Building& b);  // how many people fit in a guild hall, tavern or temple
-  int squareLimit(int settlement) const;       // and on the market square
+  int squareLimit(const Settlement& s) const;  // and on the market square or the green
+  bool onFarm(int occ) const;                  // whose work is at the farmsteads
   int peopleIn(int building) const;            // now there, or on their way
   bool acquainted(const Agent& a, const Agent& b) const;
   // walking graph of a town: the nodes from one to another (both included), false if there is no way
   bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
+  int villageOf(const Agent& a) const { return a.homeB >= 0 ? world.buildings[(size_t)a.homeB].village : -1; }  // where they live; -1 in the town
+  const Settlement& livesIn(const Agent& a) const { return world.place(a.settlement, villageOf(a)); }           // the village, or the town
   int nearestStreetNode(const Settlement& s, float x, float y) const;
   void streetChats(int32_t m);
   int pickStall(Agent& a, bool foodOnly) const;
@@ -511,7 +514,10 @@ class Sim {
   bool tooOldFor(PersonId id, int occ) const;  // soldiers, the watch, the fire brigade and those who roam
   void retire();                         // the old among them change places with somebody young
   void settleCouple(PersonId stays, PersonId comes);
-  int roomiestHome(int town) const;
+  int roomiestHome(int town) const;                // in the town or one of its villages
+  int roomiestHome(int town, int village) const;   // there alone; -1 if it has no home
+  int roomIn(int home) const;                      // how many more grown people it has beds for
+  void moveNearWork(int32_t day);                  // farm hands find a home in their village, others in the town
   void makeBeds(int home);
   int nobleOcc() const { return jobs.occIndex("noble"); }
   std::vector<PersonId> chooseHouse(const Settlement& s, const std::vector<PersonId>& people, int places);  // the noble family of a new town
@@ -537,7 +543,7 @@ class Sim {
   int roomFor(const Agent& a, const Building& b) const;
   int bedOf(const Agent& a, const Building& b) const;  // index into b.furniture, or -1
   void placeIndoors(Agent& a);
-  const Building* publicBuilding(int sid, const std::string& structureId) const;
+  const Building* publicBuilding(int sid, const std::string& structureId, int village = -1) const;
   Vec2 locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const;
   bool startMove(Agent& a, uint8_t loc, int buildingIdx);
   void visit(Agent& a, uint8_t venue);   // sets off if there is room, else asks
@@ -605,7 +611,7 @@ class Sim {
 
   // snapshot of market stock at the start of a tick (read-only inside the parallel phase)
   std::vector<float> snapshot_;
-  std::vector<int> crowdIn_, crowdOn_;  // admitVisitors: people per building, and per market square
+  std::vector<int> crowdIn_, crowdOn_;  // admitVisitors: people per building, and per market square or village green
   std::vector<ThreadDelta> chunkDeltas_;
   int chunkSize_ = 48;
 

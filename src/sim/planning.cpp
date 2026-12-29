@@ -273,7 +273,7 @@ void Planning::collect(Sim& sim) {
 // ============================================================ the council
 
 Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
-  const Settlement& s = sim.world.settlements[(size_t)k.town];
+  const Settlement& s = sim.world.place(k.town, k.village);
   Vault& v = banks[(size_t)k.town];
   k.price = priceOf(sim, k.town, k.guild, k.structure);
   const double own = available(sim, k);
@@ -319,13 +319,13 @@ Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
 
 void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
   World& w = sim.world;
-  Settlement& s = w.settlements[(size_t)k.town];
+  Settlement& s = k.village >= 0 ? w.villages[(size_t)k.village] : w.settlements[(size_t)k.town];
   Building b;
   b.id = (int)w.buildings.size();
   b.structureId = b.spriteName = "building_site";
   b.name = k.name + " being built";
   b.x = at.x, b.y = at.y, b.rot = rot, b.w = k.w, b.d = k.d, b.h = 5;
-  b.settlement = k.town;
+  b.settlement = k.town, b.village = k.village;
   b.job = sim.jobs.index("masons");
   b.capacity = 10;
   b.kind = BK_workplace;
@@ -340,6 +340,11 @@ void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
     if (std::fabs(l.x) < 2.5f && l.y > 0.f && l.y < b.d * 0.5f + 6.f) return true;
     return std::fabs(l.x) < b.w * 0.5f + 1.2f && std::fabs(l.y) < b.d * 0.5f + 1.2f;
   }), s.trees.end());
+  s.plots.erase(std::remove_if(s.plots.begin(), s.plots.end(), [&](const EmptyPlot& e) {
+    Building lot;
+    lot.x = e.pos.x, lot.y = e.pos.y, lot.rot = e.rot, lot.w = e.w, lot.d = e.d;
+    return town::rectsOverlap(lot, b, 0.f);
+  }), s.plots.end());
   w.buildings.push_back(b);
   w.spatialAdd(b.id);
   k.building = b.id;
@@ -418,7 +423,7 @@ void Planning::moveIn(Sim& sim, const Works& k) {
     PersonId goes = kNoPerson;
     int most = 3;  // a couple on their own have no reason to move
     for (const Building& b : sim.world.buildings) {
-      if (b.kind != BK_home || b.settlement != k.town || b.id == k.building) continue;
+      if (b.kind != BK_home || b.settlement != k.town || b.village != k.village || b.id == k.building) continue;
       const int n = grown(b.id);
       if (n <= most) continue;
       for (PersonId id : sim.families.atHome(b.id)) {
@@ -498,11 +503,17 @@ void Planning::wishes(Sim& sim, int town) {
     ask(sim, town, client, q.guild, q.what, who);
     ++asked;
   }
-  // ---- houses, where homes are crowded: the well-to-do build them to let
-  int places = 0, people = 0;
+  // ---- houses, where homes are crowded: the well-to-do build them to let, in the town or in the fullest of its villages
+  std::vector<int> room(sim.world.villages.size() + 1, 0), living(room.size(), 0);  // the town last
+  auto at = [&](int home) { return home >= 0 && sim.world.buildings[(size_t)home].village >= 0 ? (size_t)sim.world.buildings[(size_t)home].village : room.size() - 1; };
   for (const Building& b : sim.world.buildings)
-    if (b.kind == BK_home && b.settlement == town) places += std::max(1, b.capacity);
-  for (PersonId id : sim.families.living(town)) people += sim.families.grown(id);
+    if (b.kind == BK_home && b.settlement == town) room[at(b.id)] += std::max(1, b.capacity);
+  for (PersonId id : sim.families.living(town))
+    if (sim.families.grown(id)) ++living[at(sim.families.person(id).home)];
+  size_t full = room.size() - 1;
+  for (size_t k = 0; k < room.size(); ++k)
+    if (room[k] > 0 && (float)living[k] * (float)room[full] > (float)living[full] * (float)room[k]) full = k;
+  const int places = room[full], people = living[full];
   if (wanted(town, -1, kHouse) || (float)people < rules.crowded * (float)places || !rng.chance(0.3f)) return;
   const double price = priceOf(sim, town, -1, "");
   std::vector<const Agent*> rich;
@@ -510,7 +521,8 @@ void Planning::wishes(Sim& sim, int town) {
     if (a.alive && a.settlement == town && a.person && !sim.jobs.at(a.job).underworld && sim.families.person(a.person).house < 0 && (double)a.coin > 15.0 + price * 0.35 && !sim.feuds.prisoner(a))
       rich.push_back(&a);
   if (rich.empty()) return;
-  ask(sim, town, Villager, -1, kHouse, rich[(size_t)(rng.next() % rich.size())]->person);
+  Works& k = ask(sim, town, Villager, -1, kHouse, rich[(size_t)(rng.next() % rich.size())]->person);
+  if (full + 1 < room.size()) k.village = (int)full;
 }
 
 // More lots than builders: some who are badly paid take the work.

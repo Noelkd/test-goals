@@ -139,6 +139,7 @@ class App {
   void drawAgentCard(ScreenSize screen);
   void drawGuildPanel(ScreenSize screen);
   void drawMapOverlay(ScreenSize screen);
+  const Settlement& hereabouts() const;
   void drawTownPlan(Rectangle map);
   void drawRoomPanel();
   bool mapPressed_ = false;  // the mouse button went down on the map

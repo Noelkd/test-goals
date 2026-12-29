@@ -211,12 +211,11 @@ void TownAnimals::way(const Sim& sim, TownAnimal& t, int town, Vec2 to, int into
   Vec2 out = to;
   if (into >= 0) out = stepOf(w.buildings[(size_t)into]), node = w.buildings[(size_t)into].settlement == town ? w.buildings[(size_t)into].doorNode : -1;
   if (dist2(at, out) > 60.f * 60.f || !w.clearLine(at, out)) {
-    const Settlement& s = w.settlements[(size_t)town];
-    std::vector<int> nodes;
-    if (!s.streets.empty() && dist(at, s.center) < s.radius * 1.4f && dist(out, s.center) < s.radius * 1.4f)
-      sim.streetPath(town, from >= 0 ? from : sim.nearestStreetNode(s, at.x, at.y), node >= 0 ? node : sim.nearestStreetNode(s, out.x, out.y), nodes);
+    const int village = w.villageNear(town, at), toVillage = w.villageNear(town, out);
+    const Settlement &s = w.place(town, village), &z = w.place(town, toVillage);
     std::vector<Vec2> streets{at};
-    for (int n : nodes) streets.push_back(s.streets[(size_t)n].p);
+    if (!s.streets.empty() && !z.streets.empty() && dist(at, s.center) < s.radius * 1.4f && dist(out, z.center) < z.radius * 1.4f)
+      w.way(town, village, from >= 0 ? from : sim.nearestStreetNode(s, at.x, at.y), toVillage, node >= 0 ? node : sim.nearestStreetNode(z, out.x, out.y), streets);
     streets.push_back(out);
     w.straighten(streets);
     t.route.insert(t.route.end(), streets.begin() + 1, streets.end());
@@ -358,7 +357,7 @@ void TownAnimals::prowl(const Sim& sim, TownAnimal& t, int town, Vec2 base, floa
   if (!t.route.empty() || clock_ < t.until) return;
   const World& w = sim.world;
   const Kind& k = kind(t.a.species);
-  const Settlement& s = w.settlements[(size_t)town];
+  const Settlement& s = w.place(town, w.villageNear(town, base));
   bool found = false;
   for (int n = 0; n < 12 && !found; ++n) {
     Vec2 to;

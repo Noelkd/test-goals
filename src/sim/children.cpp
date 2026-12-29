@@ -70,7 +70,8 @@ void Children::sync(const Sim& sim, bool fresh) {
   std::vector<Child> now;
   const float hour = (float)sim.hour() + (float)sim.minuteOfHour() / 60.f;
   for (const Settlement& s : w.settlements) {
-    if (dist(s.center, from_) > s.radius * 1.5f + kRadius) continue;
+    const Settlement& near = w.place(s.id, w.villageNear(s.id, from_));
+    if (dist(near.center, from_) > near.radius * 1.5f + kRadius) continue;
     if (grouped_.insert(s.id).second) group(sim, s.id);
     for (PersonId id : sim.families.living(s.id)) {
       const Person& p = sim.families.person(id);

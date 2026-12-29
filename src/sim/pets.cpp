@@ -86,7 +86,11 @@ PersonId Pets::keeperIn(const Sim& sim, int home) const {
 // Cats and dogs keep to a corner by a house, mice to the foot of its wall.
 bool Pets::findHaunt(const Sim& sim, Pet& p) {
   const World& w = sim.world;
-  const Settlement& s = w.settlements[(size_t)p.town];
+  int village = -1;  // as many live in the villages as people do
+  for (int among = rng_.irange(0, std::max(0, w.settlements[(size_t)p.town].population - 1)); const Settlement& v : w.villages)
+    if (v.town == p.town && village < 0)
+      if ((among -= v.population) < 0) village = v.id;
+  const Settlement& s = w.place(p.town, village);
   std::vector<int> near;
   for (int t = 0; t < 40; ++t) {
     const float a = 6.2832f * rng_.f(), r = s.radius * std::sqrt(rng_.f());

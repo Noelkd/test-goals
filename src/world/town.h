@@ -33,7 +33,7 @@ struct Spot : Plot {
 // Places outside the streets for a building on such ground (Ground in sim/jobs.h), the best first. Other buildings are
 // not checked. `way`: the side of town (radians) where the edge of it is preferred.
 std::vector<Spot> countrySpots(const World& w, const Settlement& s, float width, float depth, uint8_t ground, float way);
-// A free lot for a new building in a finished town: on a street, as near the square as can be, else in a yard, else at
+// A free lot for a new building in a finished town: an empty plot, or anywhere on a street, as near the square as can be, else in a yard, else at
 // the edge of town; or outside, if it has to stand on other ground. `taken` may rule out places for other reasons.
 bool findLot(const World& w, const Settlement& s, float width, float depth, uint8_t ground, Plot& out, const std::function<bool(Vec2)>& taken = {});
 

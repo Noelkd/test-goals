@@ -31,6 +31,7 @@ std::string WorldParams::toXml() const {
   a("city-population", std::to_string(cityPopulation));
   a("town-population-min", std::to_string(townPopulationMin));
   a("town-population-max", std::to_string(townPopulationMax));
+  a("village-people", std::to_string(villagePeople));
   a("min-town-spacing", util::fmt("%.3f", minTownSpacing));
   a("initial-food-days", util::fmt("%.1f", initialFoodDays));
   a("initial-goods-days", util::fmt("%.1f", initialGoodsDays));
@@ -68,6 +69,7 @@ WorldParams WorldParams::fromXml(const xml::Node& n, WorldParams p) {
   p.cityPopulation = std::clamp(attrI(n, "city-population", p.cityPopulation), 200, 20000);
   p.townPopulationMin = std::clamp(attrI(n, "town-population-min", p.townPopulationMin), 100, 10000);
   p.townPopulationMax = std::clamp(attrI(n, "town-population-max", p.townPopulationMax), p.townPopulationMin, 20000);
+  p.villagePeople = std::clamp(attrI(n, "village-people", p.villagePeople), 0, 600);
   p.minTownSpacing = std::clamp(attrF(n, "min-town-spacing", p.minTownSpacing), 0.04f, 0.4f);
   p.initialFoodDays = std::clamp(attrF(n, "initial-food-days", p.initialFoodDays), 0.f, 400.f);
   p.initialGoodsDays = std::clamp(attrF(n, "initial-goods-days", p.initialGoodsDays), 0.f, 400.f);
@@ -313,6 +315,14 @@ void World::indoorRoute(const Building& b, Vec2 from, Vec2 to, std::vector<Vec2>
           if (to != 0) go({by, turn(to)}), go({st.mid(), turn(to)});
         }
       }
+      if (zone(at) == 0 && to == 0) {  // past the whole flight: not so close as to brush against it
+        const float along = std::fabs(p.y - at.y) > 1e-3f ? p.y - at.y : 1e-3f;
+        auto brushes = [&](float v) {  // where the way is level with this end of it, or as near as it gets
+          const float t = std::clamp((v - at.y) / along, 0.f, 1.f), y = at.y + along * t;
+          return y > st.v0 - 0.1f && y < st.v1 + 0.1f && (at.x + (p.x - at.x) * t - st.inner()) * (float)st.side > -0.15f;
+        };
+        if (brushes(st.v0) || brushes(st.v1)) go({by, std::clamp(at.y, turn(-1), turn(1))}), go({by, std::clamp(p.y, turn(-1), turn(1))});
+      }
     }
     go(p);
   };
@@ -468,9 +478,9 @@ int World::countStructures(int settlement, const std::string& structureId) const
   return n;
 }
 
-const Building* World::findPublic(int settlement, const std::string& structureId) const {
+const Building* World::findPublic(int settlement, const std::string& structureId, int village) const {
   for (auto& b : buildings)
-    if (b.settlement == settlement && b.kind != BK_home && b.structureId == structureId) return &b;
+    if (b.settlement == settlement && b.village == village && b.kind != BK_home && b.structureId == structureId) return &b;
   return nullptr;
 }
 
@@ -480,6 +490,56 @@ const Building* World::findGuildHall(int settlement, int job) const {
   if (job < 0 || job >= (int)s.guildHall.size()) return nullptr;
   int bi = s.guildHall[(size_t)job];
   return bi >= 0 ? &buildings[(size_t)bi] : nullptr;
+}
+
+std::vector<const Settlement*> World::places() const {
+  std::vector<const Settlement*> v;
+  for (auto* all : {&settlements, &villages})
+    for (auto& s : *all) v.push_back(&s);
+  return v;
+}
+
+int World::villageNear(int town, const Vec2& p) const {
+  int best = -1;
+  float bd = dist(p, settlements[(size_t)town].center) - settlements[(size_t)town].radius;
+  for (auto& v : villages)
+    if (v.town == town)
+      if (const float d = dist(p, v.center) - v.radius; d < bd) bd = d, best = v.id;
+  return best;
+}
+
+int World::villageAt(float wx, float wy) const {
+  for (auto& v : villages)
+    if (dist({wx, wy}, v.center) < v.radius * 1.35f) return v.id;
+  return -1;
+}
+
+// Down the streets of one place.
+static bool alongStreets(const Settlement& s, int from, int to, std::vector<Vec2>& out) {
+  const int n = (int)s.streets.size();
+  if (n == 0 || s.hop.size() != (size_t)n * (size_t)n) return false;
+  from = std::clamp(from, 0, n - 1), to = std::clamp(to, 0, n - 1);
+  const size_t had = out.size();
+  for (int c = from;; c = s.hop[(size_t)c * (size_t)n + (size_t)to]) {
+    if (c == 0xFFFF) return out.resize(had), false;
+    out.push_back(s.streets[(size_t)c].p);
+    if (c == to) return true;
+  }
+}
+
+bool World::way(int town, int fromVillage, int fromNode, int toVillage, int toNode, std::vector<Vec2>& out) const {
+  if (fromVillage == toVillage) return alongStreets(place(town, fromVillage), fromNode, toNode, out);
+  if (fromVillage >= 0) {
+    const Settlement& v = villages[(size_t)fromVillage];
+    alongStreets(v, fromNode, v.outNode, out);
+    out.insert(out.end(), v.way.begin(), v.way.end());
+    fromNode = v.townNode;
+  }
+  if (toVillage < 0) return alongStreets(settlements[(size_t)town], fromNode, toNode, out);
+  const Settlement& v = villages[(size_t)toVillage];
+  alongStreets(settlements[(size_t)town], fromNode, v.townNode, out);
+  out.insert(out.end(), v.way.rbegin(), v.way.rend());
+  return alongStreets(v, v.outNode, toNode, out);
 }
 
 Settlement* World::settlementNear(float wx, float wy, float margin) const {
@@ -492,6 +552,9 @@ Settlement* World::settlementNear(float wx, float wy, float margin) const {
       best = &s;
     }
   }
+  if (!best)
+    for (auto& v : villages)
+      if (const float d = dist({wx, wy}, v.center); d <= v.radius * 1.35f + margin && d < bd) bd = d, best = &settlements[(size_t)v.town];
   return const_cast<Settlement*>(best);
 }
 
@@ -585,6 +648,7 @@ void paintMap(const World& w, std::vector<uint8_t>& rgb, bool ground) {
           Col t1{146, 132, 116}, t2{124, 112, 100};
           c = mix(t1, t2, n1 > 0.5f ? 0.8f : 0.2f);
           if (ground) c = mix({118, 142, 82}, {142, 128, 98}, 0.25f + 0.5f * n2);  // yards: grass and trodden earth
+          if (ground && w.villageAt(w.cellCenter(x, y).x, w.cellCenter(x, y).y) >= 0) c = mix(c, {112, 146, 78}, 0.65f);
           c = shade(c, 0.9f + 0.2f * n2);
         } break;
         case B_Rock: c = shade({132, 128, 122}, 0.88f + 0.22f * n1); break;
@@ -624,7 +688,8 @@ void paintMap(const World& w, std::vector<uint8_t>& rgb, bool ground) {
     rgb[i + 1] = clamp255(c.g);
     rgb[i + 2] = clamp255(c.b);
   };
-  for (auto& s : w.settlements) {
+  for (const Settlement* at : w.places()) {
+    const Settlement& s = *at;
     float plazaR = s.radius * 0.24f;
     for (int y = std::max(0, w.toCell(s.plaza.y - plazaR)); y <= std::min(S - 1, w.toCell(s.plaza.y + plazaR)); ++y)
       for (int x = std::max(0, w.toCell(s.plaza.x - plazaR)); x <= std::min(S - 1, w.toCell(s.plaza.x + plazaR)); ++x) {
@@ -673,9 +738,9 @@ bool writePpm(const std::string& path, const std::vector<uint8_t>& rgb, int w, i
 
 std::string WorldStats::summary() const {
   return util::fmt(
-      "population=%d  buildings=%d  towns=%d  cityPop=%d  portTown=%d\n"
+      "population=%d  buildings=%d  towns=%d  villages=%d  cityPop=%d  portTown=%d\n"
       "land=%.1f km2  forest=%.1f%%  farm=%.1f%%  roads=%.1f km  rivers=%d cells\n"
       "initial food=%.0f food-units (%.0f days)  generated in %.0f ms",
-      population, buildings, towns, cityPop, portTown, landKm2, forestPct, farmPct, roadKm, (int)riverCells, initialFoodUnits,
+      population, buildings, towns, villages, cityPop, portTown, landKm2, forestPct, farmPct, roadKm, (int)riverCells, initialFoodUnits,
       (double)foodDays, genMs);
 }

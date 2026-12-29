@@ -424,6 +424,7 @@ void App::drawEditor() {
   sI("City population", params_.cityPopulation, 600, 8000);
   sI("Town population (min)", params_.townPopulationMin, 300, 3000);
   sI("Town population (max)", params_.townPopulationMax, 300, 4000);
+  sI("Farm workers to a village (0: none)", params_.villagePeople, 0, 400);
   sF("Minimum town spacing", params_.minTownSpacing, 0.06f, 0.30f, 3);
   sF("Road network density", params_.roadNetwork, 0.0f, 1.0f, 2);
 
@@ -578,8 +579,8 @@ void App::drawEditorPreview(Rectangle area) {
   if (haveStats_) {
     ui::labelf(sx, sy, 19, ui::th.text, "Seed %u  ·  %d cells x %.0f m = %.1f km per side  ·  %.2f s to generate", params_.seed, sim_.world.S,
                (double)params_.cellMeters, sim_.world.worldSizeMeters() / 1000.0, genMs_ / 1000.0);
-    ui::labelf(sx, sy + 28, 18, ui::th.text, "Population %d  ·  %d buildings  ·  %d settlements (%d city, %d towns)  ·  port: %s",
-               stats_.population, stats_.buildings, (int)sim_.world.settlements.size(), sim_.world.cityIndex >= 0 ? 1 : 0, stats_.towns,
+    ui::labelf(sx, sy + 28, 18, ui::th.text, "Population %d  ·  %d buildings  ·  %d settlements (%d city, %d towns), %d villages  ·  port: %s",
+               stats_.population, stats_.buildings, (int)sim_.world.settlements.size(), sim_.world.cityIndex >= 0 ? 1 : 0, stats_.towns, stats_.villages,
                sim_.world.portIndex >= 0 ? sim_.world.settlements[(size_t)sim_.world.portIndex].name.c_str() : "-");
     ui::labelf(sx, sy + 56, 18, ui::th.text, "Land %.0f km2  ·  forest %.0f%%  ·  farm %.0f%%  ·  roads %.0f km  ·  river cells %d", stats_.landKm2,
                stats_.forestPct, stats_.farmPct, stats_.roadKm, (int)stats_.riverCells);
@@ -928,7 +929,7 @@ void App::updateGame(float dt) {
   if (modal_ == Modal::Help && (IsKeyPressed(KEY_H) || IsKeyPressed(KEY_ESCAPE))) modal_ = Modal::None;
   if (modal_ == Modal::None && !intro) {
     if (IsKeyPressed(KEY_M)) {
-      const Settlement& s = sim_.world.settlements[(size_t)pl.settlement];
+      const Settlement& s = hereabouts();
       townPlan_ = dist(pl.pos, s.center) < s.radius * 1.15f;  // in town the plan of the town is the more useful one
       setModal(Modal::Map);
     }
@@ -1154,7 +1155,7 @@ void App::drawAgentCard(ScreenSize screen) {
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   std::string pets;
   for (const Pet* p : sim_.pets.of(a->person)) pets += (pets.empty() ? "  ·  has " : ", ") + p->name + " the " + petKindName(p->kind);
-  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str(), pets.c_str());
+  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.livesIn(*a).name.c_str(), pets.c_str());
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + (trade.empty() ? 126.f : 146.f);
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
@@ -1182,7 +1183,8 @@ void App::drawHud() {
   if (!sim_.world.settlements.empty()) {
     const Settlement& s = sim_.world.settlements[(size_t)std::clamp(pl.settlement, 0, (int)sim_.world.settlements.size() - 1)];
     // top-left: place & time
-    ui::label(s.name.c_str(), 20, 14, 28, ui::th.text);
+    const Settlement& here = hereabouts();
+    ui::label(here.name.c_str(), 20, 14, 28, ui::th.text);
     ui::labelf(20, 46, 17, ui::th.dim, "%s  ·  %s", clockString().c_str(), seasonName().c_str());
     ui::labelf(20, 68, 17, ui::th.accent, "◈ %d coins", (int)pl.coin);
     {
@@ -1191,7 +1193,9 @@ void App::drawHud() {
     }
     float sp = dist(pl.pos, s.center);
     const int lord = sim_.nobility.rulerOf(s.id);
-    if (sp > s.radius * 1.2f)
+    if (here.town >= 0)
+      ui::labelf(20, 90, 16, ui::th.dim, "Village  ·  %d people  ·  belongs to %s", here.population, s.name.c_str());
+    else if (sp > s.radius * 1.2f)
       ui::labelf(20, 90, 16, ui::th.dim, "%.0f m from %s", sp, s.name.c_str());
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"),
@@ -1504,9 +1508,17 @@ void App::drawRoomPanel() {
                elsewhere == 1 ? "person" : "people");
 }
 
+// The village the player is in, or else the town.
+const Settlement& App::hereabouts() const {
+  const World& w = sim_.world;
+  const int v = w.villageAt(sim_.player.pos.x, sim_.player.pos.y);
+  return v >= 0 ? w.villages[(size_t)v] : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)];
+}
+
 void App::drawTownPlan(Rectangle map) {
   const World& w = sim_.world;
-  const Settlement& s = w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)];
+  const Settlement& s = hereabouts();
+  const bool village = s.town >= 0;
   const float span = s.radius * 2.12f, k = map.width / span;
   auto at = [&](const Vec2& p) { return Vector2{map.x + (p.x - s.center.x + span * 0.5f) * k, map.y + (p.y - s.center.y + span * 0.5f) * k}; };
   BeginScissorMode((int)map.x, (int)map.y, (int)map.width, (int)map.height);
@@ -1531,13 +1543,19 @@ void App::drawTownPlan(Rectangle map) {
   }
   for (size_t i = 0; i < s.square.size(); ++i) {
     const Vector2 a = at(s.plaza), b = at(s.square[i]), c = at(s.square[(i + 1) % s.square.size()]);
-    DrawTriangle(a, b, c, Color{206, 196, 176, 255});
-    DrawTriangle(a, c, b, Color{206, 196, 176, 255});
+    const Color ground = village ? Color{136, 168, 104, 255} : Color{206, 196, 176, 255};
+    DrawTriangle(a, b, c, ground);
+    DrawTriangle(a, c, b, ground);
+  }
+  for (const EmptyPlot& e : s.plots) {
+    const Vector2 p = at(e.pos);
+    DrawRectanglePro({p.x, p.y, e.w * k, e.d * k}, {e.w * k * 0.5f, e.d * k * 0.5f}, e.rot * RAD2DEG + 90.f, Color{122, 140, 96, 255});
+    DrawRectanglePro({p.x, p.y, (e.w - 1.6f) * k, (e.d - 1.6f) * k}, {(e.w - 1.6f) * k * 0.5f, (e.d - 1.6f) * k * 0.5f}, e.rot * RAD2DEG + 90.f, Color{170, 184, 138, 255});
   }
   const Building* hover = nullptr;
   const Vector2 mouse = GetMousePosition();
   for (auto& b : w.buildings) {
-    if (b.settlement != s.id || std::fabs(b.x - s.center.x) > span * 0.6f || std::fabs(b.y - s.center.y) > span * 0.6f) continue;
+    if (b.settlement != (village ? s.town : s.id) || b.village != (village ? s.id : -1) || std::fabs(b.x - s.center.x) > span * 0.6f || std::fabs(b.y - s.center.y) > span * 0.6f) continue;
     Color c{122, 84, 66, 255};
     if (b.kind == BK_workplace) c = Color{168, 116, 60, 255};
     else if (b.kind == BK_guildhall) c = Color{116, 82, 156, 255};
@@ -1562,6 +1580,7 @@ void App::drawTownPlan(Rectangle map) {
   key({66, 88, 116, 255}, "public");
   key({196, 70, 54, 255}, "stalls");
   key({222, 176, 64, 255}, "being built");
+  if (!s.plots.empty()) key({170, 184, 138, 255}, "empty plots");
   std::string what = "Point at a building to see what it is. Click anywhere to go there.";
   if (hover) what = hover->kind == BK_home && hover->structureId != "tenement" ? "The " + sim_.householdName(hover->id) + " household" : hover->name;
   if (hover && hover->structureId == "building_site")
@@ -1586,9 +1605,9 @@ void App::drawMapOverlay(ScreenSize screen) {
   const bool clicked = over && mapPressed_ && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
   if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) mapPressed_ = over;
   else if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) mapPressed_ = false;
-  const Settlement* town = w.settlements.empty() ? nullptr : &w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)];
+  const Settlement* town = w.settlements.empty() ? nullptr : &hereabouts();
   ui::label(townPlan_ && town ? town->name.c_str() : "Map of the island", map.x, map.y - 52, 24, ui::th.accent);
-  if (town && ui::button({map.x + side * 0.5f - 80, map.y - 52, 160, 30}, townPlan_ ? "Island map  [T]" : "Town plan  [T]")) townPlan_ = !townPlan_;
+  if (town && ui::button({map.x + side * 0.5f - 80, map.y - 52, 160, 30}, townPlan_ ? "Island map  [T]" : (town->town >= 0 ? "Village plan  [T]" : "Town plan  [T]"))) townPlan_ = !townPlan_;
   ui::label("M or Esc to close", map.x + side - ui::textW("M or Esc to close", 16), map.y - 44, 16, ui::th.dim);
   auto arrow = [&](Vector2 p) {
     const float yaw = sim_.player.yaw;
@@ -1633,12 +1652,19 @@ void App::drawMapOverlay(ScreenSize screen) {
     DrawCircleSector(p, 4.6f, 180, 360, 10, {24, 20, 18, 255});
     if (CheckCollisionPointCircle(GetMousePosition(), p, 9)) ui::label(c.name.c_str(), p.x + 9, p.y - 12, 16, ui::th.text);
   }
+  for (auto& v : w.villages) {
+    const Vector2 p = toMap(v.center);
+    for (size_t i = 0; i + 1 < v.way.size(); ++i) DrawLineEx(toMap(v.way[i]), toMap(v.way[i + 1]), 1.f, {240, 220, 170, 60});
+    DrawCircleV(p, 2.6f, Color{255, 232, 180, 255});
+    DrawCircleLinesV(p, 3.6f, {20, 20, 26, 200});
+    if (CheckCollisionPointCircle(GetMousePosition(), p, 7)) ui::label(v.name.c_str(), p.x + 8, p.y - 18, 16, ui::th.text);
+  }
   for (auto& s : w.settlements) {
     Vector2 p = toMap(s.center);
     DrawCircleV(p, s.isCity ? 6.f : 4.f, s.isPort ? Color{120, 200, 255, 255} : Color{255, 232, 180, 255});
     DrawCircleLinesV(p, s.isCity ? 8.f : 6.f, {20, 20, 26, 220});
     ui::label(s.name.c_str(), p.x + 9, p.y - 9, 16, ui::th.text);
-    ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population);
+    ui::labelf(p.x + 9, p.y + 8, 13, ui::th.dim, "%s · %d pop", s.isCity ? "city" : (s.isPort ? "port" : "town"), s.population - s.villagers);
     if (s.id < (int)sim_.nobility.seats.size()) {
       const Nobility::House& h = sim_.nobility.houses[(size_t)sim_.nobility.seats[(size_t)s.id].house];
       DrawRectangle((int)p.x + 9, (int)p.y + 25, 9, 11, Color{(unsigned char)(h.colour >> 16), (unsigned char)(h.colour >> 8), (unsigned char)h.colour, 255});

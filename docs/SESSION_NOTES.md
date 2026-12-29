@@ -88,7 +88,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/crowd.{h,cpp}` | The people one sees. Agents jump up to 87 m per tick, so everybody within 220 m of the player gets a `Body` that walks after its agent every frame at 2.4–3.2 m per real second (at 1×), along the streets, doors and rooms. It only reads the sim: letting agents themselves walk that slowly starved the town. **Drawing, talking and fighting use `Crowd::bodies()/nearest()/bodyOf()`, never `Agent::x, y`.** Call `reset()` after a teleport or a jump in time. Bodies keep out of each other's and the player's way (`stepAround`, `shuffle`) within 110 m: walkers keep right, and somebody whose place is taken stands up to 2.5 m beside it, so test `arrived`, not the distance to the agent. `squeeze` lets them through a crush, so nobody is ever stuck. |
 | `src/sim/sim_main.cpp` | Headless runner/CLI. |
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
-| `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
+| `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), villages with farms around them (§5h), market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
 | `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
 | `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
 | `src/sim/planning.{h,cpp}`, `src/game/planning_view.cpp` | Requests for buildings, lots, builders' work, the bank and its loans (§5g). |
@@ -286,6 +286,19 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * The scaffolds that world generation puts up are the towns' own first works and become houses.
 * Treasuries are far below zero after the first days (§9.3), so the town itself hardly ever pays for a building.
 
+### 5h. Villages and empty plots
+
+* `World::villages` holds the villages (`Settlement` with `town` = the town it belongs to). They are **not** in `World::settlements`,
+  so lords, banks, purses, markets, feuds and the road graph stay one per town. `Building::village` is -1 in the town itself.
+  `Agent::settlement` is always the town; ask `Sim::villageOf(a)` where somebody lives. `World::place(town, village)` gives either,
+  and `World::places()` all of them. A town's `population` includes its villagers, `villagers` counts those.
+* `village-people` (default 180) is how many farm workers make one village. With 0 there are no villages, and the farms ring the towns.
+* `placeVillages` (`worldgen.cpp`) picks open, even land near a road, clear of every town by the width of its fields. `buildVillage` lays the lanes and
+  builds the homes, one alehouse, the well and the stalls. `World::way` finds the way between a town and its villages, or two villages.
+* Villagers use their own green, well and alehouse. The healer, temple, guild halls and bank are in town. Villages have no lanterns.
+* `Sim::moveNearWork` moves households nightly to the place where they work, if there is room. New couples look for a home in the same place.
+* The houses that farm workers used to have in town are `Settlement::plots`. `town::findLot` takes these first, and `Works` removes a plot when it is built on.
+
 ### 5c. Wild animals
 
 * `src/wild/wildlife.*` (headless, tested by the `wild_*` tests): the land is divided into dens of 160 m; the world seed
@@ -445,7 +458,7 @@ Still open / later (explicitly "later" in the review):
 
 ## 10. Verified numbers / seeds
 
-* Default seed `20260214`: 10 521 agents, 6 settlements (Port Vorordale 1397, Stoneelkeep 4200 city, Ashfall 1348, Stoneenfield 1364, Quenelfield 1205, Quenfall 1007), 3 502 buildings (was 3 498 — the stall retry placed 4 previously dropped stalls), generation ~0.17 s.
+* Default seed `20260214`: 10 521 agents, 24 villages, 6 settlements (people counted with their villages: Port Vorordale 1397, Stoneelkeep 4200 city, Ashfall 1348, Stoneenfield 1364, Quenelfield 1205, Quenfall 1007; about 2 576 live in the city itself and 530–806 in each other town), 3 502 buildings (was 3 498 — the stall retry placed 4 previously dropped stalls), generation ~0.17 s.
 * Test world (probe params seed 4242, size 640, cell 35, city 1100, towns 330–470): 3 262 agents; morning street peak ~2 300 walkers, ~1 400 chatting at once; shoppers at stalls peak ~19; police 98 in the port, 65 on patrol duty (on one shift ≈ 22 walking, 15 at the station). Test world seed 777: 3 314 agents, 1 347 buildings, 6 settlements, 7 stalls in each town (all 4 foods).
 * Economy test (probe world, 3 262 agents): day 6 foodDays 42.7 prod 4081 cons 2941 hunger 23.1 health 100; day 11 44.5 / 4418 / 2942; day 31 54.9 / 4799 / 2941, coin 1371.2, order 100, pop 3262, mid-morning 3130/3152 at work; 10 days ~13 s (0.84 ms/tick, 16 threads), 30 days ~50 s (1.13 ms/tick).
 * Speech-bubble palette (in `render.cpp` `kChatCol`, 12 colours) must stay in sync if extended.
