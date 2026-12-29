@@ -58,6 +58,9 @@ enum ExecVerb : uint8_t {
   V_request_advance, V_warm_up, V_idle, V_eat_out
 };
 
+// Places that only hold so many people. Whoever wants to go to one asks first, see Sim::admitVisitors.
+enum Venue : uint8_t { VN_guild = 0, VN_tavern, VN_temple, VN_square, VN_COUNT };
+
 struct Agent {
   uint32_t id = 0;
   std::string name;
@@ -87,6 +90,12 @@ struct Agent {
   int32_t busyUntil = 0;
   uint8_t activity = ACT_idle;
   int32_t exploreCooldownUntil = 0;
+  // visits to a Venue
+  uint8_t askFor = VN_COUNT;     // would like to go there; answered at the end of the minute
+  uint8_t welcomeAt = VN_COUNT;  // may set off for it, now
+  int welcomeB = -1;             // which building of that kind, -1 for the square
+  int32_t noRoomUntil[VN_COUNT] = {};  // turned away, or had their turn: does something else before this minute
+  int32_t arrivedAt = 0;
   // street life: two acquaintances who meet on the road stop for a chat
   int32_t chatUntil = 0;
   float chatYaw = 0;
@@ -251,6 +260,10 @@ class Sim {
   uint64_t ticksRun() const { return ticksRun_; }
   int promotionsTotal() const { return promotionsTotal_; }
   bool canAdvanceNPC(const Agent& a) const;
+  bool canEarnRank(const Agent& a) const;  // short of the next rank's skill or standing: training would help
+  static int visitorLimit(const Building& b);  // how many people fit in a guild hall, tavern or temple
+  int squareLimit(int settlement) const;       // and on the market square
+  int peopleIn(int building) const;            // now there, or on their way
   bool acquainted(const Agent& a, const Agent& b) const;
   // walking graph of a town: the nodes from one to another (both included), false if there is no way
   bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
@@ -444,6 +457,10 @@ class Sim {
   const Building* publicBuilding(int sid, const std::string& structureId) const;
   Vec2 locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const;
   bool startMove(Agent& a, uint8_t loc, int buildingIdx);
+  void visit(Agent& a, uint8_t venue);   // sets off if there is room, else asks
+  void admitVisitors(int32_t m);         // answers those who asked, in one thread
+  uint8_t outing(const Agent& a, int hour) const;  // where they spend this part of their free time: a Loc
+  float squareRadius(const Settlement& s) const;   // of the open space inside the ring of stalls
   bool startTravel(Agent& a, int destSettlement);
   void advanceMovement(Agent& a, int32_t m);
   void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);
@@ -455,7 +472,8 @@ class Sim {
   enum PAtom : uint8_t {
     PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,
     PA_at_temple, PA_at_well, PA_is_night, PA_is_shift, PA_is_winter, PA_is_weekend, PA_has_work,
-    PA_travelling, PA_errand, PA_COUNT
+    PA_travelling, PA_errand, PA_has_explored, PA_no_room_guild, PA_no_room_tavern, PA_no_room_temple, PA_no_room_plaza,
+    PA_outing_home, PA_outing_tavern, PA_outing_temple, PA_outing_plaza, PA_COUNT
   };
   uint16_t pa_[PA_COUNT] = {};
   uint16_t gSleep_ = 0, gRest_ = 0, gEat_ = 0, gBuyFood_ = 0, gDrink_ = 0, gHeal_ = 0, gWarmUp_ = 0,
@@ -496,6 +514,7 @@ class Sim {
 
   // snapshot of market stock at the start of a tick (read-only inside the parallel phase)
   std::vector<float> snapshot_;
+  std::vector<int> crowdIn_, crowdOn_;  // admitVisitors: people per building, and per market square
   std::vector<ThreadDelta> chunkDeltas_;
   int chunkSize_ = 48;
 

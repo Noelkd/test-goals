@@ -15,8 +15,6 @@
   <program>
     <line>if G(socialize) and not G(work) and P(at(tavern)) then a(socialize)</line>
     <line>if G(socialize) and not G(work) and not P(at(tavern)) then a(go(tavern))</line>
-    <line>if G(study) and not G(work) and P(at(work)) then a(study)</line>
-    <line>if G(train) and not G(work) and P(at(work)) then a(train)</line>
     <include file="../common/program.xml"/>
   </program>
 </agent>

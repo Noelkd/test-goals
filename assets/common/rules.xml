@@ -14,9 +14,15 @@
   <rule>if P(errand) and not G(shop) and not G(work) then adopt(shop)</rule>
   <rule>if G(shop) and P(not errand) then drop(shop)</rule>
   <!-- Hungry away from home with a stocked pantry and coin in the purse: eat out at the tavern. -->
-  <rule>if G(eat) and not G(work) and larder_ok and not G(dine_out) and P(ge(coin, 3)) and P(ge(hour, 11)) and P(lt(hour, 21)) then adopt(dine_out)</rule>
+  <rule>if G(eat) and not G(work) and larder_ok and not G(dine_out) and P(ge(coin, 3)) and P(ge(hour, 11)) and P(lt(hour, 21)) and P(not no_room(tavern)) then adopt(dine_out)</rule>
   <rule>if not G(eat) and G(dine_out) then drop(dine_out)</rule>
   <rule>if G(dine_out) and P(lt(coin, 2)) then drop(dine_out)</rule>
+  <rule>if G(dine_out) and P(no_room(tavern)) and not P(at(tavern)) then drop(dine_out)</rule>
+
+  <!-- Free time: awake and off shift. What presses more comes first, see the end of program.xml. -->
+  <rule>if not on_shift and not G(work) and P(not is_night) and not G(unwind) then adopt(unwind)</rule>
+  <rule>if G(unwind) and on_shift then drop(unwind)</rule>
+  <rule>if G(unwind) and P(is_night) then drop(unwind)</rule>
 
   <!-- Sleep is adopted at night when not on shift, and kept until day breaks: somebody who wakes early stays in bed. -->
   <rule>if P(is_night) and not G(sleep) and not on_shift and not G(work) then adopt(sleep)</rule>
