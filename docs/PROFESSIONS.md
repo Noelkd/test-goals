@@ -36,7 +36,7 @@ On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work o
 
 ## What a trade lives on
 
-`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, and trades with neither `outputs` nor `loot`,
+`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, people on call (`on-call`, and the doctors with `later="patients"`), and trades with neither `outputs` nor `loot`,
 are paid by the hour from the town's chest: the guild's `wage` times `post-pay` in `assets/economy/economy.xml`. All others are
 makers and have only what they sell, so the `outputs` of a new trade must be worth more than its `inputs`, and somebody must
 want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
@@ -67,6 +67,21 @@ A `<task>` can have `at` and `site` as well, for work that is somewhere else on 
 Places under the open sky (`town::isYard`: mine, quarry, building site, boatyard ...) have no walls, only what `layYard`
 puts there; `addGear` in `src/game/render.cpp` draws it, and the big tools indoors. `test_goals_sim --places` prints where
 the people of every trade work, which town has which place, and the highest rank a guild can reach in each town.
+
+### Work spots
+
+`src/sim/workspots.cpp` gives everybody a spot of their own, and no place takes more people than it has spots:
+
+* a building has its `capacity` (`Sim::spotsIn`). `setWorkplace` picks the one with the most room and keeps people where they
+  are used to work. When all are full, those with an outdoor `at` go there; the watch and the like squeeze in.
+* out of doors, `placesFor` and `spotAt` list the places of a town and the spots at each: three at a gate, four at a stall, then single
+  spots all over the square. A full gate sends people out along the road, a full market into the streets.
+* a piece of land (35 m square) takes `kFieldSpots`, a farmstead `kBarnSpots` threshers indoors and `kYardSpots` round the house.
+* spots are handed out on the main thread only. In the parallel part of a tick set `Agent::moveOn`; `movePitches` does the rest.
+
+`on-call="2"` on an `<occupation>` means two hours of duty in a shift. For the rest of it they are free, as after work, and
+paid by the town (`Sim::onCall`, `onCallWage`). Soldiers are all on duty while their town is at war. Doctors are on call whenever
+nobody is ill or old enough to need them.
 
 ## The next profession, step by step
 

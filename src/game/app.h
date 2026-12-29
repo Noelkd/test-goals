@@ -18,6 +18,7 @@
 #include "sim/crowd.h"
 #include "sim/sim.h"
 #include "wild/birds.h"
+#include "wild/town_animals.h"
 #include "wild/wildlife.h"
 
 struct AppOptions {
@@ -33,6 +34,7 @@ struct AppOptions {
   int days = 0;              // that pass before the start
   bool planning = false;      // ... or at the town hall, with the plans of the town
   std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
+  std::string pet;            // ... or near a stray cat, dog or mouse
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
   int dayOfYear = -1;         // to start on, 0 = the first of March
@@ -52,7 +54,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet };
 
   struct GenJob {
     std::thread thread;
@@ -178,6 +180,20 @@ class App {
   void startAtOutlaw();
   // wild animals (wild_view.cpp)
   void drawWildlife();        // hands them to the renderer; before drawWorld
+  // cats, dogs and mice (pet_view.cpp)
+  enum class PetAct : uint8_t { Stroke, Adopt, Along, Home, Release, Leave };
+  struct PetChoice { PetAct act; std::string text; };
+  void drawTownAnimals();     // part of drawWildlife
+  const wild::TownAnimal* petInFront() const;
+  std::string petTitle(const Pet& p) const;
+  bool startPet();
+  std::vector<PetChoice> petChoices(const Pet& p) const;
+  void petChoose(PetAct act);
+  void updatePet();
+  void drawPetPanel(ScreenSize screen);
+  void startAtPet(const std::string& kind);
+  uint32_t pet_ = 0;          // the one the panel is about
+  std::vector<TalkLine> petLog_;
   // places.cpp
   void startAtPlace(const std::string& what, bool skipTime = true);  // skipTime: to an hour when there is most to see
   void travelTo(Vec2 to);     // from the map, for looking around: at once to the nearest place there one can stand
@@ -204,6 +220,7 @@ class App {
   std::unordered_map<size_t, float> strides_;  // of the unicorns
   wild::Wildlife wild_;
   wild::Birds birds_;
+  wild::TownAnimals town_;
   combat::Skirmish combat_;
   combat::Dir fightDir_ = combat::DIR_right;
   Vector2 mousePush_{0, 0};

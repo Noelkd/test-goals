@@ -117,20 +117,18 @@ void Farmland::newYear() {
   }
 }
 
-int Farmland::front(const Farm& f, const Task& t, uint32_t salt, int ahead) const {
-  const std::vector<int>* c = nullptr;
+const std::vector<int>& Farmland::landFor(const Farm& f, const Task& t, uint32_t salt, size_t* start) const {
+  const std::vector<int>* c = t.on == LU_garden ? &f.garden : &f.meadow;
   float done = -1.f;
   if (t.on <= LU_spring_corn) {
     const Field& fd = fieldOf(f, t.on);
     c = &fd.cells;
-    if (fd.borrowed && !c->empty()) return (*c)[(hash64((uint64_t)f.building) + (uint64_t)ahead) % c->size()];  // several farms are at work here
-    done = t.step == LS_plough ? fd.ploughed : (t.step == LS_sow ? fd.sown : (t.step == LS_weed ? fd.weeded : (t.step == LS_reap ? fd.reaped : -1.f)));
-  } else {
-    c = t.on == LU_garden ? &f.garden : &f.meadow;
+    if (fd.borrowed) salt = (uint32_t)f.building;  // several farms are at work here
+    else done = t.step == LS_plough ? fd.ploughed : (t.step == LS_sow ? fd.sown : (t.step == LS_weed ? fd.weeded : (t.step == LS_reap ? fd.reaped : -1.f)));
   }
-  if (c->empty()) return -1;
   const size_t n = c->size();
-  return (*c)[done >= 0.f ? std::min(n - 1, (size_t)(done * (float)n) + (size_t)ahead) : (size_t)(hash64(salt) % n)];
+  *start = n == 0 ? 0 : (done >= 0.f ? std::min(n - 1, (size_t)(done * (float)n)) : (size_t)(hash64(salt) % n));
+  return *c;
 }
 
 void Farmland::paint(int month) {
@@ -197,6 +195,7 @@ void Sim::skipToDay(int dayOfYear) {
 
 // Everybody whose trade has a calendar gets a task for the coming day. Runs once a night, when the day's work is counted.
 void Sim::planWork() {
+  countSpots();
   for (auto& a : agents)
     if (a.hallDay || a.workAt == jobs.occ(a.occ).later) {  // back from the guild hall, or from the patients, to where their day begins
       a.hallDay = false;
@@ -228,27 +227,14 @@ void Sim::planWork() {
       setWorkplace(a);
       if (a.loc == LOC_work && (a.workB != was || (was < 0 && dist2(stood, a.pitch) > 1.f))) a.loc = LOC_none;
     }
-    if (a.workAt == AT_water && a.workB < 0) a.pitch = waterPitch(a, (uint32_t)day());
+    if (a.workAt == AT_water && a.workB < 0) choosePitch(a, (uint32_t)day());
   }
   for (size_t f = 0; f < crews.size(); ++f) bookFarm((int)f, crews[f]);
   if (dayOfYear() == 0) farmland.newYear();
   for (size_t f = 0; f < crews.size(); ++f) planFarm((int)f, crews[f]);
   farmland.paint(month());
 
-  for (auto& a : agents) {
-    const Task* t = taskOf(a);
-    const bool was = a.afield;
-    a.afield = false;
-    if (t && t->on != LU_none) {
-      const int farm = farmland.farmAt(a.workB);
-      const int cell = farm >= 0 ? farmland.front(farmland.farms[(size_t)farm], *t, a.id + (uint32_t)day() / 3u, a.crewSlot / 6) : -1;
-      if (cell >= 0) {
-        a.afield = true;
-        a.pitch = world.cellCenter(cell % world.S, cell / world.S);
-      }
-    }
-    if ((was || a.afield) && a.loc == LOC_work) a.loc = LOC_none;  // off to another place
-  }
+  giveFarmSpots();
   callToHalls();
 }
 
@@ -342,7 +328,7 @@ void Sim::farmPitch(Agent& a, int32_t m) {
   const Vec2 mid = world.cellCenter(cell % world.S, cell / world.S);
   const float day = std::clamp(((float)(m % kMinutesPerDay) / 60.f - 6.f) / 12.f, 0.f, 1.f);
   const float along = (day * 2.f - 1.f) * world.cell * 0.42f + (hashFloat((int)a.id, m / 60, 71) - 0.5f) * 1.6f;
-  const float side = ((float)(a.crewSlot % 6) - 2.5f) * 4.6f + (hashFloat((int)a.id, 5, 72) - 0.5f) * 1.6f;
+  const float side = ((float)(a.crewSlot % kFieldSpots) - 0.5f * (kFieldSpots - 1)) * 7.5f + (hashFloat((int)a.id, 5, 72) - 0.5f) * 1.6f;
   const bool turned = hash64((uint64_t)cell) & 1;  // some fields run the other way
   for (int k = 0; k < 6; ++k) {  // where a house or a pond is in the way, anywhere else on the same piece
     const float u = k ? (hashFloat((int)a.id, k, 73) - 0.5f) * 30.f : side, v = k ? (hashFloat((int)a.id, k, 74) - 0.5f) * 30.f : along;
@@ -355,6 +341,7 @@ void Sim::farmPitch(Agent& a, int32_t m) {
 
 std::string Sim::workText(const Agent& a) const {
   if (a.fetching) return fetchText(a);
+  if (onCall(a, hour())) return "on call, and free until somebody needs them";
   if (a.hallDay) return "seeing to the guild's business at the hall";
   if (const Task* t = taskOf(a)) return t->name;
   return workPlaceText(a);

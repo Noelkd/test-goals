@@ -33,6 +33,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"propose_poor", {}},
       {"supper", {}},
       {"family_parents", {"parents"}},
+      {"family_pets", {"pet", "pet_kind"}},
       {"rumour_wedding", {"groom", "bride"}},
       {"rumour_birth", {"mother", "father", "child"}},
       {"rumour_death", {"dead", "years", "cause"}},
@@ -424,6 +425,7 @@ std::string Sim::familyTalk(Conversation& c) const {
   for (PersonId q : {p.mother, p.father})
     if (families.person(q).alive()) parents.push_back(q);
   if (parents.empty() ? families.age(p.id) < 45.f : kids.size() < 3) out += " " + talkLine(c, "family_parents", {{"parents", list(parents, false)}});
+  if (const auto theirs = pets.of(p.id); !theirs.empty()) out += " " + talkLine(c, "family_pets", {{"pet", theirs[0]->name}, {"pet_kind", petKindName(theirs[0]->kind)}});
   return out;
 }
 

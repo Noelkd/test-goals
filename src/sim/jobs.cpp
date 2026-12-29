@@ -384,6 +384,11 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         }
         if (!parseItems("occupation " + o.id, od->attr("inputs"), o.inputs)) return false;
         if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
+        o.onCall = std::atoi(od->attr("on-call", "0").c_str());
+        if (o.onCall < 0 || o.onCall > 8) {
+          err = path + ": occupation " + o.id + " needs on-call between 0 and 8 hours";
+          return false;
+        }
         o.loot = std::strtof(od->attr("loot", "0").c_str(), nullptr);
         o.share = std::max(0.f, std::strtof(od->attr("headcount", "1").c_str(), nullptr));
         // -ess, -maid, -wife and the like are women's trades; -man and those in holy orders men's

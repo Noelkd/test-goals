@@ -83,6 +83,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/sim.{h,cpp}` (~2050 lines) | The whole living world. `Sim` owns `World`, `agents`, jobs/economy/needs copies, `Player`, day stats, hot-reload watcher thread. Key parts: `createWorld`, `startPlayer`, `minute_` tick (see §4), `agentTick` (percept → needs → rules → program → verbs → movement → patrol), `execVerb` (V_go_\*, V_work, V_eat, V_eat_out, V_buy_food, V_socialize, V_train, V_heal, V_drink, V_patrol hooks…), `advanceMovement`/`startMove`/`locPoint` (street graph A\* paths), `doWork`/`doBuyFood`/`doEat`, `streetChats`/`acquainted`, `pickStall`/`startPatrolLeg`/`policePatrolTick`, guild/progression (`playerJoinGuild`, `promotionBlocker`, `playerCommission`, `guildHallNearPlayer`), player market (`playerBuy` stall / `playerBuyResource` bulk, `playerEat`, `Player::goods` pack tally), jobs board (`playerAcceptJob`, `playerFinishJob`, `playerAbandonJob`, `activePosting`), hot reload (`watcherLoop` 600 ms mtime poll → `applyReload` → `pollReload()` at tick start). |
 | `src/sim/goods.{h,cpp}` | What makers keep in store, order, fetch, sell and are paid (§5a). |
 | `src/sim/farming.{h,cpp}`, `fishing.{h,cpp}` | Trades with a working year: `planWork` hands out tasks each night; fields, barns, boats, weirs and rough sea (`docs/PROFESSIONS.md`). |
+| `src/sim/workspots.cpp` | Work spots in buildings, on farms and out of doors, and people on call (`docs/PROFESSIONS.md`). |
 | `src/sim/crowd.{h,cpp}` | The people one sees. Agents jump up to 87 m per tick, so everybody within 220 m of the player gets a `Body` that walks after its agent every frame at 2.4–3.2 m per real second (at 1×), along the streets, doors and rooms. It only reads the sim: letting agents themselves walk that slowly starved the town. **Drawing, talking and fighting use `Crowd::bodies()/nearest()/bodyOf()`, never `Agent::x, y`.** Call `reset()` after a teleport or a jump in time. Bodies keep out of each other's and the player's way (`stepAround`, `shuffle`) within 110 m: walkers keep right, and somebody whose place is taken stands up to 2.5 m beside it, so test `arrived`, not the distance to the agent. `squeeze` lets them through a crush, so nobody is ever stuck. |
 | `src/sim/sim_main.cpp` | Headless runner/CLI. |
 | `src/world/world.{h,cpp}` | `World` data: heightmap, settlements (centre, radius, population, plaza, street graph nodes/edges, `guildHall[]`, `marketStalls[]`), buildings (`Building`: kind, structureId, spriteName, pos, rot, w/d/h, door, doorNode, stalls, `stallRes`, settlement), spatial hash `spatialAdd`/`buildingsNear`, `heightAt`, `buildingAt`, `paintMap` (PPM). |
@@ -305,6 +306,21 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   gulls on the shore, owls awake at night, hens with a rooster at the farmhouses. They sit on the plants that were really
   drawn: `drawWorld` lists the tops in `WorldRenderer::perches`. `Birds::takeCalls()` gives every call with its bird, kind
   and position, at the moment the beak opens. Meshes of animals and birds share the tools in `src/game/sculpt.h`.
+
+### 5c-2. Cats, dogs and mice
+
+* `src/sim/pets.*` (`Sim::pets`) is the register of the whole island: every stray with its corner of a town (`haunt`), every pet
+  with its owner. The owner is a `PersonId`, and `homeOf` asks where that person lives now, so nothing has to be done when people
+  move. `night` runs after `Planning::night`: pets of the dead go to husband or wife, household or heir, some homes take in a stray, and
+  new strays are born up to a number that follows the people of the town. It draws from its own `Rng` and only reads the
+  simulation, so the economy does not notice it. All numbers are first guesses, at the top of `pets.cpp`.
+* `src/wild/town_animals.*` shows those near the player, after `Crowd::update` and with the same sim minutes. They walk along
+  routes (streets, doors, `indoorRoute`), always on the ground floor. A dog's route is the footsteps of its owner's `Body`.
+* Nobody can hurt them, and hunting animals ignore them. A mouse caught by a cat leaves the register.
+* The player has no home until he marries; till then his pets go where he goes, a mouse in his pocket (`hidden`).
+* They are drawn as `wild::Animal` by `BeastRenderer` (`SP_cat`, `SP_dog`, `SP_mouse`, after the wild `SP_COUNT`), with four coats
+  each and the moods `MD_sit` and `MD_lie`. The panel is `src/game/pet_view.cpp`; `--pet KIND` starts near a stray.
+* Tests: `strays_find_a_home`, `cats_roam_at_night`, `dogs_follow_their_owners`, `the_player_keeps_a_dog`, `cats_chase_mice`.
 
 ### 5d. Hills, mountains, gorges and caves
 

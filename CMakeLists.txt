@@ -24,6 +24,7 @@ add_library(goalsim STATIC
   src/sim/farming.cpp
   src/sim/goods.cpp
   src/sim/fishing.cpp
+  src/sim/workspots.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp
@@ -37,11 +38,13 @@ add_library(goalsim STATIC
   src/sim/bloodlines.cpp
   src/sim/nobility.cpp
   src/sim/planning.cpp
+  src/sim/pets.cpp
   src/sim/feud.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
   src/wild/wildlife.cpp
   src/wild/birds.cpp
+  src/wild/town_animals.cpp
   src/myth/realm.cpp
   src/myth/bodies.cpp
   src/myth/parley.cpp
@@ -119,6 +122,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/creature.cpp
     src/game/bird.cpp
     src/game/wild_view.cpp
+    src/game/pet_view.cpp
     src/game/myth_view.cpp
     src/game/fishing_view.cpp
     src/game/places.cpp

@@ -10,6 +10,7 @@ void App::drawWildlife() {
   const Vector3 ahead = Vector3Normalize(Vector3Subtract(camera_.target, camera_.position));
   renderer_.beasts.begin(camera_.position, ahead, (float)GetTime(), std::min(dt_, 0.1f));
   for (const wild::Animal& a : wild_.animals()) renderer_.beasts.add(a, sim_.world);
+  drawTownAnimals();
   renderer_.birds.begin(camera_.position, ahead, (float)GetTime());
   for (const wild::Bird& b : birds_.birds()) renderer_.birds.add(b);
 }

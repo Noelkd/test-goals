@@ -4,6 +4,7 @@
 // Everything happens at night, on the main thread, after the lords have ruled (Nobility::night). The fighting between
 // towns is reckoned, not acted out; the people in it are real agents, so the fallen are missed and prisoners sit in the
 // manor of their captor.
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -41,6 +42,9 @@ class Feuds {
 
   std::vector<Estate> estates;
   std::vector<War> wars;
+  bool atWar(int seat) const {
+    return std::any_of(wars.begin(), wars.end(), [&](const War& w) { return w.attacker == seat || w.defender == seat; });
+  }
   std::vector<Prisoner> prisoners;
   std::vector<Plot> plots;       // secret: nothing in the game tells the player before the deed
   int slain = 0;                 // people lost to battles and murder since the world was made

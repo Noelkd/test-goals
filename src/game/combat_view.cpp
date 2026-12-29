@@ -220,7 +220,7 @@ void App::drawCombat3D(bool playerVisible) {
 
 void App::drawCombatHud(ScreenSize screen) {
   const Player& pl = sim_.player;
-  if (modal_ == Modal::Talk || modal_ == Modal::Parley) return;
+  if (modal_ == Modal::Talk || modal_ == Modal::Parley || modal_ == Modal::Pet) return;
   // under the place, time, purse and errand
   float y = pl.errand.kind == Errand::None ? 114.f : 164.f;
   ui::bar({20, y, 220, 18}, pl.health / 100.f, pl.health > 50.f ? ui::th.good : (pl.health > 25.f ? ui::th.warn : ui::th.bad), "health",

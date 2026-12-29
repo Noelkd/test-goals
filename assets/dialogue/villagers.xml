@@ -277,6 +277,11 @@
     <line if="mother !father" priority="1">My mother {parents} is still with us. My father is not.</line>
     <line if="father !mother" priority="1">My father {parents} is still with us. My mother is not.</line>
   </section>
+  <section id="family_pets">
+    <line>And {pet}, my {pet_kind}. That one is family too.</line>
+    <line>Then there is {pet}, the {pet_kind}, who thinks the house is theirs.</line>
+    <line>I took in a stray {pet_kind} as well. I call it {pet}.</line>
+  </section>
   <section id="rumour_wedding">
     <line>There has been a wedding. {groom} has married {bride}.</line>
     <line>Have you heard? {bride} and {groom} are man and wife. I give it a year before the first cradle.</line>

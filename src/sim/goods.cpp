@@ -27,6 +27,7 @@ float dayWorth(const std::vector<Recipe::Item>& items, const Sim& sim, int town)
 }  // namespace
 
 bool Sim::salaried(const Occupation& o) const {
+  if (o.onCall > 0 || o.later == AT_patients) return true;  // paid to be there when they are wanted
   return jobs.at(o.guild).appointed || (o.outputs.empty() && o.loot <= 0);
 }
 
