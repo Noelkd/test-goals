@@ -18,6 +18,7 @@ namespace wild {
 
 enum Species : uint8_t { SP_deer = 0, SP_hare, SP_fox, SP_boar, SP_wolf, SP_bear, SP_COUNT,
   SP_unicorn = SP_COUNT,  // lives in myth/realm.h, and is drawn like the others
+  SP_cat, SP_dog, SP_mouse,  // live in wild/town_animals.h, likewise
   SP_ALL };
 
 struct Kind {
@@ -42,7 +43,9 @@ enum Mood : uint8_t {
   MD_flee,
   MD_warn,       // a boar or a bear shows that it means it
   MD_hunt,       // after the player or a villager
-  MD_dead
+  MD_dead,
+  MD_sit,        // cats, dogs and mice only, like the next
+  MD_lie
 };
 
 struct Animal {
@@ -52,6 +55,7 @@ struct Animal {
   int member = 0;
   bool male = false;
   float size = 1;         // of the body, about 1
+  uint8_t coat = 0;       // the colours of a cat, dog or mouse
   combat::Fighter f;
   Mood mood = MD_graze;
   float moodFor = 0;      // seconds in this mood

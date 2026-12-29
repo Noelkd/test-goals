@@ -69,6 +69,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--planning") opt_.autoGenerate = opt_.planning = true;
     else if (a == "--wild") { opt_.autoGenerate = true; opt_.wild = next(); }
     else if (a == "--myth") { opt_.autoGenerate = true; opt_.myth = next(); }
+    else if (a == "--pet") { opt_.autoGenerate = true; opt_.pet = next(); }
     else if (a == "--at") { opt_.autoGenerate = true; opt_.at = next(); }
     else if (a == "--hour") opt_.hour = std::atoi(next().c_str());
     else if (a == "--day") opt_.dayOfYear = std::atoi(next().c_str());
@@ -88,6 +89,7 @@ int App::run(int argc, char** argv) {
           "  --wild KIND     like --play, but start near a deer, hare, fox, boar, wolf or bear\n"
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
+          "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
           "  --at PLACE      like --play, but start at hills, plain, farm, boats, beach, weir, mountain, summit, gorge, cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
@@ -629,6 +631,7 @@ void App::enterGame() {
   playerY_ = sim_.player.y;
   crowd_.radius = renderer_.tune.npcRadius + 30.f;
   crowd_.reset(sim_);
+  town_.reset(sim_, crowd_);
   speed_ = 1;
   simAccum_ = 0;
   showIntro_ = !demo_;
@@ -650,6 +653,7 @@ void App::enterGame() {
   else if (opt_.manor && !demo_) startAtManor();
   else if (opt_.planning && !demo_) startAtTownHall();
   else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
+  else if (!opt_.pet.empty() && !demo_) startAtPet(opt_.pet);
   else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
   newsSeen_ = sim_.minute();
   lastBuildingCount_ = sim_.world.buildings.size();
@@ -719,8 +723,8 @@ int App::stallNearPlayer() {
 }
 
 void App::interact() {
-  if (sim_.player.cave < 0 && (startParley() || startTalk() || interactPlace())) return;
-  toast("Nobody to talk to here. Walk up to a villager, a guild hall door or a market stall.", 0);
+  if (sim_.player.cave < 0 && (startParley() || startPet() || startTalk() || interactPlace())) return;
+  toast("Nobody to talk to here. Walk up to a villager, a cat or a dog, a guild hall door or a market stall.", 0);
 }
 
 bool App::interactPlace() {
@@ -961,7 +965,7 @@ void App::updateGame(float dt) {
       while (i < 5 && sp[i] != speed_) ++i;
       speed_ = sp[std::min(5, i + 1)];
     }
-    if (modal_ != Modal::Talk && modal_ != Modal::Parley) {  // a conversation has set the camera
+    if (modal_ != Modal::Talk && modal_ != Modal::Parley && modal_ != Modal::Pet) {  // a conversation has set the camera
       updatePlayer(dt);
       updateCombat(dt);
     }
@@ -983,6 +987,8 @@ void App::updateGame(float dt) {
     updateTree();
   } else if (modal_ == Modal::Parley) {
     updateParley();
+  } else if (modal_ == Modal::Pet) {
+    updatePet();
   } else if (modal_ == Modal::Market) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   } else if (modal_ == Modal::Court || modal_ == Modal::Planning) {
@@ -1007,6 +1013,7 @@ void App::updateGame(float dt) {
     if (simAccum_ > 8.f) simAccum_ = 0;
     for (const std::string& news : realm_.takeNews()) toast(news, 1);
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
+    town_.update(sim_, crowd_, dt * (float)speed_);
     if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
   }
 }
@@ -1051,6 +1058,7 @@ void App::drawGame() {
   if (modal_ == Modal::Talk) drawTalkPanel({W, H});
   if (tree_) drawFamilyTree({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
+  if (modal_ == Modal::Pet) drawPetPanel({W, H});
   if (modal_ == Modal::Court) drawCourtPanel({W, H});
   if (modal_ == Modal::Planning) drawPlanningPanel({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
@@ -1136,7 +1144,9 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label(sim_.nobility.styled(sim_, *a).c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
   ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", oc.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
-  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str());
+  std::string pets;
+  for (const Pet* p : sim_.pets.of(a->person)) pets += (pets.empty() ? "  ·  has " : ", ") + p->name + " the " + petKindName(p->kind);
+  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.world.settlements[(size_t)a->settlement].name.c_str(), pets.c_str());
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + 126;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
@@ -1198,7 +1208,7 @@ void App::drawHud() {
     ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
   }
 
-  if (modal_ == Modal::Talk || modal_ == Modal::Parley) return;  // the conversation takes up the bottom of the screen
+  if (modal_ == Modal::Talk || modal_ == Modal::Parley || modal_ == Modal::Pet) return;  // the conversation takes up the bottom of the screen
 
   // bottom-left: player / guild panel
   {
@@ -1256,16 +1266,23 @@ void App::drawHud() {
   if (modal_ == Modal::None && !showIntro_) {
     const Building* hall = nearestGuildHall(12.f);
     const int other = realm_.inFront(sim_);
-    const Body* who = other < 0 ? sim_.villagerInFront(crowd_) : nullptr;
+    const wild::TownAnimal* animal = other < 0 && pl.cave < 0 ? petInFront() : nullptr;
+    const Pet* pet = animal ? sim_.pets.find(animal->pet) : nullptr;
+    const Body* who = other < 0 && !pet ? sim_.villagerInFront(crowd_) : nullptr;
     std::string prompt;
     if (other >= 0) {
       const myth::Being& b = realm_.beings()[(size_t)other];
       prompt = b.race == myth::RC_unicorn ? "[E]  Hold out your hand to " + b.name : (realm_.bands()[(size_t)b.band].halt >= 0.f ? "[E]  Answer the " : "[E]  Talk to the ") + std::string(myth::breed(b.race).name);
     }
     if (who) prompt = "[E]  Talk to " + sim_.nobility.styled(sim_, sim_.agents[(size_t)who->agent]);
-    if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who ? "     [F]" : "[E]", hall->name.c_str());
-    else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
-    else if (who && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
+    if (pet) {
+      prompt = petTitle(*pet);
+      prompt[0] = (char)std::toupper((unsigned char)prompt[0]);
+      prompt = "[E]  " + prompt;
+    }
+    if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who || pet ? "     [F]" : "[E]", hall->name.c_str());
+    else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who || pet ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
+    else if ((who || pet) && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
     if (!prompt.empty()) {
       float tw = ui::textW(prompt.c_str(), 20) + 40;
       Rectangle r{W * 0.5f - tw * 0.5f, H - 96, tw, 38};
@@ -1805,6 +1822,7 @@ void App::drawHelp(ScreenSize screen) {
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"
+      "  Cats, dogs and mice live in the towns: walk up to one and press E to stroke it or take it as your pet. Do not run at a mouse.\n"
       "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
       "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"

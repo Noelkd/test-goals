@@ -33,7 +33,7 @@ struct Build {
   bool eyeshine;          // eyes glow in the dark
 };
 
-Build buildOf(Species s, bool male) {
+Build buildOf(Species s, bool male, int coat = 0) {
   Build b;
   b.eyeshine = false;
   switch (s) {
@@ -119,6 +119,63 @@ Build buildOf(Species s, bool male) {
       if (male) b.neck[1].up = 0.215f, b.neck[2].up = 0.170f;
       b.hoofed = true;
       break;
+    case SP_cat:
+      b.body = {{-0.200f, 0.205f, 0.015f, 0.015f}, {-0.188f, 0.200f, 0.045f, 0.036f}, {-0.130f, 0.198f, 0.055f, 0.045f}, {-0.030f, 0.192f, 0.054f, 0.046f},
+                {0.060f, 0.194f, 0.055f, 0.043f}, {0.130f, 0.200f, 0.050f, 0.037f}, {0.165f, 0.208f, 0.028f, 0.024f}};
+      b.neck = {{0.100f, 0.212f, 0.044f, 0.034f}, {0.145f, 0.242f, 0.037f, 0.032f}, {0.180f, 0.268f, 0.034f, 0.033f}};
+      b.head = {{0.150f, 0.288f, 0.024f, 0.024f}, {0.174f, 0.293f, 0.046f, 0.050f}, {0.210f, 0.289f, 0.045f, 0.050f}, {0.236f, 0.277f, 0.030f, 0.033f}, {0.249f, 0.271f, 0.019f, 0.021f}, {0.255f, 0.270f, 0.006f, 0.007f}};
+      b.fore = {{0.105f, 0.200f, 0.036f, 0.018f}, {0.105f, 0.150f, 0.020f, 0.014f}, {0.100f, 0.100f, 0.0125f, 0.0115f}, {0.104f, 0.022f, 0.0105f, 0.0105f}, 0.026f, 0.030f};
+      b.hind = {{-0.135f, 0.200f, 0.048f, 0.022f}, {-0.115f, 0.148f, 0.034f, 0.018f}, {-0.170f, 0.092f, 0.0135f, 0.0115f}, {-0.155f, 0.022f, 0.0110f, 0.0105f}, 0.027f, 0.033f};
+      b.tail = {{-0.185f, 0.222f, 0.014f, 0.014f}, {-0.240f, 0.215f, 0.0135f, 0.0135f}, {-0.310f, 0.195f, 0.013f, 0.013f}, {-0.375f, 0.185f, 0.012f, 0.012f}, {-0.425f, 0.190f, 0.005f, 0.005f}};
+      b.ear = {0.182f, 0.322f}, b.earLen = 0.056f, b.earWide = 0.025f, b.earSpread = 0.42f;
+      b.eye = {0.228f, 0.299f}, b.eyeSide = 0.034f, b.eyeSize = 0.0098f;
+      {
+        static const Coat coats[4] = {{{120, 104, 84, 255}, {186, 172, 150, 255}, {128, 112, 92, 255}, {130, 114, 94, 255}, {48, 38, 32, 255}},   // tabby
+                                      {{44, 42, 46, 255}, {52, 50, 54, 255}, {44, 42, 46, 255}, {46, 44, 48, 255}, {24, 22, 24, 255}},            // black
+                                      {{204, 126, 58, 255}, {238, 214, 180, 255}, {212, 142, 78, 255}, {210, 136, 70, 255}, {140, 72, 34, 255}},  // ginger
+                                      {{112, 112, 118, 255}, {238, 236, 232, 255}, {236, 234, 230, 255}, {178, 176, 178, 255}, {70, 66, 70, 255}}};  // grey and white
+        b.coat = coats[coat & 3];
+      }
+      b.hoofed = false, b.eyeshine = true;
+      break;
+    case SP_dog:
+      b.body = {{-0.385f, 0.485f, 0.035f, 0.03f}, {-0.365f, 0.480f, 0.092f, 0.068f}, {-0.260f, 0.478f, 0.110f, 0.086f}, {-0.090f, 0.462f, 0.108f, 0.090f},
+                {0.090f, 0.450f, 0.132f, 0.098f}, {0.230f, 0.462f, 0.130f, 0.088f}, {0.310f, 0.485f, 0.078f, 0.058f}};
+      b.neck = {{0.190f, 0.500f, 0.108f, 0.076f}, {0.285f, 0.575f, 0.086f, 0.072f}, {0.365f, 0.645f, 0.072f, 0.066f}};
+      b.head = {{0.325f, 0.665f, 0.04f, 0.04f}, {0.370f, 0.672f, 0.073f, 0.068f}, {0.430f, 0.660f, 0.064f, 0.058f}, {0.482f, 0.632f, 0.043f, 0.037f}, {0.560f, 0.616f, 0.036f, 0.031f}, {0.582f, 0.614f, 0.014f, 0.014f}};
+      b.fore = {{0.200f, 0.450f, 0.070f, 0.036f}, {0.200f, 0.350f, 0.042f, 0.029f}, {0.192f, 0.225f, 0.025f, 0.022f}, {0.200f, 0.045f, 0.020f, 0.019f}, 0.052f, 0.075f};
+      b.hind = {{-0.275f, 0.470f, 0.100f, 0.046f}, {-0.240f, 0.345f, 0.066f, 0.036f}, {-0.350f, 0.215f, 0.026f, 0.021f}, {-0.318f, 0.045f, 0.021f, 0.019f}, 0.052f, 0.075f};
+      b.tail = {{-0.365f, 0.520f, 0.026f, 0.026f}, {-0.440f, 0.505f, 0.028f, 0.028f}, {-0.530f, 0.470f, 0.028f, 0.028f}, {-0.610f, 0.455f, 0.020f, 0.020f}, {-0.650f, 0.455f, 0.007f, 0.007f}};
+      b.ear = {0.362f, 0.725f}, b.earLen = 0.085f, b.earWide = 0.032f, b.earSpread = 0.45f;
+      b.eye = {0.452f, 0.676f}, b.eyeSide = 0.039f, b.eyeSize = 0.0105f;
+      {
+        static const Coat coats[4] = {{{158, 112, 66, 255}, {206, 176, 134, 255}, {168, 124, 80, 255}, {150, 106, 64, 255}, {40, 32, 30, 255}},   // brown hound
+                                      {{52, 46, 44, 255}, {168, 110, 62, 255}, {162, 106, 60, 255}, {96, 72, 54, 255}, {26, 22, 22, 255}},        // black and tan
+                                      {{226, 218, 204, 255}, {240, 234, 224, 255}, {232, 226, 214, 255}, {146, 92, 56, 255}, {44, 34, 32, 255}},  // white, with patches
+                                      {{128, 126, 124, 255}, {168, 164, 158, 255}, {136, 132, 128, 255}, {120, 116, 114, 255}, {38, 36, 38, 255}}};  // grey wolfhound
+        b.coat = coats[coat & 3];
+      }
+      if (coat == 0 || coat == 2) b.ear = {0.372f, 0.706f}, b.earLen = 0.115f, b.earWide = 0.040f, b.earSpread = -1.f;  // hanging
+      b.hoofed = false, b.eyeshine = true;
+      break;
+    case SP_mouse:
+      b.body = {{-0.052f, 0.022f, 0.006f, 0.006f}, {-0.046f, 0.024f, 0.019f, 0.017f}, {-0.026f, 0.027f, 0.0245f, 0.022f}, {0.000f, 0.027f, 0.022f, 0.020f}, {0.022f, 0.027f, 0.017f, 0.0155f}, {0.034f, 0.028f, 0.011f, 0.011f}};
+      b.neck = {{0.018f, 0.029f, 0.016f, 0.014f}, {0.030f, 0.032f, 0.0145f, 0.0135f}, {0.040f, 0.034f, 0.0135f, 0.013f}};
+      b.head = {{0.034f, 0.035f, 0.008f, 0.008f}, {0.044f, 0.035f, 0.0135f, 0.0130f}, {0.056f, 0.032f, 0.0105f, 0.0100f}, {0.067f, 0.029f, 0.0055f, 0.0050f}, {0.073f, 0.028f, 0.0022f, 0.0022f}};
+      b.fore = {{0.020f, 0.024f, 0.008f, 0.005f}, {0.021f, 0.018f, 0.005f, 0.004f}, {0.021f, 0.012f, 0.0034f, 0.003f}, {0.022f, 0.005f, 0.0028f, 0.0028f}, 0.010f, 0.010f};
+      b.hind = {{-0.026f, 0.024f, 0.014f, 0.007f}, {-0.020f, 0.017f, 0.009f, 0.006f}, {-0.034f, 0.011f, 0.004f, 0.003f}, {-0.029f, 0.005f, 0.003f, 0.003f}, 0.012f, 0.016f};
+      b.tail = {{-0.050f, 0.021f, 0.0042f, 0.0042f}, {-0.075f, 0.012f, 0.0034f, 0.0034f}, {-0.105f, 0.006f, 0.0028f, 0.0028f}, {-0.140f, 0.007f, 0.0012f, 0.0012f}};
+      b.ear = {0.042f, 0.045f}, b.earLen = 0.021f, b.earWide = 0.0105f, b.earSpread = 0.7f;
+      b.eye = {0.057f, 0.037f}, b.eyeSide = 0.0085f, b.eyeSize = 0.0030f;
+      {
+        static const Coat coats[4] = {{{128, 100, 76, 255}, {188, 170, 148, 255}, {186, 146, 130, 255}, {132, 104, 80, 255}, {56, 40, 38, 255}},
+                                      {{112, 108, 106, 255}, {170, 164, 160, 255}, {184, 148, 138, 255}, {116, 112, 110, 255}, {54, 44, 44, 255}},
+                                      {{92, 74, 60, 255}, {158, 140, 122, 255}, {176, 136, 122, 255}, {96, 78, 64, 255}, {44, 34, 32, 255}},
+                                      {{226, 220, 212, 255}, {238, 234, 228, 255}, {222, 178, 168, 255}, {228, 222, 214, 255}, {190, 120, 116, 255}}};
+        b.coat = coats[coat & 3];
+      }
+      b.hoofed = false;
+      break;
     default:  // bear
       b.body = {{-0.92f, 0.80f, 0.08f, 0.08f}, {-0.87f, 0.78f, 0.26f, 0.21f}, {-0.64f, 0.79f, 0.36f, 0.30f}, {-0.25f, 0.78f, 0.36f, 0.325f},
                 {0.12f, 0.80f, 0.37f, 0.32f}, {0.42f, 0.86f, 0.40f, 0.285f}, {0.64f, 0.84f, 0.30f, 0.22f}, {0.74f, 0.83f, 0.16f, 0.13f}};
@@ -171,24 +228,43 @@ const Skeleton& skeleton(Species s) {
 
 // ---------------------------------------------------------------- mesh building
 
-Mesh sculpt(Species s, bool male) {
-  const Build b = buildOf(s, male);
+Mesh sculpt(Species s, bool male, int coat = 0) {
+  Build b = buildOf(s, male, coat);
   const Skeleton sk = skeletonOf(b);
   Sculptor S;
   const Coat& c = b.coat;
   const float high = kind(s).height;
-  S.grain = 1.1f / std::max(0.3f, high);
-  const Color saddle = blend(c.back, c.dark, s == SP_wolf ? 0.55f : (s == SP_boar ? 0.4f : 0.22f));  // darker along the spine
+  S.grain = 1.1f / std::max(s == SP_mouse ? 0.08f : 0.3f, high);
+  const bool canine = s == SP_fox || s == SP_wolf || s == SP_dog || s == SP_cat;
+  const bool striped = s == SP_cat && (coat == 0 || coat == 2), patched = (s == SP_dog && coat == 2) || (s == SP_cat && coat == 3);
+  const Color saddle = patched && s == SP_dog ? c.back : blend(c.back, c.dark, s == SP_wolf ? 0.55f : (s == SP_boar ? 0.4f : 0.22f));  // darker along the spine
   auto hide = [&](float up) { return up > 0.55f ? blend(c.back, saddle, (up - 0.55f) * 2.2f) : blend(c.belly, c.back, smooth(-0.85f, -0.15f, up)); };
 
   auto shade_ = [](int i) { return i & 1 ? Color{206, 200, 222, 255} : Color{226, 222, 238, 255}; };  // a unicorn's mane and tail
 
+  if (striped)  // enough rings to paint the stripes on
+    for (std::vector<Ring>* part : {&b.body, &b.tail}) {
+      std::vector<Ring> fine;
+      for (size_t i = 0; i + 1 < part->size(); ++i)
+        for (int k = 0; k < 3; ++k) {
+          const Ring &p = (*part)[i], &q = (*part)[i + 1];
+          const float t = (float)k / 3.f;
+          fine.push_back({p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.up + (q.up - p.up) * t, p.side + (q.side - p.side) * t});
+        }
+      fine.push_back(part->back());
+      *part = std::move(fine);
+    }
+
   // ---- trunk, neck and head
-  const float x0 = sk.pivot[BB_rump].x, x1 = b.body[b.body.size() - 3].x;
-  S.tube(b.body, 0, 12, [&](int i, float up) { return i >= (int)b.body.size() - 2 && s != SP_fox && s != SP_wolf ? c.back : hide(up); },
+  const float x0 = sk.pivot[BB_rump].x, x1 = striped ? b.fore.top.x : b.body[b.body.size() - 3].x;
+  S.tube(b.body, 0, 12, [&](int i, float up) { 
+           if (striped && i > 2 && (i & 1) && up > -0.35f) return blend(c.back, c.dark, 0.62f);
+           if (patched && s == SP_dog && up > -0.1f && (i == 2 || i == 5)) return c.face;  // the colour of its head again
+           return i >= (int)b.body.size() - 2 && !canine ? c.back : hide(up);
+         },
          [&](int i, Sculptor::Vert& v) { v.a = BB_chest, v.b = BB_rump, v.w = smooth(x0, x1, b.body[(size_t)i].x); });
   std::vector<Ring> neck = b.neck;
-  S.tube(neck, 0, 10, [&](int, float up) { return s == SP_fox || s == SP_wolf ? blend(c.belly, c.back, smooth(-0.5f, 0.2f, up)) : (male && s == SP_deer ? blend(c.back, c.dark, 0.35f) : hide(std::max(up, -0.3f))); },
+  S.tube(neck, 0, 10, [&](int, float up) { return canine ? blend(c.belly, c.back, smooth(-0.5f, 0.2f, up)) : (male && s == SP_deer ? blend(c.back, c.dark, 0.35f) : hide(std::max(up, -0.3f))); },
          [&](int i, Sculptor::Vert& v) {
            const float k = (float)i / (float)(neck.size() - 1);
            if (i == 0) v.a = BB_chest, v.b = BB_neck, v.w = 0.75f;
@@ -198,7 +274,8 @@ Mesh sculpt(Species s, bool male) {
   S.tube(b.head, 0, 9,
          [&](int i, float up) {
            if (i == nh - 1 || (s == SP_boar && i >= nh - 2)) return s == SP_boar ? Color{122, 86, 78, 255} : c.dark;  // the nose
-           const Color face = blend(c.face, c.belly, (s == SP_fox || s == SP_wolf || s == SP_deer) && up < 0.1f ? smooth(0.1f, -0.5f, up) : 0.f);
+           const Color face = blend(c.face, c.belly, (canine || s == SP_deer) && up < 0.1f ? smooth(0.1f, -0.5f, up) : 0.f);
+           if (s == SP_cat || s == SP_mouse) return i >= nh - 2 && s == SP_cat ? c.belly : face;
            return i >= nh - 3 && s != SP_fox ? blend(face, s == SP_bear ? Color{166, 134, 100, 255} : c.dark, s == SP_bear ? 0.75f : 0.25f) : face;
          },
          [&](int, Sculptor::Vert& v) { v.a = v.b = BB_head, v.w = 1; });
@@ -207,6 +284,9 @@ Mesh sculpt(Species s, bool male) {
            if (s == SP_unicorn) return shade_(i);
            if (s == SP_hare) return Color{236, 230, 218, 255};
            if (s == SP_deer) return up > 0 ? c.back : Color{232, 220, 200, 255};
+           if (s == SP_mouse) return Color{196, 150, 140, 255};
+           if (striped) return i & 1 ? blend(c.back, c.dark, 0.5f) : c.back;
+           if (patched && i >= (int)b.tail.size() - 2) return c.belly;
            if (s == SP_fox && i >= (int)b.tail.size() - 2) return Color{236, 228, 214, 255};
            return s == SP_wolf && i >= (int)b.tail.size() - 2 ? c.dark : c.back;
          },
@@ -250,10 +330,10 @@ Mesh sculpt(Species s, bool male) {
     // ---- ears and eyes
     const Vector3 base{b.ear.x, b.ear.y, sg * b.eyeSide * 0.85f};
     const float lean = s == SP_hare ? -0.35f : (s == SP_boar ? -0.25f : -0.12f);
-    const Vector3 up = Vector3Normalize({lean, 1.f, sg * b.earSpread});
+    const Vector3 up = b.earSpread < 0.f ? Vector3Normalize({0.05f, -0.9f, sg * 0.42f}) : Vector3Normalize({lean, 1.f, sg * b.earSpread});  // below 0 it hangs
     const Color inner = blend(c.belly, {190, 130, 116, 255}, 0.35f);
-    S.ear(base, Vector3Add(base, Vector3Scale(up, b.earLen)), b.earWide, Vector3Normalize({1.f, 0.05f, sg * 0.55f}), BB_head,
-          s == SP_fox ? c.dark : blend(c.back, c.dark, s == SP_hare ? 0.15f : 0.3f), inner);
+    S.ear(base, Vector3Add(base, Vector3Scale(up, b.earLen)), b.earWide, b.earSpread < 0.f ? Vector3{0.25f, 0.f, -0.97f * sg} : Vector3Normalize({1.f, 0.05f, sg * 0.55f}), BB_head,
+          s == SP_fox ? c.dark : blend(s == SP_dog ? c.face : c.back, c.dark, s == SP_hare || s == SP_mouse || s == SP_cat ? 0.15f : 0.3f), s == SP_mouse ? Color{206, 156, 146, 255} : inner);
     const Vector3 eye{b.eye.x, b.eye.y, sg * b.eyeSide};
     const Color pupil{22, 16, 14, (unsigned char)(b.eyeshine ? 60 : 160)};  // alpha below a half glows at night, below 200 glistens
     S.spike(Vector3Subtract(eye, {0, 0, sg * b.eyeSize * 0.8f}), Vector3Add(eye, {b.eyeSize * 0.1f, 0, sg * b.eyeSize * 0.35f}), b.eyeSize * 1.25f, b.eyeSize * 0.9f, BB_head, pupil, 6);
@@ -295,6 +375,11 @@ Mesh sculpt(Species s, bool male) {
     }
     S.spike({0.94f, 1.885f, 0}, {1.09f, 1.750f, 0.03f}, 0.035f, 0.006f, BB_head, shade_(0), 5);
   }
+  if (s == SP_cat || s == SP_mouse)  // whiskers
+    for (int k = 0; k < 6; ++k) {
+      const float sg = k & 1 ? 1.f : -1.f, f = s == SP_cat ? 1.f : 0.32f, x = s == SP_cat ? 0.246f : 0.066f, y = s == SP_cat ? 0.264f : 0.0285f;
+      S.spike({x, y, sg * 0.013f * f}, {x - 0.006f * f, y + (float)(k / 2 - 1) * 0.012f * f, sg * 0.062f * f}, 0.0008f * f, 0.0003f * f, BB_head, {222, 218, 210, 255}, 3);
+    }
   if (s == SP_boar)  // bristles along the back
     for (int i = 0; i < 34; ++i) {
       const float x = -0.36f + 0.027f * (float)i, k = smooth(-0.40f, 0.20f, x);
@@ -330,7 +415,8 @@ BeastPose poseFor(const Animal& a, float time) {
   auto& j = p.j;
   const Species s = a.species;
   const float t = time + (float)(a.id % 991) * 0.63f, breathe = std::sin(t * 2.f);
-  const bool deer = s == SP_deer || s == SP_unicorn, hare = s == SP_hare, dog = s == SP_wolf || s == SP_fox, bear = s == SP_bear;
+  const bool deer = s == SP_deer || s == SP_unicorn, hare = s == SP_hare, cat = s == SP_cat, dog = s == SP_wolf || s == SP_fox || s == SP_dog || cat, bear = s == SP_bear;
+  const bool tame = s == SP_dog;
   // legs as (upper, joint, foot): a front knee bends back, a hock folds forward
   auto fore = [&](bool left, float up, float knee, float foot) {
     const int k = left ? BB_foreL : BB_foreR;
@@ -364,6 +450,23 @@ BeastPose poseFor(const Animal& a, float time) {
     else if (dog) j[BB_chest].pitch = -0.10f, j[BB_neck] = {-1.05f, wander, 0}, j[BB_head] = {0.30f + 0.5f * chew, 0, 0};
     else if (bear) j[BB_chest].pitch = -0.06f, j[BB_neck] = {-0.72f, wander, 0}, j[BB_head] = {0.10f + chew, 0, 0};
     else j[BB_chest].pitch = -0.05f, j[BB_neck] = {-0.42f, wander * 0.6f, 0}, j[BB_head] = {0.12f + chew, 0, 0};
+  } else if (a.mood == MD_sit && s != SP_mouse) {  // on its haunches
+    const float up = 0.52f, look = 0.25f * std::sin(t * 0.45f);
+    j[BB_rump].pitch = up;
+    hind(false, 1.02f, 2.84f, 1.30f), hind(true, 1.02f, 2.84f, 1.30f);
+    fore(false, -up, 0.f, 0.f), fore(true, -up, 0.f, 0.f);
+    j[BB_neck] = {-0.10f, look, 0}, j[BB_head].pitch = -0.42f;
+    j[BB_tail] = {cat ? 0.25f : 0.05f, (cat ? 0.5f : 0.35f) * std::sin(t * (cat ? 1.1f : 9.f)), 0};
+  } else if (a.mood == MD_sit) {  // a mouse washes its face
+    j[BB_rump].pitch = 0.60f, hind(false, -0.40f, 0, 0), hind(true, -0.40f, 0, 0);
+    fore(false, 0.55f + 0.12f * std::sin(t * 14.f), -0.5f, 0), fore(true, 0.55f + 0.12f * std::sin(t * 14.f + 0.8f), -0.5f, 0);
+    j[BB_head].pitch = -0.35f + 0.08f * std::sin(t * 14.f);
+  } else if (a.mood == MD_lie) {  // on its belly, the head on its paws
+    const float doze = 0.5f + 0.5f * std::sin(t * 0.21f);
+    hind(false, 1.58f, 3.10f, 1.52f), hind(true, 1.58f, 3.10f, 1.52f);
+    fore(false, -1.10f, -2.60f, 1.50f), fore(true, -1.10f, -2.60f, 1.50f);
+    j[BB_neck] = {-0.15f - 0.60f * doze, cat ? 0.35f : 0.12f, 0}, j[BB_head].pitch = 0.05f + 0.45f * doze;
+    j[BB_tail] = {0.30f, cat ? 0.7f : 0.25f, 0};
   } else if (a.mood == MD_alert) {
     j[BB_neck] = {deer ? 0.12f : 0.18f, 0.35f * std::sin(t * 0.6f), 0};
     j[BB_head].pitch = -0.10f;
@@ -421,7 +524,9 @@ BeastPose poseFor(const Animal& a, float time) {
     j[BB_neck].pitch += g * (deer ? -0.35f : (hare ? 0.f : -0.18f)) - g * 0.10f * std::cos(q);
     j[BB_head].pitch += g * (deer ? 0.20f : 0.10f);
     if (deer && a.mood == MD_flee) j[BB_tail].pitch = -1.5f;  // the white flag
-    if (dog) j[BB_tail].pitch = -0.6f * std::max(g, 0.4f * go);
+    if (cat) j[BB_tail].pitch = -1.05f * w - 0.15f * g, j[BB_tail].yaw = 0.15f * std::sin(q);  // held up high at a walk
+    else if (tame) j[BB_tail].pitch = -0.45f * w - 0.1f * g, j[BB_tail].yaw = 0.35f * std::sin(t * 8.f);
+    else if (dog) j[BB_tail].pitch = -0.6f * std::max(g, 0.4f * go);
   }
 
   // ---- blows
@@ -472,6 +577,8 @@ BeastPose poseFor(const Animal& a, float time) {
 
 // ---------------------------------------------------------------- renderer
 
+static bool tame(int s) { return s == SP_cat || s == SP_dog || s == SP_mouse; }
+
 bool BeastRenderer::init(std::string* err) {
   if (!lit_.load(kBeastVS, kBeastFS) || !depth_.load(kBeastVS, "")) {
     if (err) *err = "animal shader failed";
@@ -482,7 +589,7 @@ bool BeastRenderer::init(std::string* err) {
   mat_ = LoadMaterialDefault();
   mat_.maps[MATERIAL_MAP_DIFFUSE].texture = tex_;
   for (int s = 0; s < SP_ALL; ++s)
-    for (int m = 0; m < 2; ++m) meshes_[s][m] = sculpt((Species)s, m == 1);
+    for (int m = 0; m < (tame(s) ? kLooks : 2); ++m) meshes_[s][m] = tame(s) ? sculpt((Species)s, false, m) : sculpt((Species)s, m == 1);
   return true;
 }
 
@@ -509,10 +616,10 @@ void BeastRenderer::begin(const Vector3& cam, const Vector3& forward, float time
   }
 }
 
-void BeastRenderer::add(const Animal& a, const World& w) {
+void BeastRenderer::add(const Animal& a, const World& w, const float* floor) {
   const float dx = a.f.pos.x - cam_.x, dz = a.f.pos.y - cam_.z, d = std::sqrt(dx * dx + dz * dz);
   // a hare cannot be made out as far away as a bear
-  const float far = std::min(radius, 100.f + 500.f * kind(a.species).height);
+  const float far = tame(a.species) ? 320.f * kind(a.species).height + 12.f : std::min(radius, 100.f + 500.f * kind(a.species).height);
   if (d > far) return;
   Memory& mem = memory_[a.id];
   const BeastPose want = poseFor(a, time_);
@@ -521,14 +628,14 @@ void BeastRenderer::add(const Animal& a, const World& w) {
   else mem.pose.blendTo(want, dt_ * (quick ? 20.f : 6.f));
 
   const float c = std::cos(a.f.yaw), s = std::sin(a.f.yaw), half = kind(a.species).bodyHalf * a.size;
-  const float front = w.surfaceAt(a.f.pos.x + c * half, a.f.pos.y + s * half), rear = w.surfaceAt(a.f.pos.x - c * half, a.f.pos.y - s * half);
+  const float front = floor ? *floor : w.surfaceAt(a.f.pos.x + c * half, a.f.pos.y + s * half), rear = floor ? *floor : w.surfaceAt(a.f.pos.x - c * half, a.f.pos.y - s * half);
   const float slope = std::atan2(front - rear, 2.f * half);
   mem.slope += (slope - mem.slope) * (mem.fresh ? 1.f : std::min(1.f, dt_ * 10.f));
   mem.fresh = false;
   mem.seen = true;
 
   Queued q;
-  q.mesh = &meshes_[a.species][a.male ? 1 : 0];
+  q.mesh = &meshes_[a.species][tame(a.species) ? a.coat % kLooks : (a.male ? 1 : 0)];
   q.distance = d;
   q.visible = d < 5.f || dx * fwd_.x + dz * fwd_.z > -2.f;
   q.tint = 0.86f + 0.28f * (float)(hash64(a.id) & 255) / 255.f;
@@ -554,7 +661,7 @@ void BeastRenderer::add(const Animal& a, const World& w) {
   const float ground = (front + rear) * 0.5f;
   Matrix place = MatrixMultiply(MatrixTranslate(mem.pose.shift * high, up, 0), MatrixScale(a.size, a.size, a.size));
   place = MatrixMultiply(MatrixMultiply(place, MatrixRotateZ(mem.slope)), MatrixRotateY(-a.f.yaw));
-  place = MatrixMultiply(place, MatrixTranslate(dx, ground - cam_.y - 0.01f, dz));
+  place = MatrixMultiply(place, MatrixTranslate(dx, ground - cam_.y - (tame(a.species) ? 0.f : 0.01f), dz));
   for (Matrix& b : q.bones) b = MatrixMultiply(b, place);
   queue_.push_back(q);
 }

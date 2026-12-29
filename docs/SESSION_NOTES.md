@@ -300,6 +300,21 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   drawn: `drawWorld` lists the tops in `WorldRenderer::perches`. `Birds::takeCalls()` gives every call with its bird, kind
   and position, at the moment the beak opens. Meshes of animals and birds share the tools in `src/game/sculpt.h`.
 
+### 5c-2. Cats, dogs and mice
+
+* `src/sim/pets.*` (`Sim::pets`) is the register of the whole island: every stray with its corner of a town (`haunt`), every pet
+  with its owner. The owner is a `PersonId`, and `homeOf` asks where that person lives now, so nothing has to be done when people
+  move. `night` runs after `Planning::night`: pets of the dead go to husband or wife, household or heir, some homes take in a stray, and
+  new strays are born up to a number that follows the people of the town. It draws from its own `Rng` and only reads the
+  simulation, so the economy does not notice it. All numbers are first guesses, at the top of `pets.cpp`.
+* `src/wild/town_animals.*` shows those near the player, after `Crowd::update` and with the same sim minutes. They walk along
+  routes (streets, doors, `indoorRoute`), always on the ground floor. A dog's route is the footsteps of its owner's `Body`.
+* Nobody can hurt them, and hunting animals ignore them. A mouse caught by a cat leaves the register.
+* The player has no home until he marries; till then his pets go where he goes, a mouse in his pocket (`hidden`).
+* They are drawn as `wild::Animal` by `BeastRenderer` (`SP_cat`, `SP_dog`, `SP_mouse`, after the wild `SP_COUNT`), with four coats
+  each and the moods `MD_sit` and `MD_lie`. The panel is `src/game/pet_view.cpp`; `--pet KIND` starts near a stray.
+* Tests: `strays_find_a_home`, `cats_roam_at_night`, `dogs_follow_their_owners`, `the_player_keeps_a_dog`, `cats_chase_mice`.
+
 ### 5d. Hills, mountains, gorges and caves
 
 * `land::raise` ranks the cells by noise and gives fixed shares of the land to plains, hills and mountains, so that every

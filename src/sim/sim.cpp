@@ -453,6 +453,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   player.joined.assign((size_t)jobs.count(), 0);
   player.goods.assign((size_t)econ.count(), 0);
   startPlayer();
+  pets.found(*this);
   log.info(util::fmt("World ready: %d agents across %d settlements, food stock %.0f days", (int)agents.size(),
                      (int)world.settlements.size(), (double)st.foodDays));
   return true;
@@ -2272,6 +2273,7 @@ void Sim::finishDay() {
   nobility.night(*this);
   feuds.night(*this);
   planning.night(*this);
+  pets.night(*this);
   settlePrices();
   tradeBetweenTowns();
   changeTrades();

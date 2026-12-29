@@ -23,6 +23,7 @@
 #include "sim/goal.h"
 #include "sim/sim.h"
 #include "wild/birds.h"
+#include "wild/town_animals.h"
 #include "wild/wildlife.h"
 #include "world/doorway.h"
 #include "world/signs.h"
@@ -5399,6 +5400,311 @@ TEST(blows_are_heard) {
   CHECK(exchange(WP_cudgel, WP_cudgel, false));
   CHECK(mix.played(SND_thump) >= 1);
   sk.endAll(sim, crowd);
+}
+
+// ============================================================ cats, dogs and mice
+
+TEST(strays_find_a_home) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Pets& pets = sim.pets;
+  for (uint8_t k = 0; k < PK_COUNT; ++k) CHECK(pets.count(k, true) > 5 && pets.count(k, false) > 5);
+  std::printf("    %zu animals: %d pets, %d strays\n", pets.all().size(), pets.count(PK_cat, false) + pets.count(PK_dog, false) + pets.count(PK_mouse, false),
+              pets.count(PK_cat, true) + pets.count(PK_dog, true) + pets.count(PK_mouse, true));
+  auto sound = [&] {
+    int wrong = 0;
+    for (const Pet& p : pets.all()) {
+      wrong += pets.find(p.id) != &p || p.town < 0 || p.town >= (int)sim.world.settlements.size();
+      if (p.owner == kNoPerson) {
+        wrong += sim.world.blocked(p.haunt.x, p.haunt.y, 0.1f);
+        continue;
+      }
+      const Person& o = sim.families.person(p.owner);
+      wrong += !o.alive() || p.name.empty() || (p.owner != sim.player.person && pets.homeOf(sim, p) != o.home);
+    }
+    return wrong;
+  };
+  CHECK_EQ(sound(), 0);
+
+  // the same island has the same animals
+  Sim twin(2);
+  CHECK(makeTestWorld(twin));
+  CHECK_EQ(twin.pets.all().size(), pets.all().size());
+  for (size_t i = 0; i < pets.all().size() && i < twin.pets.all().size(); ++i) CHECK(twin.pets.all()[i].owner == pets.all()[i].owner && twin.pets.all()[i].name == pets.all()[i].name);
+
+  // the player takes in one of each kind, but nobody else's, and not without end
+  const PersonId me = sim.player.person;
+  uint32_t taken = 0, dog = 0;
+  std::vector<uint32_t> strays;
+  for (const Pet& p : pets.all()) {
+    if (p.owner != kNoPerson) taken = p.id;
+    else strays.push_back(p.id);
+    if (p.owner != kNoPerson && p.kind == PK_dog) dog = p.id;
+  }
+  CHECK(pets.adopt(sim, taken, me) == Pets::Adopted::Taken);
+  CHECK(pets.adopt(sim, 0, me) == Pets::Adopted::Gone);
+  for (int i = 0; i < Pets::kMost; ++i) CHECK(pets.adopt(sim, strays[(size_t)i], me) == Pets::Adopted::Yes);
+  CHECK(pets.adopt(sim, strays[Pets::kMost], me) == Pets::Adopted::TooMany);
+  CHECK_EQ((int)pets.of(me).size(), Pets::kMost);
+  CHECK_EQ(pets.homeOf(sim, *pets.find(strays[0])), -1);  // the player has no home yet
+  pets.release(strays[0], sim.player.pos, 0);
+  CHECK(pets.find(strays[0])->owner == kNoPerson);
+
+  // a pet moves house with its owner
+  const PersonId keeper = pets.find(dog)->owner;
+  const int was = sim.families.person(keeper).home;
+  int other = -1;
+  for (const Person& p : sim.families.all())
+    if (p.alive() && p.agent >= 0 && p.home >= 0 && p.home != was && p.town == sim.families.person(keeper).town) other = p.home;
+  sim.setHome(keeper, other);
+  CHECK_EQ(pets.homeOf(sim, *pets.find(dog)), other);
+
+  // and is not left alone when the owner dies
+  Agent& gone = sim.agents[(size_t)sim.families.person(keeper).agent];
+  sim.killAgent(gone);
+  std::map<uint32_t, PersonId> before;
+  for (const Pet& p : pets.all()) before[p.id] = p.owner;
+  sim.advance(3 * Sim::kMinutesPerDay);
+  CHECK(pets.find(dog) && pets.find(dog)->owner != keeper);
+  CHECK_EQ(sound(), 0);
+  int adopted = 0;
+  for (const Pet& p : pets.all()) adopted += before.count(p.id) && before[p.id] == kNoPerson && p.owner != kNoPerson;
+  CHECK(adopted > 0);
+  CHECK_EQ((int)pets.of(me).size(), Pets::kMost - 1);
+}
+
+namespace {
+struct TownScene {
+  Sim sim{4};
+  Crowd crowd;
+  wild::TownAnimals town;
+  int jumps = 0, inWall = 0, upstairs = 0, away = 0;
+  bool start(int hour) {
+    if (!makeTestWorld(sim)) return false;
+    sim.player.pos = sim.world.settlements[(size_t)sim.world.cityIndex].plaza;
+    sim.setHour(hour);
+    crowd.reset(sim);
+    town.reset(sim, crowd);
+    return true;
+  }
+  template <class Fn>
+  void live(int minutes, Fn&& look, float dt = 0.1f) {
+    std::unordered_map<uint32_t, Vec2> was;
+    float acc = 0;
+    for (int f = 0; f < (int)((float)minutes / dt); ++f) {
+      for (acc += dt; acc >= 0.999f; acc -= 1.f) sim.tick();
+      crowd.update(sim, dt);
+      town.update(sim, crowd, dt);
+      std::unordered_map<uint32_t, Vec2> now;
+      for (const wild::TownAnimal& t : town.all()) {
+        const Vec2 p = t.a.f.pos;
+        const auto it = was.find(t.pet);
+        if (it != was.end() && t.leader != wild::TownAnimal::kPlayer && dist(it->second, p) > wild::kind(t.a.species).run * 1.1f * dt + 0.35f) ++jumps;
+        now[t.pet] = p;
+        if (t.a.speed == 0.f && !t.hidden) inWall += sim.world.blocked(p.x, p.y, 0.02f, false);
+        CHECK(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(t.a.f.yaw) && std::isfinite(t.a.stride));
+      }
+      was = std::move(now);
+      look();
+    }
+  }
+  // Among the homes of pets of this kind.
+  void moveTo(uint8_t kind) {
+    std::vector<Vec2> homes;
+    for (const Pet& p : sim.pets.all())
+      if (const int h = p.kind == kind ? sim.pets.homeOf(sim, p) : -1; h >= 0) homes.push_back({sim.world.buildings[(size_t)h].doorX, sim.world.buildings[(size_t)h].doorY});
+    size_t most = 0;
+    for (const Vec2& a : homes) {
+      const size_t n = (size_t)std::count_if(homes.begin(), homes.end(), [&](const Vec2& b) { return dist(a, b) < wild::TownAnimals::kWakeInside * 0.8f; });
+      if (n > most) most = n, sim.player.pos = a;
+    }
+    crowd.reset(sim), town.reset(sim, crowd);
+  }
+};
+}  // namespace
+
+TEST(cats_roam_at_night) {
+  TownScene s;
+  CHECK(s.start(13));
+  s.moveTo(PK_cat);
+  auto share = [&] {  // of the pet cats near, how many are out
+    int out = 0, all = 0;
+    for (const wild::TownAnimal& t : s.town.all()) {
+      const Pet* p = s.sim.pets.find(t.pet);
+      if (!p || p->kind != PK_cat || p->owner == kNoPerson || dist(s.sim.player.pos, t.a.f.pos) > wild::TownAnimals::kWakeInside) continue;
+      ++all, out += t.building < 0;
+    }
+    return std::make_pair(out, all);
+  };
+  std::set<uint32_t> walked;
+  float farthest = 0;
+  const auto day = share();
+  s.sim.setHour(20);
+  s.crowd.reset(s.sim);
+  s.live(4 * 60, [&] {
+    for (const wild::TownAnimal& t : s.town.all()) {
+      const Pet* p = s.sim.pets.find(t.pet);
+      if (!p || p->kind != PK_cat) continue;
+      if (t.building < 0 && t.a.speed > 0.f) walked.insert(t.pet);
+      if (const int home = s.sim.pets.homeOf(s.sim, *p); home >= 0) farthest = std::max(farthest, dist(t.a.f.pos, {s.sim.world.buildings[(size_t)home].x, s.sim.world.buildings[(size_t)home].y}));
+    }
+  });
+  int in = 0, pets = 0;
+  for (const wild::TownAnimal& t : s.town.all())
+    if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_cat && p->owner != kNoPerson) ++pets, in += t.building >= 0;
+  std::printf("    by day %d of %d pet cats near were out; at midnight %d of %d are indoors; %zu cats walked, up to %.0f m from home; %d jumps, %d in walls\n", day.first, day.second, in, pets,
+              walked.size(), farthest, s.jumps, s.inWall);
+  CHECK(day.first * 2 < day.second + 1);
+  CHECK(pets > 3);
+  CHECK_EQ(in, 0);
+  CHECK(walked.size() > 5);
+  CHECK(farthest > 20.f && farthest < 150.f);
+  CHECK_EQ(s.jumps, 0);
+  CHECK_EQ(s.inWall, 0);
+  // and in the morning they go home
+  s.sim.setHour(5);
+  s.live(140, [] {});
+  int out = 0, home = 0;
+  for (const wild::TownAnimal& t : s.town.all())
+    if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_cat && p->owner != kNoPerson) (t.building < 0 ? out : home)++;
+  std::printf("    at %d:%02d %d are out and %d at home\n", s.sim.hour(), s.sim.minuteOfHour(), out, home);
+  CHECK(home > 0);
+  CHECK_EQ(out, 0);
+  CHECK_EQ(s.jumps, 0);
+}
+
+TEST(dogs_follow_their_owners) {
+  TownScene s;
+  CHECK(s.start(17));
+  int near = 0, far = 0, waited = 0, asleep = 0;
+  s.live(120, [&] {
+    for (const wild::TownAnimal& t : s.town.all()) {
+      const Pet* p = s.sim.pets.find(t.pet);
+      if (!p || p->kind != PK_dog || p->owner == kNoPerson || t.leader < 0) continue;
+      const Body* b = s.crowd.bodyOf(t.leader);
+      if (!b) continue;
+      if (b->building >= 0) waited += t.building < 0 && t.a.speed == 0.f;
+      else (dist(b->pos, t.a.f.pos) < 8.f ? near : far)++;
+    }
+  });
+  std::printf("    behind their owner %d times, further off %d, waiting at a door %d; %d jumps, %d in walls\n", near, far, waited, s.jumps, s.inWall);
+  CHECK(near > 200);
+  CHECK(far * 4 < near);
+  CHECK(waited > 0);
+  CHECK_EQ(s.jumps, 0);
+  CHECK_EQ(s.inWall, 0);
+  s.sim.setHour(23);
+  s.moveTo(PK_dog);
+  int elsewhere = 0;
+  for (const wild::TownAnimal& t : s.town.all())
+    if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_dog && p->owner != kNoPerson && t.leader < 0) (t.building == s.sim.pets.homeOf(s.sim, *p) ? asleep : elsewhere)++;
+  CHECK(asleep > 0);
+  CHECK_EQ(elsewhere, 0);
+}
+
+TEST(the_player_keeps_a_dog) {
+  TownScene s;
+  CHECK(s.start(11));
+  const World& w = s.sim.world;
+  Player& pl = s.sim.player;
+  // the nearest stray dog lets itself be found and adopted
+  const Pet* dog = nullptr;
+  for (const Pet& p : s.sim.pets.all())
+    if (p.kind == PK_dog && p.owner == kNoPerson && (!dog || dist2(p.haunt, pl.pos) < dist2(dog->haunt, pl.pos))) dog = &p;
+  CHECK(dog != nullptr);
+  if (!dog) return;
+  const uint32_t id = dog->id;
+  auto beside = [&](Vec2 at) {
+    for (int k = 0; k < 16; ++k) {
+      const float a = (float)k * 0.3927f;
+      const Vec2 q{at.x + std::cos(a) * 1.8f, at.y + std::sin(a) * 1.8f};
+      if (!w.blocked(q.x, q.y, 0.3f) && w.insideOf(q.x, q.y) < 0) return q;
+    }
+    return at;
+  };
+  pl.pos = beside(dog->haunt);
+  s.crowd.reset(s.sim), s.town.reset(s.sim, s.crowd);
+  pl.yaw = std::atan2(dog->haunt.y - pl.pos.y, dog->haunt.x - pl.pos.x);
+  const wild::TownAnimal* seen = s.town.inFront(s.sim);
+  CHECK(seen && seen->a.species == wild::SP_dog);
+  pl.yaw += 3.1416f;  // not with one's back to it
+  CHECK(!s.town.inFront(s.sim));
+  s.sim.updatePlayerSettlement();
+  CHECK(s.sim.pets.adopt(s.sim, id, pl.person) == Pets::Adopted::Yes);
+  // it comes along through the streets
+  CHECK_EQ(dog->town, pl.settlement);
+  const Settlement& t = w.settlements[(size_t)dog->town];
+  std::vector<int> nodes;
+  const int from = s.sim.nearestStreetNode(t, pl.pos.x, pl.pos.y);
+  int to = from;
+  for (size_t i = 0; i < t.streets.size(); ++i)
+    if (dist2(t.streets[i].p, pl.pos) > dist2(t.streets[(size_t)to].p, pl.pos)) to = (int)i;
+  CHECK(s.sim.streetPath(t.id, from, to, nodes));
+  size_t next = 0;
+  float worst = 0;
+  auto stroll = [&] {
+    float left = 4.8f * 0.1f;
+    while (left > 0.f && next < nodes.size()) {
+      const Vec2 q = t.streets[(size_t)nodes[next]].p;
+      const float d = dist(pl.pos, q);
+      if (d <= left) pl.pos = q, left -= d, ++next;
+      else pl.pos = pl.pos + (q - pl.pos) * (left / d), left = 0;
+    }
+    const wild::TownAnimal* a = s.town.find(id);
+    CHECK(a != nullptr);
+    if (a) worst = std::max(worst, dist(a->a.f.pos, pl.pos));
+  };
+  s.live(60, stroll);
+  std::printf("    walked %zu corners; the dog was at most %.1f m behind\n", next, worst);
+  CHECK(next > 3);
+  CHECK(worst < 9.f);
+  s.live(20, [] {});
+  CHECK(dist(s.town.find(id)->a.f.pos, pl.pos) < 4.f);
+  // it is there after a journey by map
+  pl.pos = w.settlements[(size_t)w.portIndex].plaza;
+  s.crowd.reset(s.sim);
+  s.live(3, [] {});
+  CHECK(s.town.find(id) && dist(s.town.find(id)->a.f.pos, pl.pos) < 4.f);
+  // let go, it stays behind
+  s.sim.pets.release(id, pl.pos, w.portIndex);
+  s.live(2, [] {});
+  CHECK(s.town.find(id) && s.town.find(id)->leader == wild::TownAnimal::kNobody);
+}
+
+TEST(cats_chase_mice) {
+  TownScene s;
+  CHECK(s.start(23));
+  int chases = 0, bolted = 0, mice = 0;
+  std::unordered_map<uint32_t, uint32_t> after;
+  std::set<uint32_t> hidden;
+  const int before = s.sim.pets.count(PK_mouse, true);
+  // where a cat and a mouse live closest together
+  float best = 1e9f;
+  for (const Pet& c : s.sim.pets.all())
+    for (const Pet& m : s.sim.pets.all())
+      if (c.kind == PK_cat && m.kind == PK_mouse && c.owner == kNoPerson && m.owner == kNoPerson && c.town == m.town && dist(c.haunt, m.haunt) < best) best = dist(c.haunt, m.haunt), s.sim.player.pos = m.haunt;
+  s.sim.player.pos.x += 12.f;
+  s.crowd.reset(s.sim), s.town.reset(s.sim, s.crowd);
+  s.live(300, [&] {
+    for (const wild::TownAnimal& t : s.town.all()) {
+      if (t.a.species == wild::SP_cat) {
+        if (t.prey && after[t.pet] != t.prey) ++chases;
+        after[t.pet] = t.prey;
+      } else if (t.a.species == wild::SP_mouse) {
+        ++mice;
+        if (t.hidden && hidden.insert(t.pet).second) ++bolted;
+        if (!t.hidden) hidden.erase(t.pet);
+      }
+    }
+  });
+  const int caught = before - s.sim.pets.count(PK_mouse, true);
+  std::printf("    %d chases, %d mice caught, into a hole %d times; %d jumps, %d in walls\n", chases, caught, bolted, s.jumps, s.inWall);
+  CHECK(mice > 0);
+  CHECK(chases > 0);
+  CHECK(bolted > 0);
+  CHECK(caught >= 0 && caught <= chases);
+  CHECK_EQ(s.jumps, 0);
+  CHECK_EQ(s.inWall, 0);
 }
 
 int main(int argc, char** argv) {

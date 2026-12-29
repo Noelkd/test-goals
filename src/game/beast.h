@@ -36,7 +36,7 @@ class BeastRenderer {
   void unload();
   // Forgets the animals of the last frame. dt carries their poses over from it.
   void begin(const Vector3& cam, const Vector3& forward, float time, float dt);
-  void add(const wild::Animal& a, const World& w);
+  void add(const wild::Animal& a, const World& w, const float* floor = nullptr);  // floor: the level it stands on indoors
   void drawShadow(const SceneLight& s, int cascade);
   void draw(const SceneLight& s);
   int drawn() const { return (int)queue_.size(); }
@@ -53,7 +53,8 @@ class BeastRenderer {
   struct Memory { BeastPose pose; float slope = 0; bool fresh = true, seen = false; };
   void drawList(LitShader& sh, bool shadow);
 
-  Mesh meshes_[wild::SP_ALL][2] = {};
+  static constexpr int kLooks = 4;               // coats of a cat, dog or mouse; the others have two, female and male
+  Mesh meshes_[wild::SP_ALL][kLooks] = {};
   Texture2D tex_{};
   Material mat_{};
   LitShader lit_, depth_;
