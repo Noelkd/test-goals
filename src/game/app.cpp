@@ -1516,7 +1516,7 @@ void App::drawTownPlan(Rectangle map) {
   key({116, 82, 156, 255}, "guild halls");
   key({66, 88, 116, 255}, "public");
   key({196, 70, 54, 255}, "stalls");
-  std::string what = "Point at a building to see what it is.";
+  std::string what = "Point at a building to see what it is. Click anywhere to go there.";
   if (hover) what = hover->kind == BK_home && hover->structureId != "tenement" ? "The " + sim_.householdName(hover->id) + " household" : hover->name;
   ui::label(what.c_str(), map.x, map.y + map.height + 10, 16, hover ? ui::th.accent : ui::th.dim);
 }
@@ -1525,9 +1525,18 @@ void App::drawMapOverlay(ScreenSize screen) {
   const float W = screen.w, H = screen.h;
   const World& w = sim_.world;
   ui::dim({0, 0, W, H}, 0.55f);
-  float side = std::min(W - 120, H - 150);
-  Rectangle map{W * 0.5f - side * 0.5f, 72, side, side};
+  const float list = 214;  // the width of the list of places beside the map
+  float side = std::min(W - 120 - list, H - 150);
+  Rectangle map{(W - side - list) * 0.5f, 72, side, side};
   ui::panel({map.x - 18, map.y - 62, side + 36, side + 124});
+  drawTravelList({map.x + side + 26, map.y - 62, list - 8, side + 124});
+  if (modal_ != Modal::Map) return;  // gone there
+  // a click on the map goes to that place
+  const Vector2 mouse = GetMousePosition();
+  const bool over = CheckCollisionPointRec(mouse, map);
+  const bool clicked = over && mapPressed_ && IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+  if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) mapPressed_ = over;
+  else if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) mapPressed_ = false;
   const Settlement* town = w.settlements.empty() ? nullptr : &w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)];
   ui::label(townPlan_ && town ? town->name.c_str() : "Map of the island", map.x, map.y - 52, 24, ui::th.accent);
   if (town && ui::button({map.x + side * 0.5f - 80, map.y - 52, 160, 30}, townPlan_ ? "Island map  [T]" : "Town plan  [T]")) townPlan_ = !townPlan_;
@@ -1541,6 +1550,16 @@ void App::drawMapOverlay(ScreenSize screen) {
 
     DrawCircleLinesV(p, 12.f, {255, 90, 80, 200});
   };
+  if (clicked) {
+    const Vec2 at{(mouse.x - map.x) / side, (mouse.y - map.y) / side};  // 0 to 1 across the map
+    const float span = townPlan_ && town ? town->radius * 2.12f : w.worldSizeMeters();
+    const Vec2 corner = townPlan_ && town ? town->center - Vec2{span * 0.5f, span * 0.5f} : Vec2{0, 0};
+    const int camp = townPlan_ && town ? -1 : campMarkAt(mouse, map, side / span);
+    modal_ = Modal::None;
+    if (camp >= 0) visitCamp(camp);
+    else travelTo(corner + at * span);
+    return;
+  }
   if (townPlan_ && town) {
     drawTownPlan(map);
     const float k = map.width / (town->radius * 2.12f);
@@ -1580,9 +1599,7 @@ void App::drawMapOverlay(ScreenSize screen) {
   drawCamps(map, map.width / ws);
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
-  ui::labelf(map.x, map.y + side + 10, 16, ui::th.dim, "You are in %s.  %.0f km across. The dark arches are caves.",
-             w.settlements.empty() ? "" : w.settlements[(size_t)std::clamp(sim_.player.settlement, 0, (int)w.settlements.size() - 1)].name.c_str(),
-             ws / 1000.0);
+  ui::label("Click anywhere to go there. The dark arches are caves, the triangles other folk.", map.x, map.y + side + 10, 16, ui::th.dim);
 }
 
 void App::drawPauseMenu(ScreenSize screen) {
@@ -1765,7 +1782,7 @@ void App::drawHelp(ScreenSize screen) {
   const char* text =
       "CONTROLS\n"
       "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
-      "  E  talk to the villager in front of you, or use a guild hall door / market stall (F: always the hall or stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
+      "  E  talk to the villager in front of you, or use a guild hall door / market stall (F: always the hall or stall)   ·   R  eat a meal from your satchel   ·   M  map, T  town plan, click to go there   ·   H  help   ·   [ ]  speed   ·   Esc  menu\n"
       "  Q  draw or put away your weapon   ·   X  change weapon   ·   push the mouse to a side, hold left to draw back, release to strike\n"
       "  Right mouse  block the side the mouse was pushed to; it stops only blows from that side (watch the arrow over their head)\n"
       "  Deer, hares and foxes run from you, and faster if you run. Boar and bears warn before they attack; wolves are bold at night.\n"

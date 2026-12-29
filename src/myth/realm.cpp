@@ -205,6 +205,7 @@ void Realm::settle(Sim& sim, Race r, int count) {
       const Vec2 at = b.home + polar(r == RC_dwarf ? 12.5f : 11.5f, 2.f * kPi * 2.f * ((float)i + 0.5f) / (float)b.count);
       if (dry(sim.world, at)) b.tents.push_back(at);
     }
+    b.known = r == RC_dwarf;  // they trade with everybody, so everybody knows the way
     bands_.push_back(std::move(b));
   }
 }

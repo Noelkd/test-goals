@@ -1,14 +1,16 @@
-// Starting the game at a sight of the island (--at), and taking a picture of it (--shot).
+// Starting the game at a sight of the island (--at), and going to any place from the map.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 #include "game/app.h"
+#include "game/ui.h"
 #include "raymath.h"
 #include "world/signs.h"
 
 // --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, or X,Z,YAW,PITCH.
-void App::startAtPlace(const std::string& what) {
+void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
   const Vec2 home = pl.pos;
@@ -102,14 +104,14 @@ void App::startAtPlace(const std::string& what) {
     }
   } else if (what == "boats" || what == "beach" || what == "weir") {
     // the fishers: beside a boat at sea, behind one on the beach, or on the bank at a weir with somebody at work
-    if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
-    sim_.setHour(what != "boats" ? 5 : opt_.hour >= 0 ? opt_.hour : 10);
-    if (what == "boats")  // no boat is out in a gale: then on the next fair day
+    if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    if (skipTime) sim_.setHour(what != "boats" ? 5 : opt_.hour >= 0 ? opt_.hour : 10);
+    if (skipTime && what == "boats")  // no boat is out in a gale: then on the next fair day
       for (int d = 1; d < 12 && std::none_of(sim_.fishery.boats.begin(), sim_.fishery.boats.end(), [](const Boat& b) { return b.out; }); ++d) {
         sim_.skipToDay((sim_.dayOfYear() + 1) % Sim::kDaysPerYear);
         sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
       }
-    if (what != "boats") sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    if (skipTime && what != "boats") sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
     found = false;
     int most = -1;
     if (what == "weir") {
@@ -149,15 +151,17 @@ void App::startAtPlace(const std::string& what) {
       pl.pos = b.toWorld(u - 2.6f, b.d * 0.5f + 1.7f);
       pl.yaw = facing(b.toWorld(u, b.d * 0.5f + 0.67f)), pl.pitch = 0.3f;
     }
-    pl.thirdPerson = false;
     found = best < 1e30f;
-    if (!found) toast("Nobody hangs out a sign of " + of + " on this island.", 1);
+    if (found) pl.thirdPerson = false;
+    else toast("Nobody hangs out a sign of " + of + " on this island.", 1);
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
-    const int until = opt_.hour >= 0 ? opt_.hour : 10;
-    if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
-    sim_.setHour(5);
-    sim_.advance(std::max(1, (until - 5) * 60));
+    if (skipTime) {
+      const int until = opt_.hour >= 0 ? opt_.hour : 10;
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, (until - 5) * 60));
+    }
     int most = 0;
     const Agent* pick = nullptr;
     auto out = [](const Agent& a) { return a.alive && a.afield && a.loc == LOC_work && !a.moving; };
@@ -184,18 +188,97 @@ void App::startAtPlace(const std::string& what) {
     found = pick != nullptr;
   } else {
     found = false;
-    toast("There is no " + what + " on this island.", 1);
   }
-  if (!found) return;
-  if (!inside) pl.y = w.groundAt(pl.pos.x, pl.pos.y);
-  playerY_ = pl.y = w.standingAt(pl.pos.x, pl.pos.y, pl.y + 0.1f, 0, &pl.cave);
-  pl.floor = 0;
-  if (what != "farm" && what != "boats" && what != "beach" && what != "weir") {
+  if (!found) {
+    if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
+    else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
+    else toast("There is no " + what + " on this island.", 1);
+    return;
+  }
+  if (skipTime && what != "farm" && what != "boats" && what != "beach" && what != "weir") {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }
+  arrive(inside ? pl.y : w.groundAt(pl.pos.x, pl.pos.y));
+}
+
+void App::arrive(float height) {
+  Player& pl = sim_.player;
+  pl.floor = 0;
+  playerY_ = pl.y = std::max(0.f, sim_.world.standingAt(pl.pos.x, pl.pos.y, height + 0.1f, 0, &pl.cave));
+  pl.velY = 0;
+  pl.onGround = true;
+  combat_.endAll(sim_, crowd_);  // whoever was fighting is left behind
   sim_.updatePlayerSettlement();
   crowd_.reset(sim_);
   showIntro_ = false;
   updateCamera();
+}
+
+void App::travelTo(Vec2 to) {
+  const World& w = sim_.world;
+  Player& pl = sim_.player;
+  const float edge = 24.f, last = w.worldSizeMeters() - edge;
+  to = {std::clamp(to.x, edge, last), std::clamp(to.y, edge, last)};
+  auto dry = [&](Vec2 p) { return w.biomeAt(p.x, p.y) != B_Sea && w.surfaceAt(p.x, p.y) > 0.35f; };
+  // in rings around the place, close together at first and wider further out: from the open sea it may be far to the shore
+  for (float r = 0; r < 2.f * last; r += std::max(0.5f, r * 0.03f)) {
+    const int n = r > 0.f ? 32 : 1;
+    for (int k = 0; k < n; ++k) {
+      const float a = (float)k * 2.f * PI / (float)n;
+      const Vec2 p{to.x + std::cos(a) * r, to.y + std::sin(a) * r};
+      if (p.x < edge || p.y < edge || p.x > last || p.y > last) continue;
+      if (!dry(p) || w.blocked(p.x, p.y, 0.4f) || realm_.inTent(p, 0.4f)) continue;
+      pl.pos = p;
+      pl.pitch = 0;
+      arrive(w.groundAt(p.x, p.y));
+      if (!dry(to)) toast("That is out in the water: you are on the nearest shore.", 0);
+      return;
+    }
+  }
+}
+
+// Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
+void App::drawTravelList(Rectangle r) {
+  static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"},
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}};
+  const World& w = sim_.world;
+  ui::panel(r);
+  const float x = r.x + 12, width = r.width - 24;
+  // one row for each of the other peoples and beasts that are on the map
+  static const std::pair<myth::Race, const char*> folks[] = {{myth::RC_dwarf, "Dwarf hold"}, {myth::RC_goblin, "Goblin camp"}, {myth::RC_orc, "Orc camp"},
+                                                             {myth::RC_unicorn, "Unicorn glade"}, {myth::RC_treant, "Treant grove"}, {myth::RC_werewolf, "Werewolf"}, {myth::RC_vampire, "Vampire"}};
+  std::vector<std::pair<int, const char*>> camps;
+  for (const auto& [race, name] : folks) {
+    int next = -1;  // the nearest one; from there the next nearest
+    float bd = 1e9f;
+    for (size_t i = 0; i < realm_.bands().size(); ++i) {
+      const myth::Band& b = realm_.bands()[i];
+      const float d = dist(whereIs(b), sim_.player.pos) + (dist(whereIs(b), sim_.player.pos) < 200.f ? 1e6f : 0.f);
+      if (b.race == race && onMap(b) && d < bd) bd = d, next = (int)i;
+    }
+    if (next >= 0) camps.push_back({next, name});
+  }
+  const float step = std::min(32.f, (r.height - 118.f) / (float)(w.settlements.size() + std::size(sights) + camps.size()));
+  float y = r.y + 10;
+  auto row = [&](const char* text) {
+    const bool hit = ui::button({x, y, width, step - 4.f}, text);
+    y += step;
+    return hit;
+  };
+  ui::label("Go to a town", x, y, 18, ui::th.accent);
+  y += 28;
+  for (const Settlement& s : w.settlements)
+    if (row(s.name.c_str())) modal_ = Modal::None, travelTo(s.plaza);
+  y += 8;
+  ui::label("Go to a sight", x, y, 18, ui::th.accent);
+  y += 28;
+  for (const auto& s : sights)
+    if (row(s[1])) modal_ = Modal::None, startAtPlace(s[0], false);
+  if (camps.empty()) return;
+  y += 8;
+  ui::label("Go to other folk", x, y, 18, ui::th.accent);
+  y += 28;
+  for (const auto& [band, name] : camps)
+    if (row(name)) modal_ = Modal::None, visitCamp(band);
 }
