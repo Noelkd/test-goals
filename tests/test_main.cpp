@@ -24,6 +24,7 @@
 #include "sim/sim.h"
 #include "wild/birds.h"
 #include "wild/wildlife.h"
+#include "world/doorway.h"
 #include "world/town.h"
 
 static int gChecks = 0, gFails = 0;
@@ -3090,6 +3091,43 @@ TEST(town_layout) {
   for (auto& b : w.buildings)
     if (!b.rooms.empty() && w.blocked(b.doorX, b.doorY, 0.28f, false)) ++badDoor;
   CHECK_EQ(badDoor, 0);
+}
+
+TEST(the_program_knows_its_own_folder) {
+  namespace fs = std::filesystem;
+  const fs::path before = fs::current_path();
+  fs::current_path(fs::temp_directory_path());
+  const std::string dir = util::exeDir();
+  fs::current_path(before);
+  CHECK(util::fileExists(util::pathJoin(dir, "test_goals_tests")) || util::fileExists(util::pathJoin(dir, "test_goals_tests.exe")));
+}
+
+// Nobody whom a straight line through the front door reaches may count as hidden.
+TEST(doorways_never_hide_who_can_be_seen) {
+  Rng rng = Rng::fromSeed(7);
+  auto in = [&](float a, float b) { return rng.range(a, b); };
+  int seen = 0, hidden = 0, wrong = 0;
+  for (int k = 0; k < 40000; ++k) {
+    Building b;
+    b.x = in(-50, 50), b.y = in(-50, 50), b.rot = in(-3.1f, 3.1f), b.w = in(6, 18), b.d = in(6, 14), b.floorY = in(0, 30);
+    const float v = b.d * 0.5f, side = k & 1 ? 1.f : -1.f;  // the eye in the street, or in the house
+    const Vec2 e = b.toWorld(in(-b.w, b.w) * 0.5f, v + side * in(0.01f, side > 0 ? 25.f : b.d - 0.3f));
+    const Vec2 p = b.toWorld(in(-b.w, b.w) * (side > 0 ? 0.5f : 3.f), v - side * in(0.01f, side > 0 ? b.d - 0.3f : 60.f));
+    const Doorway::P3 eye{e.x, b.floorY + in(0.3f, 6.f), e.y}, foot{p.x, b.floorY + in(-2.f, 2.f), p.y};
+    bool sight = false;
+    for (float up = 0.f; up <= 1.8f && !sight; up += 0.3f) {
+      const Vec2 le = b.toLocal(e.x, e.y), lp = b.toLocal(p.x, p.y);
+      const float t = (v - le.y) / (lp.y - le.y), u = le.x + (lp.x - le.x) * t, y = eye.y + (foot.y + up - eye.y) * t - b.floorY;
+      sight = std::fabs(u) <= doorHalf(b) && y >= 0.f && y <= 2.15f;
+    }
+    const Doorway door(b, eye);
+    const Doorway::P3 middle{foot.x, foot.y + 1.f, foot.z};
+    const bool shown = (side < 0 || door.looksIn()) && door.shows(middle, 1.f);
+    seen += sight, hidden += !shown, wrong += sight && !shown;
+  }
+  CHECK_EQ(wrong, 0);
+  CHECK(seen > 1000);
+  CHECK(hidden > 10000);
 }
 
 TEST(every_room_can_be_walked_into) {

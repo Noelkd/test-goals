@@ -10,6 +10,10 @@
 #include <mutex>
 #include <sstream>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace util {
@@ -119,8 +123,25 @@ std::string dirName(const std::string& p) { return fs::path(p).parent_path().str
 
 std::string exeDir() {
   std::error_code ec;
+#ifdef _WIN32
+  std::wstring name(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD n = GetModuleFileNameW(nullptr, name.data(), (DWORD)name.size());
+    if (n > 0 && n < name.size()) {
+      name.resize(n);
+      try {
+        return fs::path(name).parent_path().string();
+      } catch (const std::exception&) {  // letters that the code page of this Windows does not have
+        break;
+      }
+    }
+    if (n == 0 || name.size() > 32768) break;
+    name.resize(name.size() * 2);  // a longer path than fits
+  }
+#else
   auto p = fs::read_symlink("/proc/self/exe", ec);
   if (!ec) return p.parent_path().string();
+#endif
   return fs::current_path(ec).string();
 }
 

@@ -106,7 +106,9 @@ int App::run(int argc, char** argv) {
     draw();
     EndDrawing();
     if (!opt_.shot.empty() && scene_ == Scene::Game && ++shotFrames_ > 12) {  // everything around has been made by then
-      TakeScreenshot(opt_.shot.c_str());
+      const Image picture = LoadImageFromScreen();  // TakeScreenshot() would drop the folder
+      if (!ExportImage(picture, opt_.shot.c_str())) std::fprintf(stderr, "cannot write %s\n", opt_.shot.c_str());
+      UnloadImage(picture);
       quit_ = true;
     }
     if (!pendingShot_.empty() && pendingShotGo_) {
