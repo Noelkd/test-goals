@@ -1335,6 +1335,7 @@ TEST(villager_trade) {
   Conversation c;
   CHECK(sim.startTalk(bodyFor(*a), c));
   s.marketStock[(size_t)tools] = 5;
+  a->store = {{tools, 5.f}};
   sim.player.coin = 100;
   a->coin = 50;
   CHECK(choose(sim, c, TalkAct::Trade));
@@ -1343,7 +1344,8 @@ TEST(villager_trade) {
   CHECK(paid > 0 && paid < sim.priceOf(s.id, tools));  // cheaper than the stall
   CHECK(std::fabs(a->coin - 50 - paid) < 1e-3);        // and the coins change hands
   CHECK_EQ(sim.player.goods[(size_t)tools], 1);
-  CHECK(std::fabs(s.marketStock[(size_t)tools] - 4.f) < 1e-4f);
+  CHECK(std::fabs(Sim::stored(*a, tools) - 4.f) < 1e-4f);  // from the smith's own shelf
+  CHECK(std::fabs(s.marketStock[(size_t)tools] - 5.f) < 1e-4f);
   auto sellIron = [&] {
     for (size_t i = 0; i < c.options.size(); ++i)
       if (c.options[i].act == TalkAct::Sell && c.options[i].res == iron) return sim.talkChoose(c, i);
@@ -1355,11 +1357,146 @@ TEST(villager_trade) {
   CHECK(choose(sim, c, TalkAct::Back));
   CHECK(choose(sim, c, TalkAct::Trade));
   const double before = sim.player.coin + a->coin;
-  const float stock = s.marketStock[(size_t)iron];
+  const float stock = Sim::stored(*a, iron);
   sellIron();
   CHECK_EQ(sim.player.goods[(size_t)iron], 0);
   CHECK(std::fabs(sim.player.coin + a->coin - before) < 1e-3);
-  CHECK(std::fabs(s.marketStock[(size_t)iron] - stock - 1.f) < 1e-3f);
+  CHECK(std::fabs(Sim::stored(*a, iron) - stock - 1.f) < 1e-3f);  // material for the forge
+}
+
+// A baker without flour orders it from a miller, somebody walks over for it, and the miller is paid when it leaves the mill.
+TEST(goods_are_ordered_fetched_and_paid_for) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  const int flour = sim.econ.index("flour");
+  sim.setHour(8);
+  Agent *baker = nullptr, *miller = nullptr;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "baker") baker = &a;
+  CHECK(baker != nullptr);
+  if (!baker) return;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "miller" && a.settlement == baker->settlement) miller = &a;
+  if (!miller)  // any town will do that has both
+    for (Agent& m : sim.agents)
+      for (Agent& b : sim.agents)
+        if (!miller && sim.jobs.occ(m.occ).id == "miller" && sim.jobs.occ(b.occ).id == "baker" && b.settlement == m.settlement) miller = &m, baker = &b;
+  CHECK(miller != nullptr);
+  if (!miller) return;
+  for (Agent& a : sim.agents) {  // the only flour in town is at the mill, and only one baker is out of it
+    if (a.settlement != baker->settlement) continue;
+    Sim::stow(a, flour, -1e6f);
+    if (&a != baker) Sim::stow(a, flour, &a == miller ? 200.f : 0.f);
+    bool uses = false;
+    for (auto& i : sim.jobs.occ(a.occ).inputs) uses |= i.res == flour;
+    if (uses && &a != baker) Sim::stow(a, flour, 100.f);
+  }
+  sim.world.settlements[baker->settlement].marketStock[(size_t)flour] = 0;
+  baker->coin = 200;
+  bool ordered = false, walked = false, carried = false, sold = false;
+  float price = 0, earned = 0;
+  for (int k = 0; k < 6 * 60 && !(ordered && Sim::stored(*baker, flour) > 0); ++k) {
+    const float before = miller->earned;
+    bool waiting = false;
+    for (auto& o : sim.orders) waiting |= o.buyer == (int)baker->id && o.res == flour && !o.picked;
+    sim.advance(1);
+    for (auto& o : sim.orders) {
+      if (o.buyer != (int)baker->id || o.res != flour) continue;
+      const Agent& r = sim.agents[(size_t)o.runner];
+      ordered = true, price = o.coin;
+      CHECK(r.fetching);
+      CHECK(plainLine(sim.workText(r)));
+      if (o.seller != (int)miller->id) continue;
+      walked |= r.moving && r.moveTo == LOC_errand;
+      carried |= o.picked;
+      if (waiting && o.picked) sold = true, earned = miller->earned - before;
+      if (!o.picked && !waiting) CHECK(miller->earned - before < o.coin);  // not paid on the order
+    }
+  }
+  CHECK(ordered);
+  CHECK(walked);
+  CHECK(carried);
+  CHECK(sold);
+  CHECK(price > 0 && earned >= price * 0.99f);
+  CHECK(Sim::stored(*baker, flour) > 0);
+  CHECK(Sim::stored(*miller, flour) < 200.f + 100.f);
+}
+
+// Makers have only what they sell; the town's posts are paid by the hour.
+TEST(makers_live_from_sales_and_posts_from_wages) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  CHECK(sim.salaried(sim.jobs.occ(sim.jobs.occIndex("soldier"))));
+  CHECK(!sim.salaried(sim.jobs.occ(sim.jobs.occIndex("blacksmith"))));
+  CHECK(!sim.salaried(sim.jobs.occ(sim.jobs.occIndex("farmer"))));
+  sim.setHour(9);
+  const int smith = sim.jobs.occIndex("blacksmith"), tools = sim.econ.index("tools");
+  std::vector<size_t> smiths, posts;
+  for (Agent& a : sim.agents) {
+    if (a.occ == smith) smiths.push_back(a.id);
+    else if (sim.salaried(sim.jobs.occ(a.occ))) posts.push_back(a.id);
+  }
+  CHECK(!smiths.empty() && !posts.empty());
+  double worked = 0, made = 0, before = 0;
+  int paid = 0;
+  std::vector<float> coin;
+  for (size_t i : smiths) {
+    Agent& a = sim.agents[i];
+    a.coin = 100, a.larder = 5, a.lastShopDay = sim.day(), a.store.clear(), a.shortOf = false;
+    for (auto& in : sim.jobs.occ(a.occ).inputs) Sim::stow(a, in.res, in.qty * 2.f);
+  }
+  for (size_t i : posts) sim.agents[i].lastShopDay = sim.day(), coin.push_back(sim.agents[i].coin);
+  for (size_t i : smiths) before += sim.agents[i].earned;
+  sim.advance(4 * 60);
+  for (size_t k = 0; k < posts.size(); ++k) paid += sim.agents[posts[k]].coin > coin[k] + 1.f;
+  for (size_t i : smiths) {
+    const Agent& a = sim.agents[i];
+    made += Sim::stored(a, tools);
+    worked += a.earned;
+  }
+  std::printf("    %zu smiths made %.1f tools and earned %.2f; %d of %zu posts were paid\n", smiths.size(), made, worked - before, paid, posts.size());
+  CHECK(made > 0.2 * (double)smiths.size() * sim.jobs.occ(smith).outputs[0].qty * 0.3);  // it lies in their store
+  CHECK(worked - before < 1e-3);                                                       // and nobody pays them for making it
+  CHECK(paid > (int)posts.size() / 3);
+  // a store that is full makes no work, and one without materials none either
+  Agent& a = sim.agents[smiths[0]];
+  a.store.clear();
+  a.coin = 0;
+  CHECK(sim.storeText(a.store, 3).empty());
+  // in the evening the market buys, and that is what they live on
+  sim.advance(24 * 60 - sim.minute() % (24 * 60) + 1);
+  double income = 0;
+  for (Agent& x : sim.agents)
+    if (!sim.salaried(sim.jobs.occ(x.occ))) income += x.income;
+  CHECK(income > 0);
+  CHECK(sim.history().back().makerSales > 0);
+}
+
+// How full a workshop looks follows what lies in its store.
+TEST(stores_fill_and_empty) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  const int bread = sim.jobs.occ(sim.jobs.occIndex("baker")).outputs[0].res;
+  int shop = -1;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "baker" && a.storeB >= 0) shop = a.storeB;
+  CHECK(shop >= 0);
+  if (shop < 0) return;
+  for (Agent& a : sim.agents)
+    if (a.storeB == shop) a.store.clear();
+  CHECK_EQ((int)sim.storeLevels()[(size_t)shop], 0);
+  CHECK(sim.storeOf(shop).empty());
+  int last = 0;
+  for (float q : {5.f, 2000.f}) {
+    for (Agent& a : sim.agents)
+      if (a.storeB == shop && sim.jobs.occ(a.occ).id == "baker") Sim::stow(a, bread, q);
+    const int now = sim.storeLevels()[(size_t)shop];
+    CHECK(now > last);
+    last = now;
+  }
+  CHECK_EQ(last, 8);
+  CHECK_EQ(sim.storeOf(shop)[0].res, bread);
+  CHECK(!sim.storeText(sim.storeOf(shop), 3).empty());
 }
 
 TEST(villager_errands) {

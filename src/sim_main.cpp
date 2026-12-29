@@ -270,17 +270,19 @@ int main(int argc, char** argv) {
   if (!noMyth) realm.reset(sim);
   if (days > 0) {
     double ts = util::nowSeconds();
-    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order | kids | born | died | wed | came | left\n");
+    std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order | kids | born | died | wed | came | left |  sales | orders | idle | poor |   till | treasury\n");
     for (int d = 0; d < days; ++d) {
       for (int i = 0; i < 1440; ++i) {
         sim.tick();
         if (!noMyth) realm.live(sim);
       }
       const DayStats& s = sim.lastStats();
+      double till = 0, treasury = 0;
+      for (auto& t : sim.world.settlements) till += t.marketCoin, treasury += t.treasury;
       if (dayByDay || (d + 1) % 5 == 0 || d == days - 1)
-        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f | %4d | %4d | %4d | %3d | %4d | %4d\n", s.day, s.population, s.foodDays,
+        std::printf("%4d | %5d | %8.1f | %8.0f | %8.0f | %6.1f | %6.1f | %9d | %6d | %5d | %7.1f | %5.1f | %4d | %4d | %4d | %3d | %4d | %4d | %6.0f | %6d | %4d | %4d | %6.0f | %8.0f\n", s.day, s.population, s.foodDays,
                     s.foodProduced, s.foodConsumed, s.avgHunger, s.avgHealth, s.destitute, s.relief, s.promotions, s.avgCoin, s.order,
-                    s.children, s.births, s.deaths, s.weddings, s.arrivals, s.departures);
+                    s.children, s.births, s.deaths, s.weddings, s.arrivals, s.departures, s.makerSales, s.orders, s.idleMakers, s.poorMakers, till, treasury);
       if (workOcc >= 0 && (d % 10 == 0 || d == days - 1)) printWork(sim, workOcc);
       if (farms && (d % 10 == 0 || d == days - 1)) printFarms(sim);
     }
@@ -359,6 +361,25 @@ int main(int argc, char** argv) {
         }
         std::printf("%-14s %5.2fx %9.1f %9.2f %9.2f\n", sim.econ.def(r).id.c_str(), pm / std::max(1, s.population), st, dm, sp);
       }
+      // what the people of each kind live on
+      struct Living { int n = 0, poor = 0, idle = 0; double income = 0, coin = 0, store = 0; };
+      std::map<std::string, Living> living;
+      Living makers;
+      for (auto& a : sim.agents) {
+        if (!a.alive) continue;
+        const Occupation& oc = sim.jobs.occ(a.occ);
+        const bool post = sim.salaried(oc);
+        Living& l = living[post ? "(paid posts)" : sim.jobs.at(a.job).id];
+        double store = 0;
+        for (auto& w : a.store) store += w.qty * sim.econ.def(w.res).price;
+        auto add = [&](Living& x) { ++x.n, x.poor += a.coin < 2.f, x.idle += a.shortOf, x.income += a.income, x.coin += a.coin, x.store += store; };
+        add(l);
+        if (!post) add(makers);
+      }
+      std::printf("\n%-14s %6s %9s %9s %9s %6s %6s\n", "living", "people", "sales/d", "purse", "in store", "poor", "idle");
+      living["ALL MAKERS"] = makers;
+      for (auto& [name, l] : living)
+        std::printf("%-14s %6d %9.2f %9.1f %9.1f %6d %6d\n", name.c_str(), l.n, l.income / l.n, l.coin / l.n, l.store / l.n, l.poor, l.idle);
       std::printf("\nworkers per trade:");
       for (int o = 0; o < sim.jobs.occCount(); ++o) {
         int c = 0;

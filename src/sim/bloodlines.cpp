@@ -133,6 +133,7 @@ bool Sim::wed(PersonId a, PersonId b) {
   if (families.person(b).town != town) {
     const int i = families.person(b).agent;
     if (i >= 0) {
+      sellUp(agents[(size_t)i]);
       families.person(b).purse += agents[(size_t)i].coin;
       vacate(i, day);
     }
@@ -481,6 +482,7 @@ void Sim::joinHouse(PersonId id, int seat, bool children) {
     if (p.agent >= 0) agents[(size_t)p.agent].name = p.name();
     if (p.town != seat) {
       if (p.agent >= 0) {
+        sellUp(agents[(size_t)p.agent]);
         p.purse += agents[(size_t)p.agent].coin;
         vacate(p.agent, day);
       }
@@ -673,6 +675,7 @@ void Sim::familyNight(DayStats& d) {
     if (a.vacantSince >= 0 || families.person(a.person).alive()) continue;
     if (a.alive) ++dayDeaths_, ++world.settlements[a.settlement].deaths;
     a.fate = families.person(a.person).cause;
+    sellUp(a);
     const float coin = a.coin + (float)planning.closeSavings(a.person), larder = a.larder;
     vacate((int)i, day);
     bequeath(a.person, coin, larder);

@@ -76,6 +76,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     thirstHours = std::strtof(t->attr("thirst-hours", "12").c_str(), nullptr);
     fatigueHours = std::strtof(t->attr("fatigue-hours", "16").c_str(), nullptr);
     sleepHours = std::strtof(t->attr("sleep-hours", "8").c_str(), nullptr);
+    postPay = std::strtof(t->attr("post-pay", "1").c_str(), nullptr);
     reliefReserve = std::strtof(t->attr("relief-reserve", "0.5").c_str(), nullptr);
   }
   return true;

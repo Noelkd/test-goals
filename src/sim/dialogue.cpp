@@ -19,7 +19,7 @@ namespace {
 const std::map<std::string, std::vector<std::string>>& knownSections() {
   static const std::map<std::string, std::vector<std::string>> k = {
       {"greeting", {}},
-      {"work", {"makes", "price", "tool"}},
+      {"work", {"makes", "price", "tool", "lacks"}},
       {"needs", {}},
       {"town", {"days"}},
       {"family", {"age", "spouse", "spouse_trade"}},
@@ -79,7 +79,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -159,7 +159,7 @@ bool Dialogue::load(const std::string& assetsDir, const Jobs& jobs, std::string&
           if (std::find(kCommonVars.begin(), kCommonVars.end(), v) == kCommonVars.end() && std::find(own.begin(), own.end(), v) == own.end())
             bad = "{" + v + "} means nothing in section '" + id + "'";
           // not everybody makes something or owns a tool, so those lines have to ask first
-          const std::string need = id != "work" ? "" : (v == "tool" ? "tool" : (v == "makes" || v == "price" ? "makes" : ""));
+          const std::string need = id != "work" ? "" : (v == "tool" ? "tool" : (v == "makes" || v == "price" ? "makes" : (v == "lacks" ? "no_materials" : "")));
           if (id == "family" && (v == "spouse" || v == "spouse_trade") &&
               std::none_of(l.when.begin(), l.when.end(), [](const auto& w) { return w.second && (w.first == "married" || (w.first == "widowed")); }))
             bad = "{" + v + "} needs if=\"married\" or if=\"widowed\"";
@@ -310,6 +310,9 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");
+  if (a.fetching) t.insert("fetching");
+  if (!lacks(a).empty()) t.insert("no_materials");
+  if (!oc.outputs.empty() && !salaried(oc) && !econ.def(oc.outputs[0].res).service && stored(a, oc.outputs[0].res) > 6.f * oc.outputs[0].qty) t.insert("unsold");
   if (a.rank >= 2) t.insert("master");
   const Person& self = families.person(a.person);
   t.insert(families.spouseOf(self.id) ? "married" : (self.spouse ? "widowed" : "single"));
@@ -376,6 +379,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
     v["tax"] = Nobility::perHundred(seat.tax);
   }
   if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
+  if (const std::string l = lacks(a); !l.empty()) v["lacks"] = l;
   if (!oc.outputs.empty()) {
     v["makes"] = util::lower(econ.def(oc.outputs[0].res).name);
     v["price"] = coins(priceOf(a.settlement, oc.outputs[0].res));
@@ -618,7 +622,7 @@ void Sim::talkOptions(Conversation& c) const {
     for (auto& o : oc.outputs) {
       if (econ.def(o.res).service) continue;
       const float price = priceOf(s.id, o.res) * kDirectDiscount;
-      const bool stock = s.marketStock[(size_t)o.res] >= 1.f;
+      const bool stock = stored(a, o.res) >= 1.f || s.marketStock[(size_t)o.res] >= 1.f;
       trade.push_back({TalkAct::Buy, util::fmt("Buy 1 %s for %s coins%s", util::lower(econ.def(o.res).name).c_str(), coins(price).c_str(), stock ? "" : " (none left)"),
                        o.res, stock && player.coin >= price});
     }
@@ -746,11 +750,13 @@ void Sim::talkChoose(Conversation& c, size_t option) {
       break;
     case TalkAct::Buy: {
       const float price = priceOf(s.id, o.res) * kDirectDiscount;
-      if (s.marketStock[(size_t)o.res] < 1.f || player.coin < price) break;
-      s.marketStock[(size_t)o.res] -= 1.f;
+      const bool own = stored(a, o.res) >= 1.f;  // from their own store, or their stall at the market
+      if ((!own && s.marketStock[(size_t)o.res] < 1.f) || player.coin < price) break;
+      if (own) stow(a, o.res, -1.f);
+      else s.marketStock[(size_t)o.res] -= 1.f;
       s.demandToday[(size_t)o.res] += 1.f;
       player.coin -= price;
-      a.coin += price;
+      a.coin += price, a.earned += price;
       if (econ.def(o.res).food) player.meals += 1;
       else player.goods[(size_t)o.res] += 1;
       say(talkLine(c, "trade_bought", {{"ware", ware}, {"price", coins(price)}}));
@@ -760,10 +766,11 @@ void Sim::talkChoose(Conversation& c, size_t option) {
       const float price = priceOf(s.id, o.res) * kDirectDiscount;
       if (player.goods[(size_t)o.res] < 1 || a.coin < price + kFoodMoney) break;
       player.goods[(size_t)o.res] -= 1;
-      s.marketStock[(size_t)o.res] += 1.f;  // makers draw their materials from the town's store
+      if (salaried(jobs.occ(a.occ))) s.marketStock[(size_t)o.res] += 1.f;
+      else stow(a, o.res, 1.f);
       s.supplyToday[(size_t)o.res] += 1.f;
       player.coin += price;
-      a.coin -= price;
+      a.coin -= price, a.earned -= price;
       say(talkLine(c, "trade_sold", {{"ware", ware}, {"price", coins(price)}}));
       break;
     }

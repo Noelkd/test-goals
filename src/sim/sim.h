@@ -21,6 +21,7 @@
 #include "sim/farming.h"
 #include "sim/fishing.h"
 #include "sim/goal.h"
+#include "sim/goods.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
 #include "sim/feud.h"
@@ -42,7 +43,8 @@ int needIdFromName(const std::string& s);  // -1 unknown
 
 enum Loc : uint8_t {
   LOC_none = 0, LOC_home, LOC_work, LOC_market, LOC_guild, LOC_plaza, LOC_tavern,
-  LOC_healer, LOC_temple, LOC_well, LOC_travel
+  LOC_healer, LOC_temple, LOC_well, LOC_travel,
+  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders)
 };
 const char* locName(uint8_t loc);
 
@@ -126,6 +128,16 @@ struct Agent {
   int32_t lastShopDay = -1;
   int32_t tradeSince = -1000;  // day the current trade was taken up
 
+  // what they have made and not yet sold, and the materials for more (sim/goods.h)
+  std::vector<Ware> store;
+  int storeB = -1;          // the building it is kept in
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to; the daily round waits
+  bool shortOf = false;     // no work for want of materials
+  float offered = 0;        // days of service offered today
+  float earned = 0;         // coin from sales today, less what was paid for materials
+  float income = 6;         // the same per day, over the last week or so
+  float slate = 0;                // coins the stallkeepers advanced them for materials
+
   // needs
   float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
   float belonging = 55, purpose = 15;
@@ -149,6 +161,10 @@ struct DayStats {
   int promotions = 0;
   int tradeChanges = 0;     // villagers who took up another trade
   float goodsSold = 0;      // coin spent on goods, services and tools
+  float makerSales = 0;     // coin makers were paid for goods and services
+  int orders = 0;           // times materials were ordered from a maker or the market
+  int idleMakers = 0;       // without work for want of materials
+  int poorMakers = 0;       // with less than a day's food money
   float hauled = 0;         // coin value of goods carried between towns
   int births = 0, weddings = 0, arrivals = 0, departures = 0;
   int children = 0;         // too young for a trade; not part of the population above
@@ -256,6 +272,19 @@ class Sim {
   int workersOf(int settlement, int job) const;
   float priceOf(int settlement, int res) const;  // coins asked for one unit there today
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
+  // goods (goods.cpp)
+  std::vector<Order> orders;                      // on their way
+  bool salaried(const Occupation& o) const;       // paid by the town or the house; everybody else lives from what they sell
+  float postWage(const Agent& a) const;           // coin a minute for those
+  static float stored(const Agent& a, int res);
+  static void stow(Agent& a, int res, float qty);  // puts into the store, or takes out of it
+  std::vector<Ware> storeOf(int building) const;  // all that is kept there, the most first
+  std::string storeText(const std::vector<Ware>& wares, size_t most) const;  // "12 flour, 30 bread"
+  std::vector<uint8_t> storeLevels() const;       // per building: how full its stores are, 0 bare .. 8 full; 255 nobody keeps any there
+  float materialsCost(const Agent& a) const;      // coin for a day's materials
+  std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
+  const Order* orderFetchedBy(const Agent& a) const;
+  std::string fetchText(const Agent& a) const;    // "fetching flour from Tom Reed"; empty unless they are
   bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
   int structuresIn(int settlement, const std::string& structureId) const;
   int structuresFor(int settlement, const std::string& structureId) const;  // as a guild counts them: with those like it
@@ -358,6 +387,7 @@ class Sim {
     std::vector<float> stock;          // settlements * R (only sid0 .. sid0 + sidN are used)
     std::vector<float> demand, supply; // same layout
     std::vector<double> marketCoin;    // per settlement
+    std::vector<float> services;       // coin paid for services; laid out like stock
     std::vector<double> treasury;      // per settlement
     std::vector<double> foodProd;      // food units produced
     std::vector<double> foodCons;      // food units consumed
@@ -423,6 +453,16 @@ class Sim {
   bool takes(const Agent& a, const Task& t) const;  // whether it is among what they can do this month in their town
   int pickTask(const Agent& a, uint64_t key) const;  // one of those, or -1
   Vec2 waterPitch(const Agent& a, uint32_t salt) const;  // where a fisher stands for today's task
+  void placeStore(Agent& a);
+  void stockWorkshops();
+  void placeOrders(int32_t m);          // every hour: makers short of materials send for more
+  void runOrders(int32_t m);
+  void settleOrders();                  // whatever is still under way arrives
+  void pickUp(Order& o);
+  void paySlate(Agent& a, float coin);  // of what they owe the stallkeepers for materials
+  void deliver(Order& o);
+  void sellUp(Agent& a);
+  void sellToMarket();
   void settlePrices();
   float foodTarget(const Settlement& s, int food) const;
   void tradeBetweenTowns();
@@ -505,6 +545,10 @@ class Sim {
   // rolled-over accumulators for the current day
   double daySold_ = 0, dayHauled_ = 0;
   int dayTradeChanges_ = 0;
+  double dayMakerSales_ = 0;
+  int dayOrders_ = 0;
+  std::vector<double> serviceCoin_;  // settlement * resources: paid for services today, in the market's till until night
+  std::vector<float> shelves_;       // the same layout: finished wares in the makers' own stores last night
   std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell
   std::vector<std::vector<Vec2>> gates_, roads_, wilds_;  // where roads leave the town, places along them, and lonely ones
   std::vector<std::vector<int>> sites_;           // settlement * Jobs::sites -> buildings to work in

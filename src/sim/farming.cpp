@@ -354,6 +354,7 @@ void Sim::farmPitch(Agent& a, int32_t m) {
 }
 
 std::string Sim::workText(const Agent& a) const {
+  if (a.fetching) return fetchText(a);
   if (a.hallDay) return "seeing to the guild's business at the hall";
   if (const Task* t = taskOf(a)) return t->name;
   return workPlaceText(a);

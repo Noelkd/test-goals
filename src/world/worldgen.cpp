@@ -1204,12 +1204,14 @@ void initMarkets(World& w, const Jobs& jobs, const Economy& econ, WorldStats* so
       float share = shareSum > 1e-6f ? rd.initialShare / shareSum : 1.f / (float)econ.foods().size();
       float units = foodUnits * share;
       s.marketStock[(size_t)f] = units / std::max(0.01f, rd.nutrition);
+      s.demandAvg[(size_t)f] = 0.9f * pop * share / std::max(0.01f, rd.nutrition);
     }
     for (int r = 0; r < R; ++r) {
       const ResourceDef& rd = econ.def(r);
       if (rd.food) continue;
       float days = w.params.initialGoodsDays / 60.f;
       s.marketStock[(size_t)r] = pop * rd.stockPerCapita * days;
+      s.demandAvg[(size_t)r] = pop * rd.stockPerCapita / (rd.service ? 1.f : 15.f);  // the shelves are stocked for what is usually asked for
     }
     s.marketCoin = pop * 14.0;
     s.treasury = pop * 6.0;

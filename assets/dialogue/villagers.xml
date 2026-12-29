@@ -8,7 +8,7 @@
                  need:esteem need:purpose  (the need that presses most, see needs/maslow.xml), or content
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
-                 tool worn_tool makes | at:workshop at:home at:water at:forest at:market at:street at:tavern
+                 tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
                  rough_sea calm_sea (crews of boats)
@@ -89,6 +89,10 @@
     <line job="brewers" if="at:home makes" priority="1">I am {a_trade}. There is a still beside my hearth, and the whole street knows when it is lit.</line>
     <line job="physicians" if="at:market" priority="1">I am {a_trade}. I am on the square until noon. After that I go to those who cannot come to me.</line>
     <line job="physicians" if="at:patients" priority="2">Softly, please. There is somebody ill in this house, and I am not done with them.</line>
+    <line if="no_materials" priority="2">I am {a_trade} with no {lacks}. I have asked all over {town}, and until some turns up I can only sit here.</line>
+    <line if="no_materials" priority="2">Work? I would, if I had {lacks}. No {lacks}, no work, and no work, no supper.</line>
+    <line if="unsold makes" priority="1">My store is full of {makes} and nobody is buying. I only eat when somebody does.</line>
+    <line if="fetching" priority="3">I cannot stand about. I am {doing}.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
     <line if="master">I hold the rank of {rank} in the {guild}. That took me years.</line>

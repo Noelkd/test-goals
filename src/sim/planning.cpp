@@ -592,7 +592,7 @@ void Planning::minute(Sim& sim) {
     if (days <= 0.f) continue;
     k.done += days;
     const double pay = std::min(k.purse, (double)days * rules.dayPay);
-    a.coin += (float)pay, k.purse -= pay;
+    a.coin += (float)pay, a.earned += (float)pay, k.purse -= pay;
   }
 }
 

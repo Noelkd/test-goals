@@ -114,6 +114,9 @@ class WorldRenderer {
   std::vector<Mesh> shut_;          // doors too far off to see in through
   Vector3 nearAt_{1e9f, 0, 0};      // camera position near_ was built for
   void buildStreets();
+  std::vector<uint8_t> stores_;     // Sim::storeLevels, looked up now and then
+  int32_t storesAt_ = -1;
+  void refreshStores(const Sim& sim, const Vector3& cam);  // goods come and go: the insides around the camera are built anew
   void buildNear(const Vector3& cam);
   Mesh spriteMesh_{};
   Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{};
