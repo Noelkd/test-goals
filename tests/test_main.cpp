@@ -6088,6 +6088,11 @@ TEST(strays_find_a_home) {
   // and is not left alone when the owner dies
   Agent& gone = sim.agents[(size_t)sim.families.person(keeper).agent];
   sim.killAgent(gone);
+  // households take in strays when there are fewer pets than people want, so some lose theirs
+  std::vector<uint32_t> lost;
+  for (const Pet& p : pets.all())
+    if (p.owner != kNoPerson && p.owner != me && p.owner != keeper && lost.size() < 40) lost.push_back(p.id);
+  for (uint32_t id : lost) pets.release(id, pets.find(id)->haunt, pets.find(id)->town);
   std::map<uint32_t, PersonId> before;
   for (const Pet& p : pets.all()) before[p.id] = p.owner;
   sim.advance(3 * Sim::kMinutesPerDay);
