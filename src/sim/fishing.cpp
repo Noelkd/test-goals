@@ -136,19 +136,28 @@ bool Sim::roughSea(int day) const {
 }
 
 bool Sim::takes(const Agent& a, const Task& t) const {
-  if (t.step != LS_none || !(t.months >> month() & 1) || t.on == LU_sea) return false;
+  if ((t.step != LS_none && t.step != LS_stack) || !(t.months >> month() & 1) || t.on == LU_sea) return false;
   if (t.by != WA_any && t.by != (fishery.bySea(a.settlement) ? WA_sea : WA_river)) return false;
   return t.on != LU_weir || !fishery.weirsOf(a.settlement).empty();
 }
 
 int Sim::pickTask(const Agent& a, uint64_t key) const {
   const std::vector<Task>& tasks = jobs.occ(a.occ).tasks;
+  // foragers go after what sells
+  const auto wild = [&](const Task& t) { return !t.outputs.empty() && !econ.def(t.outputs[0].res).plants.empty(); };
+  const int unit = std::any_of(tasks.begin(), tasks.end(), wild) ? 10 : 1;
+  auto weight = [&](const Task& t) {
+    if (!takes(a, t)) return 0;
+    if (!wild(t)) return t.often * unit;
+    const float price = world.settlements[a.settlement].priceMul[(size_t)t.outputs[0].res];
+    return (int)((float)(t.often * unit) * std::clamp(price * price, 0.1f, 4.f));
+  };
   int n = 0;
-  for (auto& t : tasks) n += takes(a, t) ? t.often : 0;
+  for (auto& t : tasks) n += weight(t);
   if (n == 0) return -1;
   int pick = (int)(hash64(key) % (uint64_t)n);
   for (size_t k = 0; k < tasks.size(); ++k)
-    if (takes(a, tasks[k]) && (pick -= tasks[k].often) < 0) return (int)k;
+    if (const int w = weight(tasks[k]); w > 0 && (pick -= w) < 0) return (int)k;
   return -1;
 }
 

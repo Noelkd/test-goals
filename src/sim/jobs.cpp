@@ -127,6 +127,21 @@ int Jobs::occIndex(std::string_view id) const {
   return -1;
 }
 
+bool Occupation::uses(int res) const {
+  auto in = [&](const std::vector<Recipe::Item>& items) {
+    for (auto& i : items) {
+      if (i.res == res) return true;
+      for (auto& [other, qty] : i.instead)
+        if (other == res) return true;
+    }
+    return false;
+  };
+  if (in(inputs)) return true;
+  for (auto& t : tasks)
+    if (in(t.inputs)) return true;
+  return false;
+}
+
 namespace {
 const char* const kMonths[12] = {"mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "jan", "feb"};
 
@@ -139,7 +154,14 @@ int nameIndex(const std::string& v, std::initializer_list<const char*> names) {
   return -1;
 }
 
-// "aug", "nov-feb" or "mar-apr,sep"
+// What is both bought and sold only passes through a dealer's hands.
+void markResold(std::vector<Recipe::Item>& in, std::vector<Recipe::Item>& out) {
+  for (auto& i : in)
+    for (auto& o : out)
+      if (i.res == o.res) i.resold = o.resold = true;
+}
+}  // namespace
+
 bool parseMonths(const std::string& spec, uint16_t& bits) {
   bits = 0;
   auto month = [](const std::string& n) {
@@ -158,6 +180,8 @@ bool parseMonths(const std::string& spec, uint16_t& bits) {
   }
   return bits != 0;
 }
+
+namespace {
 
 // Reads one <task>. `items` parses a list of wares and reports its own errors.
 template <class Items>
@@ -178,11 +202,11 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
     if (t.on >= LU_sea) t.by = t.on == LU_sea ? WA_sea : WA_river;
   }
   if (n.hasAttr("step")) {
-    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh", "tar"});
+    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh", "tar", "stack"});
     if (step < 1) return fail(" has unknown step \"" + n.attr("step") + "\"");
     t.step = (uint8_t)step;
     if (t.step == LS_tar) t.by = WA_sea;
-    else if (t.step != LS_thresh && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
+    else if (t.step != LS_thresh && t.step != LS_stack && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
   }
   if (n.hasAttr("by")) {
     const int by = nameIndex(n.attr("by"), {"", "sea", "river"});
@@ -204,7 +228,7 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
     t.place.at = (uint8_t)at;
   }
   if (t.moves && (t.on != LU_none || t.step != LS_none)) return fail(" cannot be on the land or the water and at a place of work as well");
-  if (t.step != LS_none && t.step != LS_thresh && !(t.days > 0)) return fail(" needs days above 0 for its step");
+  if (t.step != LS_none && t.step != LS_thresh && t.step != LS_stack && !(t.days > 0)) return fail(" needs days above 0 for its step");
   if (t.step == LS_sow && !(t.yield > 0)) return fail(" needs a yield above 0");
   if (n.hasAttr("hours")) {
     const auto h = util::split(n.attr("hours"), '-');
@@ -214,6 +238,11 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   // work on the corn brings in nothing yet; what a trade makes otherwise goes on unless the task says so
   t.ownOutputs = n.hasAttr("outputs") || t.step != LS_none;
   if (!items(what, n.attr("outputs"), t.outputs)) return false;
+  t.ownInputs = n.hasAttr("inputs");
+  if (!items(what, n.attr("inputs"), t.inputs)) return false;
+  if (t.ownInputs && !t.ownOutputs) return fail(" has inputs of its own, and so needs outputs of its own");
+  markResold(t.inputs, t.outputs);
+  if (t.step == LS_stack && t.outputs.size() != 1) return fail(" must have one output, the hay");
   if (t.step == LS_thresh && t.outputs.size() != 1) return fail(" must have one output, the corn");
   return true;
 }
@@ -334,21 +363,26 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
     }
     auto parseItems = [&](const std::string& what, const std::string& spec, std::vector<Recipe::Item>& dst) -> bool {
       for (auto& part : util::split(spec, ',')) {
-        std::string p = util::trim(part);
-        if (p.empty()) continue;
-        auto kv = util::split(p, ':');
-        std::string rid2 = util::trim(kv[0]);
-        float qty = kv.size() > 1 ? std::strtof(kv[1].c_str(), nullptr) : 1.0f;
-        int ri = econ.index(rid2);
-        if (ri < 0) {
-          err = path + ": " + what + " references unknown resource '" + rid2 + "'";
-          return false;
+        if (util::trim(part).empty()) continue;
+        bool first = true;
+        for (auto& choice : util::split(part, '|')) {  // "fruit:3|berries:2.5": one or the other
+          const std::string p = util::trim(choice);
+          auto kv = util::split(p, ':');
+          std::string rid2 = util::trim(kv[0]);
+          float qty = kv.size() > 1 ? std::strtof(kv[1].c_str(), nullptr) : 1.0f;
+          int ri = econ.index(rid2);
+          if (ri < 0) {
+            err = path + ": " + what + " references unknown resource '" + rid2 + "'";
+            return false;
+          }
+          if (!(qty > 0.f)) {
+            err = path + ": " + what + " needs a quantity above 0 for '" + rid2 + "'";
+            return false;
+          }
+          if (first) dst.push_back({ri, qty, {}, false});
+          else dst.back().instead.push_back({ri, qty});
+          first = false;
         }
-        if (!(qty > 0.f)) {
-          err = path + ": " + what + " needs a quantity above 0 for '" + rid2 + "'";
-          return false;
-        }
-        dst.push_back({ri, qty});
       }
       return true;
     };
@@ -400,6 +434,9 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         }
         if (!parseItems("occupation " + o.id, od->attr("inputs"), o.inputs)) return false;
         if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
+        if (!parseItems("occupation " + o.id, od->attr("finds"), o.finds)) return false;
+        markResold(o.inputs, o.outputs);
+        o.hens = std::strtof(od->attr("hens", "0").c_str(), nullptr);
         o.onCall = std::atoi(od->attr("on-call", "0").c_str());
         if (o.onCall < 0 || o.onCall > 8) {
           err = path + ": occupation " + o.id + " needs on-call between 0 and 8 hours";
@@ -437,6 +474,14 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
               err = path + ": occupation " + o.id + " has no task without a step in " + kMonths[m] + (o.at == AT_water ? (by == WA_sea ? " ashore in towns by the sea" : " on the bank in towns by a river") : "");
               return false;
             }
+        auto sells = [&](int res) {
+          if (res >= 0 && std::find(o.wares.begin(), o.wares.end(), res) == o.wares.end()) o.wares.push_back(res);
+        };
+        for (auto& i : o.outputs) sells(i.res);
+        for (auto& t : o.tasks)
+          for (auto& i : t.outputs) sells(i.res);
+        for (auto& i : o.finds) sells(i.res);
+        if (o.hens > 0) sells(econ.hens);
         occ.push_back(std::move(o));
       }
     }
@@ -503,6 +548,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         o.outputs = r.outputs;
         for (auto& i : o.inputs) i.qty *= r.perDay;
         for (auto& i : o.outputs) i.qty *= r.perDay;
+        for (auto& i : o.outputs) o.wares.push_back(i.res);
         o.share = 1;
         o.steady = j.steady, o.leaveMonths = j.leaveMonths;
         heads += 1;
