@@ -309,6 +309,30 @@ void Skirmish::walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt) {
   c.f.vel = (c.f.pos - old) * (1.f / dt);
 }
 
+// The way across a room with furniture in it: steps of a fine grid from one point to another on the same floor.
+static std::vector<Vec2> roundFurniture(const Building& b, Vec2 from, Vec2 to, int floor) {
+  constexpr float kGrid = 0.2f;
+  const Vec2 a = b.toLocal(from.x, from.y), z = b.toLocal(to.x, to.y);
+  const int nu = (int)(b.w / kGrid) + 1, nv = (int)(b.d / kGrid) + 1;
+  auto at = [&](int i) { return Vec2{-b.w * 0.5f + kGrid * (float)(i % nu), -b.d * 0.5f + kGrid * (float)(i / nu)}; };
+  auto cell = [&](const Vec2& p) {
+    return std::clamp((int)std::lround((p.y + b.d * 0.5f) / kGrid), 0, nv - 1) * nu + std::clamp((int)std::lround((p.x + b.w * 0.5f) / kGrid), 0, nu - 1);
+  };
+  const int start = cell(a), goal = cell(z);
+  std::vector<int> next((size_t)(nu * nv), -1), todo{goal};  // from the goal, so that the links lead towards it
+  next[(size_t)goal] = goal;
+  for (size_t k = 0; k < todo.size() && next[(size_t)start] < 0; ++k)
+    for (int d = 0; d < 4; ++d) {
+      const int x = todo[k] % nu + (d == 0) - (d == 1), y = todo[k] / nu + (d == 2) - (d == 3), i = y * nu + x;
+      if (x < 0 || y < 0 || x >= nu || y >= nv || next[(size_t)i] >= 0 || (i != start && blockedInside(b, at(i), kBodyRadius + 0.04f, true, floor))) continue;
+      next[(size_t)i] = todo[k], todo.push_back(i);
+    }
+  std::vector<Vec2> way;
+  if (next[(size_t)start] < 0) return way;
+  for (int i = start; i != goal && way.size() < 40; i = next[(size_t)i]) way.push_back(b.toWorld(at(next[(size_t)i]).x, at(next[(size_t)i]).y));
+  return way;
+}
+
 void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   Fighter& f = c.f;
   const float skill = f.skill / 100.f;
@@ -372,13 +396,13 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
   bool roundabout = false;
   const World& world = sim.world;
   const int in = world.insideOf(foe->pos.x, foe->pos.y), from = world.insideOf(f.pos.x, f.pos.y);
-  auto open = [&](const Vec2& p, int there) {
+  auto open = [&](const Vec2& p, int there, bool furniture = true) {
     const int n = 1 + (int)(dist(p, f.pos) / 0.06f);  // close together, or a door post goes unnoticed and they walk against it for ever
     int floor = f.floor;
     for (int i = 1; i <= n; ++i) {
       const Vec2 q = f.pos + (p - f.pos) * ((float)i / (float)n);
       floor = world.floorAt(q.x, q.y, floor);
-      if (world.blocked(q.x, q.y, kBodyRadius + 0.02f, true, floor)) return false;
+      if (world.blocked(q.x, q.y, kBodyRadius + 0.02f, furniture, floor)) return false;
     }
     return floor == there;
   };
@@ -396,6 +420,13 @@ void Skirmish::think(Sim& sim, Combatant& c, float dt) {
       floor = world.floorAt(way[k].x, way[k].y, floor);
       if (dist(way[k], f.pos) > 0.05f && (to == way.size() || open(way[k], floor))) to = k;
     }
+    if (to < way.size() && from >= 0 && !open(way[to], f.floor) && open(way[to], f.floor, false))
+      if (const std::vector<Vec2> steps = roundFurniture(b, f.pos, way[to], f.floor); !steps.empty()) {  // a bed or a table is in the way
+        way = steps, to = 0;
+        for (size_t k = 1; k < way.size(); ++k)
+          if (open(way[k], f.floor)) to = k;
+        if (dist(way[to], f.pos) < 0.05f) to = std::min(to + 1, way.size() - 1);
+      }
     if (to < way.size()) ahead = (way[to] - f.pos) * (1.f / dist(way[to], f.pos)), roundabout = true;
   }
 

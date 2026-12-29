@@ -209,15 +209,17 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       if (within && !b.yard) {  // across the room they are in, from the free spot furthest from them
         float best = -1.f;
         int room = 0, floor = 0;
+        for (int i = (int)b.rooms.size() - 1; i >= 0 && id != "patient"; --i)
+          if (b.rooms[(size_t)i].floor == 0 && b.rooms[(size_t)i].type == RM_workroom) room = i;
         for (const Agent& a : sim_.agents)
-          if (a.alive && a.loc == LOC_work && !a.moving && a.workB == pick && (id != "patient" || a.workAt == AT_patients)) look = {a.x, a.y}, room = std::max(0, (int)a.room);
+          if (id == "patient" && a.alive && a.loc == LOC_work && !a.moving && a.workB == pick && a.workAt == AT_patients) look = {a.x, a.y}, room = std::max(0, (int)a.room);
         if (room < (int)b.rooms.size()) floor = b.rooms[(size_t)room].floor;
         const Room& r = b.rooms[(size_t)std::min(room, (int)b.rooms.size() - 1)];
         look = b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f);
         for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
           for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f) {
             const Vec2 q = b.toWorld(u, v);
-            if (dist(q, look) > best && !w.blocked(q.x, q.y, 0.35f, true, floor)) best = dist(q, look), pl.pos = q;
+            if (dist(q, look) > best && !w.onStairs(q.x, q.y) && !w.blocked(q.x, q.y, 0.35f, true, floor)) best = dist(q, look), pl.pos = q;
           }
         pl.y = floorLevel(b, floor);
       } else {
