@@ -55,6 +55,8 @@ enum class FigureAct : uint8_t {
   Thresh,  // beat what lies on the floor: flail
   Rake,    // draw something in along the ground
   Sow,     // cast seed from a basket on the arm
+  Row,     // sit and pull at an oar
+  Haul,    // draw something in hand over hand: a line, a net
   Reach,   // hold something up high, to a lantern
 };
 

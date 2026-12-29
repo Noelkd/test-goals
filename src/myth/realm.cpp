@@ -297,7 +297,7 @@ bool Realm::hurtSomebody(Sim& sim, int settlement, Vec2 at, float reach, float d
   const int n = (int)sim.agents.size();
   for (int tries = 0; tries < 600; ++tries) {
     Agent& a = sim.agents[(size_t)rng_.irange(0, n - 1)];
-    if (!a.alive || a.settlement != settlement || a.inCombat || a.spell || dist({a.x, a.y}, sim.player.pos) < kNear) continue;
+    if (!a.alive || a.settlement != settlement || a.inCombat || a.spell || a.aboard || dist({a.x, a.y}, sim.player.pos) < kNear) continue;
     if (tries < 500 && (a.room >= 0 || a.travelPhase != 0 || dist({a.x, a.y}, at) > reach)) continue;  // nobody is out: somebody is dragged from bed
     *who = a.name;
     if (rng_.chance(deadly)) {

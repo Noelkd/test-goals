@@ -192,10 +192,12 @@ void Sim::skipToDay(int dayOfYear) {
   if (farmer >= 0) farmland.settle(jobs.occ(farmer).tasks, this->dayOfYear());
   for (auto& a : agents) a.task = -1, a.labour = 0;
   planWork();
+  settleBoats();
 }
 
 // Everybody whose trade has a calendar gets a task for the coming day. Runs once a night, when the day's work is counted.
 void Sim::planWork() {
+  planBoats();
   std::vector<std::vector<Agent*>> crews(farmland.farms.size());
   for (auto& a : agents) {
     const std::vector<Task>& tasks = jobs.occ(a.occ).tasks;
@@ -209,15 +211,11 @@ void Sim::planWork() {
       continue;
     }
     // Otherwise any of the month's tasks will do, another one every few days.
+    if (a.boat >= 0) continue;  // planBoats() has seen to them
     a.labour = 0;
-    a.task = -1;
     a.crewSlot = (uint8_t)(hash64(a.id) % 12u);
-    int n = 0;
-    for (auto& t : tasks) n += t.step == LS_none && (t.months >> month() & 1);
-    if (n == 0) continue;
-    int pick = (int)(hash64((uint64_t)a.id * 6151u + (uint64_t)((day() + (int)(a.id % 3)) / 3)) % (uint64_t)n);
-    for (size_t k = 0; k < tasks.size(); ++k)
-      if (tasks[k].step == LS_none && (tasks[k].months >> month() & 1) && pick-- == 0) a.task = (int16_t)k;
+    a.task = (int16_t)pickTask(a, (uint64_t)a.id * 6151u + (uint64_t)((day() + (int)(a.id % 3)) / 3));
+    if (jobs.occ(a.occ).at == AT_water && a.workB < 0) a.pitch = waterPitch(a, (uint32_t)day());
   }
   for (size_t f = 0; f < crews.size(); ++f) bookFarm((int)f, crews[f]);
   if (dayOfYear() == 0) farmland.newYear();

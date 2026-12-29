@@ -547,6 +547,7 @@ void Sim::spawnAgents() {
   }
   foundFamilies();
   aliveCount_ = (int)agents.size();
+  startFishing();
   startFarms();
   shareLanterns();
   settleLanterns();
@@ -1260,9 +1261,10 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   }
   const Task* task = taskOf(a);
   const std::vector<Recipe::Item>& outputs = task && task->ownOutputs ? task->outputs : oc.outputs;
+  const float effort = eff / 480.f;  // tarring a boat takes as long whatever fish sells for
   if (!oc.outputs.empty()) {
-    // Nobody fills a storeroom that is already overflowing. Only the farmers go on: land that is not tended is lost.
-    bool glut = !job.steady;
+    // Nobody fills a storeroom that is already overflowing. Only steady trades go on: land that is not tended is lost.
+    bool glut = !oc.steady;
     for (auto& out : oc.outputs) {
       const ResourceDef& rd = econ.def(out.res);
       const float plenty = rd.food ? 1.5f * foodTarget(town, out.res)
@@ -1276,7 +1278,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     pay *= std::clamp(outputPrice(sid, oc), 0.6f, 1.6f);
   }
   const float flow = eff / 480.f;
-  if (task) a.labour += flow;
+  if (task) a.labour += effort;
   bool ok = true;
   for (auto& in : oc.inputs) {
     const size_t i = base + (size_t)in.res;
@@ -1290,7 +1292,9 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       td.stock[base + (size_t)in.res] -= in.qty * flow;
       td.foodProd[sid] -= (double)in.qty * flow * econ.def(in.res).foodValue();
     }
+    const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     for (auto& out : outputs) {
+      if (waiting) break;
       const float q = out.qty * flow;
       td.stock[base + (size_t)out.res] += q;
       td.supply[base + (size_t)out.res] += q;
@@ -1326,7 +1330,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     farmPitch(a, m);
     a.x = a.pitch.x, a.y = a.pitch.y;
   }
-  if (a.workB < 0 && (oc.at == AT_street || oc.at == AT_water || oc.at == AT_forest) && a.rng.f() < 1.f / 100.f) {
+  if (a.workB < 0 && (oc.at == AT_street || oc.at == AT_water || oc.at == AT_forest) && a.boat < 0 && !(task && task->on == LU_weir) && a.rng.f() < 1.f / 100.f) {
     choosePitch(a, (uint32_t)m);
     a.loc = LOC_none;
     startMove(a, LOC_work, -1);
@@ -1535,6 +1539,7 @@ Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
 }
 
 bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
+  if (a.aboard) return false;                        // not before the boat is back
   if (a.loc == loc && !a.moving) return false;       // already there
   if (a.moving && a.moveTo == loc) return false;     // already on the way
   if (a.travelPhase != 0) return false;
@@ -1582,6 +1587,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
 }
 
 bool Sim::startTravel(Agent& a, int destSettlement) {
+  if (a.aboard) return false;
   const int n = (int)world.settlements.size();
   const bool returning = destSettlement == (int)a.settlement && a.travelDest >= 0;
   const int from = returning ? (int)a.travelDest : (int)a.settlement;
@@ -1796,6 +1802,7 @@ void Sim::policePatrolTick(Agent& a, ThreadDelta& td, int32_t m) {
 void Sim::setHour(int h) {
   minute_ = (minute_ / kMinutesPerDay) * kMinutesPerDay + std::clamp(h, 0, 23) * 60;
   settleLanterns();
+  settleBoats();
 }
 
 // The lamplighter goes from lantern to lantern, lighting them at dusk and putting them out at dawn. They keep
@@ -2043,6 +2050,7 @@ void Sim::tick() {
     promotionsTotal_ += td.promotions;
   }
 
+  sailBoats();
   nobility.minute(*this);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
@@ -2287,14 +2295,14 @@ void Sim::changeTrades() {
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < 12) continue;
       // farmers see the harvest in first, and even then most would not dream of leaving the land
-      if (!(guild.leaveMonths >> month() & 1) || (guild.steady && a.rng.f() > 0.25f)) continue;
+      if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
       if (s.isCity && s.occCounts[a.occ] < 2) continue;  // the last of a craft keeps it going
       const float now = prospects(cur);
       const bool caught = cur.loot > 0 && a.rng.f() < 0.25f * s.safety / 100.f;  // hauled up before the watch
       const bool desperate = a.coin < 4.f;
       int best = -1;
       // whoever leaves a farm gives up their share of the land, so it takes a far better living to draw them away
-      float bestV = caught ? 0.f : now + (guild.steady ? 0.8f : 0.35f);
+      float bestV = caught ? 0.f : now + (cur.steady ? 0.8f : 0.35f);
       for (int c = 0; c < 16; ++c) {
         // half the trades they think of are those of their neighbours, so the big ones are always in mind
         const int o = c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
@@ -2332,7 +2340,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   }
   a.skill = std::max(10.f, a.skill * 0.6f);
   a.tradeSince = minute_ / kMinutesPerDay;
-  a.task = -1, a.afield = false, a.labour = 0;  // planWork finds them something for tomorrow
+  a.task = -1, a.afield = false, a.labour = 0, a.boat = -1;  // planWork finds them something for tomorrow
   families.person(a.person).trade = occ;
   families.person(a.person).celibate = to.celibate;
   if (to.tool != oldTool) {  // the new trade's tool has to be bought
@@ -2355,15 +2363,15 @@ void Sim::findPitches() {
   woods_.assign(n, {});
   for (size_t k = 0; k < n; ++k) {
     const Settlement& s = world.settlements[k];
-    const float reach = s.radius + 1100.f;
+    const float reach = s.radius + 1100.f, far = s.radius + 5000.f;
     std::vector<std::pair<float, Vec2>> sh, wd;
-    for (int y = world.toCell(s.center.y - reach); y <= world.toCell(s.center.y + reach); ++y)
-      for (int x = world.toCell(s.center.x - reach); x <= world.toCell(s.center.x + reach); ++x) {
+    for (int y = world.toCell(s.center.y - far); y <= world.toCell(s.center.y + far); ++y)
+      for (int x = world.toCell(s.center.x - far); x <= world.toCell(s.center.x + far); ++x) {
         if (world.isWaterCell(x, y) || world.hAt(x, y) < 0.4f) continue;
         const Vec2 c = world.cellCenter(x, y);
         const float d = dist(c, s.center);
-        if (d > reach) continue;
-        if (world.biomeAtCell(x, y) == B_Forest) wd.push_back({d, c});
+        if (d > far) continue;
+        if (d <= reach && world.biomeAtCell(x, y) == B_Forest) wd.push_back({d, c});
         static const int kD[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (auto& v : kD) {
           const uint8_t b = world.biomeAtCell(x + v[0], y + v[1]);
@@ -2378,6 +2386,9 @@ void Sim::findPitches() {
       std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
       for (size_t i = 0; i < v.size() && i < most; ++i) out.push_back(v[i].second);
     };
+    std::sort(sh.begin(), sh.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    // a town without water has a long walk to the nearest
+    if (!sh.empty()) while (sh.back().first > std::max(reach, sh.front().first + 300.f)) sh.pop_back();
     keep(sh, shore_[k], 40);
     keep(wd, woods_[k], 60);
   }
@@ -2390,7 +2401,7 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
     return Vec2{p.x + (hashFloat((int)a.id, (int)salt, 811) * 2.f - 1.f) * r, p.y + (hashFloat((int)a.id, (int)salt, 812) * 2.f - 1.f) * r};
   };
   switch (jobs.occ(a.occ).at) {
-    case AT_water: a.pitch = near(shore_[a.settlement][h % shore_[a.settlement].size()], 3.f); break;
+    case AT_water: a.pitch = waterPitch(a, salt); break;
     case AT_forest: a.pitch = near(woods_[a.settlement][h % woods_[a.settlement].size()], 9.f); break;
     case AT_market: {
       // beside a stall, by preference the one selling the wares they deal in

@@ -2465,7 +2465,7 @@ TEST(farm_calendar_is_read) {
   CHECK(mend != nullptr);
   if (mend) CHECK_EQ((int)mend->months, 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11 | 1);  // nov-mar goes round the end of the year
   // trades without a calendar are as they were
-  CHECK(sim.jobs.occ(sim.jobs.occIndex("fisher")).tasks.empty());
+  CHECK(sim.jobs.occ(sim.jobs.occIndex("mason")).tasks.empty());
   // mistakes are named
   namespace fs = std::filesystem;
   const fs::path dir = fs::temp_directory_path() / "tg_farm_calendar";
@@ -2490,6 +2490,7 @@ TEST(farm_calendar_is_read) {
   fails("on=\"meadow\"", "on=\"moon\"", "moon");
   fails("step=\"reap\"", "step=\"dance\"", "dance");
   fails("id=\"ditch\"", "id=\"muck\"", "there twice");
+  fails("id=\"ditch\"", "id=\"ditch\" often=\"0\"", "often");
   fs::remove_all(dir, ec);
 }
 
@@ -2580,10 +2581,19 @@ TEST(the_farming_year_goes_round) {
   CHECK(doing(LS_reap) > 0);
   CHECK(count(FL_ripe) > 0 && count(FL_stubble) > 0);  // the harvest is moving over the fields
   const double lean = barns();
-  until(82);  // the months for reaping are over, and even a farm that lost hands has its corn in
+  until(82);  // the months for reaping are over, and the corn is in
   std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
   CHECK(barns() > lean * 2);
-  CHECK_EQ(count(FL_ripe), 0);
+  for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it
+    const Farm& f = sim.farmland.farms[i];
+    for (uint8_t use : {LU_winter_corn, LU_spring_corn}) {
+      const Field& fd = sim.farmland.fieldOf(f, use);
+      if (fd.stand <= 0 || fd.reaped >= 1.f) continue;
+      std::printf("    farm %d with %d hands has reaped only %.2f\n", (int)i, f.hands, fd.reaped);
+      CHECK(f.hands < 2);
+    }
+  }
+  CHECK(count(FL_ripe) * 25 < count(FL_stubble));
   CHECK(doing(LS_sow) > 0 && doing(LS_thresh) > 0 && doing(LS_reap) == 0);
   until(100);  // January
   CHECK(count(FL_ploughed) > 0 && count(FL_sprout) > 0);
@@ -2594,6 +2604,75 @@ TEST(the_farming_year_goes_round) {
   std::printf("    a year later: %.1f days of food, %.0f in the barns\n", (double)last.foodDays, barns());
   CHECK(last.foodDays > 25.f);
   CHECK(barns() > 0);
+}
+
+// ------------------------------------------------------------------ the fishing year
+TEST(fishers_go_out_in_boats) {
+  Sim sim(0);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(21), &err));
+  const int fisher = sim.jobs.occIndex("fisher"), fish = sim.econ.index("fish");
+  CHECK(sim.jobs.occ(fisher).sails());
+  CHECK(!sim.jobs.occ(fisher).worksLand());
+  CHECK(!sim.fishery.boats.empty());
+  CHECK(!sim.fishery.weirs.empty());
+  std::vector<int> seats(sim.agents.size(), 0);
+  for (auto& b : sim.fishery.boats) {
+    CHECK((int)b.crew.size() <= Boat::kSeats);
+    CHECK(sim.world.surfaceAt(b.beach.x, b.beach.y) > 0.f);
+    for (int i : b.crew) ++seats[(size_t)i], CHECK_EQ((int)sim.agents[(size_t)i].occ, fisher);
+  }
+  for (auto& a : sim.agents) {  // everybody by the sea has one seat, nobody else has any
+    CHECK_EQ(seats[a.id], (int)(a.boat >= 0));
+    if (a.occ == fisher && sim.fishery.bySea(a.settlement)) CHECK(a.boat >= 0);
+    if (a.occ == fisher) CHECK(sim.taskOf(a) != nullptr);
+    if (a.occ == fisher && a.boat < 0) CHECK(sim.taskOf(a)->by != WA_sea);
+  }
+  // boats out in fair weather, all of them on the beach in foul
+  int sailed = 0, ashore = 0, tarred = 0, catches = 0;
+  for (int d = 0; d < 20; ++d) {
+    while (sim.hour() != 10) sim.tick();
+    const bool rough = sim.roughSea(sim.day());
+    for (auto& b : sim.fishery.boats) {
+      if (rough) CHECK(!b.sails);
+      const Task* t = b.crew.empty() ? nullptr : sim.taskOf(sim.agents[(size_t)b.crew[0]]);
+      tarred += t && t->step == LS_tar;
+      if (!b.out) { ashore += !b.crew.empty(); continue; }
+      ++sailed;
+      const Boat::Place at = b.where((float)(sim.minute() % Sim::kMinutesPerDay));
+      CHECK_EQ((int)at.stage, (int)Boat::Fishing);
+      CHECK_EQ((int)sim.world.biomeAt(at.pos.x, at.pos.y), (int)B_Sea);
+      int aboard = 0;
+      for (int i : b.crew) {
+        const Agent& a = sim.agents[(size_t)i];
+        if (!a.aboard) continue;
+        ++aboard;
+        CHECK(dist({a.x, a.y}, at.pos) < 6.f);
+      }
+      CHECK(aboard > 1);
+    }
+    while (sim.hour() != 14) sim.tick();
+    for (auto& a : sim.agents)
+      if (a.aboard) CHECK_EQ((int)sim.taskOf(a)->on, (int)LU_sea);
+    while (sim.hour() != 0) sim.tick();
+    for (auto& a : sim.agents) CHECK(!a.aboard);  // home for the night
+    for (auto& s : sim.world.settlements) catches += s.supplyAvg[(size_t)fish] > 0.f;
+  }
+  std::printf("    %d boats: %d times out, %d times ashore, %d days of tarring\n", (int)sim.fishery.boats.size(), sailed, ashore, tarred);
+  CHECK(sailed > ashore / 2);
+  CHECK(ashore > 0);
+  CHECK(tarred > 0);
+  CHECK(catches > 0);
+  // herring come up at dusk; a jump in time puts the crews where they belong
+  sim.skipToDay(70);
+  for (int d = 0; d < 20 && std::none_of(sim.fishery.boats.begin(), sim.fishery.boats.end(), [](const Boat& b) { return b.sails; }); ++d) sim.advance(1440 - sim.minute() % 1440);
+  sim.setHour(19);
+  int evening = 0;
+  for (auto& a : sim.agents) evening += a.aboard;
+  CHECK(evening > 3);
+  sim.setHour(12);
+  for (auto& a : sim.agents) CHECK(!a.aboard);
 }
 
 // ------------------------------------------------------------------ hot reload

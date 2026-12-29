@@ -6,7 +6,7 @@
 #include "game/app.h"
 #include "raymath.h"
 
-// --at hills|plain|farm|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -99,6 +99,42 @@ void App::startAtPlace(const std::string& what) {
       }
       if (worth > best) best = worth, pl.yaw = a;
     }
+  } else if (what == "boats" || what == "beach" || what == "weir") {
+    // the fishers: beside a boat at sea, behind one on the beach, or on the bank at a weir with somebody at work
+    if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    sim_.setHour(what != "boats" ? 5 : opt_.hour >= 0 ? opt_.hour : 10);
+    if (what == "boats")  // no boat is out in a gale: then on the next fair day
+      for (int d = 1; d < 12 && std::none_of(sim_.fishery.boats.begin(), sim_.fishery.boats.end(), [](const Boat& b) { return b.out; }); ++d) {
+        sim_.skipToDay((sim_.dayOfYear() + 1) % Sim::kDaysPerYear);
+        sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
+      }
+    if (what != "boats") sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    found = false;
+    int most = -1;
+    if (what == "weir") {
+      for (const Weir& v : sim_.fishery.weirs) {
+        int n = 0;
+        for (const Agent& a : sim_.agents) n += a.alive && a.loc == LOC_work && !a.moving && dist2({a.x, a.y}, v.bank) < 16.f;
+        n = std::min(n, 5);
+        if (n <= most) continue;
+        most = n, found = true;
+        const float a = v.across + 2.2f;
+        pl.pos = {v.bank.x + std::cos(a) * 9.f, v.bank.y + std::sin(a) * 9.f};
+        pl.yaw = std::atan2(v.bank.y + std::sin(v.across) * 5.f - pl.pos.y, v.bank.x + std::cos(v.across) * 5.f - pl.pos.x), pl.pitch = -0.10f;
+      }
+    }
+    for (const Boat& b : sim_.fishery.boats) {
+      if (what == "weir" || b.crew.empty() || (what == "boats" && !b.out)) continue;
+      int n = 0;
+      for (int i : b.crew) n += sim_.agents[(size_t)i].aboard || (what == "beach" && sim_.agents[(size_t)i].loc == LOC_work);
+      for (const Boat& o : sim_.fishery.boats) n += &o != &b && o.out == b.out && dist(o.beach, b.beach) < 60.f;
+      if (n <= most) continue;
+      most = n, found = true;
+      const Vec2 to = b.where((float)(sim_.minute() % Sim::kMinutesPerDay)).pos;
+      const float a = b.seaward + (what == "boats" ? 0.5f : 2.5f), d = 15.f;
+      pl.pos = {to.x + std::cos(a) * d, to.y + std::sin(a) * d};
+      pl.yaw = facing(to), pl.pitch = -0.06f;
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     const int until = opt_.hour >= 0 ? opt_.hour : 10;
@@ -137,7 +173,7 @@ void App::startAtPlace(const std::string& what) {
   if (!inside) pl.y = w.groundAt(pl.pos.x, pl.pos.y);
   playerY_ = pl.y = w.standingAt(pl.pos.x, pl.pos.y, pl.y + 0.1f, 0, &pl.cave);
   pl.floor = 0;
-  if (what != "farm") {
+  if (what != "farm" && what != "boats" && what != "beach" && what != "weir") {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

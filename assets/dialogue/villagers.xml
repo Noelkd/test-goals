@@ -10,7 +10,8 @@
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall | food:low food:high order:low order:high
-                 task:plough task:sow task:weed task:reap task:thresh task:other  (what they do today, for trades with a
+                 rough_sea calm_sea (crews of boats)
+                 task:plough task:sow task:weed task:reap task:thresh task:tar task:other  (what they do today, for trades with a
                  calendar; {doing} says it in words)
                  married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
                  our_marriage our_child (married to the player, the player's child)
@@ -93,6 +94,11 @@
     <line job="farm" if="on_shift task:thresh">You find me {doing}. A few sheaves every day, so that there is always bread in {town}.</line>
     <line job="farm" if="on_shift task:other">You find me {doing}. There is always something, whatever the month.</line>
     <line job="farm" if="food:high">The stores are full, they tell me. The land does not care. Leave it a year and it is gone.</line>
+    <line job="fishmongers" if="at:water on_shift task:other">You find me {doing}. The fish keep their own calendar, and we keep theirs.</line>
+    <line job="fishmongers" if="at:water on_shift rough_sea" priority="2">Look at that sea. No boat goes out today, so I am {doing}.</line>
+    <line job="fishmongers" if="at:water on_shift task:tar" priority="3">You find me {doing}. Leave her in the water too long and she drinks like a sailor.</line>
+    <line job="fishmongers" if="at:water calm_sea">We are six to a boat, and we share the catch and the blame.</line>
+    <line job="fishmongers" if="at:market on_shift task:other">You find me {doing}. Do not mind the smell. I stopped years ago.</line>
     <line job="blacksmith">I am {a_trade}. Everything in {town} starts with ore, coal and a sore back.</line>
     <line job="carpenter">I am {a_trade}. Look up at any roof here and you are looking at our work.</line>
     <line job="wizard">I study what others are afraid to ask about. The {guild} pays for the candles.</line>
