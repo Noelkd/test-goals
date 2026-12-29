@@ -339,7 +339,7 @@ int main(int argc, char** argv) {
       for (auto& x : b.debts) owed += x.left, late += x.overdue > 0;
       for (auto& a : sim.agents) collectors += a.alive && Debts::collects(sim, a);
       std::printf("Small loans: %d of %.0f coins in all, %d paid back, %.0f coins never seen again; now %d, %.0f coins, %d of them behind\n", t.lent, t.lentCoin, t.repaid, t.lost, (int)b.debts.size(), owed, late);
-      std::printf("  %d payments missed; %d collectors made %d visits, %d in vain, and got %.0f coins, and belongings worth %.0f from %d people\n", t.missed, collectors, t.visits, t.notFound, t.collected,
+      std::printf("  %d payments missed; %d collectors made %d visits, %d in vain, and got %.0f coins, and belongings worth %.0f on %d of them\n", t.missed, collectors, t.visits, t.notFound, t.collected,
                   t.goodsWorth, t.seizures);
       std::printf("  %d loans called in; %d lost home and trade, %d of them have found work again; beggars were given %.0f coins\n", t.called, t.fallen, t.risen, t.alms);
     }
