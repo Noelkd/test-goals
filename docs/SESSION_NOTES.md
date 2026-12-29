@@ -263,7 +263,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 * A `Works` goes Asked, Building_, Standing. `wishes` (nightly) lets guilds ask for the structure that blocks their members'
   promotions first, then lords, the town and rich villagers. `grant` gives each town one lot a night, up to `mostSites` lots at once.
-  The player gets a lot at once. No lots for the underworld and closed guilds; farmhouses belong to the fields and are not for sale.
+  What a town has none of comes before all else, and the guild's members pay `firstDues` times the dues for it.
+  A tannery that finds no river bank goes to the edge of town. The player gets a lot at once. No lots for the underworld and closed guilds; farmhouses belong to the fields and are not for sale.
 * `town::findLot` looks for a lot along the streets, then in the yards, then at the edge of town; shore, wood and hill structures use
   `town::countrySpots`, the same search as world generation. The lot is a `Building` with the structure id `building_site` until
   `finish` turns it into what was ordered, at the same index. `Building::progress` makes the scaffold's walls rise.

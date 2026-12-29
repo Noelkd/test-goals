@@ -182,13 +182,18 @@ bool Planning::playerRepays(Sim& sim, int town) {
 void Planning::collect(Sim& sim) {
   const size_t J = (size_t)sim.jobs.count(), S = banks.size();
   std::vector<double> goal(S * J, rules.purseKept);  // a guild takes dues until its purse holds this much
+  std::vector<float> part(S * J, rules.dues);
   auto standing = [&](int id) -> Works* {
     for (Works& k : works)
       if (k.id == id) return &k;
     return nullptr;
   };
   for (const Works& k : works)  // enough to go to the bank with, not the whole price
-    if (k.client == Guild && k.stage == Asked) goal[(size_t)k.town * J + (size_t)k.guild] += 1.5 * rules.ownPart * priceOf(sim, k.town, k.guild, k.structure);
+    if (k.client == Guild && k.stage == Asked) {
+      const size_t g = (size_t)k.town * J + (size_t)k.guild;
+      goal[g] += 1.5 * rules.ownPart * priceOf(sim, k.town, k.guild, k.structure);
+      if (!sim.structuresIn(k.town, k.structure)) part[g] = rules.dues * rules.firstDues;  // the first of its kind there: they all chip in
+    }
   for (Vault& v : banks)
     for (const Loan& l : v.loans)
       if (const Works* k = standing(l.works); k && k->client == Guild) goal[(size_t)k->town * J + (size_t)k->guild] += 4.0 * l.daily;
@@ -199,7 +204,7 @@ void Planning::collect(Sim& sim) {
     if (!a.alive || a.settlement >= S) continue;
     const size_t g = (size_t)a.settlement * J + a.job;
     if (purses[g] < goal[g]) {
-      const float due = std::max(0.f, a.coin - rules.duesFree) * rules.dues;
+      const float due = std::max(0.f, a.coin - rules.duesFree) * part[g];
       a.coin -= due, purses[g] += due;
     }
     for (int b : {a.homeB, a.workB}) {
@@ -290,7 +295,8 @@ Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
       if (dist2(w.bank, p) < 25.f * 25.f) return true;
     return dist2(sim.player.pos, p) < 12.f * 12.f;  // nobody builds on top of the player
   };
-  if (!town::findLot(sim.world, s, k.w, k.d, k.ground, lot, taken)) return Reply::NoLot;
+  const bool thirsty = k.ground == GR_water && (k.structure == "tanners_workshop" || k.structure == "tanners_workshop_great");  // with no bank to stand on, a tannery fetches its water
+  if (!town::findLot(sim.world, s, k.w, k.d, k.ground, lot, taken) && !(thirsty && town::findLot(sim.world, s, k.w, k.d, GR_edge, lot, taken))) return Reply::NoLot;
   charge(sim, k, k.price - loan);
   if (loan > 0) {
     Loan l;
@@ -628,17 +634,14 @@ void Planning::night(Sim& sim) {
     wishes(sim, t);
     int room = mostSites(sim, t) - sitesIn(t);
     bool granted = false;
-    for (size_t i = 0; i < works.size();) {
-      Works& k = works[i];
-      if (k.town != t || k.stage != Asked) {
-        ++i;
-        continue;
+    for (const bool first : {true, false})  // before all others, what the town has none of
+      for (Works& k : works) {
+        if (granted || room <= 0) break;
+        if (k.town != t || k.stage != Asked || sim.day() <= k.asked || first != (k.guild >= 0 && !sim.structuresIn(t, k.structure))) continue;
+        granted = grant(sim, k, true) == Reply::Yes;
       }
-      const bool old = sim.day() - k.asked > kWaits;
-      if (!old && !granted && room > 0 && sim.day() > k.asked && grant(sim, k, true) == Reply::Yes) granted = opened = true;
-      if (old && k.stage == Asked) works.erase(works.begin() + (std::ptrdiff_t)i);
-      else ++i;
-    }
+    opened |= granted;
+    works.erase(std::remove_if(works.begin(), works.end(), [&](const Works& k) { return k.town == t && k.stage == Asked && sim.day() - k.asked > kWaits; }), works.end());
     hire(sim, t);
     // the building trade is in demand, which draws people into it
     if (const int r = sim.econ.index("building"); r >= 0) sim.world.settlements[(size_t)t].demandToday[(size_t)r] += 0.6f * (float)sitesIn(t);

@@ -20,7 +20,7 @@ struct StructureDef;
 
 // First guesses, all of them. Coins and days.
 struct PlanningRules {
-  float dues = 0.005f, duesFree = 15, purseKept = 200;   // a guild short of money takes this part of what each member has above duesFree, nightly
+  float dues = 0.005f, duesFree = 15, purseKept = 200, firstDues = 10;   // a guild short of money takes this part of what each member has above duesFree, nightly; firstDues times as much for a building the town has none of
   float dayPay = 12;                                     // on top of a builder's wage, for each day's work on a lot
   float workPerArea = 0.5f, yardWork = 0.15f;            // days of work per square metre of a building, and of an open yard
   float lotFee = 0.05f;                                  // of the price, to the town; a greedy lord doubles it
