@@ -597,6 +597,9 @@ void App::enterGame() {
   TRACE("[trace] enterGame\n");
   scene_ = Scene::Game;
   modal_ = Modal::None;
+  std::vector<std::string> guilds;
+  for (int j = 0; j < sim_.jobs.count(); ++j) guilds.push_back(sim_.jobs.at(j).id);
+  renderer_.setGuilds(std::move(guilds));
   renderer_.setWorld(sim_.world);
   combat_.reset(sim_);
   wild_.reset(sim_);

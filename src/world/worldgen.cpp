@@ -9,6 +9,7 @@
 #include "core/rng.h"
 #include "world/landforms.h"
 #include "world/noise.h"
+#include "world/signs.h"
 #include "world/town.h"
 
 namespace {
@@ -844,13 +845,11 @@ struct Gen {
       }
       // An alehouse for every couple of hundred people, along the busier streets
       {
-        static const char* kA[] = {"Golden", "Black", "White", "Merry", "Crooked", "Old", "Laughing", "Red", "Silver", "Sleeping", "Drunken", "Blue"};
-        static const char* kB[] = {"Lamb", "Boar", "Hart", "Anchor", "Plough", "Goose", "Friar", "Bell", "Bear", "Barrel", "Wheatsheaf", "Heron"};
         const int more = s.population / 220;
         const uint32_t base = (uint32_t)(r.next() % 144u);
         auto name = [&](int k) {
           const uint32_t n = (base + (uint32_t)k * 31u) % 144u;  // no two alike in one town
-          return std::string("The ") + kA[n % 12u] + " " + kB[n / 12u];
+          return signs::tavernName((int)(n % 12u), (int)(n / 12u));
         };
         for (auto& b : w.buildings)
           if (b.settlement == sid && b.structureId == "tavern") b.name = name(0), s.taverns.push_back(b.id);

@@ -25,6 +25,7 @@
 #include "wild/birds.h"
 #include "wild/wildlife.h"
 #include "world/doorway.h"
+#include "world/signs.h"
 #include "world/town.h"
 
 static int gChecks = 0, gFails = 0;
@@ -4753,6 +4754,37 @@ TEST(myth_villagers_and_woods_survive) {
   CHECK(t.villagersKilled < people / 20);
   CHECK(with > without * 0.8);
   CHECK(s.sim.lastStats().foodDays > 20.0);
+}
+
+TEST(signs_show_every_guild_and_tavern) {
+  Sim sim;
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err) && sim.createWorld(testParams(7), &err));
+  std::set<int> used;
+  for (int j = 0; j < sim.jobs.count(); ++j) {
+    const int s = signs::forGuild(sim.jobs.at(j).id);
+    if (s == signs::kPlain) std::printf("  no emblem for %s\n", sim.jobs.at(j).id.c_str());
+    CHECK(s != signs::kPlain);
+    CHECK(used.insert(s).second);
+    CHECK_EQ(std::string(signs::guild(s)), sim.jobs.at(j).id);
+  }
+  CHECK_EQ(signs::forGuild("no such trade"), signs::kPlain);
+  for (int m = 0; m < signs::kManners; ++m)
+    for (int c = 0; c < signs::kCharges; ++c) CHECK_EQ(signs::forTavern(signs::tavernName(m, c)), signs::kFirstTavern + m * signs::kCharges + c);
+  // on an island, every workshop, hall and alehouse has one, and homes have none
+  int taverns = 0;
+  for (const Building& b : sim.world.buildings) {
+    const int s = signs::forBuilding(b, b.job >= 0 ? sim.jobs.at(b.job).id : "");
+    if (b.structureId == "tavern") {
+      ++taverns;
+      CHECK(s >= signs::kFirstTavern && s < signs::kCount);
+    } else if (b.livery || b.kind == BK_home || b.kind == BK_stall) {
+      CHECK_EQ(s, -1);
+    } else if (b.kind == BK_workplace || b.kind == BK_guildhall) {
+      CHECK(s >= 0 && s < signs::kPlain);
+    }
+  }
+  CHECK(taverns >= (int)sim.world.settlements.size());
 }
 
 TEST(wild_birds) {
