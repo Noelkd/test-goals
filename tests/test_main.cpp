@@ -440,6 +440,10 @@ static void checkWorldInvariants(const Sim& sim) {
     int homes = 0, halls = 0;
     for (auto& b : w.buildings) {
       if (b.settlement != s.id) continue;
+      if (b.village >= 0) {  // out in the fields
+        CHECK_EQ(w.villages[(size_t)b.village].town, s.id);
+        continue;
+      }
       if (b.kind == BK_home) ++homes;
       if (b.kind == BK_guildhall) ++halls;
       if (dist({b.x, b.y}, s.center) <= s.radius * 1.1f + 2.f || b.kind == BK_farmhouse || b.structureId == "dock" || b.structureId == "ship") continue;
@@ -464,7 +468,7 @@ static void checkWorldInvariants(const Sim& sim) {
   CHECK(dist2(port.spawn, port.center) > 100.f);
   // countryside: forests, farms, rivers
   CHECK(sim.worldStats.forestPct > 8.0);
-  CHECK(sim.worldStats.farmPct > 2.0);
+  CHECK(sim.worldStats.farmPct > 0.5);  // as much as the farm workers can see to
   CHECK(sim.worldStats.riverCells > 200);
   CHECK(w.roads.size() >= 5);
   // road graph connects every settlement (BFS over road edges)
@@ -592,6 +596,71 @@ TEST(worldgen_stalls) {
   WorldParams def;
   CHECK(sim.createWorld(def, &err));
   checkStalls(sim.world);
+}
+
+// The farm workers live in villages out in the fields, and the towns have room for new houses.
+TEST(farm_workers_live_in_villages) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p;  // the island as it is played
+  CHECK(sim.createWorld(p, &err));
+  World& w = sim.world;
+  CHECK(w.villages.size() >= 20 && w.villages.size() <= 30);
+  int inVillages = 0;
+  for (const Settlement& v : w.villages) {
+    CHECK(v.population >= 100 && v.population <= 260);
+    inVillages += v.population;
+    const Settlement& t = w.settlements[(size_t)v.town];
+    for (const Settlement& o : w.settlements) CHECK(dist(v.center, t.center) - t.radius <= dist(v.center, o.center) - o.radius + 1.f);
+    CHECK(dist(v.center, t.center) > t.radius + 450.f);
+    CHECK_EQ((int)v.taverns.size(), 1);
+    CHECK(!v.marketStalls.empty());
+    CHECK(w.findPublic(v.town, "well", v.id) != nullptr);
+    int beds = 0, farms = 0;
+    for (const Building& b : w.buildings) {
+      if (b.village != v.id) continue;
+      CHECK_EQ(b.settlement, v.town);
+      if (b.kind == BK_home) beds += b.capacity;
+      farms += b.kind == BK_farmhouse;
+      CHECK(b.kind == BK_farmhouse || dist({b.x, b.y}, v.center) < v.radius * 1.1f);
+    }
+    CHECK(beds >= v.population);
+    CHECK(farms * 12 >= v.population - 12);
+    // down the lane into the town and back
+    std::vector<Vec2> way;
+    CHECK(w.way(v.town, v.id, 0, -1, 0, way));
+    CHECK(way.size() > 4 && dist(way.front(), v.center) < 1.f && dist(way.back(), t.center) < 1.f);
+    for (size_t i = 0; i + 1 < way.size(); ++i) CHECK(dist(way[i], way[i + 1]) < 200.f);
+  }
+  // open country between the towns and the fields
+  for (int i = 0; i < w.S * w.S; ++i)
+    if (w.biome[(size_t)i] == B_Farm)
+      for (const Settlement& t : w.settlements) CHECK(dist(w.cellCenter(i % w.S, i / w.S), t.center) > t.radius + 60.f);
+  int hands = 0, there = 0;
+  for (const Agent& a : sim.agents)
+    if (sim.onFarm(a.occ) && !a.hallDay) ++hands, there += a.workB >= 0 && sim.villageOf(a) >= 0 && w.buildings[(size_t)a.workB].village == sim.villageOf(a);
+  CHECK(there > hands * 95 / 100);
+  for (const Settlement& t : w.settlements) {
+    CHECK(t.population - t.villagers > 400);
+    CHECK(t.plots.size() > 20);
+    // the next house goes up on one of the plots
+    town::Plot lot;
+    CHECK(town::findLot(w, t, 8.f, 11.f, GR_street, lot));
+    CHECK(std::any_of(t.plots.begin(), t.plots.end(), [&](const EmptyPlot& e) { return dist(e.pos, lot.pos) < 1.f; }));
+  }
+  const Settlement& city = w.settlements[(size_t)w.cityIndex];
+  CHECK(city.population - city.villagers > 2300 && city.population - city.villagers < 2900);
+  // in the fields by day, and in their own tavern in the evening
+  sim.setHour(5);
+  sim.advance(5 * 60);
+  int out = 0;
+  for (const Agent& a : sim.agents) out += a.alive && sim.villageOf(a) >= 0 && a.loc == LOC_work && !a.moving;
+  CHECK(out > inVillages * 9 / 10);
+  sim.advance(9 * 60);
+  int merry = 0;
+  for (const Settlement& v : w.villages) merry += sim.peopleIn(v.taverns[0]);
+  CHECK(merry > (int)w.villages.size() * 5);
 }
 
 TEST(player_market) {
@@ -1001,7 +1070,7 @@ TEST(training_ends_and_evenings_have_room_for_all) {
     sim.tick();
     if (m % 10) continue;
     const int hour = (sim.minute() / 60) % 24;
-    std::vector<int> all(sim.world.buildings.size(), 0), guests(all.size(), 0), square(sim.world.settlements.size(), 0);
+    std::vector<int> all(sim.world.buildings.size(), 0), guests(all.size(), 0), square(sim.world.settlements.size(), 0), green(sim.world.villages.size(), 0);
     for (const Agent& a : sim.agents) {
       if (!a.alive || a.travelPhase != 0) continue;
       needless += goal::holds(a.G, train) && done[a.id];
@@ -1012,7 +1081,10 @@ TEST(training_ends_and_evenings_have_room_for_all) {
         ++evening;
         idle += !a.moving && a.activity == ACT_idle;
         training += a.activity == ACT_train;
-        if (!a.moving && (a.activity == ACT_social || a.activity == ACT_pray)) venues.insert(a.loc), square[a.settlement] += a.loc == LOC_plaza && b < 0;
+        if (!a.moving && (a.activity == ACT_social || a.activity == ACT_pray)) {
+          const int v = sim.villageOf(a);
+          venues.insert(a.loc), (v >= 0 ? green[(size_t)v] : square[a.settlement]) += a.loc == LOC_plaza && b < 0;
+        }
       }
     }
     for (size_t b = 0; b < all.size(); ++b) {
@@ -1022,7 +1094,8 @@ TEST(training_ends_and_evenings_have_room_for_all) {
       fullest = std::max(fullest, guests[b]);
       overrun += guests[b] > limit;  // those who work there may come on top
     }
-    for (size_t s = 0; s < square.size(); ++s) overrun += square[s] > sim.squareLimit((int)s);
+    for (size_t s = 0; s < square.size(); ++s) overrun += square[s] > sim.squareLimit(sim.world.settlements[s]);
+    for (size_t v = 0; v < green.size(); ++v) overrun += green[v] > sim.squareLimit(sim.world.villages[v]);
   }
   std::printf("    at most %d visitors in one building; evenings: %.1f%% idle, %.1f%% training\n", fullest, 100.0 * idle / evening, 100.0 * training / evening);
   CHECK(visitors > 0);
@@ -1052,6 +1125,9 @@ TEST(dine_out) {
   }
   CHECK(a != nullptr);
   if (!a) return;
+  tavern = sim.world.findPublic(sid, "tavern", sim.villageOf(*a));  // the one in their own village
+  CHECK(tavern != nullptr);
+  if (!tavern) return;
   // Keep only the test subject alive so the town's food ledger moves by exactly one meal.
   for (auto& ag : sim.agents)
     if (&ag != a) ag.alive = false;
@@ -4313,7 +4389,13 @@ struct WildScene {
     wild.reset(sim);
     sk.setBeasts(&wild);
     sim.setHour(hour);
-    if (!wild.findHome(sim, s, sim.player.pos, 1e5f, &home)) return false;
+    bool alone = false;  // no other hunters about
+    for (size_t t = 0; t <= sim.world.settlements.size() && !alone; ++t) {
+      if (!wild.findHome(sim, s, t ? sim.world.settlements[t - 1].center : sim.player.pos, 1e5f, &home)) return false;
+      alone = true;
+      for (wild::Species o : {wild::SP_boar, wild::SP_wolf, wild::SP_bear})
+        if (Vec2 den; o != s && wild.findHome(sim, o, home, 200.f, &den)) alone = false;
+    }
     // on open ground, `away` metres from the middle of the family
     for (int k = 0; k < 32; ++k) {
       const float a = 0.2f * (float)k;
@@ -5573,7 +5655,8 @@ struct TownScene {
       for (const wild::TownAnimal& t : town.all()) {
         const Vec2 p = t.a.f.pos;
         const auto it = was.find(t.pet);
-        if (it != was.end() && t.leader != wild::TownAnimal::kPlayer && dist(it->second, p) > wild::kind(t.a.species).run * 1.1f * dt + 0.35f) ++jumps;
+        // one that strays too far from the player is forgotten, and may be met again back where it lives
+        if (it != was.end() && t.leader != wild::TownAnimal::kPlayer && dist(it->second, sim.player.pos) < wild::TownAnimals::kWake + 19.f && dist(it->second, p) > wild::kind(t.a.species).run * 1.1f * dt + 0.35f) ++jumps;
         now[t.pet] = p;
         if (t.a.speed == 0.f && !t.hidden) inWall += sim.world.blocked(p.x, p.y, 0.02f, false);
         CHECK(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(t.a.f.yaw) && std::isfinite(t.a.stride));

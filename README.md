@@ -6,6 +6,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 - Procedural island generator with a live editor (seed, size, land, forests, farms, rivers, roads, populations)
 - Open plains, rolling hills, snowy mountains of about 800 m, rivers that cut gorges through them, and caves to explore, on every island whatever the seed. The mountains stand on the horizon, and steep rock cannot be climbed. Caves are marked on the map; you carry a torch in them
+- Some 25 villages out among the fields, each with a green, a well, a stall and an alehouse, where the farm workers live. Every village belongs to the nearest town and uses its lord, bank and market. The towns stand in open country and have empty plots, staked and roped off, where new houses go up. `T` shows the plan of the town or village you are in, plots included
 - 1 city, 5 towns, a port town where you start, guild halls, markets, farms, forests, rivers, roads
 - GOAL-style agents defined in XML (`assets/agents/*.xml`) — hot-reloaded when you save the file
 - Goals derived from Maslow's hierarchy (`assets/needs/maslow.xml`)

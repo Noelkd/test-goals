@@ -93,9 +93,22 @@ void Sim::setHome(PersonId id, int home) {
 }
 
 int Sim::roomiestHome(int town) const {
+  int best = roomiestHome(town, -1), room = best >= 0 ? roomIn(best) : -1000;
+  for (auto& v : world.villages)
+    if (const int h = v.town == town ? roomiestHome(town, v.id) : -1; h >= 0 && roomIn(h) > room) best = h, room = roomIn(h);
+  return best;
+}
+
+int Sim::roomIn(int home) const {
+  int in = 0;
+  for (PersonId id : families.atHome(home)) in += families.grown(id);
+  return std::max(1, world.buildings[(size_t)home].capacity) - in;
+}
+
+int Sim::roomiestHome(int town, int village) const {
   int best = -1, bestRoom = -1000;
   for (auto& b : world.buildings) {
-    if (b.kind != BK_home || b.settlement != town) continue;
+    if (b.kind != BK_home || b.settlement != town || b.village != village) continue;
     int in = 0;
     bool noble = false;
     for (PersonId id : families.atHome(b.id)) in += families.grown(id), noble |= families.person(id).house >= 0;
@@ -104,7 +117,38 @@ int Sim::roomiestHome(int town) const {
   return best;
 }
 
-// Newly-weds live with his or her family if there is room, else in the emptiest house of the town.
+// Who works in one place and lives in another moves when there is room for them, a few households a night: farm hands to
+// the village of their farm, everybody else into the town.
+void Sim::moveNearWork(int32_t day) {
+  if (world.villages.empty()) return;
+  constexpr int kNoMatter = -2;  // their work is in the house, or nowhere in particular
+  auto wants = [&](const Agent& a) {
+    if (a.workB == a.homeB || a.workAt == AT_home) return kNoMatter;
+    if (a.hallDay && onFarm(a.occ)) return kNoMatter;  // back in the fields tomorrow
+    return a.workB >= 0 ? world.buildings[(size_t)a.workB].village : -1;
+  };
+  std::vector<int> left(world.settlements.size());
+  for (auto& s : world.settlements) left[(size_t)s.id] = 1 + s.population / 300;
+  const size_t n = agents.size(), first = (size_t)(hash64((uint64_t)day * 7927u + 3u) % n);
+  for (size_t i = 0; i < n; ++i) {
+    const Agent& a = agents[(first + i) % n];
+    if (!a.alive || left[a.settlement] <= 0 || a.homeB < 0 || jobs.at(a.job).closed || a.inCombat || a.spell || a.travelPhase != 0 || feuds.prisoner(a)) continue;
+    const Person& p = families.person(a.person);
+    if (p.house >= 0 || p.home != a.homeB || world.buildings[(size_t)p.home].kind != BK_home) continue;
+    const int to = wants(a);
+    if (to == kNoMatter || to == villageOf(a)) continue;
+    const PersonId spouse = families.spouseOf(p.id);
+    if (const int s = spouse ? families.person(spouse).agent : -1; s >= 0)
+      if (const int w = wants(agents[(size_t)s]); w != to && w != kNoMatter) continue;  // one of them has to walk
+    const int home = roomiestHome(a.settlement, to);
+    if (home < 0 || roomIn(home) < (spouse ? 2 : 1)) continue;
+    setHome(p.id, home);
+    if (spouse) setHome(spouse, home);
+    --left[a.settlement];
+  }
+}
+
+// Newly-weds live with his or her family if there is room, else in the emptiest house of the village or the town.
 void Sim::settleCouple(PersonId stays, PersonId comes) {
   const Person &a = families.person(stays), &b = families.person(comes);
   auto room = [&](int home) {
@@ -115,7 +159,7 @@ void Sim::settleCouple(PersonId stays, PersonId comes) {
   };
   int home = a.home;
   if (a.house < 0 && b.house < 0 && !room(home)) {
-    home = room(b.home) ? b.home : roomiestHome(a.town);
+    home = room(b.home) ? b.home : roomiestHome(a.town, a.home >= 0 ? world.buildings[(size_t)a.home].village : -1);
     if (home < 0) home = a.home;
   }
   setHome(stays, home);
@@ -287,6 +331,11 @@ void Sim::foundFamilies() {
     }
     families.houseOrphans(s.id);
 
+    // The people of the villages take the places on the farms, and those of the town the others.
+    auto side = [&](int home) { return (size_t)(home >= 0 && world.buildings[(size_t)home].village >= 0); };
+    std::vector<size_t> sideOf(n);
+    for (size_t i = first; i < last; ++i) sideOf[i - first] = side(agents[i].homeB);
+
     // trades: first those only men or women do, then many follow a parent, the rest take what is left
     std::vector<int> slots;
     for (size_t i = first; i < last; ++i) slots.push_back((int)i);
@@ -325,7 +374,7 @@ void Sim::foundFamilies() {
       const Occupation& o = jobs.occ(agents[(size_t)i].occ);
       if (jobs.at(o.guild).closed) {  // servants and knights of the house live in: somebody without a family
         auto alone = [&](PersonId id) { return !families.spouseOf(id) && families.childrenOf(id).empty() && families.age(id) >= 17.f && families.age(id) < 45.f; };
-        auto k = std::find_if(open.begin() + (long)(rng.next() % open.size()), open.end(), alone);
+        auto k = std::find_if(open.begin() + (long)(rng.next() % open.size()), open.end(), [&](PersonId id) { return alone(id) && !side(families.person(id).home); });
         if (k == open.end()) k = std::find_if(open.begin(), open.end(), alone);
         if (k == open.end()) k = open.begin();
         employ(i, *k);
@@ -337,13 +386,20 @@ void Sim::foundFamilies() {
         rest.push_back(i);
         continue;
       }
-      size_t k = rng.next() % open.size();
-      for (size_t t = 0; t < open.size() && !suits(families.person(open[k]), agents[(size_t)i].occ); ++t) k = (k + 1) % open.size();
+      size_t k = rng.next() % open.size(), t = 0;
+      auto fits = [&](PersonId id) { return suits(families.person(id), agents[(size_t)i].occ); };
+      for (; t < open.size() && !(fits(open[k]) && side(families.person(open[k]).home) == sideOf[(size_t)i - first]); ++t) k = (k + 1) % open.size();
+      for (t = t < open.size() ? open.size() : 0; t < open.size() && !fits(open[k]); ++t) k = (k + 1) % open.size();
       employ(i, open[k]);
       open.erase(open.begin() + (long)k);
     }
-    for (int i : rest) byOcc[agents[(size_t)i].occ].push_back(i);
-    size_t cursor = 0;
+    std::vector<int> all[2];
+    for (int i : rest) byOcc[agents[(size_t)i].occ].push_back(i), all[sideOf[(size_t)i - first]].push_back(i);
+    size_t cursors[2] = {0, 0};
+    auto skip = [&](size_t s) {
+      while (cursors[s] < all[s].size() && agents[(size_t)all[s][cursors[s]]].person != kNoPerson) ++cursors[s];
+      return cursors[s] < all[s].size();
+    };
     for (PersonId id : open) {  // oldest first, so that parents come before their children
       const Person& p = families.person(id);
       int slot = -1;
@@ -353,9 +409,12 @@ void Sim::foundFamilies() {
         if (slot >= 0 || t < 0 || !rng.chance(0.6f)) continue;
         auto& v = byOcc[(size_t)t];
         while (!v.empty() && agents[(size_t)v.back()].person != kNoPerson) v.pop_back();
-        if (!v.empty()) slot = v.back();
+        if (!v.empty() && sideOf[(size_t)v.back() - first] == side(p.home)) slot = v.back();
       }
-      while (cursor < rest.size() && agents[(size_t)rest[cursor]].person != kNoPerson) ++cursor;
+      const size_t from = skip(side(p.home)) ? side(p.home) : 1 - side(p.home);
+      skip(from);
+      const std::vector<int>& rest = all[from];
+      const size_t cursor = cursors[from];
       if (slot < 0) {
         slot = rest[cursor];
         for (size_t k = cursor; k < std::min(rest.size(), cursor + 12) && families.age(id) < 28.f && agents[(size_t)slot].rank >= 2; ++k)  // masters are not boys
@@ -366,6 +425,8 @@ void Sim::foundFamilies() {
       employ(slot, id);
     }
 
+    for (size_t i = first; i < last; ++i)  // everybody gives up their place of work, and finds one near their home
+      if (int& post = agents[i].postB; post >= 0) --posts_[(size_t)post], post = -1;
     for (size_t i = first; i < last; ++i) {
       Agent& a = agents[i];
       const Person& p = families.person(a.person);
@@ -691,6 +752,7 @@ void Sim::familyNight(DayStats& d) {
   }
   nobleNight(d);
   fillPlaces(day);
+  moveNearWork(day);
   retire();
   for (auto& n : families.news()) d.arrivals += n.kind == FamilyNews::Arrival, d.departures += n.kind == FamilyNews::Departure;
   for (auto& s : world.settlements)

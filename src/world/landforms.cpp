@@ -218,12 +218,15 @@ int carveRivers(World& w, const Noise& n) {
 void gradeRoads(World& w) {
   const int S = w.S;
   std::vector<float> want((size_t)S * S, 0.f), weight((size_t)S * S, 0.f);
-  for (const RoadEdge& e : w.roads) {
+  std::vector<const std::vector<Vec2>*> ways;
+  for (const RoadEdge& e : w.roads) ways.push_back(&e.pts);
+  for (const Settlement& v : w.villages) ways.push_back(&v.way);
+  for (const std::vector<Vec2>* pts : ways) {
     // the way in steps of about a cell, its level smoothed along it
     std::vector<Vec2> way;
-    for (size_t i = 0; i + 1 < e.pts.size(); ++i) {
-      const int steps = std::max(1, (int)std::ceil(dist(e.pts[i], e.pts[i + 1]) / w.cell));
-      for (int k = 0; k < steps; ++k) way.push_back(e.pts[i] + (e.pts[i + 1] - e.pts[i]) * ((float)k / (float)steps));
+    for (size_t i = 0; i + 1 < (*pts).size(); ++i) {
+      const int steps = std::max(1, (int)std::ceil(dist((*pts)[i], (*pts)[i + 1]) / w.cell));
+      for (int k = 0; k < steps; ++k) way.push_back((*pts)[i] + ((*pts)[i + 1] - (*pts)[i]) * ((float)k / (float)steps));
     }
     if (way.size() < 3) continue;
     std::vector<float> h;
@@ -252,11 +255,12 @@ void gradeRoads(World& w) {
         }
     }
   }
+  const std::vector<const Settlement*> places = w.places();
   for (size_t i = 0; i < want.size(); ++i) {
     if (weight[i] <= 0.f || w.riverFlag[i] || w.height[i] < 0.3f) continue;
     const Vec2 c = w.cellCenter((int)(i % (size_t)S), (int)(i / (size_t)S));
     float k = std::min(1.f, weight[i]);
-    for (const Settlement& s : w.settlements) k *= smoothBetween(s.radius * 1.0f, s.radius * 1.4f, dist(c, s.center));  // town ground is level already
+    for (const Settlement* s : places) k *= smoothBetween(s->radius * 1.0f, s->radius * 1.4f, dist(c, s->center));  // town ground is level already
     w.height[i] = std::max(0.6f, w.height[i] + (want[i] / weight[i] - w.height[i]) * k);
   }
 }

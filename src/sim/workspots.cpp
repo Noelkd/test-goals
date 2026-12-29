@@ -218,10 +218,19 @@ void Sim::setWorkplace(Agent& a) {
     leaveSpot(a);
     return true;
   };
+  // Of several places of a kind, those in the village they live in, or in the town if they live there, come first.
+  const int village = villageOf(a);
+  std::vector<int> near;
+  auto close = [&](const std::vector<int>& there) -> const std::vector<int>& {
+    near.clear();
+    for (int b : there)
+      if (world.buildings[(size_t)b].village == village) near.push_back(b);
+    return near;
+  };
   auto sitesOf = [&](int k) -> const std::vector<int>& { return sites_[(size_t)a.settlement * jobs.sites.size() + (size_t)k]; };
   const std::vector<int>& sites = elsewhere ? task->place.sites : oc.sites;
   for (int k : sites)
-    if (join(sitesOf(k), AT_workshop, false)) return;
+    if (join(close(sitesOf(k)), AT_workshop, false) || join(sitesOf(k), AT_workshop, false)) return;
   // All full. Who can work out of doors or in some other house does that; the watch and the like squeeze in.
   const uint8_t at = a.workAt;
   if (at == AT_workshop)
@@ -232,7 +241,10 @@ void Sim::setWorkplace(Agent& a) {
     return b ? std::vector<int>{b->id} : std::vector<int>{};
   };
   switch (at) {
-    case AT_tavern: join(s.taverns, at, true); break;
+    case AT_tavern:
+      if (village >= 0 && join(world.villages[(size_t)village].taverns, at, false)) break;
+      join(s.taverns, at, true);
+      break;
     case AT_temple: join(building("temple"), at, true); break;
     case AT_healer: join(building("healer"), at, true); break;
     case AT_hall:

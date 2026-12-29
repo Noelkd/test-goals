@@ -72,8 +72,8 @@ bool Wildlife::family(const World& w, int dx, int dy, Family* out) const {
     while (s < SP_COUNT && roll >= share[s]) roll -= share[s++];
     if (s == SP_COUNT) return false;  // an empty square
     const bool danger = kKinds[s].dangerous;
-    for (const Settlement& t : w.settlements)
-      if (dist(p, t.center) < t.radius * 1.15f + (danger ? 260.f : 30.f)) return false;
+    for (const Settlement* t : w.places())
+      if (dist(p, t->center) < t->radius * 1.15f + (danger ? 260.f : 30.f)) return false;
     if (danger) {  // they keep away from the roads
       const int cx = w.toCell(p.x), cy = w.toCell(p.y);
       for (int y = -2; y <= 2; ++y)
@@ -367,8 +367,8 @@ int Wildlife::hunterOf(int agent, Vec2 at) const {
 
 bool Wildlife::refuge(const World& w, Vec2 p) const {
   if (w.insideOf(p.x, p.y) >= 0) return true;
-  for (const Settlement& s : w.settlements)
-    if (dist(p, s.center) < s.radius * 1.1f) return true;
+  for (const Settlement* s : w.places())
+    if (dist(p, s->center) < s->radius * 1.1f) return true;
   return false;
 }
 

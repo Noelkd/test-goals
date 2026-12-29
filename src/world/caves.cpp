@@ -210,7 +210,7 @@ void dig(World& w) {
       const float below = h - w.surfaceAt(px - dx * 12.f, py - dy * 12.f);
       if (below < 0.f || below > 12.f) continue;
       float town = 1e9f;
-      for (const Settlement& s : w.settlements) town = std::min(town, dist({px, py}, s.center) - s.radius);
+      for (const Settlement* s : w.places()) town = std::min(town, dist({px, py}, s->center) - s->radius);
       if (town < 350.f) continue;
       sites.push_back({town * (0.35f + 0.65f * hashFloat(x, y, w.params.seed + 61)), px, py, dx, dy});
     }

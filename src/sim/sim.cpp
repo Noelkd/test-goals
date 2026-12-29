@@ -475,6 +475,12 @@ void Sim::resetDayAccumulators() {
   }
 }
 
+// Whose work is at the farmsteads.
+bool Sim::onFarm(int occ) const {
+  const Occupation& o = jobs.occ(occ);
+  return o.at == AT_workshop && jobs.at(o.guild).id == "farm";
+}
+
 void Sim::spawnAgents() {
   agents.clear();
   Rng rng = Rng::fromSeed(world.params.seed, 9001);
@@ -493,10 +499,17 @@ void Sim::spawnAgents() {
       continue;
     }
     // candidate home slots (respecting capacity)
-    std::vector<int> homeSlots;
+    std::vector<int> homeSlots, farSlots;  // in the town; and in each village as many as it has people
     for (int h : homes)
-      for (int c = 0; c < std::max(1, world.buildings[(size_t)h].capacity); ++c) homeSlots.push_back(h);
-    size_t homeCursor = (size_t)(rng.next() % homeSlots.size());
+      for (int c = 0; world.buildings[(size_t)h].village < 0 && c < std::max(1, world.buildings[(size_t)h].capacity); ++c) homeSlots.push_back(h);
+    for (auto& v : world.villages) {
+      size_t left = v.town == sid ? (size_t)v.population : 0;
+      for (int c = 0; left > 0 && c < 8; ++c)
+        for (int h : homes)
+          if (left > 0 && world.buildings[(size_t)h].village == v.id && c < world.buildings[(size_t)h].capacity) farSlots.push_back(h), --left;
+    }
+    size_t homeCursor = (size_t)(rng.next() % homeSlots.size()), farCursor = 0;
+    int keepers = (int)std::count_if(world.villages.begin(), world.villages.end(), [&](const Settlement& v) { return v.town == sid; });
     for (int o = 0; o < jobs.occCount(); ++o) {
       const int j = jobs.occ(o).guild;
       const JobDef& job = jobs.at(j);
@@ -509,7 +522,8 @@ void Sim::spawnAgents() {
         a.settlement = (uint8_t)sid;
         a.rng = Rng::fromSeed(world.params.seed * 31u + a.id * 131u + 7u);
         a.spriteSet = (uint8_t)(a.rng.next() % 6);
-        a.homeB = homeSlots[homeCursor++ % homeSlots.size()];
+        const bool villager = onFarm(o) || (jobs.occ(o).id == "taverner" && keepers-- > 0);
+        a.homeB = villager && farCursor < farSlots.size() ? farSlots[farCursor++] : homeSlots[homeCursor++ % homeSlots.size()];
         setWorkplace(a);
         a.toolWear = a.rng.f() * 0.95f;  // everyone starts part-way through the life of what they own
         a.wear.resize(econ.wants().size());
@@ -1552,8 +1566,8 @@ float Sim::squareRadius(const Settlement& s) const {
   return s.marketStalls.empty() ? 8.f : std::max(4.f, r - 3.f);
 }
 
-int Sim::squareLimit(int settlement) const {
-  const float r = squareRadius(world.settlements[(size_t)settlement]);
+int Sim::squareLimit(const Settlement& s) const {
+  const float r = squareRadius(s);
   return (int)(3.1416f * r * r / 12.f);
 }
 
@@ -1592,11 +1606,15 @@ void Sim::admitVisitors(int32_t m) {
   }
   if (!asked) return;
   crowdIn_.assign(world.buildings.size(), 0);
-  crowdOn_.assign(world.settlements.size(), 0);
+  crowdOn_.assign(world.settlements.size() + world.villages.size(), 0);
+  auto squareOf = [&](const Agent& a) {
+    const int v = villageOf(a);
+    return v >= 0 ? world.settlements.size() + (size_t)v : (size_t)a.settlement;
+  };
   for (const Agent& a : agents) {
     const int b = whereabouts(a);
     if (b >= 0 && b < (int)crowdIn_.size()) ++crowdIn_[(size_t)b];
-    if (a.alive && (a.moving ? a.moveTo : a.loc) == LOC_plaza) ++crowdOn_[a.settlement];
+    if (a.alive && (a.moving ? a.moveTo : a.loc) == LOC_plaza) ++crowdOn_[squareOf(a)];
   }
   const size_t n = agents.size(), first = (size_t)(hash64((uint64_t)m) % (uint64_t)n);  // no one is always last in line
   for (size_t i = 0; i < n; ++i) {
@@ -1605,7 +1623,7 @@ void Sim::admitVisitors(int32_t m) {
     if (venue == VN_COUNT) continue;
     a.askFor = VN_COUNT;
     if (!a.alive || a.inCombat || a.spell) continue;
-    const Settlement& s = world.settlements[a.settlement];
+    const Settlement& s = livesIn(a);
     auto enter = [&](int b) {
       if (b < 0 || crowdIn_[(size_t)b] >= visitorLimit(world.buildings[(size_t)b])) return false;
       ++crowdIn_[(size_t)b];
@@ -1614,10 +1632,11 @@ void Sim::admitVisitors(int32_t m) {
     };
     bool in = false;
     if (venue == VN_square) {
-      in = crowdOn_[a.settlement] < squareLimit(a.settlement);
-      if (in) ++crowdOn_[a.settlement], a.welcomeB = -1;
+      in = crowdOn_[squareOf(a)] < squareLimit(s);
+      if (in) ++crowdOn_[squareOf(a)], a.welcomeB = -1;
     } else if (venue == VN_guild) {
-      const int hall = a.job < s.guildHall.size() ? s.guildHall[a.job] : -1;
+      const std::vector<int>& halls = world.settlements[a.settlement].guildHall;
+      const int hall = a.job < halls.size() ? halls[a.job] : -1;
       in = hall < 0 || enter(hall);  // a guild too small for a hall meets on the square
       if (hall < 0) a.welcomeB = -1;
     } else if (venue == VN_temple) {
@@ -1651,12 +1670,12 @@ bool Sim::streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes)
   }
 }
 
-const Building* Sim::publicBuilding(int sid, const std::string& structureId) const { return world.findPublic(sid, structureId); }
+const Building* Sim::publicBuilding(int sid, const std::string& structureId, int village) const { return world.findPublic(sid, structureId, village); }
 
 Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
   const int stall = (loc == LOC_plaza || loc == LOC_market || loc == LOC_tavern) ? *buildingIdx : -1;  // a market stall to shop at, or the tavern that has room
   *buildingIdx = -1;
-  const Settlement& s = world.settlements[(size_t)a.settlement];
+  const Settlement& s = livesIn(a);  // their own tavern, green and well; the healer, the temple and the guild halls are in the town
   const Building* b = nullptr;
   if (stall >= 0 && stall < (int)world.buildings.size()) b = &world.buildings[(size_t)stall];
   switch (loc) {
@@ -1668,14 +1687,14 @@ Vec2 Sim::locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const {
       *buildingIdx = a.workB;
       break;
     case LOC_guild:
-      if (a.job < s.guildHall.size() && s.guildHall[(size_t)a.job] >= 0) *buildingIdx = s.guildHall[(size_t)a.job];
+      if (const auto& halls = world.settlements[a.settlement].guildHall; a.job < halls.size() && halls[a.job] >= 0) *buildingIdx = halls[a.job];
       break;
     case LOC_tavern:  // people have a few favourites and take turns between them
       if (!b && !s.taverns.empty()) *buildingIdx = s.taverns[hash64(a.id * 53u + (uint32_t)(day() % 3)) % s.taverns.size()];
       break;
     case LOC_healer: b = publicBuilding(a.settlement, "healer"); break;
     case LOC_temple: b = publicBuilding(a.settlement, "temple"); break;
-    case LOC_well: b = publicBuilding(a.settlement, "well"); break;
+    case LOC_well: b = publicBuilding(a.settlement, "well", villageOf(a)); break;
     default: break;
   }
   if (b) *buildingIdx = b->id;
@@ -1712,15 +1731,16 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
     a.chatWith = 0;
   }
   const int sid = a.settlement;
-  const Settlement& s = world.settlements[(size_t)sid];
-  if ((int)s.streets.size() < 2) return false;
+  if ((int)world.settlements[(size_t)sid].streets.size() < 2) return false;
   int destB = buildingIdx;
   Vec2 dest = locPoint(a, loc, &destB);
-  int toNode = destB >= 0 ? world.buildings[(size_t)destB].doorNode : (loc == LOC_work ? nearestStreetNode(s, dest.x, dest.y) : 0);
-  int fromNode = (a.locBuilding >= 0 && a.locBuilding < (int)world.buildings.size()) ? world.buildings[(size_t)a.locBuilding].doorNode : -1;
-  if (fromNode < 0) fromNode = nearestStreetNode(s, a.x, a.y);
-  std::vector<int> nodes;
-  streetPath(sid, fromNode, toNode, nodes);
+  const int toVillage = destB >= 0 ? world.buildings[(size_t)destB].village : world.villageNear(sid, dest);
+  const Settlement& to = world.place(sid, toVillage);
+  int toNode = destB >= 0 ? world.buildings[(size_t)destB].doorNode : (loc == LOC_work ? nearestStreetNode(to, dest.x, dest.y) : 0);
+  const Building* out = a.locBuilding >= 0 && a.locBuilding < (int)world.buildings.size() ? &world.buildings[(size_t)a.locBuilding] : nullptr;
+  const int fromVillage = out ? out->village : world.villageNear(sid, {a.x, a.y});
+  int fromNode = out ? out->doorNode : -1;
+  if (fromNode < 0) fromNode = nearestStreetNode(world.place(sid, fromVillage), a.x, a.y);
   a.path.clear();
   a.path.push_back({a.x, a.y});
   if (a.room >= 0 && a.locBuilding >= 0) {  // out through the front door
@@ -1729,8 +1749,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   }
   a.room = -1, a.lying = false;
   // moving from one outdoor pitch to the next outside the town needs no detour through its streets
-  if (!(loc == LOC_work && destB < 0 && fromNode == toNode))
-    for (int nd : nodes) a.path.push_back(s.streets[(size_t)nd].p);
+  if (!(loc == LOC_work && destB < 0 && fromNode == toNode && fromVillage == toVillage)) world.way(sid, fromVillage, fromNode, toVillage, toNode, a.path);
   a.path.push_back(dest);
   a.pathIdx = 0;
   a.moving = true;
@@ -1783,6 +1802,7 @@ bool Sim::startTravel(Agent& a, int destSettlement) {
   std::reverse(pathEdges.begin(), pathEdges.end());
   a.path.clear();
   a.path.push_back({a.x, a.y});
+  if (const int v = world.villageNear(from, {a.x, a.y}); v >= 0) world.way(from, v, nearestStreetNode(world.villages[(size_t)v], a.x, a.y), -1, 0, a.path);
   for (int e : pathEdges) {
     const RoadEdge& re = world.roads[(size_t)e];
     // orient the polyline so it continues from where we are
@@ -1929,7 +1949,7 @@ float Sim::foodDays(int settlement) const {
 
 int Sim::pickStall(Agent& a, bool foodOnly) const {
   if (a.settlement >= world.settlements.size()) return -1;
-  const Settlement& s = world.settlements[(size_t)a.settlement];
+  const Settlement& s = livesIn(a);
   int cand[32];
   int n = 0;
   for (int bi : s.marketStalls) {
@@ -1948,13 +1968,15 @@ void Sim::startPatrolLeg(Agent& a) {
   if (sid < 0 || sid >= (int)world.settlements.size()) return;
   const Settlement& s = world.settlements[(size_t)sid];
   if (s.streets.size() < 2) return;
-  const int from = nearestStreetNode(s, a.x, a.y);
+  const int outside = world.villageNear(sid, {a.x, a.y});  // some live in a village
+  const int from = outside >= 0 ? world.villages[(size_t)outside].townNode : nearestStreetNode(s, a.x, a.y);
   int to = (int)(a.rng.next() % (uint64_t)s.streets.size());
   if (to == from) to = (from + 1 + (int)(a.rng.next() % 3u)) % (int)s.streets.size();
   std::vector<int> nodes;
   streetPath(sid, from, to, nodes);
   a.path.clear();
   a.path.push_back({a.x, a.y});
+  if (outside >= 0) world.way(sid, outside, nearestStreetNode(world.villages[(size_t)outside], a.x, a.y), -1, from, a.path);
   for (int nd : nodes) a.path.push_back(s.streets[(size_t)nd].p);
   // streetPath() already ends with `to`; pushing it again left a duplicate, collinear waypoint.
   a.pathIdx = 0;
@@ -2023,9 +2045,9 @@ void Sim::lampRound(Agent& a, ThreadDelta& td, int32_t m) {
     a.path.push_back({b.doorX, b.doorY});
   }
   const size_t out = a.path.size() - 1;
-  std::vector<int> nodes;
-  streetPath(a.settlement, nearestStreetNode(s, a.path.back().x, a.path.back().y), nearestStreetNode(s, to.x, to.y), nodes);
-  for (int n : nodes) a.path.push_back(s.streets[(size_t)n].p);
+  const Vec2 set = a.path.back();
+  const int outside = world.villageNear(a.settlement, set);
+  world.way(a.settlement, outside, nearestStreetNode(world.place(a.settlement, outside), set.x, set.y), -1, nearestStreetNode(s, to.x, to.y), a.path);
   a.path.push_back(to);
   world.straighten(a.path, out);
   float len = 0;
@@ -2300,6 +2322,7 @@ void Sim::finishDay() {
     for (int f : econ.foods()) fu += (double)s.marketStock[(size_t)f] * econ.def(f).nutrition;
     food += fu;
     s.population = alivePer[(size_t)s.id];
+    s.villagers = 0;
     minDays = std::min(minDays, fu / std::max(1.0, (double)s.population));
     order += s.safety;
     // 10% of market coin flows to the town treasury as market tax
@@ -2315,6 +2338,9 @@ void Sim::finishDay() {
   d.foodStock = (float)food;
   d.foodDays = (float)minDays;
   d.order = (float)(order / std::max<size_t>(1, world.settlements.size()));
+  for (auto& v : world.villages) v.population = 0;
+  for (auto& a : agents)
+    if (const int v = a.alive ? villageOf(a) : -1; v >= 0) ++world.villages[(size_t)v].population, ++world.settlements[(size_t)a.settlement].villagers;
   history_.push_back(d);
   if (history_.size() > 2000) history_.erase(history_.begin(), history_.begin() + 500);
   resetDayAccumulators();
@@ -2611,6 +2637,7 @@ void Sim::mapWorkplaces() {
   std::unordered_map<std::string, int> siteOf;
   for (auto& b : world.buildings) {
     if (b.kind == BK_home) {
+      if (b.village >= 0) continue;  // nobody hawks from door to door so far out
       homes_[(size_t)b.settlement].push_back(b.id);
       if (b.structureId == "house_large") bigHouses_[(size_t)b.settlement].push_back(b.id);
       continue;

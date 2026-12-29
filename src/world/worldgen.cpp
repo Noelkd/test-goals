@@ -38,6 +38,20 @@ std::string makeName(Rng& rng, const std::vector<std::string>& used, bool port, 
   return port ? "Port Havenfall" : "Eastmere";
 }
 
+std::string villageName(Rng& rng, const std::vector<std::string>& used) {
+  static const char* pre[] = {"Ox", "Barley", "Apple", "Hazel", "Goose", "Mill", "Bram", "Elm", "Heath", "Crow", "Rye", "Plum", "Fern", "Lamb", "Clay", "Marl", "Swan", "Birch", "Honey", "Wheat"};
+  static const char* suf[] = {"ham", "ton", "by", "thorpe", "cote", "ley", "wick", "stead", "combe", "den"};
+  for (int attempt = 0; attempt < 400; ++attempt) {
+    std::string n = pre[rng.irange(0, 19)];
+    const char* end = suf[rng.irange(0, 9)];
+    if (n.back() == end[0]) continue;
+    n += end;
+    if (attempt > 200) n = "Little " + n;
+    if (std::find(used.begin(), used.end(), n) == used.end()) return n;
+  }
+  return "Newton";
+}
+
 struct Spec {
   std::string structureId, sprite, name;
   float w, d, h;
@@ -289,14 +303,127 @@ struct Gen {
     log.info(util::fmt("Settlements: %d (city=%d, port=%d)", (int)w.settlements.size(), w.cityIndex, w.portIndex));
   }
 
-  void flattenSettlements() {
+  // ------------------------------------------------------------ villages
+  static constexpr float kFieldsOut = 13.f;  // cells from the middle of a village to the last of its fields
+
+  // How many work at the farmsteads of a town, and so live in its villages.
+  int farmHands(const Settlement& s) const {
+    const int farm = jobs.index("farm");
+    int hands = 0;
+    if (farm < 0) return 0;
+    for (int o = jobs.at(farm).occFirst; o < jobs.at(farm).occFirst + jobs.at(farm).occCount; ++o)
+      if (jobs.occ(o).at == AT_workshop) hands += s.occCounts[(size_t)o];
+    return hands;
+  }
+
+  // The farm workers of a town live in villages near it: on level, open ground, by the high road if they can, with room
+  // for their own fields all round and open country between them and the town.
+  void placeVillages() {
+    std::vector<std::string> used;
+    for (auto& s : w.settlements) used.push_back(s.name);
+    for (auto& t : w.settlements) {
+      Rng r = Rng::fromSeed(p.seed, 700 + (uint64_t)t.id);
+      const int people = farmHands(t);
+      const int want = p.villagePeople > 0 && people >= 40 ? std::max(1, (int)std::lround((float)people / (float)p.villagePeople)) : 0;
+      const size_t first = w.villages.size();
+      for (int k = 0; k < want; ++k) {
+        Cand best;
+        for (int attempt = 0; attempt < 5 && best.x < 0; ++attempt) {
+          const float near = t.radius + kFieldsOut * cell + 260.f - 60.f * (float)attempt, far = near + 1500.f + 800.f * (float)attempt;
+          const float apart = (2.f * kFieldsOut - 2.f * (float)attempt) * cell;
+          for (int n2 = 0; n2 < 1500; ++n2) {
+            const float a = r.range(0.f, 6.2831853f), d = std::sqrt(r.range(near * near, far * far));
+            const int cx = (int)((t.center.x + std::cos(a) * d) / cell), cy = (int)((t.center.y + std::sin(a) * d) / cell);
+            if (cx < 16 || cy < 16 || cx >= S - 16 || cy >= S - 16) continue;
+            const float h = w.height[(size_t)cy * S + cx];
+            if (h < 2.4f || h > 90.f || nearRiver(cx, cy, 3)) continue;
+            const Vec2 c = w.cellCenter(cx, cy);
+            bool ok = true;
+            for (auto& o : w.settlements) ok = ok && (o.id == t.id || dist(c, o.center) - o.radius > std::max(near - t.radius, dist(c, t.center) - t.radius));
+            for (auto& v : w.villages) ok = ok && dist(c, v.center) > apart;
+            if (!ok) continue;
+            const float fl = flatness(cx, cy, 4);
+            if (fl > 0.14f + 0.03f * (float)attempt) continue;
+            const float road = std::sqrt(w.nearestRoadPoint(c, nullptr));
+            const float score = -fl * 5.f + 0.9f * fieldsAround(cx, cy) - 0.5f * std::min(1.f, road / 700.f) - 0.35f * (d - near) / 1500.f;
+            if (score > best.score) best.score = score, best.x = cx, best.y = cy;
+          }
+        }
+        if (best.x < 0) break;
+        Settlement v;
+        v.id = (int)w.villages.size();
+        v.town = t.id;
+        v.name = villageName(r, used);
+        used.push_back(v.name);
+        v.center = v.plaza = w.cellCenter(best.x, best.y);
+        v.flattenHeight = std::max(3.2f, w.height[(size_t)best.y * S + best.x]);
+        w.villages.push_back(v);
+      }
+      const int got = (int)(w.villages.size() - first);
+      if (got < want) log.info(util::fmt("%s: room for %d of %d villages", t.name.c_str(), got, want));
+      for (int k = 0; k < got; ++k) {
+        Settlement& v = w.villages[first + (size_t)k];
+        v.population = people / got + (k < people % got);
+        v.radius = clampf(24.f + 4.8f * std::sqrt((float)v.population), 66.f, 150.f);
+        t.villagers += v.population;
+      }
+      // somebody keeps the tavern of each village; they are found among the farm hands
+      const int keeper = jobs.occIndex("taverner");
+      for (int k = 0; k < got && keeper >= 0; ++k) {
+        const JobDef& farm = jobs.at(jobs.index("farm"));
+        const auto it = std::max_element(t.occCounts.begin() + farm.occFirst, t.occCounts.begin() + farm.occFirst + farm.occCount);
+        if (*it < 20) break;
+        --*it, ++t.occCounts[(size_t)keeper];
+        --t.jobCounts[(size_t)jobs.index("farm")], ++t.jobCounts[(size_t)jobs.occ(keeper).guild];
+      }
+    }
+    log.info(util::fmt("Villages: %d", (int)w.villages.size()));
+  }
+
+  // A lane from every village to its town. A village that cannot be reached is given up, and its people live in the others.
+  void genLanes() {
+    std::vector<std::vector<Vec2>> pts(w.villages.size());
+    std::vector<uint8_t> ok(pts.size(), 0);
+    pool.parallelFor(pts.size(), 1, [&](size_t v, int) {
+      bool wet = false;
+      ok[v] = astar(w.villages[v].center, w.settlements[(size_t)w.villages[v].town].center, pts[v], wet);
+    });
+    for (size_t v = 0; v < pts.size(); ++v) {
+      Settlement& s = w.villages[v];
+      if (!ok[v]) {
+        log.warn("No way from " + s.name + " to its town");
+        pts[v] = {s.center, w.settlements[(size_t)s.town].center};
+      }
+      s.way = std::move(pts[v]);
+      if (ok[v]) layRoad(s.way);
+    }
+  }
+
+  // Marks the cells of a road, and its bridges.
+  void layRoad(const std::vector<Vec2>& pts) {
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+      Vec2 a = pts[i], b = pts[i + 1];
+      float l = dist(a, b);
+      int steps = std::max(1, (int)(l / (cell * 0.4f)));
+      for (int s2 = 0; s2 <= steps; ++s2) {
+        float t = (float)s2 / steps;
+        int x = (int)((a.x + (b.x - a.x) * t) / cell), y = (int)((a.y + (b.y - a.y) * t) / cell);
+        if (x < 0 || y < 0 || x >= S || y >= S) continue;
+        size_t idx = (size_t)y * S + x;
+        w.roadFlag[idx] = 1;
+        if (w.riverFlag[idx]) w.bridgeFlag[idx] = 1;
+      }
+    }
+  }
+
+  void flatten(const std::vector<Settlement>& places) {
     pool.parallelFor(S, 16, [&](size_t y, int) {
       for (int x = 0; x < S; ++x) {
         size_t i = (size_t)y * S + x;
         if (w.riverFlag[i]) continue;
         if (w.height[i] < 0.25f) continue;
         Vec2 c = w.cellCenter(x, y);
-        for (auto& s : w.settlements) {
+        for (auto& s : places) {
           float R = s.radius;
           float d = dist(c, s.center);
           if (d > R * 1.45f) continue;
@@ -323,6 +450,7 @@ struct Gen {
     float c = 1.0f + sl * 34.f + (sl > 0.35f ? (sl - 0.35f) * 90.f : 0.f);  // round the mountains, not over them
     if (w.riverFlag[i]) c += 10.f;
     uint8_t b = w.biome[i];
+    if (w.roadFlag[i]) c *= 0.55f;  // lanes join the high road
     if (b == B_Forest) c += 0.5f;
     else if (b == B_Farm) c += 0.12f;
     else if (b == B_Rock || b == B_Mountain) c += 7.f;
@@ -473,20 +601,7 @@ struct Gen {
       float len = 0;
       for (size_t i = 0; i + 1 < re.pts.size(); ++i) len += dist(re.pts[i], re.pts[i + 1]);
       re.length = len;
-      // rasterise the polyline (2m steps) into road/bridge flags
-      for (size_t i = 0; i + 1 < re.pts.size(); ++i) {
-        Vec2 a = re.pts[i], b = re.pts[i + 1];
-        float l = dist(a, b);
-        int steps = std::max(1, (int)(l / (cell * 0.4f)));
-        for (int s2 = 0; s2 <= steps; ++s2) {
-          float t = (float)s2 / steps;
-          int x = (int)((a.x + (b.x - a.x) * t) / cell), y = (int)((a.y + (b.y - a.y) * t) / cell);
-          if (x < 0 || y < 0 || x >= S || y >= S) continue;
-          size_t idx = (size_t)y * S + x;
-          w.roadFlag[idx] = 1;
-          if (w.riverFlag[idx]) w.bridgeFlag[idx] = 1;
-        }
-      }
+      layRoad(re.pts);
       w.roads.push_back(std::move(re));
     }
     log.info(util::fmt("Roads: %d edges", (int)w.roads.size()));
@@ -514,7 +629,9 @@ struct Gen {
     // distance (in cells) to nearest settlement + nearest settlement id
     std::vector<float> df(N, 1e9f);
     std::vector<int16_t> nearS(N, -1);
-    for (auto& s : w.settlements) {
+    const std::vector<const Settlement*> places = w.places();  // nearS counts these
+    for (size_t k = 0; k < places.size(); ++k) {
+      const Settlement& s = *places[k];
       int cx = (int)(s.center.x / cell), cy = (int)(s.center.y / cell);
       for (int dy = -2; dy <= 2; ++dy)
         for (int dx = -2; dx <= 2; ++dx) {
@@ -524,7 +641,7 @@ struct Gen {
           size_t i = (size_t)y * S + x;
           if (d < df[i]) {
             df[i] = d;
-            nearS[i] = (int16_t)s.id;
+            nearS[i] = (int16_t)k;
           }
         }
     }
@@ -554,7 +671,6 @@ struct Gen {
 
     // farm mask + forest noise
     std::vector<float> fnoise(N, 0.f);
-    const float farmThr = 0.70f - 0.44f * p.farmBelt;
     // Rural land: dry land outside every settlement's built-up ground. Farms grow in a belt around
     // each settlement; forests cover the rest of the countryside up to the requested coverage.
     auto rural = [&](size_t i) -> bool {
@@ -563,19 +679,55 @@ struct Gen {
       if (w.riverFlag[i]) return false;
       int ns = nearS[i];
       if (ns < 0) return false;
-      float R = w.settlements[(size_t)ns].radius / cell;
+      float R = places[(size_t)ns]->radius / cell;
       return df[i] > R * 1.06f + 0.6f;
     };
-    auto isFarm = [&](int x, int y, size_t i, int* nsOut) -> bool {
-      if (!rural(i)) return false;
-      int ns = nearS[i];
-      float R = w.settlements[(size_t)ns].radius / cell;
-      if (df[i] <= R * 1.09f || df[i] >= R * 1.09f + 22.0f) return false;  // fields ring the town out to ~800 m
-      if (w.slopeAt(x, y) > kSteepestField) return false;
-      if (n.fbm(x * 0.05f + 31.f, y * 0.05f + 17.f, 3) <= farmThr) return false;
-      if (nsOut) *nsOut = ns;
-      return true;
-    };
+    // Every village has its fields around it, as many as its people work, the best land near by first. A town without
+    // villages is ringed by them itself.
+    std::vector<uint8_t> field(N, 0);
+    {
+      std::vector<std::vector<std::pair<float, int>>> land(places.size());
+      std::vector<uint8_t> villages(w.settlements.size(), 0);
+      for (auto& v : w.villages) villages[(size_t)v.town] = 1;
+      // what can be walked to from a village without crossing a river, but by a bridge
+      std::vector<uint8_t> dry(N, 0);
+      std::vector<int> walk;
+      for (auto& v : w.villages) {
+        const int cx = w.toCell(v.center.x), cy = w.toCell(v.center.y), most = (int)(1.4f * kFieldsOut) + 2;
+        walk.assign(1, cy * S + cx);
+        std::unordered_set<int> seen{walk[0]};
+        for (size_t k = 0; k < walk.size(); ++k) {
+          const int x = walk[k] % S, y = walk[k] / S;
+          dry[(size_t)walk[k]] = 1;
+          static const int kD[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+          for (auto& d : kD) {
+            const int nx = x + d[0], ny = y + d[1], i = ny * S + nx;
+            if (std::abs(nx - cx) > most || std::abs(ny - cy) > most || nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
+            if (w.height[(size_t)i] < 0.3f || (w.riverFlag[(size_t)i] && !w.roadFlag[(size_t)i]) || !seen.insert(i).second) continue;
+            walk.push_back(i);
+          }
+        }
+      }
+      for (int y = 0; y < S; ++y)
+        for (int x = 0; x < S; ++x) {
+          const size_t i = (size_t)y * S + x;
+          if (!rural(i) || w.roadFlag[i]) continue;
+          const int ns = nearS[i];
+          const Settlement& s = *places[(size_t)ns];
+          const float R = s.radius / cell * 1.09f;
+          if (s.town < 0 ? villages[(size_t)s.id] : !dry[i]) continue;
+          if (df[i] <= R || df[i] >= (s.town < 0 ? R + 22.f : 1.4f * kFieldsOut) || w.slopeAt(x, y) > kSteepestField) continue;
+          const float poor = 1.f - n.fbm(x * 0.05f + 31.f, y * 0.05f + 17.f, 3);
+          land[(size_t)ns].push_back({df[i] - R + 14.f * poor, (int)i});
+        }
+      for (size_t k = 0; k < places.size(); ++k) {
+        const int hands = places[k]->town >= 0 ? places[k]->population : farmHands(*places[k]);
+        const size_t most = (size_t)((float)hands * 3.3f * p.farmBelt);
+        std::sort(land[k].begin(), land[k].end());
+        for (size_t c = 0; c < std::min(most, land[k].size()); ++c) field[(size_t)land[k][c].second] = 1;
+      }
+    }
+    auto isFarm = [&](size_t i) { return field[i] != 0; };
     pool.parallelFor(S, 16, [&](size_t y, int) {
       for (int x = 0; x < S; ++x) {
         size_t i = (size_t)y * S + x;
@@ -586,9 +738,8 @@ struct Gen {
     std::vector<float> vals;
     vals.reserve(N / 2);
     for (size_t i = 0; i < N; ++i) {
-      int x = (int)(i % S), y = (int)(i / S);
       if (!rural(i)) continue;
-      if (isFarm(x, y, i, nullptr)) continue;  // fields are not forest
+      if (isFarm(i)) continue;  // fields are not forest
       vals.push_back(fnoise[i]);
     }
     float forestThr = 2.f;  // nothing passes
@@ -603,10 +754,10 @@ struct Gen {
       for (int x = 0; x < S; ++x) {
         size_t i = (size_t)y * S + x;
         if (!rural(i)) continue;
-        int ns = -1;
-        if (isFarm(x, y, i, &ns)) {
+        if (isFarm(i)) {
+          const Settlement& s = *places[(size_t)nearS[i]];
           w.biome[i] = B_Farm;
-          w.owner[i] = (uint8_t)ns;
+          w.owner[i] = (uint8_t)(s.town >= 0 ? s.town : s.id);
           float r = hashFloat(x / 2, y / 2, seed + 5);
           w.farmCrop[i] = r < 0.52f ? 0 : (r < 0.82f ? 1 : 2);
         } else if (p.forestCoverage > 0.001f && fnoise[i] >= forestThr) {
@@ -626,11 +777,11 @@ struct Gen {
         }
         int ns = nearS[i];
         if (ns >= 0) {
-          const Settlement& s = w.settlements[(size_t)ns];
+          const Settlement& s = *places[(size_t)ns];
           float R = s.radius / cell;
           if (df[i] <= R * 1.03f && w.height[i] > 0.3f) {
             w.biome[i] = B_Town;
-            w.owner[i] = (uint8_t)ns;
+            w.owner[i] = (uint8_t)(s.town >= 0 ? s.town : s.id);
             continue;
           }
         }
@@ -668,8 +819,10 @@ struct Gen {
       for (int gx = gx0; gx <= gx1; ++gx) localGrid[(size_t)gy * lgN + gx].push_back(bi);
   }
 
+  int village_ = -1;  // what is being built belongs to this village, or to the town itself
+
   int tryPlace(int sid, const Vec2& pos, float rot, const Spec& sp, int16_t requiredBiome, float maxR, bool checkOverlap = true) {
-    Settlement& s = w.settlements[(size_t)sid];
+    const Settlement& s = w.place(sid, village_);
     if (dist(pos, s.center) > maxR) return -1;
     uint8_t b = w.biomeAt(pos.x, pos.y);
     if (b != requiredBiome) return -1;
@@ -686,6 +839,7 @@ struct Gen {
     bd.d = sp.d;
     bd.h = sp.h;
     bd.settlement = sid;
+    bd.village = village_;
     bd.job = sp.job;
     bd.capacity = sp.capacity;
     bd.kind = sp.kind;
@@ -726,6 +880,15 @@ struct Gen {
         break;
       }
     }
+    for (auto& v : w.villages) {  // its lanes, and of a village the one it has
+      if (s.town >= 0 ? v.id != s.id : v.town != s.id) continue;
+      for (size_t k = 0; k < v.way.size(); ++k) {
+        const Vec2& q = s.town >= 0 ? v.way[k] : v.way[v.way.size() - 1 - k];
+        if (dist(q, s.center) < s.radius) continue;
+        out.push_back(std::atan2(q.y - s.center.y, q.x - s.center.x));
+        break;
+      }
+    }
     if (s.isPort) out.push_back(std::atan2(s.gateHint.y, s.gateHint.x));
     return out;
   }
@@ -733,7 +896,7 @@ struct Gen {
   // Builds on the first frontage with room, trying them in the order given by `cost` (lower first).
   template <class Cost>
   int placeOnStreet(int sid, const Spec& sp, Cost cost) {
-    const Settlement& s = w.settlements[(size_t)sid];
+    const Settlement& s = w.place(sid, village_);
     std::vector<std::pair<float, int>> order;
     for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({cost(s.frontages[i]), (int)i});
     std::sort(order.begin(), order.end());
@@ -759,6 +922,206 @@ struct Gen {
     for (size_t i = 0; i < spots.size() && i < 400; ++i)
       if (const int bi = tryPlace(sid, spots[i].pos, spots[i].rot, q, w.biomeAt(spots[i].pos.x, spots[i].pos.y), 1e9f); bi >= 0) return bi;
     return -1;
+  }
+
+  // Terraces fill the streets from the middle outwards; further out the houses stand apart among gardens. In a town that
+  // has the streets for more houses than it needs, `lots` in all, the others are empty plots, most of them further out.
+  void buildHomes(int sid, int homes, int lots, Rng& r) {
+    Settlement& s = village_ >= 0 ? w.villages[(size_t)village_] : w.settlements[(size_t)sid];
+    int built = 0, plots = 0;
+    auto house = [&](float u) {
+      Spec sp;
+      sp.kind = BK_home;
+      sp.name = "Home";
+      sp.capacity = 5;
+      sp.doorOffset = 0.8f;
+      auto set = [&](const char* id, float hw, float hd, float hh) { sp.structureId = sp.sprite = id, sp.w = hw, sp.d = hd, sp.h = hh; };
+      if (u < 0.44f) set("house_small", r.range(5.6f, 6.4f), r.range(8.4f, 9.4f), r.range(5.4f, 6.6f));
+      else if (u < 0.80f) set("house_medium", r.range(6.4f, 7.4f), r.range(9.4f, 10.8f), r.range(6.6f, 8.2f));
+      else if (u < 0.94f || !s.isCity) set("house_large", r.range(7.8f, 8.8f), r.range(10.6f, 12.f), r.range(7.6f, 9.2f)), sp.capacity = 6;
+      else set("tenement", r.range(9.4f, 10.6f), r.range(11.f, 12.4f), r.range(9.f, 10.5f)), sp.capacity = 8;
+      return sp;
+    };
+    std::vector<std::pair<float, int>> order;
+    for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({s.frontages[i].dist * r.range(0.9f, 1.1f), (int)i});
+    std::sort(order.begin(), order.end());
+    for (int pass = 0; pass < 2 && built + plots < lots; ++pass)  // the second pass fills the gaps with small houses
+      for (auto& o : order) {
+        if (built + plots >= lots) break;
+        const Frontage& f = s.frontages[(size_t)o.second];
+        const float len = dist(f.a, f.b);
+        const bool suburb = f.dist > s.radius * 0.6f;
+        town::Plot plot;
+        for (float t = r.range(0.f, 1.f); t < len && built + plots < lots;) {
+          const float left = (float)(lots - homes - plots) / (float)(lots - built - plots);  // the share of plots in what is to come
+          const bool empty = built >= homes || (pass == 0 && left > 0.f && r.f() < left * (0.35f + 0.9f * f.dist / s.radius));
+          if (empty) {
+            const float pw = r.range(9.f, 10.6f), pd = 12.f;
+            if (pass == 0 && town::plotOnFrontage(w, s, f, t, pw, pd, plot)) {
+              Building lot;
+              lot.x = plot.pos.x, lot.y = plot.pos.y, lot.rot = plot.rot, lot.w = pw, lot.d = pd;
+              if (!localOverlap(lot, 0.2f) && std::none_of(s.plots.begin(), s.plots.end(), [&](const EmptyPlot& e) { return town::rectsOverlap(asBuilding(e), lot, 0.2f); })) {
+                s.plots.push_back({plot.pos, plot.rot, pw, pd});
+                ++plots;
+                t += pw + 0.4f;
+                continue;
+              }
+            }
+            if (built >= homes) {
+              if (pass > 0) return trees(s, r);
+              t += 1.5f;
+              continue;
+            }
+          }
+          // the rich live by the square
+          const Spec sp = house(pass ? 0.f : clampf(r.f() + 0.22f - 0.4f * f.dist / s.radius, 0.f, 0.999f));
+          if (town::plotOnFrontage(w, s, f, t, sp.w, sp.d, plot) && !onPlot(s, plot, sp) && tryPlace(sid, plot.pos, plot.rot, sp, B_Town, s.radius * 1.05f) >= 0) {
+            ++built;
+            t += sp.w + (pass ? 0.2f : (suburb ? r.range(1.2f, 5.f) : (r.chance(0.12f) ? 2.2f : 0.2f)));
+          } else {
+            t += 0.8f;
+          }
+        }
+      }
+    if (built < homes) log.warn(util::fmt("%s: %d homes did not fit", s.name.c_str(), homes - built));
+
+    trees(s, r);
+  }
+
+  static Building asBuilding(const EmptyPlot& e) {
+    Building b;
+    b.x = e.pos.x, b.y = e.pos.y, b.rot = e.rot, b.w = e.w, b.d = e.d;
+    return b;
+  }
+  static bool onPlot(const Settlement& s, const town::Plot& at, const Spec& sp) {
+    const Building b = asBuilding({at.pos, at.rot, sp.w, sp.d});
+    return std::any_of(s.plots.begin(), s.plots.end(), [&](const EmptyPlot& e) { return town::rectsOverlap(asBuilding(e), b, 0.1f); });
+  }
+
+  // In the yards and gardens behind the houses.
+  void trees(Settlement& s, Rng& r) {
+    for (auto& b : s.blocks) {
+      Vec2 lo = b.p[0], hi = b.p[0], mid;
+      for (auto& q : b.p) lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)}, hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)}, mid = mid + q * (1.f / (float)b.p.size());
+      const bool suburb = dist(mid, s.center) > s.radius * 0.55f;
+      const int tries = (int)((hi.x - lo.x) * (hi.y - lo.y) / (suburb ? 150.f : 600.f));
+      for (int k = 0; k < tries; ++k) {
+        const town::Plot q{{r.range(lo.x, hi.x), r.range(lo.y, hi.y)}, 0.f};
+        if (dist(q.pos, s.center) > s.radius || !town::clearOfStreets(w, s, q, 2.5f, 2.5f)) continue;
+        Building probe;
+        probe.x = q.pos.x, probe.y = q.pos.y, probe.w = probe.d = 2.f;
+        if (!localOverlap(probe, 0.8f) && !onPlot(s, q, Spec{"", "", "", 4.f, 4.f, 1.f})) s.trees.push_back(q.pos);
+      }
+    }
+  }
+
+  // Farmsteads for so many hands, all over the fields around the place.
+  void buildFarmsteads(int sid, int hands, Rng& r) {
+    const Settlement& s = w.place(sid, village_);
+    const int farmJob = jobs.index("farm");
+    if (farmJob >= 0 && hands > 0) {
+      const JobDef& fj = jobs.at(farmJob);
+      const StructureDef* ws = nullptr;
+      for (auto& st : fj.structures)
+        if (!st.guildHall && !st.publicBuilding) {
+          ws = &st;
+          break;
+        }
+      if (ws) {
+        int cap = std::max(1, ws->capacity);
+        int need = (hands + cap - 1) / cap;
+        Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, farmJob, BK_farmhouse, cap, true};
+        sp.doorOffset = 1.5f;
+        sp.gap = 6.f;
+        // gather farm cells owned by this settlement, pseudo-shuffled
+        struct FC { uint32_t key; int x, y; };
+        std::vector<FC> cells;
+        for (int y = 0; y < S; ++y)
+          for (int x = 0; x < S; ++x) {
+            size_t i = (size_t)y * S + x;
+            if (w.biome[i] == B_Farm && w.owner[i] == sid && w.villageNear(sid, w.cellCenter(x, y)) == village_) cells.push_back({(uint32_t)hash64(((uint64_t)y * S + x) ^ (p.seed * 31 + 7)), x, y});
+          }
+        std::sort(cells.begin(), cells.end(), [](const FC& a, const FC& b) { return a.key < b.key; });
+        int placedFarm = 0;
+        for (auto& c : cells) {
+          if (placedFarm >= need) break;
+          Vec2 p = w.cellCenter(c.x, c.y);
+          p.x += r.range(-8.f, 8.f);
+          p.y += r.range(-8.f, 8.f);
+          if (dist(p, s.center) < s.radius * 1.02f) continue;
+          float rot = r.range(0.f, 6.2831853f);
+          if (tryPlace(sid, p, rot, sp, B_Farm, 1e9f) >= 0) ++placedFarm;
+        }
+        // if the belt ran out, top up closer to town on any free farm/town cell
+        if (placedFarm < need) {
+          for (int attempt = 0; attempt < 400 && placedFarm < need; ++attempt) {
+            float ang = r.range(0.f, 6.2831853f), rr = s.radius * r.range(1.0f, 1.3f);
+            Vec2 p{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+            uint8_t bb = w.biomeAt(p.x, p.y);
+            if (bb != B_Farm && bb != B_Town) continue;
+            if (tryPlace(sid, p, r.range(0.f, 6.2831853f), sp, bb, 1e9f) >= 0) ++placedFarm;
+          }
+        }
+        w.settlements[(size_t)sid].structureCount[(size_t)farmJob] += placedFarm;
+      }
+    }
+  }
+
+  void attachDoors(int sid) {
+    const Settlement& s = w.place(sid, village_);
+    for (auto& bd : w.buildings)
+      if (bd.settlement == sid && bd.village == village_) bd.doorNode = nearestStreetNode(s, bd.doorX, bd.doorY);
+  }
+
+  // Homes round a small green with a well, a tavern and a stall or two, and the farmsteads in the fields.
+  void buildVillage(Settlement& s) {
+    const int sid = s.town;
+    Rng r = Rng::fromSeed(p.seed, 2300 + (uint64_t)s.id * 17);
+    village_ = s.id;
+    town::planStreets(w, s, gatesOf(s), r);
+    localReset(s.center);
+    for (auto& b : w.buildings)  // the mills and quarries of the town
+      if (dist({b.x, b.y}, s.center) < 700.f) localAdd(b.id);
+    const float Rp = s.radius * 0.2f, ang = r.range(0.f, 6.2831853f);
+    const Vec2 to{std::cos(ang), std::sin(ang)};
+    auto byGreen = [&](const Vec2& near) { return [near](const Frontage& f) { return dist((f.a + f.b) * 0.5f, near) + (f.square ? 0.f : 500.f); }; };
+    const int name = (int)(hash64(p.seed + (uint64_t)s.id * 97u) % 144u);
+    Spec inn{"tavern", "tavern", signs::tavernName(name % 12, name / 12), 10.5f, 11.f, 8.f, -1, BK_public, 0, true};
+    if (const int bi = placeOnStreet(sid, inn, byGreen(s.center + to * Rp)); bi >= 0) s.taverns.push_back(bi);
+    else log.warn(s.name + ": no room for the tavern");
+    Spec well{"well", "well", "Well", 5.f, 5.f, 4.f, -1, BK_public, 0, true};
+    tryPlace(sid, s.center - to * (Rp * 0.25f), 0.f, well, B_Town, s.radius);
+    // the stalls sell what a village does not grow itself, brought from the town
+    const int stalls = s.population > 120 ? 2 : 1;
+    for (int k = 0; k < stalls; ++k) {
+      const std::vector<int>& foods = econ.foods();
+      const int bread = std::max(0, econ.index("bread"));
+      Spec sp{"market_stall", k ? "stall_gold" : "stall_red", "Market Stall", 6.f, 4.f, 4.f, -1, BK_stall, 0, false};
+      sp.doorOffset = 0.2f;
+      sp.res = k == 0 && econ.def(bread).food ? bread : foods[(size_t)(s.id + k) % foods.size()];
+      sp.name = econ.def(sp.res).name + " Stall";
+      int bi = -1;
+      for (int turn = 0; turn < 24 && bi < 0; ++turn) {
+        const float a = ang + 1.9f + (float)k * 1.6f + 0.4f * (float)turn, d = Rp * (0.62f - 0.1f * (float)(turn % 3));
+        bi = tryPlace(sid, {s.center.x + std::cos(a) * d, s.center.y + std::sin(a) * d}, a + 3.14159265f, sp, B_Town, s.radius);
+      }
+      if (bi >= 0) s.marketStalls.push_back(bi);
+      else log.warn(s.name + ": no room for a stall");
+    }
+    const int homes = (int)std::ceil((float)s.population / 4.8f);
+    buildHomes(sid, homes, homes, r);
+    buildFarmsteads(sid, s.population, r);
+    attachDoors(sid);
+    // the lane begins at the last house of the village and ends at the first of the town
+    const Settlement& t = w.settlements[(size_t)sid];
+    std::vector<Vec2> way;
+    for (const Vec2& q : s.way)
+      if (dist(q, s.center) > s.radius && dist(q, t.center) > t.radius) way.push_back(q);
+    if (way.empty()) way.push_back((s.center + t.center) * 0.5f);
+    s.way = std::move(way);
+    s.outNode = nearestStreetNode(s, s.way.front().x, s.way.front().y);
+    s.townNode = nearestStreetNode(t, s.way.back().x, s.way.back().y);
+    village_ = -1;
   }
 
   static constexpr int kHallMembers = 4;  // residents a guild needs before a town has a hall for it
@@ -856,7 +1219,7 @@ struct Gen {
       }
       // An alehouse for every couple of hundred people, along the busier streets
       {
-        const int more = s.population / 220;
+        const int more = (s.population - s.villagers) / 220;
         const uint32_t base = (uint32_t)(r.next() % 144u);
         auto name = [&](int k) {
           const uint32_t n = (base + (uint32_t)k * 31u) % 144u;  // no two alike in one town
@@ -949,117 +1312,11 @@ struct Gen {
       for (size_t i = 0; i < countrySpecs.size(); ++i)
         if (placeInCountry(sid, countrySpecs[i], ground[i], r) < 0) --s.structureCount[(size_t)countrySpecs[i].job], log.info(util::fmt("%s has no place for a %s", s.name.c_str(), countrySpecs[i].name.c_str()));
 
-      // --- Homes
-      // Terraces fill the streets from the middle outwards; further out the houses stand apart among gardens.
-      const int homes = (int)std::ceil(s.population / 5.f);
-      int built = 0;
-      auto house = [&](float u) {
-        Spec sp;
-        sp.kind = BK_home;
-        sp.name = "Home";
-        sp.capacity = 5;
-        sp.doorOffset = 0.8f;
-        auto set = [&](const char* id, float hw, float hd, float hh) { sp.structureId = sp.sprite = id, sp.w = hw, sp.d = hd, sp.h = hh; };
-        if (u < 0.44f) set("house_small", r.range(5.6f, 6.4f), r.range(8.4f, 9.4f), r.range(5.4f, 6.6f));
-        else if (u < 0.80f) set("house_medium", r.range(6.4f, 7.4f), r.range(9.4f, 10.8f), r.range(6.6f, 8.2f));
-        else if (u < 0.94f || !s.isCity) set("house_large", r.range(7.8f, 8.8f), r.range(10.6f, 12.f), r.range(7.6f, 9.2f)), sp.capacity = 6;
-        else set("tenement", r.range(9.4f, 10.6f), r.range(11.f, 12.4f), r.range(9.f, 10.5f)), sp.capacity = 8;
-        return sp;
-      };
-      std::vector<std::pair<float, int>> order;
-      for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({s.frontages[i].dist * r.range(0.9f, 1.1f), (int)i});
-      std::sort(order.begin(), order.end());
-      for (int pass = 0; pass < 2 && built < homes; ++pass)  // the second pass fills the gaps with small houses
-        for (auto& o : order) {
-          if (built >= homes) break;
-          const Frontage& f = s.frontages[(size_t)o.second];
-          const float len = dist(f.a, f.b);
-          const bool suburb = f.dist > s.radius * 0.6f;
-          town::Plot plot;
-          for (float t = r.range(0.f, 1.f); t < len && built < homes;) {
-            // the rich live by the square
-            const Spec sp = house(pass ? 0.f : clampf(r.f() + 0.22f - 0.4f * f.dist / s.radius, 0.f, 0.999f));
-            if (town::plotOnFrontage(w, s, f, t, sp.w, sp.d, plot) && tryPlace(sid, plot.pos, plot.rot, sp, B_Town, s.radius * 1.05f) >= 0) {
-              ++built;
-              t += sp.w + (pass ? 0.2f : (suburb ? r.range(1.2f, 5.f) : (r.chance(0.12f) ? 2.2f : 0.2f)));
-            } else {
-              t += 0.8f;
-            }
-          }
-        }
-      if (built < homes) log.warn(util::fmt("%s: %d homes did not fit", s.name.c_str(), homes - built));
-
-      // --- Trees in the yards and gardens behind the houses
-      for (auto& b : s.blocks) {
-        Vec2 lo = b.p[0], hi = b.p[0], mid;
-        for (auto& q : b.p) lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)}, hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)}, mid = mid + q * (1.f / (float)b.p.size());
-        const bool suburb = dist(mid, s.center) > s.radius * 0.55f;
-        const int tries = (int)((hi.x - lo.x) * (hi.y - lo.y) / (suburb ? 150.f : 600.f));
-        for (int k = 0; k < tries; ++k) {
-          const town::Plot q{{r.range(lo.x, hi.x), r.range(lo.y, hi.y)}, 0.f};
-          if (dist(q.pos, s.center) > s.radius || !town::clearOfStreets(w, s, q, 2.5f, 2.5f)) continue;
-          Building probe;
-          probe.x = q.pos.x, probe.y = q.pos.y, probe.w = probe.d = 2.f;
-          if (!localOverlap(probe, 0.8f)) s.trees.push_back(q.pos);
-        }
-      }
-
-      // --- Farmhouses in the settlement's farm belt
-      if (farmJob >= 0 && s.jobCounts[(size_t)farmJob] > 0) {
-        const JobDef& fj = jobs.at(farmJob);
-        const StructureDef* ws = nullptr;
-        for (auto& st : fj.structures)
-          if (!st.guildHall && !st.publicBuilding) {
-            ws = &st;
-            break;
-          }
-        if (ws) {
-          int cap = std::max(1, ws->capacity);
-          int hands = 0;
-          for (int o = fj.occFirst; o < fj.occFirst + fj.occCount; ++o)
-            if (jobs.occ(o).at == AT_workshop) hands += s.occCounts[(size_t)o];
-          int need = (hands + cap - 1) / cap;
-          Spec sp{ws->id, ws->sprite, ws->name, ws->width, ws->depth, ws->height, farmJob, BK_farmhouse, cap, true};
-          sp.doorOffset = 1.5f;
-          sp.gap = 6.f;
-          // gather farm cells owned by this settlement, pseudo-shuffled
-          struct FC { uint32_t key; int x, y; };
-          std::vector<FC> cells;
-          for (int y = 0; y < S; ++y)
-            for (int x = 0; x < S; ++x) {
-              size_t i = (size_t)y * S + x;
-              if (w.biome[i] == B_Farm && w.owner[i] == sid) cells.push_back({(uint32_t)hash64(((uint64_t)y * S + x) ^ (p.seed * 31 + 7)), x, y});
-            }
-          std::sort(cells.begin(), cells.end(), [](const FC& a, const FC& b) { return a.key < b.key; });
-          int placedFarm = 0;
-          for (auto& c : cells) {
-            if (placedFarm >= need) break;
-            Vec2 p = w.cellCenter(c.x, c.y);
-            p.x += r.range(-8.f, 8.f);
-            p.y += r.range(-8.f, 8.f);
-            if (dist(p, s.center) < s.radius * 1.02f) continue;
-            float rot = r.range(0.f, 6.2831853f);
-            if (tryPlace(sid, p, rot, sp, B_Farm, 1e9f) >= 0) ++placedFarm;
-          }
-          // if the belt ran out, top up closer to town on any free farm/town cell
-          if (placedFarm < need) {
-            for (int attempt = 0; attempt < 400 && placedFarm < need; ++attempt) {
-              float ang = r.range(0.f, 6.2831853f), rr = s.radius * r.range(1.0f, 1.3f);
-              Vec2 p{s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
-              uint8_t bb = w.biomeAt(p.x, p.y);
-              if (bb != B_Farm && bb != B_Town) continue;
-              if (tryPlace(sid, p, r.range(0.f, 6.2831853f), sp, bb, 1e9f) >= 0) ++placedFarm;
-            }
-          }
-          s.structureCount[(size_t)farmJob] = placedFarm;
-        }
-      }
+      buildHomes(sid, (int)std::ceil((float)(s.population - s.villagers) / 5.f), (int)std::ceil((float)s.population / 5.f), r);
+      if (std::none_of(w.villages.begin(), w.villages.end(), [&](const Settlement& v) { return v.town == sid; })) buildFarmsteads(sid, farmHands(s), r);
 
       // --- Attach doors to the street graph
-      for (auto& bd : w.buildings) {
-        if (bd.settlement != sid) continue;
-        bd.doorNode = nearestStreetNode(s, bd.doorX, bd.doorY);
-      }
+      attachDoors(sid);
 
       // --- Port dressing (dock, ship, lighthouse)
       if (s.isPort) {
@@ -1091,6 +1348,7 @@ struct Gen {
         }
       }
     }
+    for (auto& v : w.villages) buildVillage(v);
     pool.parallelFor(w.buildings.size(), 64, [&](size_t i, int) { town::finishBuilding(w, w.buildings[i]); });
     // global spatial index
     w.buildings.shrink_to_fit();
@@ -1275,11 +1533,15 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   stamp("settlements");
   g.setProgress(36);
   g.status("Raising the land");
-  g.flattenSettlements();
+  g.flatten(w.settlements);
+  g.runAllocate();
   stamp("flatten");
   g.setProgress(42);
   g.status("Laying roads");
   g.genRoads();
+  g.placeVillages();
+  g.flatten(w.villages);
+  g.genLanes();
   land::gradeRoads(w);
   stamp("roads");
   g.setProgress(55);
@@ -1289,8 +1551,6 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   stamp("biomes");
   g.setProgress(70);
   g.status("Building the city and towns");
-  g.runAllocate();
-  stamp("allocate");
   g.placeBuildings();
   stamp("buildings");
   caves::dig(w);
@@ -1324,6 +1584,9 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   st.riverCells = river;
   double roadKm = 0;
   for (auto& r : w.roads) roadKm += r.length / 1000.0;
+  for (auto& v : w.villages)
+    for (size_t i = 0; i + 1 < v.way.size(); ++i) roadKm += dist(v.way[i], v.way[i + 1]) / 1000.0;
+  st.villages = (int)w.villages.size();
   st.roadKm = roadKm;
   st.genMs = (util::nowSeconds() - t0) * 1000.0;
   if (statsOut) *statsOut = st;

@@ -21,6 +21,7 @@
     city-population="4200"
     town-population-min="950"
     town-population-max="1550"
+    village-people="180"
     min-town-spacing="0.130"
     initial-food-days="40.0"
     initial-goods-days="60.0"

@@ -55,7 +55,8 @@ Surroundings lookAround(const World& w, Vec2 at, int floor) {
   if (riverSum > 0) s.river = within(river, 5.f, 60.f), s.toRiver = s.toRiver * (1.f / riverSum);
   if (s.woods > 0) s.toWoods = s.toWoods * (1.f / s.woods);
   s.woods = clamp01(s.woods / land * 1.3f), s.fields = clamp01(s.fields / land * 1.2f);
-  for (const Settlement& t : w.settlements) s.town = std::max(s.town, clamp01((t.radius * 1.25f - dist(at, t.center)) / (t.radius * 0.35f)));
+  for (const Settlement* t : w.places())
+    s.town = std::max(s.town, (t->town < 0 ? 1.f : 0.4f) * clamp01((t->radius * 1.25f - dist(at, t->center)) / (t->radius * 0.35f)));
   s.building = w.insideOf(at.x, at.y, &s.room, floor);
   s.floor = floor;
   if (s.building >= 0) {

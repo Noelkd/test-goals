@@ -39,7 +39,8 @@ class Planning {
   enum Stage : uint8_t { Asked = 0, Building_, Standing };
   // One building, from the request on. Those that somebody owns are kept when they stand, for the rent.
   struct Works {
-    int id = 0, town = 0, guild = -1;      // guild: whose trade it is for, -1 for a house
+    int id = 0, town = 0, village = -1;    // village: where a house goes up, if not in the town
+    int guild = -1;                        // guild: whose trade it is for, -1 for a house
     std::string structure, name;           // structure id; "house_large" for a house
     uint8_t client = Guild, stage = Asked;
     PersonId person = kNoPerson;           // a villager or lord who asked, or their heir

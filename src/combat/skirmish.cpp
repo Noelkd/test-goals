@@ -55,7 +55,7 @@ bool Skirmish::outlaw(const Sim& sim, const Agent& a) const { return sim.jobs.at
 bool Skirmish::lurking(const Sim& sim, const Agent& a, const Vec2& at, bool indoors) const {
   if (!a.alive || a.inCombat || indoors || a.activity == ACT_sleep || !outlaw(sim, a)) return false;
   const Settlement& s = sim.world.settlements[a.settlement];
-  return dist(at, s.center) > s.radius * 1.1f;
+  return dist(at, s.center) > s.radius * 1.1f && sim.world.villageAt(at.x, at.y) < 0;
 }
 
 int Skirmish::lurkingOutlaw(const Sim& sim, const Crowd& crowd, float maxDist, Vec2* at) const {

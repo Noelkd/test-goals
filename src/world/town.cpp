@@ -415,6 +415,7 @@ std::vector<Spot> countrySpots(const World& w, const Settlement& s, float width,
       Vec2 p = w.cellCenter(x, y);
       const float d = dist(p, s.center);
       if (d < near + reach || d > far) continue;
+      if (b == B_Town && w.villageAt(p.x, p.y) != (s.town >= 0 ? s.id : -1)) continue;  // somebody else's village
       const float slope = w.slopeAt(x, y);
       if (slope > (ground == GR_hills ? 0.45f : 0.16f)) continue;
       float cost = d + 900.f * slope + (b == B_Farm ? 400.f : 0.f), rot = std::atan2(s.center.y - p.y, s.center.x - p.x);
@@ -464,7 +465,17 @@ bool findLot(const World& w, const Settlement& s, float width, float depth, uint
     return true;
   };
   if (ground == GR_street) {
+    // an empty plot first, with the front of the building on the street
     std::vector<std::pair<float, int>> order;
+    for (size_t i = 0; i < s.plots.size(); ++i)
+      if (s.plots[i].w >= width && s.plots[i].d >= depth) order.push_back({dist(s.plots[i].pos, s.plaza), (int)i});
+    std::sort(order.begin(), order.end());
+    for (auto& o : order) {
+      const EmptyPlot& e = s.plots[(size_t)o.second];
+      out.rot = e.rot, out.pos = e.pos + Vec2{std::cos(e.rot), std::sin(e.rot)} * ((e.d - depth) * 0.5f);
+      if (fits(out, 0.15f)) return true;
+    }
+    order.clear();
     for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({s.frontages[i].dist, (int)i});
     std::sort(order.begin(), order.end());
     for (auto& o : order) {
@@ -955,7 +966,7 @@ void placeLanterns(const World& w, Settlement& s) {
   std::vector<StreetLantern> all;
   std::vector<Vec2> doors;
   for (auto& b : w.buildings)
-    if (b.settlement == s.id) doors.push_back({b.doorX, b.doorY});
+    if (b.settlement == s.id && b.village < 0) doors.push_back({b.doorX, b.doorY});
   auto add = [&](Vec2 pos, Vec2 towards) {  // towards: the middle of the street
     const Vec2 d = towards - pos;
     const float len = std::max(0.01f, dist(towards, pos));

@@ -107,6 +107,7 @@ class WorldRenderer {
     Mesh wall{}, roof{};
     float cx = 0, cz = 0, radius = 0;
     int count = 0;
+    bool earth = false;  // of a street: trodden, not paved
   };
   std::vector<ZoneMesh> zones_;
   std::vector<ZoneMesh> streets_;   // paving of the lanes and squares (in `wall`)
@@ -116,8 +117,8 @@ class WorldRenderer {
   void buildStreets();
   void buildNear(const Vector3& cam);
   Mesh spriteMesh_{};
-  Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{};
-  Texture2D roofTex_{}, paveTex_{};
+  Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{}, earthMat_{};
+  Texture2D roofTex_{}, paveTex_{}, earthTex_{};
   static constexpr int kMaxSpriteQuads = 12000;  // 48 000 verts, still under the 16-bit index limit
   SpriteAtlas* atlas_ = nullptr;
   std::vector<std::string> guilds_;

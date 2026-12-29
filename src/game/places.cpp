@@ -78,8 +78,8 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     for (int k = 0; k < 3000; ++k) {
       const float a = (float)k * 2.399963f, d = 500.f + 3.f * (float)k;
       Vec2 p{home.x + std::cos(a) * d, home.y + std::sin(a) * d};
-      if (what == "plain") {  // fields lie around the towns
-        const Settlement& s = w.settlements[(size_t)k % w.settlements.size()];
+      if (what == "plain") {  // fields lie around the villages
+        const Settlement& s = w.villages.empty() ? w.settlements[(size_t)k % w.settlements.size()] : w.villages[(size_t)k % w.villages.size()];
         p = {s.center.x + std::cos(a) * (s.radius + 0.4f * (float)k), s.center.y + std::sin(a) * (s.radius + 0.4f * (float)k)};
       }
       if (w.biomeAt(p.x, p.y) != (what == "plain" ? B_Farm : B_Grass) || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
@@ -316,7 +316,7 @@ void App::drawTravelList(Rectangle r) {
     }
     if (next >= 0) camps.push_back({next, name});
   }
-  const float step = std::min(32.f, (r.height - 118.f) / (float)(w.settlements.size() + std::size(sights) + camps.size()));
+  const float step = std::min(32.f, (r.height - 118.f) / (float)(w.settlements.size() + !w.villages.empty() + std::size(sights) + camps.size()));
   float y = r.y + 10;
   auto row = [&](const char* text) {
     const bool hit = ui::button({x, y, width, step - 4.f}, text);
@@ -327,6 +327,13 @@ void App::drawTravelList(Rectangle r) {
   y += 28;
   for (const Settlement& s : w.settlements)
     if (row(s.name.c_str())) modal_ = Modal::None, travelTo(s.plaza);
+  const Settlement* next = nullptr;  // the nearest village; from there the next nearest
+  float nextAway = 1e30f;
+  for (const Settlement& v : w.villages) {
+    const float d = dist(v.center, sim_.player.pos) + (dist(v.center, sim_.player.pos) < 200.f ? 1e6f : 0.f);
+    if (d < nextAway) nextAway = d, next = &v;
+  }
+  if (next && row(("Village: " + next->name).c_str())) modal_ = Modal::None, travelTo(next->plaza);
   y += 8;
   ui::label("Go to a sight", x, y, 18, ui::th.accent);
   y += 28;

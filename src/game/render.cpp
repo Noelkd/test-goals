@@ -384,6 +384,22 @@ bool WorldRenderer::buildSpriteMesh() {
   paveMat_.shader = wallShader_.sh;
   paveMat_.maps[MATERIAL_MAP_DIFFUSE].texture = paveTex_;
 
+  // trodden earth with a few pebbles for the lanes of the villages
+  Image eimg = GenImageColor(RN, RN, WHITE);
+  for (int y = 0; y < RN; ++y)
+    for (int x = 0; x < RN; ++x) {
+      const float big = tileNoise(x / 64.f, y / 64.f, 4, 71), mid = tileNoise(x / 16.f, y / 16.f, 16, 72), small = tileNoise(x / 2.f, y / 2.f, 128, 73);
+      const float pebble = clampf((tileNoise(x / 4.f, y / 4.f, 64, 74) - 0.80f) * 5.f, 0.f, 1.f), v = 0.42f + 0.16f * big + 0.12f * mid + 0.12f * small + 0.14f * pebble;
+      auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
+      ((Color*)eimg.data)[y * RN + x] = {b(v * 1.10f), b(v * 0.98f), b(v * (0.80f + 0.16f * pebble)), 255};
+    }
+  earthTex_ = loadTiledTexture(eimg, false);
+  SetTextureFilter(earthTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
+  SetTextureWrap(earthTex_, TEXTURE_WRAP_REPEAT);
+  earthMat_ = LoadMaterialDefault();
+  earthMat_.shader = wallShader_.sh;
+  earthMat_.maps[MATERIAL_MAP_DIFFUSE].texture = earthTex_;
+
   spriteMat_ = LoadMaterialDefault();
   spriteMat_.shader = spriteShader_.sh;
   spriteMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_->tex;
@@ -456,7 +472,8 @@ void WorldRenderer::unload() {
     if (m.vboId) UnloadMesh(m);
   shut_.clear();
   if (paveTex_.id) UnloadTexture(paveTex_);
-  paveTex_ = {};
+  if (earthTex_.id) UnloadTexture(earthTex_);
+  paveTex_ = earthTex_ = {};
   if (spriteMesh_.vboId) UnloadMesh(spriteMesh_);
   spriteMesh_ = {};
   if (roofTex_.id) UnloadTexture(roofTex_);
@@ -471,6 +488,7 @@ void WorldRenderer::unload() {
   if (wallMat_.maps) dropMat(wallMat_);
   if (roofMat_.maps) dropMat(roofMat_);
   if (paveMat_.maps) dropMat(paveMat_);
+  if (earthMat_.maps) dropMat(earthMat_);
   spriteShader_.unload();
   wallShader_.unload();
   depthShader_.unload();
@@ -1427,6 +1445,38 @@ void addLantern(MB& m, Vec2 at, float ground) {
   box(0.02f, 0.02f, y + 0.31f, y + 0.38f, tFlat, iron);
 }
 
+// An empty plot: stakes round it and a rope from one to the next, and a board by the street.
+void addPlot(MB& m, const World& w, const EmptyPlot& e) {
+  const Rectangle tWood = m.atlas->tileUv("wood_plain");
+  const Vec2 f{std::cos(e.rot), std::sin(e.rot)}, s{-f.y, f.x};
+  auto at = [&](float u, float v) { return e.pos + s * u + f * v; };
+  auto post = [&](const Vec2& p, float r, float h, Color c) {
+    const float y = w.surfaceAt(p.x, p.y) - 0.2f;
+    const Vector3 a[4] = {{p.x - r, y, p.y - r}, {p.x + r, y, p.y - r}, {p.x + r, y, p.y + r}, {p.x - r, y, p.y + r}};
+    Vector3 b[4];
+    for (int i = 0; i < 4; ++i) b[i] = {a[i].x, y + 0.2f + h, a[i].z};
+    for (int i = 0; i < 4; ++i) m.quad(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], tWood, c);
+    m.quad(b[0], b[1], b[2], b[3], tWood, c);
+  };
+  auto strip = [&](const Vec2& a, const Vec2& b, float ya, float yb, float high, Color c) {  // seen from both sides
+    const Vector3 q[4] = {{a.x, ya, a.y}, {b.x, yb, b.y}, {b.x, yb + high, b.y}, {a.x, ya + high, a.y}};
+    m.quad(q[0], q[1], q[2], q[3], tWood, c);
+    m.quad(q[1], q[0], q[3], q[2], tWood, c);
+  };
+  const Color stake{150, 122, 92, 255}, rope{196, 178, 140, 255};
+  const float hw = e.w * 0.5f - 0.3f, hd = e.d * 0.5f - 0.3f;
+  const Vec2 ring[8] = {at(-hw, hd), at(-hw, 0), at(-hw, -hd), at(0, -hd), at(hw, -hd), at(hw, 0), at(hw, hd), at(0, hd)};
+  for (int i = 0; i < 8; ++i) {
+    const Vec2 a = ring[i], b = ring[(i + 1) % 8];
+    post(a, 0.05f, 0.75f, stake);
+    strip(a, b, w.surfaceAt(a.x, a.y) + 0.62f, w.surfaceAt(b.x, b.y) + 0.62f, 0.035f, rope);
+  }
+  const Vec2 l = at(hw * 0.5f - 0.45f, hd - 0.15f), r = at(hw * 0.5f + 0.45f, hd - 0.15f);
+  const float y = w.surfaceAt(l.x, l.y);
+  post((l + r) * 0.5f - f * 0.06f, 0.05f, 1.3f, stake);
+  strip(l, r, y + 0.85f, y + 0.85f, 0.45f, Color{206, 176, 128, 255});
+}
+
 }  // namespace
 
 bool WorldRenderer::buildBuildings() {
@@ -1438,14 +1488,15 @@ bool WorldRenderer::buildBuildings() {
   if (!world_ || !atlas_) return false;
   const World& w = *world_;
   lamps_.setWorld(w);
-  const int nS = (int)w.settlements.size();
+  const std::vector<const Settlement*> places = w.places();
+  const int nS = (int)places.size(), nT = (int)w.settlements.size();
   std::vector<std::vector<const Building*>> byTown((size_t)nS);
   for (const Building& b : w.buildings)
-    if (b.settlement >= 0 && b.settlement < nS) byTown[(size_t)b.settlement].push_back(&b);
+    if (b.settlement >= 0 && b.settlement < nT) byTown[(size_t)(b.village >= 0 ? nT + b.village : b.settlement)].push_back(&b);
   for (int s = 0; s < nS; ++s) {
     MB wall, roof;
     int count = 0;
-    const Settlement& st = w.settlements[(size_t)s];
+    const Settlement& st = *places[(size_t)s];
     auto flush = [&] {
       ZoneMesh z;
       z.wall = wall.toMesh();
@@ -1472,6 +1523,12 @@ bool WorldRenderer::buildBuildings() {
       ++count;
       if (wall.full()) flush();
     }
+    wall.tag = 0;
+    for (const EmptyPlot& e : st.plots) {
+      addPlot(wall, w, e);
+      ++count;
+      if (wall.full()) flush();
+    }
     if (count) flush();
   }
   buildStreets();
@@ -1491,17 +1548,19 @@ void WorldRenderer::buildStreets() {
     if (z.wall.vboId) UnloadMesh(z.wall);
   streets_.clear();
   const World& w = *world_;
-  for (auto& s : w.settlements) {
+  for (const Settlement* place : w.places()) {
+    const Settlement& s = *place;
+    const bool village = s.town >= 0;  // its lanes are trodden earth, and there is grass on the green
     MB m;
     ZoneMesh z;
-    z.cx = s.center.x, z.cz = s.center.y, z.radius = s.radius * 1.2f;
+    z.cx = s.center.x, z.cz = s.center.y, z.radius = s.radius * 1.2f, z.earth = village;
     auto vert = [&](float x, float y, Color c) { return m.vert(x, w.surfaceAt(x, y) + 0.07f, y, x / 4.f, y / 4.f, c); };
     auto flush = [&] {
       z.wall = m.toMesh();
       streets_.push_back(z);
       m = MB{};
     };
-    const Color mid{226, 220, 208, 255}, edge{176, 166, 148, 255};
+    const Color mid = village ? Color{226, 204, 170, 255} : Color{226, 220, 208, 255}, edge = village ? Color{176, 164, 120, 255} : Color{176, 166, 148, 255};
     for (auto& l : s.lanes) {
       const float len = dist(l.a, l.b);
       const Vec2 d = (l.b - l.a) * (1.f / std::max(0.01f, len)), n{-d.y, d.x};
@@ -1526,7 +1585,7 @@ void WorldRenderer::buildStreets() {
       }
       if (m.full()) flush();
     }
-    const size_t n = s.square.size();
+    const size_t n = village ? 0 : s.square.size();
     const int rings = 10;
     for (size_t i = 0; i < n; ++i) {
       const Vec2 a = s.square[i] - s.plaza, b = s.square[(i + 1) % n] - s.plaza;
@@ -1899,6 +1958,16 @@ void WorldRenderer::plantTufts(Patch& out, int px, int py) const {
         if (r > c.share) continue;
         t.kind = c.plant, t.tint = c.tint * (0.90f + 0.2f * patch);
         t.height = c.low + (c.high - c.low) * q * (c.plant == PL_grass ? patch : 1.f);
+      } else if (bio == B_Town) {  // on the green and in the yards of a village, up to its lanes
+        const int v = r > 0.30f + 0.5f * patch ? -1 : w.villageAt(x, z);
+        if (v < 0) continue;
+        const auto& lanes = w.villages[(size_t)v].lanes;
+        if (std::any_of(lanes.begin(), lanes.end(), [&](const StreetLane& l) {
+              const Vec2 d = l.b - l.a, q = Vec2{x, z} - l.a;
+              const float u = clampf((q.x * d.x + q.y * d.y) / std::max(0.01f, d.x * d.x + d.y * d.y), 0.f, 1.f);
+              return dist(l.a + d * u, {x, z}) < l.half + 0.1f;
+            })) continue;
+        t.height *= 0.6f;
       } else continue;
       if (w.buildingAt(x, z, 0.6f) >= 0 || w.atCaveMouth(x, z, 0.f)) continue;
       t.y = w.surfaceAt(x, z);
@@ -2186,7 +2255,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   }
 
   // garden trees in the towns
-  for (auto& s : w.settlements) {
+  for (const Settlement* place : w.places()) {
+    const Settlement& s = *place;
     if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius) continue;
     for (auto& t : s.trees) {
       const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
@@ -2586,7 +2656,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   wallShader_.use(light);
   for (auto& z : streets_) {
     const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
-    if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, paveMat_, MatrixIdentity());
+    if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, z.earth ? earthMat_ : paveMat_, MatrixIdentity());
   }
 
   caves_.draw(light, cam.position);

@@ -290,11 +290,11 @@ Vec2 Crowd::standingSpot(const Sim& sim, const Agent& a) const {
 }
 
 // The streets are lines from node to node; people keep to the right of them, each to their own.
-static void downStreets(const World& w, const Settlement& s, const std::vector<int>& nodes, int agent, std::vector<Vec2>& route) {
+static void downStreets(const World& w, const std::vector<Vec2>& way, int agent, std::vector<Vec2>& route) {
   const float off = 0.35f + 1.35f * hashFloat(agent, 19, 4415);
-  for (size_t i = 0; i < nodes.size(); ++i) {
-    const Vec2 p = s.streets[(size_t)nodes[i]].p;
-    const Vec2 a = i > 0 ? s.streets[(size_t)nodes[i - 1]].p : p, z = i + 1 < nodes.size() ? s.streets[(size_t)nodes[i + 1]].p : p;
+  for (size_t i = 0; i < way.size(); ++i) {
+    const Vec2 p = way[i];
+    const Vec2 a = i > 0 ? way[i - 1] : p, z = i + 1 < way.size() ? way[i + 1] : p;
     const float len = dist(a, z);
     Vec2 q = p;
     for (float o = off; len > 0.1f && o > 0.2f; o *= 0.5f) {
@@ -403,8 +403,8 @@ void Crowd::plan(const Sim& sim, Body& b) {
   b.settingOff = false;
   const bool abroad = a.travelPhase != 0 && a.travelDest >= 0;  // in another town, or on the way back from it
   const int sid = abroad ? (int)a.travelDest : (int)a.settlement;
-  const Settlement& s = w.settlements[(size_t)sid];
-  int from = -1;
+  int from = -1, fromVillage = b.building < 0 ? w.villageNear(sid, b.pos) : w.buildings[(size_t)b.building].village;
+  const Settlement& s = w.place(sid, fromVillage);
   if (b.building >= 0) {
     const Building& h = w.buildings[(size_t)b.building];
     w.indoorRoute(h, b.pos, {h.doorX, h.doorY}, b.route, b.floor);
@@ -424,9 +424,9 @@ void Crowd::plan(const Sim& sim, Body& b) {
     }
     k = std::min(k, a.path.size() - 1);
     if (!s.streets.empty() && dist(b.pos, s.center) < s.radius && dist(b.pos, a.path[k]) > 20.f) {
-      std::vector<int> nodes;  // still in town: down the streets to it
-      sim.streetPath(sid, from >= 0 ? from : sim.nearestStreetNode(s, b.pos.x, b.pos.y), sim.nearestStreetNode(s, a.path[k].x, a.path[k].y), nodes);
-      downStreets(w, s, nodes, b.agent, b.route);
+      std::vector<Vec2> way;  // still in town: down the streets to it
+      w.way(sid, fromVillage, from >= 0 ? from : sim.nearestStreetNode(s, b.pos.x, b.pos.y), fromVillage, sim.nearestStreetNode(s, a.path[k].x, a.path[k].y), way);
+      downStreets(w, way, b.agent, b.route);
     }
     b.route.insert(b.route.end(), a.path.begin() + (std::ptrdiff_t)k, a.path.end());
     b.outTo = (int)b.route.size();
@@ -434,11 +434,12 @@ void Crowd::plan(const Sim& sim, Body& b) {
   }
   if (!s.streets.empty()) {
     if (from < 0) from = sim.nearestStreetNode(s, b.pos.x, b.pos.y);
+    const int toVillage = destB >= 0 ? w.buildings[(size_t)destB].village : w.villageNear(sid, dest);
     int to = destB >= 0 ? w.buildings[(size_t)destB].doorNode : -1;
-    if (to < 0) to = sim.nearestStreetNode(s, dest.x, dest.y);
-    std::vector<int> nodes;
-    if (from != to || b.building >= 0 || destB >= 0) sim.streetPath(sid, from, to, nodes);
-    downStreets(w, s, nodes, b.agent, b.route);
+    if (to < 0) to = sim.nearestStreetNode(w.place(sid, toVillage), dest.x, dest.y);
+    std::vector<Vec2> way;
+    if (from != to || fromVillage != toVillage || b.building >= 0 || destB >= 0) w.way(sid, fromVillage, from, toVillage, to, way);
+    downStreets(w, way, b.agent, b.route);
   }
   b.outTo = (int)b.route.size();
   if (destB >= 0) {

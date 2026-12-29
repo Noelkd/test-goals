@@ -36,6 +36,7 @@ struct WorldParams {
   int cityPopulation = 4200;
   int townPopulationMin = 950;
   int townPopulationMax = 1550;
+  int villagePeople = 180;      // farm workers to a village; 0: the farms stand around the towns
   float minTownSpacing = 0.13f; // fraction of world size
   float initialFoodDays = 40.f;
   float initialGoodsDays = 60.f;
@@ -105,6 +106,7 @@ struct Building {
   float rot = 0;               // radians; front door faces (cos rot, sin rot)
   float w = 10, d = 8, h = 8;  // metres
   int settlement = 0;
+  int village = -1;            // of World::villages, when it stands in one or on its land
   int job = -1;
   int capacity = 0;
   uint8_t kind = BK_home;
@@ -167,19 +169,28 @@ struct Frontage {  // a side of a block where buildings can face the street
   bool square = false;      // looks onto the market square
 };
 
+// A lot in a street where nothing stands yet: the next building goes up on one (town::findLot).
+struct EmptyPlot {
+  Vec2 pos;
+  float rot = 0, w = 9, d = 12;  // like a building
+};
+
 struct StreetLantern {
   Vec2 pos;            // the post
   Vec2 stand;          // where the lamplighter stands to reach it
   bool lit = false;
 };
 
+// A town, or one of the villages around it (World::villages). A village has streets, homes, a tavern, a well and a
+// stall of its own; its people count as the town's, whose lord, bank, guild halls and market serve them too.
 struct Settlement {
-  int id = 0;
+  int id = 0;                // its place in World::settlements, or in World::villages
   std::string name;
   bool isCity = false, isPort = false;
   Vec2 center;
   float radius = 150;        // built-up radius, metres
-  int population = 0;
+  int population = 0;        // of a town: with the people of its villages
+  int villagers = 0;         // how many of them live there
   float flattenHeight = 0;   // target terrain height at centre
   std::vector<int> jobCounts;      // residents per guild
   std::vector<int> occCounts;      // residents per occupation
@@ -206,6 +217,11 @@ struct Settlement {
   int reliefToday = 0, births = 0, deaths = 0;
   float safety = 60;  // 0..100 public order (army/police/fire work)
   Vec2 gateHint;
+  std::vector<EmptyPlot> plots;
+  // of a village
+  int town = -1;               // it belongs to; -1 for a town
+  std::vector<Vec2> way;       // the lane from its last house to the first of the town
+  int outNode = 0, townNode = 0;  // the ends of the lane in both street graphs
 };
 
 struct World {
@@ -215,6 +231,7 @@ struct World {
   std::vector<float> height;
   std::vector<uint8_t> biome, owner, roadFlag, bridgeFlag, riverFlag, farmCrop;
   std::vector<Settlement> settlements;
+  std::vector<Settlement> villages;
   std::vector<Building> buildings;
   std::vector<RoadEdge> roads;
   int cityIndex = -1, portIndex = -1;
@@ -288,16 +305,23 @@ struct World {
   int buildingAt(float wx, float wy, float pad = 0.0f) const;
   int countStructures(int settlement, const std::string& structureId) const;
   // Public buildings use structureId "temple", "tavern", "healer", "well", "market".
-  const Building* findPublic(int settlement, const std::string& structureId) const;
+  const Building* findPublic(int settlement, const std::string& structureId, int village = -1) const;
   const Building* findGuildHall(int settlement, int job) const;
-  Settlement* settlementNear(float wx, float wy, float margin) const;
+  Settlement* settlementNear(float wx, float wy, float margin) const;  // the town; near a village the one it belongs to
+  // Everywhere people live: the towns first, then the villages. A place is a town and a village of it, or -1 for the town itself.
+  std::vector<const Settlement*> places() const;
+  const Settlement& place(int town, int village) const { return village >= 0 ? villages[(size_t)village] : settlements[(size_t)town]; }
+  int villageNear(int town, const Vec2& p) const;  // the village of this town that p lies closest to, or -1 for the town
+  int villageAt(float wx, float wy) const;         // the village one is in or just outside, or -1
+  // The way from a street corner to another along the streets, over the lanes when they are in different places.
+  bool way(int town, int fromVillage, int fromNode, int toVillage, int toNode, std::vector<Vec2>& out) const;
   float distToSettlement(int s, float wx, float wy) const;
   // Nearest point on any road polyline to p; returns squared distance and writes the point.
   float nearestRoadPoint(const Vec2& p, Vec2* out, int* edgeIdx = nullptr) const;
 };
 
 struct WorldStats {
-  int population = 0, buildings = 0, towns = 0, cityPop = 0, portTown = -1;
+  int population = 0, buildings = 0, towns = 0, villages = 0, cityPop = 0, portTown = -1;
   double forestPct = 0, farmPct = 0, landKm2 = 0, roadKm = 0, riverCells = 0;
   double initialFoodUnits = 0;
   int foodDays = 0;
