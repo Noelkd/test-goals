@@ -88,6 +88,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/world/worldgen.{h,cpp}` (~1700 lines) | Procedural island: noise heightmap, coastline, rivers (A\* carving), forests, A\* roads → settlements (1 city, 5 towns, port on the coast), plaza + street graph, house plots by wealth, guild halls & workplaces (spirals/rings around the plaza), farms in the belt `R*1.09 + 22`, market stalls ring (`max(foods+3, pop/320)`, foods first then goods; retries neighbouring angles/radii and logs a failed stall), granaries stocked with `initialFoodDays × pop`. Logs stage timings `[ 36%] Raising the land …`. |
 | `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
 | `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
+| `src/sim/planning.{h,cpp}`, `src/game/planning_view.cpp` | Requests for buildings, lots, builders' work, the bank and its loans (§5g). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -254,6 +255,28 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * A war needs a full coffer, so the first come after 40 to 50 days. In 150 days with families and the farming year
   (seed 4242) there were at least 6 wars and 12 dead, and food for 70 days at the end. `wars="false"` in `houses.xml` keeps the island at peace.
 * `Sim::hallNearPlayer` prefers the door the player faces, because halls stand across a lane from each other.
+
+### 5g. Town planning and the bank
+
+`Planning` (`src/sim/planning.{h,cpp}`, `Sim::planning`; panel in `src/game/planning_view.cpp`). All numbers are in
+`PlanningRules` at the top of the header and are first guesses.
+
+* A `Works` goes Asked, Building_, Standing. `wishes` (nightly) lets guilds ask for the structure that blocks their members'
+  promotions first, then lords, the town and rich villagers. `grant` gives each town one lot a night, up to `mostSites` lots at once.
+  What a town has none of comes before all else, and the guild's members pay `firstDues` times the dues for it.
+  A tannery that finds no river bank goes to the edge of town. The player gets a lot at once. No lots for the underworld and closed guilds; farmhouses belong to the fields and are not for sale.
+* `town::findLot` looks for a lot along the streets, then in the yards, then at the edge of town; shore, wood and hill structures use
+  `town::countrySpots`, the same search as world generation. The lot is a `Building` with the structure id `building_site` until
+  `finish` turns it into what was ordered, at the same index. `Building::progress` makes the scaffold's walls rise.
+* The whole price is taken when the lot is granted and put in `Works::purse`: it buys materials from the town's market, pays the
+  builders `dayPay` on top of their wage, and the lot fee goes to the treasury. The coin is conserved (`towns_plan_and_build` counts it).
+* Work is done only by builders who stand on the lot (`minute`, every 10 minutes). `placeBuilders` sends up to 4 to each lot after
+  `planWork`. While lots are open, two people a night become builders and none leave the trade.
+* A `Vault` per town: savings come in, loans go out (`ownPart` 25 % down, 30 days, 10 % in all), interest goes to the savers and
+  the chest. After 10 missed payments the bank takes the building. Savings go to the heirs with the rest of an estate.
+* What has changed is counted in `Planning::revision`; the game then rebuilds the building meshes, at most once a night and once for each order.
+* The scaffolds that world generation puts up are the towns' own first works and become houses.
+* Treasuries are far below zero after the first days (§9.3), so the town itself hardly ever pays for a building.
 
 ### 5c. Wild animals
 

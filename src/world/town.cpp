@@ -5,6 +5,8 @@
 #include <cstring>
 #include <queue>
 
+#include "sim/jobs.h"
+
 namespace town {
 namespace {
 
@@ -398,6 +400,101 @@ bool rectsOverlap(const Building& a, const Building& b, float pad) {
   for (auto& x : axes)
     if (std::fabs(d.x * x.x + d.y * x.y) >= reach(a, af, x) + reach(b, bf, x) + pad) return false;
   return true;
+}
+
+std::vector<Spot> countrySpots(const World& w, const Settlement& s, float width, float depth, uint8_t ground, float way) {
+  const float R = s.radius, near = ground == GR_edge || ground == GR_water ? R + 6.f : R + (ground == GR_hills ? 250.f : 120.f);
+  const float far = R + (ground == GR_edge ? 320.f : (ground == GR_water ? 900.f : (ground == GR_woods ? 1300.f : 3200.f)));
+  const float reach = 0.5f * std::sqrt(width * width + depth * depth);
+  std::vector<Spot> spots;
+  for (int y = w.toCell(s.center.y - far); y <= w.toCell(s.center.y + far); ++y)
+    for (int x = w.toCell(s.center.x - far); x <= w.toCell(s.center.x + far); ++x) {
+      if (w.isWaterCell(x, y) || w.hAt(x, y) < 0.8f || x < 2 || y < 2 || x >= w.S - 2 || y >= w.S - 2) continue;
+      const uint8_t b = w.biomeAtCell(x, y);
+      if (w.roadFlag[(size_t)y * w.S + x] || b == B_Road || (ground == GR_woods && b != B_Forest)) continue;
+      Vec2 p = w.cellCenter(x, y);
+      const float d = dist(p, s.center);
+      if (d < near + reach || d > far) continue;
+      const float slope = w.slopeAt(x, y);
+      if (slope > (ground == GR_hills ? 0.45f : 0.16f)) continue;
+      float cost = d + 900.f * slope + (b == B_Farm ? 400.f : 0.f), rot = std::atan2(s.center.y - p.y, s.center.x - p.x);
+      if (ground == GR_edge) cost += 60.f * (1.f - std::cos(std::atan2(p.y - s.center.y, p.x - s.center.x) - way)) * R / 100.f;
+      if (ground == GR_hills) {  // dug into rising ground, open to the valley
+        if (slope < 0.10f) continue;
+        cost = d + 3000.f * std::fabs(slope - 0.2f);
+        rot = std::atan2(w.hAt(x, y - 1) - w.hAt(x, y + 1), w.hAt(x - 1, y) - w.hAt(x + 1, y));
+      }
+      if (ground == GR_water) {
+        bool wet = false;
+        static const int kD[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (auto& v : kD) {
+          const uint8_t q = w.biomeAtCell(x + v[0], y + v[1]);
+          if (q != B_Sea && q != B_River) continue;
+          wet = true;
+          const float in = std::max(0.f, w.cell * 0.5f - reach - 1.f);  // close to the bank, and on dry land
+          p = w.cellCenter(x, y) + Vec2{(float)v[0], (float)v[1]} * std::min(in, 6.f);
+          rot = std::atan2((float)-v[1], (float)-v[0]);
+          break;
+        }
+        if (!wet) continue;
+      }
+      Spot spot;
+      spot.pos = p, spot.rot = rot, spot.cost = cost;
+      spots.push_back(spot);
+    }
+  std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.cost != b.cost ? a.cost < b.cost : (a.pos.x != b.pos.x ? a.pos.x < b.pos.x : a.pos.y < b.pos.y); });
+  return spots;
+}
+
+bool findLot(const World& w, const Settlement& s, float width, float depth, uint8_t ground, Plot& out, const std::function<bool(Vec2)>& taken) {
+  Building b;
+  b.w = width, b.d = depth;
+  auto fits = [&](const Plot& pl, float pad) {
+    b.x = pl.pos.x, b.y = pl.pos.y, b.rot = pl.rot;
+    if (taken && taken(pl.pos)) return false;
+    std::vector<int> near;
+    w.buildingsNear(b.x, b.y, 45.f, near);
+    for (int bi : near)
+      if (rectsOverlap(w.buildings[(size_t)bi], b, pad)) return false;
+    for (auto& l : s.lanterns)  // neither the post nor whoever lights it may be built over
+      for (const Vec2& q : {l.pos, l.stand}) {
+        const Vec2 at = b.toLocal(q.x, q.y);
+        if (std::fabs(at.x) < width * 0.5f + 0.4f && std::fabs(at.y) < depth * 0.5f + 0.4f) return false;
+      }
+    return true;
+  };
+  if (ground == GR_street) {
+    std::vector<std::pair<float, int>> order;
+    for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({s.frontages[i].dist, (int)i});
+    std::sort(order.begin(), order.end());
+    for (auto& o : order) {
+      const Frontage& f = s.frontages[(size_t)o.second];
+      const float len = dist(f.a, f.b);
+      for (float t = 0.f; t + width <= len; t += 1.f)
+        if (plotOnFrontage(w, s, f, t, width, depth, out) && fits(out, 0.15f)) return true;
+    }
+    // in a yard, or on the fields at the edge of town, facing the nearest street
+    for (float rr = s.radius * 0.3f; rr < s.radius * 1.05f; rr += 4.f) {
+      const int n = std::max(8, (int)(kTau * rr / 6.f));
+      for (int k = 0; k < n; ++k) {
+        const float ang = (float)k * kTau / (float)n + rr * 0.13f;
+        out.pos = {s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
+        float best = 1e30f;
+        for (auto& node : s.streets)
+          if (const float d = dist2(node.p, out.pos); d < best) best = d, out.rot = std::atan2(node.p.y - out.pos.y, node.p.x - out.pos.x);
+        if (clearOfStreets(w, s, out, width, depth) && fits(out, 1.f)) return true;
+      }
+    }
+    ground = GR_edge;
+  }
+  const std::vector<Spot> spots = countrySpots(w, s, width, depth, ground, (float)(s.id * 7 % 6));
+  for (const bool fields : {false, true})  // rather not on land that is ploughed
+    for (size_t i = 0; i < spots.size() && i < 4000; ++i) {
+      const Vec2 p = spots[i].pos;
+      if ((w.biomeAt(p.x, p.y) == B_Farm) != fields || w.atCaveMouth(p.x, p.y, 120.f)) continue;  // others live before the caves
+      if (fits(spots[i], 4.f)) return out = spots[i], true;
+    }
+  return false;
 }
 
 // ================================================================ rooms

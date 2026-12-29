@@ -30,6 +30,8 @@ struct AppOptions {
   bool fight = false;         // ... and start face to face with an outlaw
   std::string wild;           // ... or near a wild animal of this kind
   bool manor = false;         // ... or before the manor of the town
+  int days = 0;              // that pass before the start
+  bool planning = false;      // ... or at the town hall, with the plans of the town
   std::string myth;           // ... or near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
@@ -50,7 +52,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning };
 
   struct GenJob {
     std::thread thread;
@@ -143,6 +145,14 @@ class App {
   void drawPauseMenu(ScreenSize screen);
   void drawHelp(ScreenSize screen);
   void drawMarketPanel(ScreenSize screen);
+  // town planning (planning_view.cpp)
+  void openPlanning();
+  void drawPlanningPanel(ScreenSize screen);
+  bool orderRow(float x, float y, float cw, int guild, const std::string& structure, const std::string& name, std::string* msg, int* level);
+  void startAtTownHall();
+  int planTown_ = -1, planGuild_ = -1, planLevel_ = 0;
+  std::string planMsg_;
+  int buildingsSeen_ = 0;    // Planning::revision when the meshes were made
   void drawBoardPanel(ScreenSize screen);
   int stallNearPlayer();
   int marketStall_ = -1;

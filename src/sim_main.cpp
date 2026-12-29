@@ -312,6 +312,23 @@ int main(int argc, char** argv) {
       for (size_t i = 0; i < sim.nobility.seats.size(); ++i) std::printf(" %d", sim.feuds.landHeld((int)i));
       std::printf("\n");
     }
+    {
+      const Planning& pl = sim.planning;
+      std::printf("\nBuildings: %d finished, %d loans of %.0f coins in all, %d taken over by the bank\n", pl.raised, pl.loansMade, pl.lentInAll, pl.seized);
+      for (size_t t = 0; t < pl.banks.size(); ++t) {
+        double purse = 0, kept = 0;
+        int builders = 0;
+        for (int j = 0; j < sim.jobs.count(); ++j) kept += pl.purses[t * (size_t)sim.jobs.count() + (size_t)j];
+        for (auto& a : sim.agents) builders += a.alive && a.settlement == t && sim.isBuilder(a);
+        for (auto& k : pl.works) purse += k.town == (int)t ? k.purse : 0.0;
+        std::printf("  %-20s bank %6.0f, saved %6.0f, lent %6.0f in %zu loans; guilds hold %6.0f; %d lots with %d builders, %.0f put aside\n", sim.world.settlements[t].name.c_str(),
+                    pl.banks[t].coin, pl.banks[t].saved, pl.banks[t].lent, pl.banks[t].loans.size(), kept, pl.sitesIn((int)t), builders, purse);
+      }
+      if (places)
+        for (auto& k : pl.works)
+          std::printf("    %-18s %-26s for %-32s %-8s asked %3d started %3d finished %3d  %3.0f%% price %.0f\n", sim.world.settlements[(size_t)k.town].name.c_str(), k.name.c_str(),
+                      pl.clientName(sim, k).c_str(), k.stage == Planning::Asked ? "waiting" : (k.stage == Planning::Building_ ? "building" : "stands"), k.asked, k.started, k.finished, 100.f * k.progress(), k.price);
+    }
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
       std::printf("Other folks and beasts:");

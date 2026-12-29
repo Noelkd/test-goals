@@ -752,51 +752,12 @@ struct Gen {
 
   // The nearest good place for something that belongs outside the streets; -1 if there is none within a walk.
   int placeInCountry(int sid, const Spec& sp, uint8_t ground, Rng& r) {
-    const Settlement& s = w.settlements[(size_t)sid];
-    const float R = s.radius, near = ground == GR_edge || ground == GR_water ? R + 6.f : R + (ground == GR_hills ? 250.f : 120.f);
-    const float far = R + (ground == GR_edge ? 320.f : (ground == GR_water ? 900.f : (ground == GR_woods ? 1300.f : 3200.f)));
-    const float reach = 0.5f * std::sqrt(sp.w * sp.w + sp.d * sp.d);
-    struct Spot { float cost; Vec2 p; float rot; };
-    std::vector<Spot> spots;
     const float way = r.range(0.f, 6.2831853f);  // the side of town where such work is done
-    for (int y = w.toCell(s.center.y - far); y <= w.toCell(s.center.y + far); ++y)
-      for (int x = w.toCell(s.center.x - far); x <= w.toCell(s.center.x + far); ++x) {
-        if (w.isWaterCell(x, y) || w.hAt(x, y) < 0.8f || x < 2 || y < 2 || x >= S - 2 || y >= S - 2) continue;
-        const uint8_t b = w.biomeAtCell(x, y);
-        if (w.roadFlag[(size_t)y * S + x] || b == B_Road || (ground == GR_woods && b != B_Forest)) continue;
-        Vec2 p = w.cellCenter(x, y);
-        const float d = dist(p, s.center);
-        if (d < near + reach || d > far) continue;
-        const float slope = w.slopeAt(x, y);
-        if (slope > (ground == GR_hills ? 0.45f : 0.16f)) continue;
-        float cost = d + 900.f * slope + (b == B_Farm ? 400.f : 0.f), rot = std::atan2(s.center.y - p.y, s.center.x - p.x);
-        if (ground == GR_edge) cost += 60.f * (1.f - std::cos(std::atan2(p.y - s.center.y, p.x - s.center.x) - way)) * R / 100.f;
-        if (ground == GR_hills) {  // dug into rising ground, open to the valley
-          if (slope < 0.10f) continue;
-          cost = d + 3000.f * std::fabs(slope - 0.2f);
-          rot = std::atan2(w.hAt(x, y - 1) - w.hAt(x, y + 1), w.hAt(x - 1, y) - w.hAt(x + 1, y));
-        }
-        if (ground == GR_water) {
-          bool wet = false;
-          static const int kD[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-          for (auto& v : kD) {
-            const uint8_t q = w.biomeAtCell(x + v[0], y + v[1]);
-            if (q != B_Sea && q != B_River) continue;
-            wet = true;
-            const float in = std::max(0.f, w.cell * 0.5f - reach - 1.f);  // close to the bank, and on dry land
-            p = w.cellCenter(x, y) + Vec2{(float)v[0], (float)v[1]} * std::min(in, 6.f);
-            rot = std::atan2((float)-v[1], (float)-v[0]);
-            break;
-          }
-          if (!wet) continue;
-        }
-        spots.push_back({cost, p, rot});
-      }
-    std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.cost != b.cost ? a.cost < b.cost : (a.p.x != b.p.x ? a.p.x < b.p.x : a.p.y < b.p.y); });
+    const std::vector<town::Spot> spots = town::countrySpots(w, w.settlements[(size_t)sid], sp.w, sp.d, ground, way);
     Spec q = sp;
     q.gap = 4.f;
     for (size_t i = 0; i < spots.size() && i < 400; ++i)
-      if (const int bi = tryPlace(sid, spots[i].p, spots[i].rot, q, w.biomeAt(spots[i].p.x, spots[i].p.y), 1e9f); bi >= 0) return bi;
+      if (const int bi = tryPlace(sid, spots[i].pos, spots[i].rot, q, w.biomeAt(spots[i].pos.x, spots[i].pos.y), 1e9f); bi >= 0) return bi;
     return -1;
   }
 

@@ -25,6 +25,7 @@
 #include "sim/needs.h"
 #include "sim/feud.h"
 #include "sim/nobility.h"
+#include "sim/planning.h"
 #include "world/world.h"
 #include "world/worldgen.h"
 
@@ -276,6 +277,8 @@ class Sim {
   int pickStall(Agent& a, bool foodOnly) const;
   void startPatrolLeg(Agent& a);
   void killAgent(Agent& a);  // a violent death, outside tick()
+  void buildingsChanged();   // one was added or became another: ranks, places of work and homes are looked up anew
+  bool isBuilder(const Agent& a) const;  // works on the lots where houses are built
   void setHome(PersonId id, int home);  // with the children who still need them
   void entomb(Agent& a);     // puts them to bed at home at once, as Agent::Entombed
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
@@ -299,7 +302,7 @@ class Sim {
   bool playerJoinGuild(int job, std::string* msg);   // one guild at a time
   bool playerLeaveGuild(int job, std::string* msg);  // forfeits rank, standing and any open posting
   bool playerPromote(int job, std::string* msg);
-  bool playerCommission(int job, const std::string& structureId, std::string* msg);
+  bool playerCommission(int job, const std::string& structureId, std::string* msg, bool loan = false);
   bool playerWorkShift(int job, std::string* msg);
   bool playerDoCommission(int job, std::string* msg);
   bool playerBuyResource(int res, float qty, std::string* msg);  // bulk purchase at the town market
@@ -337,6 +340,7 @@ class Sim {
   Dialogue dialogue;
   Nobility nobility;
   Feuds feuds;
+  Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
@@ -347,6 +351,7 @@ class Sim {
 
  private:
   friend class Feuds;
+  friend class Planning;
   friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in

@@ -446,6 +446,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   spawnAgents();
   nobility.found(*this);
   feuds.found(*this);
+  planning.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -2228,6 +2229,7 @@ void Sim::tick() {
   sailBoats();
   if (m % 60 == 0) changePlaces();
   nobility.minute(*this);
+  planning.minute(*this);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
@@ -2269,10 +2271,12 @@ void Sim::finishDay() {
   }
   nobility.night(*this);
   feuds.night(*this);
+  planning.night(*this);
   settlePrices();
   tradeBetweenTowns();
   changeTrades();
   planWork();
+  planning.placeBuilders(*this);
   d.tradeChanges = dayTradeChanges_;
   d.goodsSold = (float)daySold_;
   d.hauled = (float)dayHauled_;
@@ -2473,6 +2477,7 @@ void Sim::changeTrades() {
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
       if (s.isCity && s.occCounts[a.occ] < 2) continue;  // the last of a craft keeps it going
+      if (isBuilder(a) && planning.sitesIn(s.id) > 0) continue;  // there is work waiting on the lots
       const float now = prospects(cur);
       const bool caught = cur.loot > 0 && a.rng.f() < 0.25f * s.safety / 100.f;  // hauled up before the watch
       const bool desperate = a.coin < 4.f;
@@ -2934,92 +2939,38 @@ bool Sim::playerDoCommission(int job, std::string* msg) {
   return say(util::fmt("Commission delivered: +%.0f guild standing.", jd.commissionStanding)), true;
 }
 
-bool Sim::playerCommission(int job, const std::string& structureId, std::string* msg) {
+bool Sim::playerCommission(int job, const std::string& structureId, std::string* msg, bool loan) {
   auto say = [&](const std::string& s) {
     if (msg) *msg = s;
   };
   if (job < 0 || job >= jobs.count()) return say("No guild"), false;
   if (player.job != job) return say("Join the guild first"), false;
   if (guildHallNearPlayer(14.f) != job) return say("Stand at the guild hall door first"), false;
-  const JobDef& jd = jobs.at(job);
-  const StructureDef* sd = jd.structure(structureId);
-  if (!sd) return say("Unknown structure"), false;
-  if (sd->hands > 0) return say("The town builds one by itself once enough people need it"), false;
-  Settlement& s = world.settlements[(size_t)player.settlement];
-  if (world.countStructures(player.settlement, structureId) > 0) return say("One already stands in " + s.name), false;
-  if (player.rank < sd->minRank) return say(util::fmt("Requires guild rank %d to commission", sd->minRank + 1)), false;
-  if (player.coin + 1e-6 < sd->costCoin) return say(util::fmt("You need %.0f coins", sd->costCoin)), false;
-  for (auto& c : sd->cost) {
-    if (s.marketStock[(size_t)c.res] + 1e-4f < c.qty)
-      return say(util::fmt("The market lacks %.0f %s", c.qty, econ.def(c.res).name.c_str())), false;
-  }
-  // find a free plot inside the town
-  Building b;
-  b.w = sd->width;
-  b.d = sd->depth;
-  bool found = false;
-  auto fits = [&](const town::Plot& pl, float pad) {
-    b.x = pl.pos.x, b.y = pl.pos.y, b.rot = pl.rot;
-    std::vector<int> near;
-    world.buildingsNear(b.x, b.y, 45.f, near);
-    for (int bi : near)
-      if (town::rectsOverlap(world.buildings[(size_t)bi], b, pad)) return false;
-    return true;
-  };
-  // on a street if one still has room, as near the square as can be
-  std::vector<std::pair<float, int>> order;
-  for (size_t i = 0; i < s.frontages.size(); ++i) order.push_back({s.frontages[i].dist, (int)i});
-  std::sort(order.begin(), order.end());
-  for (auto& o : order) {
-    const Frontage& f = s.frontages[(size_t)o.second];
-    const float len = dist(f.a, f.b);
-    town::Plot pl;
-    for (float t = 0.f; t + b.w <= len && !found; t += 1.f)
-      found = town::plotOnFrontage(world, s, f, t, b.w, b.d, pl) && fits(pl, 0.15f);
-    if (found) break;
-  }
-  // else in a yard, or on the fields at the edge of town, facing the nearest street
-  for (float rr = s.radius * 0.3f; rr < s.radius * 1.05f && !found; rr += 4.f) {
-    const int n = std::max(8, (int)(6.2831853f * rr / 6.f));
-    for (int k = 0; k < n && !found; ++k) {
-      const float ang = (float)k * 6.2831853f / (float)n + rr * 0.13f;
-      town::Plot pl;
-      pl.pos = {s.center.x + std::cos(ang) * rr, s.center.y + std::sin(ang) * rr};
-      const Vec2 st = s.streets[(size_t)nearestStreetNode(s, pl.pos.x, pl.pos.y)].p;
-      pl.rot = std::atan2(st.y - pl.pos.y, st.x - pl.pos.x);
-      found = town::clearOfStreets(world, s, pl, b.w, b.d) && fits(pl, 1.f);
-    }
-  }
-  if (!found) return say("No free plot in town - try again after a while"), false;
-  // pay
-  player.coin -= sd->costCoin;
-  for (auto& c : sd->cost) {
-    s.marketStock[(size_t)c.res] -= c.qty;
-    s.marketCoin += (double)c.qty * priceOf(player.settlement, c.res);
-  }
-  b.id = (int)world.buildings.size();
-  b.structureId = sd->id;
-  b.spriteName = sd->sprite;
-  b.name = sd->name;
-  b.h = sd->height;
-  b.settlement = player.settlement;
-  b.job = job;
-  b.capacity = std::max(1, sd->capacity);
-  b.kind = sd->guildHall ? BK_guildhall : BK_workplace;
-  b.solid = true;
-  b.playerBuilt = true;
-  b.doorX = b.x + std::cos(b.rot) * (b.d * 0.5f + 1.f);
-  b.doorY = b.y + std::sin(b.rot) * (b.d * 0.5f + 1.f);
-  b.doorNode = nearestStreetNode(s, b.doorX, b.doorY);
-  town::finishBuilding(world, b);
-  world.buildings.push_back(b);
+  return planning.playerAsks(*this, player.settlement, job, structureId, loan, msg) == Planning::Reply::Yes;
+}
+
+void Sim::buildingsChanged() {
   refreshStructures();
-  world.spatialAdd(b.id);
   mapWorkplaces();
-  if (sd->guildHall) s.guildHall[(size_t)job] = b.id;
-  s.structureCount[(size_t)job]++;
-  logEvent(0, util::fmt("The %s commissioned a new %s in %s", jd.guild.name.c_str(), sd->name.c_str(), s.name.c_str()));
-  return say(util::fmt("%s built in %s! The guild will now recognise higher ranks.", sd->name.c_str(), s.name.c_str())), true;
+  for (auto& a : agents) {  // whose place of work has become something else, or who worked at home for want of a better one
+    if (!a.alive || a.boat >= 0 || a.hallDay || a.afield || a.spell || jobs.at(a.job).closed || feuds.prisoner(a)) continue;
+    const Occupation& oc = jobs.occ(a.occ);
+    if (oc.sites.empty() || oc.worksLand() || a.workAt == oc.later) continue;
+    const int was = a.workB;
+    const Vec2 stood = a.pitch;
+    setWorkplace(a);
+    if (a.workB == was) {
+      a.pitch = stood;
+      continue;
+    }
+    if (a.loc == LOC_work) a.loc = LOC_none, a.locBuilding = -1;
+    if (a.moving && a.moveTo == LOC_work) a.moving = false, a.path.clear(), a.loc = LOC_none;
+  }
+}
+
+bool Sim::isBuilder(const Agent& a) const {
+  const auto& sites = jobs.occ(a.occ).sites;
+  return !sites.empty() && jobs.sites[(size_t)sites[0]].id == "building_site";
 }
 
 bool Sim::playerBuyResource(int res, float qty, std::string* msg) {

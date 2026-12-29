@@ -35,6 +35,7 @@ add_library(goalsim STATIC
   src/sim/family.cpp
   src/sim/bloodlines.cpp
   src/sim/nobility.cpp
+  src/sim/planning.cpp
   src/sim/feud.cpp
   src/combat/duel.cpp
   src/combat/skirmish.cpp
@@ -105,6 +106,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/talk.cpp
     src/game/family_view.cpp
     src/game/court_view.cpp
+    src/game/planning_view.cpp
     src/game/sound_view.cpp
     src/game/render.cpp
     src/game/sprites.cpp
