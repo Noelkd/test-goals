@@ -12,12 +12,16 @@
   </guild>
   <structures>
     <structure id="guild_hall" name="Adventurers' Hall" sprite="adventurers_hall" width="16" depth="11" height="10" capacity="6" cost-coin="100" cost-wood="16" guild-hall="true" min-rank="0"/>
-    <structure id="training_yard" name="Training Yard" sprite="training_yard" width="14" depth="12" height="4" capacity="3" cost-coin="60" cost-wood="10" cost-iron="4" min-rank="0"/>
+    <structure id="training_yard" name="Training Yard" sprite="training_yard" width="14" depth="12" height="4" capacity="20" cost-coin="60" cost-wood="10" cost-iron="4" min-rank="0"/>
     <structure id="trophy_hall" name="Trophy Hall" sprite="trophy_hall" width="13" depth="10" height="9" capacity="2" cost-coin="150" cost-wood="14" cost-planks="10" cost-weapons="2" min-rank="1"/>
     <structure id="hall_of_heroes" name="Hall of Heroes" sprite="adventurers_hall" width="16" depth="11" height="12" capacity="3" cost-coin="260" cost-wood="20" cost-planks="16" cost-trinkets="0" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="adventurer" name="Adventurer" at="workshop" headcount="11.639" tool="weapons" outputs="trinkets:1"/>
+    <occupation id="adventurer" name="Adventurer" at="road" headcount="11.639" tool="weapons" outputs="trinkets:1">
+      <task id="wilds" name="looking for old graves and lost treasure" at="wilds" tool="staff" often="3"/>
+      <task id="escort" name="walking the road with travellers" at="road" tool="staff" often="2"/>
+      <task id="practice" name="practising with the sword" site="training_yard,drill_yard" at="road" tool="weapons" often="2"/>
+    </occupation>
   </occupations>
   <board>
     <posting id="potions_for_road" title="Potions for the road" item="potions" qty="1" reward-coin="18" reward-standing="5"

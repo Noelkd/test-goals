@@ -5,7 +5,7 @@
          hall-sprite="crypt" hall-name="Silent Hand Sanctum">
     <ranks>
       <rank name="Member" standing="0" fee="0" skill="0"/>
-      <rank name="Trusted Hand" standing="25" fee="10" skill="24" requires-structure="assassins_workshop"/>
+      <rank name="Trusted Hand" standing="25" fee="10" skill="24"/>
       <rank name="Lieutenant" standing="60" fee="24" skill="46" requires-structure="assassins_workshop_great"/>
       <rank name="Ringleader" standing="108" fee="45" skill="70" requires-structure="assassins_workshop_great"/>
     </ranks>

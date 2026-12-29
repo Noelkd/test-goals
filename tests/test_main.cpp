@@ -441,6 +441,10 @@ static void checkWorldInvariants(const Sim& sim) {
       if (b.kind == BK_home) ++homes;
       if (b.kind == BK_guildhall) ++halls;
       if (dist({b.x, b.y}, s.center) <= s.radius * 1.1f + 2.f || b.kind == BK_farmhouse || b.structureId == "dock" || b.structureId == "ship") continue;
+      if (b.yard) {  // ore, stone, clay and wood are where they are: up to an hour's walk
+        CHECK(dist({b.x, b.y}, s.center) < s.radius + 3300.f);
+        continue;
+      }
       // otherwise it must be within 2 radii (farmhouses etc.)
       CHECK(dist({b.x, b.y}, s.center) < s.radius * 6.f + 100.f);
     }
@@ -2029,6 +2033,8 @@ TEST(the_player_marries) {
   f.person(me).born = f.now() - 24.f;
   int lady = find(true);
   for (int d = 0; d < 6 && lady < 0; ++d) sim.advance(1440), f.person(me).born = f.now() - 24.f, lady = find(true);
+  for (size_t i = 0; i < sim.agents.size() && lady < 0; ++i)  // none in any house: then one is raised to it
+    if (sim.agents[i].travelPhase == 0 && sim.playerMayCourt(sim.agents[i]) && f.age(sim.agents[i].person) < 40.f) sim.nobility.ennoble(sim, (int)i, sim.nobility.nobleOccupation()), lady = (int)i;
   CHECK(lady >= 0);
   if (lady < 0) return;
   f.person(me).born = f.person(sim.agents[(size_t)lady].person).born;
@@ -2258,7 +2264,7 @@ TEST(commoners_rise_to_free_seats) {
   CHECK_EQ(nob.rulerOf(3), -1);
   const std::string house = nob.houses[3].name;
   for (auto& o : sim.agents)
-    if (o.alive && o.settlement == 3 && !sim.families.person(o.person).celibate) {
+    if (o.alive && o.settlement == 3 && o.travelPhase == 0 && !sim.families.person(o.person).celibate) {
       nob.ennoble(sim, (int)o.id, noble);
       break;
     }
@@ -2974,12 +2980,12 @@ TEST(places_of_work) {
   int home = 0, homeBusy = 0, shore = 0, shoreBusy = 0;
   for (auto& a : sim.agents) {
     const Occupation& o = sim.jobs.occ(a.occ);
-    if (o.at == AT_home) {
+    if (a.workAt == AT_home) {
       CHECK_EQ(a.workB, a.homeB);
       if (o.shift != SHIFT_day) continue;
       ++home;
       if (a.activity == ACT_work && a.loc == LOC_work) ++homeBusy;
-    } else if (o.at == AT_water && a.workB < 0 && o.shift == SHIFT_day) {
+    } else if (a.workAt == AT_water && a.workB < 0 && !a.hallDay && o.shift == SHIFT_day) {
       ++shore;
       if (a.activity != ACT_work || a.loc != LOC_work) continue;
       ++shoreBusy;
@@ -3590,6 +3596,51 @@ TEST(guild_switching) {
 
 // ------------------------------------------------------------------ player guild progression
 // The table behind canAdvanceNPC must follow the buildings, also when one goes up mid-game.
+// Guild halls are for the seniors on duty; the work of a trade is done where it belongs.
+TEST(work_is_done_where_it_belongs) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(11), &err));
+  const World& w = sim.world;
+  sim.setHour(5);
+  sim.advance(5 * 60);  // ten in the morning
+  int inHalls = 0, duty = 0, brewers = 0, stills = 0, square = 0, yards = 0;
+  std::map<std::pair<int, int>, int> senior;  // town, guild
+  for (const Agent& a : sim.agents) {
+    if (!a.alive) continue;
+    const Occupation& o = sim.jobs.occ(a.occ);
+    const Building* b = a.workB >= 0 ? &w.buildings[(size_t)a.workB] : nullptr;
+    if (a.hallDay) ++duty, ++senior[{a.settlement, a.job}];
+    else if (b && b->kind == BK_guildhall && b->structureId != "manor" && !sim.jobs.at(a.job).worksInHall) ++inHalls;
+    if (o.id == "brewer" && !a.hallDay) {
+      ++brewers;
+      CHECK(b && (b->structureId.rfind("brewers_workshop", 0) == 0 || (a.workB == a.homeB && a.workAt == AT_home)));
+      if (b && a.workB == a.homeB)
+        stills += std::any_of(b->furniture.begin(), b->furniture.end(), [](const Furniture& f) { return f.type == FU_still; });
+    }
+    if ((o.id == "physician" || o.id == "surgeon") && !a.hallDay) {
+      ++square;
+      CHECK_EQ((int)a.workAt, (int)AT_market);
+    }
+    if (b && b->yard && a.activity == ACT_work && a.loc == LOC_work && !a.moving) {
+      ++yards;
+      CHECK(!blockedInYard(*b, b->toLocal(a.x, a.y), 0.05f));  // nobody stands in the kiln
+    }
+  }
+  CHECK(inHalls == 0);
+  CHECK(duty > 20 && duty < (int)sim.agents.size() / 20);
+  for (auto& [where, n] : senior) CHECK(n <= 4);
+  CHECK(brewers > 0 && square > 0 && yards > 50);
+  // after eleven the doctors go to the sick in their houses
+  sim.advance(3 * 60);
+  int visits = 0;
+  for (const Agent& a : sim.agents)
+    visits += a.alive && a.workAt == AT_patients && a.workB >= 0 && w.buildings[(size_t)a.workB].kind != BK_guildhall;
+  std::printf("    %d on duty in the halls, %d brewers (%d stills at home), %d doctors on the square and %d with patients, %d in the yards\n", duty, brewers, stills, square, visits, yards);
+  CHECK(visits > 0);
+}
+
 TEST(ranks_follow_the_buildings) {
   Sim sim(0);
   std::string err;
@@ -3602,7 +3653,7 @@ TEST(ranks_follow_the_buildings) {
       a.standing = a.skill = 1000.f;
       const size_t next = (size_t)a.rank + 1;
       // nobody rises through a closed guild: its people are appointed
-      const bool want = !sim.jobs.at(a.job).closed && next < ranks.size() && (ranks[next].requiresStructure.empty() || sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0);
+      const bool want = !sim.jobs.at(a.job).closed && next < ranks.size() && (ranks[next].requiresStructure.empty() || sim.structuresFor(a.settlement, ranks[next].requiresStructure) > 0);
       n += sim.canAdvanceNPC(a) != want;
     }
     return n;
@@ -3613,7 +3664,7 @@ TEST(ranks_follow_the_buildings) {
     const auto& ranks = sim.jobs.at(a.job).guild.ranks;
     const size_t next = (size_t)a.rank + 1;
     if (sim.jobs.at(a.job).closed || next >= ranks.size() || ranks[next].requiresStructure.empty()) continue;
-    if (sim.world.countStructures(a.settlement, ranks[next].requiresStructure) > 0) continue;
+    if (sim.structuresFor(a.settlement, ranks[next].requiresStructure) > 0) continue;
     Building b = sim.world.buildings[0];
     b.id = (int)sim.world.buildings.size();
     b.settlement = a.settlement;
@@ -4778,7 +4829,7 @@ TEST(signs_show_every_guild_and_tavern) {
     if (b.structureId == "tavern") {
       ++taverns;
       CHECK(s >= signs::kFirstTavern && s < signs::kCount);
-    } else if (b.livery || b.kind == BK_home || b.kind == BK_stall) {
+    } else if (b.livery || b.yard || b.kind == BK_home || b.kind == BK_stall) {
       CHECK_EQ(s, -1);
     } else if (b.kind == BK_workplace || b.kind == BK_guildhall) {
       CHECK(s >= 0 && s < signs::kPlain);

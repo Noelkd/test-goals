@@ -197,6 +197,13 @@ void Sim::skipToDay(int dayOfYear) {
 
 // Everybody whose trade has a calendar gets a task for the coming day. Runs once a night, when the day's work is counted.
 void Sim::planWork() {
+  for (auto& a : agents)
+    if (a.hallDay || a.workAt == jobs.occ(a.occ).later) {  // back from the guild hall, or from the patients, to where their day begins
+      a.hallDay = false;
+      if (!a.alive || feuds.prisoner(a)) continue;
+      setWorkplace(a);
+      if (a.loc == LOC_work) a.loc = LOC_none;
+    }
   planBoats();
   std::vector<std::vector<Agent*>> crews(farmland.farms.size());
   for (auto& a : agents) {
@@ -215,7 +222,13 @@ void Sim::planWork() {
     a.labour = 0;
     a.crewSlot = (uint8_t)(hash64(a.id) % 12u);
     a.task = (int16_t)pickTask(a, (uint64_t)a.id * 6151u + (uint64_t)((day() + (int)(a.id % 3)) / 3));
-    if (jobs.occ(a.occ).at == AT_water && a.workB < 0) a.pitch = waterPitch(a, (uint32_t)day());
+    if (std::any_of(tasks.begin(), tasks.end(), [](const Task& t) { return t.moves; }) && !feuds.prisoner(a)) {  // today's work may be somewhere else
+      const int was = a.workB;
+      const Vec2 stood = a.pitch;
+      setWorkplace(a);
+      if (a.loc == LOC_work && (a.workB != was || (was < 0 && dist2(stood, a.pitch) > 1.f))) a.loc = LOC_none;
+    }
+    if (a.workAt == AT_water && a.workB < 0) a.pitch = waterPitch(a, (uint32_t)day());
   }
   for (size_t f = 0; f < crews.size(); ++f) bookFarm((int)f, crews[f]);
   if (dayOfYear() == 0) farmland.newYear();
@@ -236,6 +249,7 @@ void Sim::planWork() {
     }
     if ((was || a.afield) && a.loc == LOC_work) a.loc = LOC_none;  // off to another place
   }
+  callToHalls();
 }
 
 namespace {
@@ -340,6 +354,20 @@ void Sim::farmPitch(Agent& a, int32_t m) {
 }
 
 std::string Sim::workText(const Agent& a) const {
+  if (a.hallDay) return "seeing to the guild's business at the hall";
   if (const Task* t = taskOf(a)) return t->name;
-  return workAtText(jobs.occ(a.occ).at);
+  return workPlaceText(a);
+}
+
+std::string Sim::workPlaceText(const Agent& a) const {
+  if (a.hallDay) return workAtText(AT_hall);
+  if (a.workB >= 0 && a.workB < (int)world.buildings.size()) {
+    const Building& b = world.buildings[(size_t)a.workB];
+    if (b.kind == BK_farmhouse && jobs.occ(a.occ).worksLand()) return "in the fields";
+    if (b.kind == BK_guildhall && b.job >= 0)
+      if (const StructureDef* hall = jobs.at(b.job).guildHall(); hall && jobs.at(b.job).worksInHall) return hall->said;
+    if (a.workAt == AT_workshop)
+      if (const int k = jobs.siteOf(b.structureId); k >= 0) return jobs.sites[(size_t)k].said;
+  }
+  return workAtText(a.workAt);
 }

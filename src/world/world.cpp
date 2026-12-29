@@ -212,6 +212,12 @@ bool blockedInside(const Building& b, const Vec2& l, float radius, bool furnitur
   return false;
 }
 
+bool blockedInYard(const Building& b, const Vec2& l, float radius) {
+  for (auto& f : b.furniture)
+    if (std::fabs(l.x - f.u) < f.w * 0.5f + radius && std::fabs(l.y - f.v) < f.d * 0.5f + radius) return true;
+  return false;
+}
+
 bool World::blocked(float wx, float wy, float radius, bool furniture, int floor) const {
   if (bgW <= 0) return false;
   const int gx = std::clamp((int)std::floor(wx / (cell * bgBucket)), 0, bgW - 1);
@@ -224,6 +230,10 @@ bool World::blocked(float wx, float wy, float radius, bool furniture, int floor)
     const Vec2 l = b.toLocal(wx, wy);
     const float hu = b.w * 0.5f, hv = b.d * 0.5f, au = std::fabs(l.x), av = std::fabs(l.y);
     if (au > hu + radius || av > hv + radius) continue;
+    if (b.yard) {
+      if (blockedInYard(b, l, radius)) return true;
+      continue;
+    }
     if (b.rooms.empty()) return true;
     if (blockedInside(b, l, radius, furniture, b.twoFloors() ? floor : 0)) return true;
   }

@@ -465,6 +465,50 @@ struct Furnisher {
       for (float u = r.u0 + stepU * 0.5f; u <= r.u1 - w * 0.4f; u += stepU) place(room, type, u, v, w, d);
   }
 
+  // What fills the working room of a trade that needs more than a bench.
+  bool tradeRoom(int i) {
+    const std::string &s = b.spriteName, &id = b.structureId;
+    if (s == "brewhouse") {
+      if (id == "wine_cellar") {
+        for (int k = 0; k < 7; ++k) wall(i, FU_barrel, 0.7f, 0.7f);
+        wall(i, FU_vat, 1.3f, 1.3f);
+      } else {
+        wall(i, id == "malthouse" ? FU_oven : FU_still, 1.6f, 1.2f);
+        for (int k = 0; k < 3; ++k) wall(i, FU_vat, 1.3f, 1.3f);
+        for (int k = 0; k < 4; ++k) wall(i, id == "malthouse" ? FU_sack : FU_barrel, 0.6f, 0.6f);
+      }
+      return true;
+    }
+    if (s == "bakehouse") {
+      wall(i, FU_oven, 1.8f, 1.3f), wall(i, FU_oven, 1.8f, 1.3f);
+      wall(i, FU_table, 1.8f, 0.8f), wall(i, FU_shelf, 1.6f, 0.4f);
+      for (int k = 0; k < 3; ++k) wall(i, FU_sack, 0.6f, 0.6f);
+      return true;
+    }
+    if (s == "vathouse") {
+      for (int k = 0; k < 5; ++k) wall(i, FU_vat, 1.4f, 1.4f);
+      wall(i, FU_workbench, 1.8f, 0.75f), wall(i, FU_shelf, 1.4f, 0.4f);
+      return true;
+    }
+    if (s == "stables") {
+      for (int k = 0; k < 4; ++k) wall(i, FU_manger, 1.8f, 0.7f);
+      for (int k = 0; k < 4; ++k) wall(i, FU_sack, 0.7f, 0.7f);
+      wall(i, FU_barrel, 0.6f, 0.6f);
+      return true;
+    }
+    if (id == "weavers_workshop" || id == "weavers_workshop_great") {
+      wall(i, FU_loom, 1.7f, 1.1f), wall(i, FU_loom, 1.7f, 1.1f), wall(i, FU_workbench, 1.8f, 0.75f), wall(i, FU_shelf, 1.4f, 0.4f);
+      return true;
+    }
+    if (id == "cooperage" || id == "warehouse") {
+      if (id == "cooperage") wall(i, FU_workbench, 2.f, 0.75f), wall(i, FU_workbench, 1.6f, 0.75f);
+      else wall(i, FU_desk, 1.4f, 0.7f), wall(i, FU_chest, 0.9f, 0.5f), wall(i, FU_shelf, 1.6f, 0.4f);
+      for (int k = 0; k < 6; ++k) wall(i, id == "warehouse" && k & 1 ? FU_sack : FU_barrel, 0.65f, 0.65f);
+      return true;
+    }
+    return false;
+  }
+
   void furnish(int i) {
     const Room r = b.rooms[(size_t)i];
     const float W = r.u1 - r.u0, D = r.v1 - r.v0;
@@ -505,6 +549,7 @@ struct Furnisher {
         wall(i, FU_barrel, 0.6f, 0.6f);
         break;
       case RM_workroom:
+        if (r.floor == 0 && tradeRoom(i)) break;
         if (r.floor == 0 && (b.spriteName == "forge" || b.spriteName == "grand_forge")) wall(i, FU_hearth, 2.f, 0.8f);
         wall(i, FU_workbench, 2.f, 0.75f);
         wall(i, FU_workbench, 1.6f, 0.75f);
@@ -605,6 +650,10 @@ Wanted wantedRooms(const Building& b) {
   if (s == "manor") return {{RM_hall, RM_kitchen, RM_office, RM_store}, {RM_chamber, RM_chamber, RM_council, RM_chamber, RM_chamber}};
   if (s == "barracks" || s == "citadel" || s == "fire_station") return {{RM_hall, RM_kitchen, RM_store}, {RM_dormitory, RM_dormitory, RM_office}};
   if (s == "watch_house" || s == "jail") return {{RM_office, RM_cell, RM_cell, RM_store}, {RM_dormitory, RM_cell, RM_cell}};
+  if (s == "brewhouse" || s == "vathouse" || s == "stables") return {{RM_workroom, RM_store}, {RM_store, RM_office, RM_store}};
+  if (s == "bakehouse") return {{RM_workroom, RM_shop, RM_store}, {RM_chamber, RM_store, RM_chamber}};
+  if (b.structureId == "warehouse") return {{RM_workroom, RM_store, RM_store}, {RM_store, RM_office, RM_store}};
+  if (b.structureId == "apothecary_shop") return {{RM_shop, RM_workroom, RM_store}, {RM_chamber, RM_store}};
   if (s == "granary") return {{RM_store, RM_store}, {RM_store, RM_office}};
   if (b.kind == BK_guildhall) return {{RM_hall, RM_office, RM_store}, {RM_council, RM_office, RM_chamber}};
   if (b.structureId == "lighthouse") return {};
@@ -612,8 +661,46 @@ Wanted wantedRooms(const Building& b) {
   return {{RM_workroom, RM_store}, {RM_workroom, RM_office, RM_store}};
 }
 
+// What stands in an open-air place of work. The front half is left free for the people.
+void layYard(Building& b) {
+  const std::string& s = b.spriteName;
+  const float U = b.w * 0.5f, V = b.d * 0.5f;
+  auto put = [&](uint8_t type, float u, float v, float w, float d) { b.furniture.push_back({type, 0, u, v, w, d}); };
+  if (s == "mine") {
+    put(FU_adit, 0.f, -V + 2.2f, 7.f, 4.4f);
+    put(FU_spoil, -U + 2.4f, 0.5f, 4.2f, 4.f), put(FU_cart, U - 2.4f, -0.5f, 1.3f, 2.f), put(FU_timber, U - 2.4f, V - 1.6f, 3.4f, 1.2f);
+  } else if (s == "quarry") {
+    put(FU_rockface, 0.f, -V + 1.5f, b.w - 1.f, 3.f);
+    put(FU_blocks, -U + 2.2f, 0.f, 2.8f, 1.8f), put(FU_blocks, U - 3.f, 1.f, 2.4f, 1.6f), put(FU_cart, 0.8f, V - 1.8f, 1.3f, 2.f), put(FU_spoil, U - 2.f, V - 2.f, 3.f, 2.6f);
+  } else if (s == "clay_pit") {
+    put(FU_claypit, 0.f, -V * 0.35f, b.w * 0.55f, b.d * 0.5f);
+    put(FU_spoil, -U + 1.6f, V - 1.8f, 2.8f, 2.4f), put(FU_cart, U - 1.6f, V - 1.8f, 1.3f, 2.f);
+  } else if (s == "charcoal_clamp") {
+    put(FU_clamp, -U * 0.45f, -V * 0.4f, 4.2f, 4.2f), put(FU_clamp, U * 0.5f, -V * 0.35f, 3.6f, 3.6f), put(FU_timber, U * 0.2f, V - 1.2f, 3.4f, 1.2f);
+  } else if (s == "kiln_yard") {
+    put(FU_kiln, -U * 0.5f, -V + 2.f, 3.2f, 3.2f), put(FU_kiln, U * 0.45f, -V + 2.f, 3.2f, 3.2f);
+    put(FU_blocks, -U + 1.6f, V - 1.6f, 2.f, 1.4f), put(FU_timber, U - 2.2f, V - 1.4f, 3.f, 1.1f), put(FU_spoil, 0.f, V - 2.f, 2.2f, 1.8f);
+  } else if (s == "building_site") {
+    put(FU_scaffold, 0.f, -V * 0.30f, b.w - 1.2f, b.d * 0.52f);
+    put(FU_blocks, -U + 1.4f, V - 1.4f, 1.8f, 1.2f), put(FU_timber, U - 1.9f, V - 1.2f, 2.8f, 1.f);
+  } else if (s == "boatyard") {
+    put(FU_hull, 0.f, -V * 0.25f, 3.4f, 9.f), put(FU_timber, -U + 1.8f, V * 0.4f, 1.2f, 3.6f), put(FU_vat, U - 1.4f, V * 0.4f, 1.2f, 1.2f), put(FU_workbench, U - 1.6f, -V * 0.4f, 0.8f, 2.f);
+  } else if (s == "ropewalk") {
+    put(FU_ropewalk, 0.f, -V + 1.2f, b.w - 1.f, 1.f), put(FU_vat, -U + 1.2f, V - 1.2f, 1.2f, 1.2f);
+  } else if (s == "tenter_ground") {
+    for (int k = 0; k < 3; ++k) put(FU_tenter, 0.f, -V + 1.4f + (b.d - 4.f) * (float)k / 2.f, b.w - 4.f, 0.3f);
+  } else if (s == "saltern") {
+    for (int k = 0; k < 4; ++k) put(FU_pans, (k & 1 ? 0.5f : -0.5f) * U, (k & 2 ? 0.05f : -0.6f) * V, U * 0.8f, V * 0.5f);
+    put(FU_sack, U - 0.8f, V - 0.8f, 0.7f, 0.7f), put(FU_sack, U - 1.7f, V - 0.8f, 0.7f, 0.7f);
+  } else if (s == "training_yard") {
+    for (float side : {-1.f, 1.f}) put(FU_fence, side * (U - 0.1f), 0.f, 0.2f, b.d), put(FU_fence, side * (U * 0.5f + 0.8f), V - 0.1f, U - 1.6f, 0.2f);
+    put(FU_fence, 0.f, -V + 0.1f, b.w, 0.2f);
+    for (int k = -1; k <= 1; ++k) put(FU_dummy, (float)k * U * 0.55f, -V * 0.35f, 0.7f, 0.5f);
+  }
+}
+
 bool enterable(const Building& b) {
-  static const char* kOpen[] = {"well", "cistern", "training_yard", "dock", "ship", "lighthouse"};
+  static const char* kOpen[] = {"well", "cistern", "dock", "ship", "lighthouse"};
   if (!b.solid || std::min(b.w, b.d) < 5.f || b.spriteName == "windmill") return false;
   for (auto* o : kOpen)
     if (b.structureId == o || b.spriteName == o) return false;
@@ -664,6 +751,32 @@ void layUpperFloor(Building& b, const std::vector<uint8_t>& want, float U, float
 
 }  // namespace
 
+bool isYard(const std::string& sprite) {
+  static const char* kYards[] = {"mine", "quarry", "clay_pit", "charcoal_clamp", "kiln_yard", "building_site", "boatyard", "ropewalk", "tenter_ground", "saltern", "training_yard"};
+  return std::any_of(std::begin(kYards), std::end(kYards), [&](const char* y) { return sprite == y; });
+}
+
+int gearType(const std::string& name) {
+  return name == "still" ? FU_still : (name == "oven" ? FU_oven : (name == "loom" ? FU_loom : (name == "vat" ? FU_vat : -1)));
+}
+
+void fitOut(Building& home, const std::string& gear) {
+  const int type = gearType(gear);
+  if (type < 0 || home.rooms.empty()) return;
+  for (auto& f : home.furniture)
+    if (f.type == type) return;
+  Rng rng = Rng::fromSeed(hash64((uint64_t)home.id * 7919u + (uint64_t)type), 78);
+  Furnisher f{home, rng};
+  for (uint8_t kind : {RM_workroom, RM_kitchen, RM_store, RM_hall, RM_shop})
+    for (int i = 0; i < (int)home.rooms.size(); ++i) {
+      if (home.rooms[(size_t)i].type != kind || home.rooms[(size_t)i].floor != 0) continue;
+      if (!f.wall(i, (uint8_t)type, type == FU_loom ? 1.4f : 1.f, type == FU_loom ? 0.9f : 0.8f)) continue;
+      const std::vector<char> ok = reachableRooms(home);
+      if (std::find(ok.begin(), ok.end(), 0) == ok.end()) return;
+      home.furniture.pop_back();
+    }
+}
+
 void finishBuilding(const World& w, Building& b) {
   b.stairs = {};
   b.rooms.clear(), b.partitions.clear(), b.furniture.clear();
@@ -677,6 +790,8 @@ void finishBuilding(const World& w, Building& b) {
     }
   b.baseY = lo - 0.35f;
   b.floorY = hi + 0.12f;
+  b.yard = isYard(b.spriteName);
+  if (b.yard) return layYard(b);
   if (!enterable(b)) return;
   const Wanted wanted = wantedRooms(b);
   const std::vector<uint8_t>& want = wanted.ground;

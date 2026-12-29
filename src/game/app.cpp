@@ -10,6 +10,7 @@
 #include "core/rng.h"
 #include "core/util.h"
 #include "game/ui.h"
+#include "world/town.h"
 #include "rlgl.h"
 
 namespace {
@@ -141,8 +142,13 @@ void App::init() {
     const JobDef& g = sim_.jobs.at(o.guild);
     unsigned rgb = 0x8c8c8c;
     if (g.colour.size() == 7) rgb = (unsigned)std::strtoul(g.colour.c_str() + 1, nullptr, 16);
+    bool outdoors = o.at != AT_workshop && o.at != AT_home && o.at != AT_tavern && o.at != AT_temple && o.at != AT_healer && o.at != AT_hall && o.at != AT_household && o.at != AT_market && o.at != AT_doors;
+    for (int s : o.sites) {
+      const Site& site = sim_.jobs.sites[(size_t)s];
+      outdoors |= site.structure >= 0 && town::isYard(sim_.jobs.at(site.guild).structures[(size_t)site.structure].sprite);
+    }
     looks.push_back({o.id, g.id, Color{(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255},
-                     o.tool >= 0 ? sim_.econ.def(o.tool).id : std::string(), o.at == AT_water || o.at == AT_forest || o.at == AT_street});
+                     o.tool >= 0 ? sim_.econ.def(o.tool).id : std::string(), outdoors});
   }
   if (!realm_.loadLines(opt_.assets, &err)) {
     std::fprintf(stderr, "failed to load the lines of the goblins and their like:\n  %s\n", err.c_str());
@@ -1296,7 +1302,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     Color c = cur ? ui::th.accent : (done ? ui::th.good : ui::th.dim);
     std::string line = util::fmt("%s %zu. %-18s standing %3.0f · skill %2.0f · fee %2.0f", cur ? ">" : " ", k + 1, rk.name.c_str(), rk.standing, rk.skill, rk.fee);
     if (!rk.requiresStructure.empty()) {
-      int cnt = sim_.world.countStructures(pl.settlement, rk.requiresStructure);
+      int cnt = sim_.structuresFor(pl.settlement, rk.requiresStructure);
       const StructureDef* sd = jd.structure(rk.requiresStructure);
       line += util::fmt(" · needs %s%s", sd ? sd->name.c_str() : rk.requiresStructure.c_str(), cnt > 0 ? " (built)" : " (not built here)");
     }
@@ -1347,7 +1353,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     ui::label("Guild structures  (commissioning them unlocks higher ranks for you and for every member)", x, y, 17, ui::th.accent2);
     y += 26;
     for (auto& st : jd.structures) {
-      if (st.publicBuilding) continue;
+      if (st.publicBuilding || st.hands > 0) continue;  // those the town raises by itself
       int built = sim_.world.countStructures(pl.settlement, st.id);
       std::string cost = util::fmt("◈ %.0f", st.costCoin);
       for (auto& c : st.cost) cost += util::fmt(" + %.0f %s", c.qty, sim_.econ.def(c.res).name.c_str());

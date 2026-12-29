@@ -12,27 +12,29 @@
   </guild>
   <structures>
     <structure id="forge" name="Forge" sprite="forge" width="12" depth="9" height="8" capacity="3" cost-coin="70" cost-wood="12" cost-iron="4" min-rank="0"/>
-    <structure id="grand_forge" name="Grand Forge" sprite="grand_forge" width="14" depth="11" height="11" capacity="3" cost-coin="160" cost-wood="18" cost-iron="14" cost-tools="2" min-rank="1"/>
-    <structure id="crucible" name="Crucible" sprite="grand_forge" width="15" depth="12" height="13" capacity="3" cost-coin="260" cost-wood="20" cost-iron="20" cost-tools="4" min-rank="2"/>
+    <structure id="grand_forge" like="forge" name="Grand Forge" sprite="grand_forge" width="14" depth="11" height="11" capacity="3" cost-coin="160" cost-wood="18" cost-iron="14" cost-tools="2" min-rank="1"/>
+    <structure id="crucible" like="forge" name="Crucible" sprite="grand_forge" width="15" depth="12" height="13" capacity="3" cost-coin="260" cost-wood="20" cost-iron="20" cost-tools="4" min-rank="2"/>
     <structure id="guild_hall" name="Hall of the Anvil" sprite="guild_hall_smith" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="18" cost-iron="4" guild-hall="true" min-rank="3"/>
+    <structure id="mine" name="Mine" said="down the mine" sprite="mine" width="18" depth="16" height="4" capacity="14" hands="2" ground="hills"/>
+    <structure id="charcoal_clamp" name="Charcoal Clamps" said="at the charcoal clamps" sprite="charcoal_clamp" width="14" depth="12" height="3" capacity="8" hands="2" ground="woods"/>
   </structures>
   <occupations>
-    <occupation id="blacksmith" name="Blacksmith" at="workshop" headcount="2.226" tool="tools" inputs="iron:0.75,coal:3" outputs="tools:1.5" aka="blackmith,smith,ferrour"/>
-    <occupation id="weaponsmith" name="Weaponsmith" at="workshop" headcount="0.291" tool="tools" inputs="iron:0.75,coal:3" outputs="weapons:1.25"/>
-    <occupation id="iron_miner" name="Iron Miner" at="forest" headcount="1.843" tool="tools" outputs="iron:5.5"/>
-    <occupation id="copper_miner" name="Copper Miner" at="forest" headcount="1.132" tool="tools" outputs="copper:1.8"/>
-    <occupation id="tin_miner" name="Tin Miner" at="forest" headcount="0.569" tool="tools" outputs="tin:1.8"/>
-    <occupation id="lead_miner" name="Lead Miner" at="forest" headcount="0.431" tool="tools" outputs="lead:2.25"/>
-    <occupation id="silver_miner" name="Silver Miner" at="forest" headcount="1.067" tool="tools" outputs="precious:0.36"/>
-    <occupation id="collier" name="Collier" at="forest" headcount="5.860" tool="tools" outputs="coal:9"/>
+    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:3" outputs="tools:1.5" aka="blackmith,smith,ferrour"/>
+    <occupation id="weaponsmith" name="Weaponsmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:3" outputs="weapons:1.25"/>
+    <occupation id="iron_miner" name="Iron Miner" at="forest" site="mine" headcount="1.843" tool="tools" outputs="iron:5.5"/>
+    <occupation id="copper_miner" name="Copper Miner" at="forest" site="mine" headcount="1.132" tool="tools" outputs="copper:1.8"/>
+    <occupation id="tin_miner" name="Tin Miner" at="forest" site="mine" headcount="0.569" tool="tools" outputs="tin:1.8"/>
+    <occupation id="lead_miner" name="Lead Miner" at="forest" site="mine" headcount="0.431" tool="tools" outputs="lead:2.25"/>
+    <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" headcount="1.067" tool="tools" outputs="precious:0.36"/>
+    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="5.860" tool="tools" outputs="coal:9"/>
     <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5" outputs="hardware:3.75"/>
     <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5"/>
     <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5" outputs="hardware:3.75"/>
-    <occupation id="farrier" name="Farrier" at="workshop" headcount="0.291" tool="tools" inputs="iron:1.5" outputs="farriery:5"/>
-    <occupation id="marshal" name="Marshal" at="street" headcount="0.291" tool="tools" inputs="iron:0.75,hay:3" outputs="farriery:5"/>
-    <occupation id="locksmith" name="Locksmith" at="workshop" headcount="0.291" tool="tools" inputs="iron:0.75,brass:0.375" outputs="locks:2.14" aka="lockier"/>
+    <occupation id="farrier" name="Farrier" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:1.5" outputs="farriery:5"/>
+    <occupation id="marshal" name="Marshal" at="street" site="carters_workshop,forge" headcount="0.291" tool="tools" inputs="iron:0.75,hay:3" outputs="farriery:5"/>
+    <occupation id="locksmith" name="Locksmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,brass:0.375" outputs="locks:2.14" aka="lockier"/>
     <occupation id="needler" name="Needler" at="home" headcount="0.291" tool="tools" inputs="wire:1" outputs="needles:15"/>
-    <occupation id="grinder" name="Grinder" at="street" headcount="0.586" tool="tools" outputs="repairs:4.5"/>
+    <occupation id="grinder" name="Grinder" at="doors" headcount="0.586" tool="tools" outputs="repairs:4.5"/>
   </occupations>
   <board>
     <posting id="iron_for_forge" title="Iron for the forge" item="iron" qty="3" reward-coin="24" reward-standing="6"

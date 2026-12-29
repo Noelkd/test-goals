@@ -30,6 +30,7 @@ int forTavern(const std::string& name) {
 }
 
 int forBuilding(const Building& b, const std::string& jobId) {
+  if (b.yard) return -1;    // no door to hang one over
   if (b.livery) return -1;  // a manor flies the colours of its house
   if (b.kind == BK_workplace || b.kind == BK_guildhall) return forGuild(jobId);
   if (b.kind != BK_public || b.structureId != "tavern") return -1;

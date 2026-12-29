@@ -5,25 +5,25 @@
          hall-sprite="guild_hall_timber" hall-name="Watermen's Company Hall">
     <ranks>
       <rank name="Apprentice" standing="0" fee="0" skill="0"/>
-      <rank name="Journeyman" standing="25" fee="10" skill="24" requires-structure="watermen_workshop"/>
+      <rank name="Journeyman" standing="25" fee="10" skill="24"/>
       <rank name="Master" standing="60" fee="24" skill="46" requires-structure="watermen_workshop_great"/>
       <rank name="Warden" standing="108" fee="45" skill="70" requires-structure="watermen_workshop_great"/>
     </ranks>
   </guild>
   <structures>
-    <structure id="watermen_workshop" name="Boatyard" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
-    <structure id="watermen_workshop_great" name="Great Boatyard" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="watermen_workshop" name="Boatyard" sprite="boatyard" ground="water" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="watermen_workshop_great" name="Great Boatyard" sprite="boatyard" ground="water" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="watermen_hall" name="Watermen's Company Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="waterman" name="Waterman" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="boatman" name="Boatman" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="bargeman" name="Bargeman" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="lighterman" name="Lighterman" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="mariner" name="Mariner" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="seaman" name="Seaman" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="shipman" name="Shipman" at="water" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="shipwright" name="Shipwright" at="water" headcount="0.291" tool="tools" inputs="planks:0.7,rope:1.05" outputs="boats:0.193"/>
+    <occupation id="waterman" name="Waterman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="boatman" name="Boatman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="bargeman" name="Bargeman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="lighterman" name="Lighterman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="mariner" name="Mariner" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="seaman" name="Seaman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="shipman" name="Shipman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
+    <occupation id="shipwright" name="Shipwright" at="water" site="watermen_workshop" headcount="0.291" tool="tools" inputs="planks:0.7,rope:1.05" outputs="boats:0.193"/>
   </occupations>
   <board>
     <posting id="watermen_supplies" title="Planks wanted" item="planks" qty="2" reward-coin="20" reward-standing="5"

@@ -38,8 +38,70 @@ int Jobs::index(std::string_view id) const {
 
 const char* workAtText(uint8_t at) {
   static const char* n[AT_COUNT] = {"in the workshop", "at home", "by the water", "in the woods", "at the market",
-                                    "in the streets", "at the tavern", "at the temple", "at the healer's", "at the guild hall"};
+                                    "in the streets", "at the tavern", "at the temple", "at the healer's", "at the guild hall",
+                                    "at the town gate", "on the road", "out in the wilds", "from door to door", "in one of the big houses", "in the churchyard", "at the bedside of the sick"};
   return at < AT_COUNT ? n[at] : "?";
+}
+
+static const char* const kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall",
+                                          "gate", "road", "wilds", "doors", "household", "churchyard", "patients"};
+const char* workAtId(uint8_t at) { return at < AT_COUNT ? kAt[at] : "?"; }
+
+const std::string& Jobs::likeOf(const std::string& structureId) const {
+  static const std::string none;
+  const auto it = like_.find(structureId);
+  return it == like_.end() ? none : it->second;
+}
+
+int Jobs::siteOf(const std::string& structureId) const {
+  for (size_t i = 0; i < sites.size(); ++i)
+    if (sites[i].id == structureId) return (int)i;
+  const std::string& like = likeOf(structureId);
+  for (size_t i = 0; i < sites.size() && !like.empty(); ++i)
+    if (sites[i].id == like) return (int)i;
+  return -1;
+}
+
+// Turns the building ids written with trades and tasks into Jobs::sites, once every guild is loaded.
+bool Jobs::findSites(std::string& err) {
+  sites.clear();
+  like_.clear();
+  for (auto& j : jobs)
+    for (auto& st : j.structures)
+      if (!st.like.empty()) like_[st.id] = st.like;
+  auto find = [&](const std::string& id, int guild) {
+    for (size_t i = 0; i < sites.size(); ++i)
+      if (sites[i].id == id) return (int)i;
+    static const std::pair<const char*, const char*> kPublic[] = {
+        {"tavern", "at the tavern"}, {"temple", "at the temple"}, {"healer", "at the healer's"}, {"well", "at the well"}, {"dock", "on the dock"}};
+    for (auto& [name, said] : kPublic)
+      if (id == name) return sites.push_back({id, said}), (int)sites.size() - 1;
+    for (int k = -1; k < (int)jobs.size(); ++k) {  // their own guild's first
+      const int g = k < 0 ? guild : k;
+      for (size_t s = 0; s < jobs[(size_t)g].structures.size(); ++s)
+        if (jobs[(size_t)g].structures[s].id == id) return sites.push_back({id, jobs[(size_t)g].structures[s].said, g, (int)s}), (int)sites.size() - 1;
+    }
+    return -1;
+  };
+  auto read = [&](const std::string& spec, int guild, const std::string& who, std::vector<int>& out) {
+    out.clear();
+    for (auto& part : util::split(spec, ',')) {
+      const std::string id = util::trim(part);
+      if (id.empty()) continue;
+      const int s = find(id, guild);
+      if (s < 0) return err = who + " works at site=\"" + id + "\", which no guild has as a structure", false;
+      out.push_back(s);
+    }
+    return true;
+  };
+  for (auto& o : occs) {
+    // a workshop trade that names no building works in the first one its guild has
+    if (o.siteSpec.empty() && o.at == AT_workshop && !jobs[(size_t)o.guild].structures.empty()) o.siteSpec = jobs[(size_t)o.guild].structures[0].id;
+    if (!read(o.siteSpec, o.guild, "occupation " + o.id, o.sites)) return false;
+    for (auto& t : o.tasks)
+      if (!read(t.siteSpec, o.guild, "task '" + t.id + "' of " + o.id, t.place.sites)) return false;
+  }
+  return true;
 }
 
 static std::string lowered(std::string_view s) {
@@ -125,6 +187,16 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   t.days = std::strtof(n.attr("days", "0").c_str(), nullptr);
   t.yield = std::strtof(n.attr("yield", "0").c_str(), nullptr);
   t.rush = n.attr("rush") == "true";
+  t.siteSpec = n.attr("site");
+  t.moves = n.hasAttr("site") || n.hasAttr("at");
+  t.place.at = o.at;
+  if (n.hasAttr("at")) {
+    int at = 0;
+    while (at < AT_COUNT && n.attr("at") != kAt[at]) ++at;
+    if (at == AT_COUNT) return fail(" has unknown at=\"" + n.attr("at") + "\"");
+    t.place.at = (uint8_t)at;
+  }
+  if (t.moves && (t.on != LU_none || t.step != LS_none)) return fail(" cannot be on the land or the water and at a place of work as well");
   if (t.step != LS_none && t.step != LS_thresh && !(t.days > 0)) return fail(" needs days above 0 for its step");
   if (t.step == LS_sow && !(t.yield > 0)) return fail(" needs a yield above 0");
   if (n.hasAttr("hours")) {
@@ -232,6 +304,18 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         s.minRank = (int)std::strtol(sd->attr("min-rank", "0").c_str(), nullptr, 10);
         s.guildHall = sd->attr("guild-hall", "false") == "true" || s.id == "guild_hall";
         s.publicBuilding = sd->attr("public", "false") == "true";
+        s.hands = std::atoi(sd->attr("hands", "0").c_str());
+        s.like = sd->attr("like");
+        if (s.like.empty() && s.id.size() > 6 && s.id.compare(s.id.size() - 6, 6, "_great") == 0) s.like = s.id.substr(0, s.id.size() - 6);
+        s.said = sd->attr("said", "at the " + lowered(s.name));
+        if (sd->hasAttr("ground")) {
+          const int g = nameIndex(sd->attr("ground"), {"street", "edge", "water", "woods", "hills"});
+          if (g < 0) {
+            err = path + ": structure " + s.id + " stands on unknown ground \"" + sd->attr("ground") + "\"";
+            return false;
+          }
+          s.ground = (uint8_t)g;
+        }
         for (auto& kv : sd->attrs) {
           if (util::startsWith(kv.first, "cost-") && kv.first != "cost-coin") {
             int ri = econ.index(kv.first.substr(5));
@@ -273,7 +357,6 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         }
         occSeen[o.id] = path;
-        static const char* kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall"};
         static const char* kShift[] = {"day", "early", "late", "night", "rota", "lamps"};
         auto pick = [&](const char* attr, const char* def, const char* const* names, int n, uint8_t& dst) {
           const std::string v = od->attr(attr, def);
@@ -283,6 +366,16 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         };
         if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 6, o.shift)) return false;
+        o.siteSpec = od->attr("site");
+        o.gear = od->attr("gear");
+        if (od->hasAttr("later")) {
+          o.later = 0;
+          while (o.later < AT_COUNT && od->attr("later") != kAt[o.later]) ++o.later;
+          if (o.later == AT_COUNT) {
+            err = path + ": occupation " + o.id + " has unknown later=\"" + od->attr("later") + "\"";
+            return false;
+          }
+        }
         const std::string tool = od->attr("tool");
         o.tool = tool.empty() ? -1 : econ.index(tool);
         if (!tool.empty() && (o.tool < 0 || econ.def(o.tool).toolDays <= 0)) {
@@ -425,6 +518,12 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
       occs.push_back(std::move(o));
     }
     j.occCount = (int)occs.size() - j.occFirst;
+  }
+  if (!findSites(err)) return false;
+  for (auto& o : occs) {
+    JobDef& j = jobs[(size_t)o.guild];
+    j.worksInHall |= o.at == AT_hall;
+    for (int k : o.sites) j.worksInHall |= sites[(size_t)k].guild == o.guild && j.structures[(size_t)sites[(size_t)k].structure].guildHall;
   }
   signature = sig;
   return true;

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 class Economy;
@@ -18,7 +19,13 @@ struct StructureDef {
   int minRank = 0;            // guild rank needed before this structure is available
   bool guildHall = false;     // this structure is the guild's hall
   bool publicBuilding = false;
+  // Places of work beyond the guild's first workshop. A town raises them by itself when enough people need one.
+  int hands = 0;              // workers a town needs before it raises this one; 0: goes up with the guild (and can be commissioned)
+  uint8_t ground = 0;         // Ground: where it stands
+  std::string like;           // counts as another building of that id: a grand forge is a forge
+  std::string said;           // "at the brewhouse"
 };
+enum Ground : uint8_t { GR_street = 0, GR_edge, GR_water, GR_woods, GR_hills };  // on a street, at the edge of town, by the water...
 
 struct Recipe {
   std::string id, name, structure, verb;
@@ -52,8 +59,25 @@ struct BoardPosting {
 
 // Where a trade is carried on. Only `workshop` needs a building of the guild's own: home trades (spinning,
 // weaving, sewing...) and outdoor ones (fishing, felling, portering...) need nothing but their tool.
-enum WorkAt : uint8_t { AT_workshop = 0, AT_home, AT_water, AT_forest, AT_market, AT_street, AT_tavern, AT_temple, AT_healer, AT_hall, AT_COUNT };
+// gate: where the roads leave the town; road: along them; wilds: hills, woods and shores around; doors: from one house
+// door to the next; patients: at the bedside of the sick, in their homes; household: in one of the big houses; churchyard: beside the temple.
+enum WorkAt : uint8_t { AT_workshop = 0, AT_home, AT_water, AT_forest, AT_market, AT_street, AT_tavern, AT_temple, AT_healer, AT_hall,
+                        AT_gate, AT_road, AT_wilds, AT_doors, AT_household, AT_churchyard, AT_patients, AT_COUNT };
 const char* workAtText(uint8_t at);  // "at home", "by the water"...
+const char* workAtId(uint8_t at);    // "home", "water"... as written in the XML
+// Trades without a building of their own to go to stand at a pitch out of doors.
+inline bool atPitch(uint8_t at) { return at == AT_water || at == AT_forest || at == AT_market || at == AT_street || at == AT_gate || at == AT_road || at == AT_wilds || at == AT_doors || at == AT_churchyard; }
+
+// Where work is done: in the first of `sites` the town has, otherwise `at`.
+struct WorkPlace {
+  uint8_t at = AT_workshop;
+  std::vector<int> sites;  // index into Jobs::sites
+};
+// A kind of building people work in: a structure of some guild, or one every town has (tavern, temple, healer, well, dock).
+struct Site {
+  std::string id, said;       // "brewers_workshop", "at the brewhouse"
+  int guild = -1, structure = -1;
+};
 enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, SHIFT_rota, SHIFT_lamps };  // lamps: at dusk and at dawn
 
 // The land a farm has. The three arable fields take turns: fallow, winter corn, spring corn, and fallow again.
@@ -78,6 +102,9 @@ struct Task {
   int fromHour = -1, toHour = -1;  // working hours, when they are not those of the shift
   bool ownOutputs = false;    // makes `outputs` instead of what the trade usually makes (which may be nothing)
   std::vector<Recipe::Item> outputs;  // per 8-hour day
+  bool moves = false;         // done at `place` instead of where the trade usually works
+  WorkPlace place;
+  std::string siteSpec;       // as written, until Jobs::load has read every guild
   bool always() const { return step == LS_none && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
 };
 
@@ -85,7 +112,11 @@ struct Task {
 struct Occupation {
   std::string id, name;
   int guild = 0;               // index of the JobDef it belongs to
-  uint8_t at = AT_workshop;
+  uint8_t at = AT_workshop;    // where, when the town has none of `sites`
+  std::vector<int> sites;      // the buildings it is done in, the best first
+  std::string siteSpec;
+  uint8_t later = AT_COUNT;    // where the work goes on from eleven o'clock, if not in the same place all day
+  std::string gear;            // what they put up in their own house to work there: "still", "oven", "loom"
   uint8_t shift = SHIFT_day;
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
@@ -120,6 +151,7 @@ struct JobDef {
   bool appointed = false;   // office holders and the watch: nobody drifts in or out of these posts
   bool closed = false;      // the player cannot join at the hall
   bool underworld = false;  // unsavoury trades
+  bool worksInHall = false; // the hall is the working building itself: the town hall, the watch house, the fire station
   bool steady = false;      // see Occupation: what its trades are unless they say otherwise
   uint16_t leaveMonths = 0x0FFF;
   std::string agentProgram;  // shared GOAL program to use when the guild has none of its own
@@ -145,8 +177,16 @@ class Jobs {
   int occIndex(std::string_view id) const;  // by id, name or alias; -1 unknown
   int occCount() const { return (int)occs.size(); }
   const Occupation& occ(int i) const { return occs[(size_t)i]; }
+  const std::string& likeOf(const std::string& structureId) const;  // the building it counts as, or ""
+  int siteOf(const std::string& structureId) const;  // the kind of workplace such a building is, or -1
 
   std::vector<JobDef> jobs;
   std::vector<Occupation> occs;  // grouped by guild, in guild order
+  std::vector<Site> sites;       // every kind of building that some trade works in
+ private:
+  bool findSites(std::string& err);
+  std::unordered_map<std::string, std::string> like_;
+
+ public:
   std::string signature;  // changes whenever the loaded files change (for hot reload detection)
 };

@@ -11,24 +11,24 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="merchants_workshop" name="Merchants Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
-    <structure id="merchants_workshop_great" name="Great Merchants Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="merchants_workshop" name="Warehouse" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="merchants_workshop_great" name="Great Warehouse" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="merchants_hall" name="Merchants' Guild Hall" sprite="guild_hall" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
     <occupation id="merchant" name="Merchant" at="market" headcount="0.825" tool="carts" outputs="haulage:4.5"/>
-    <occupation id="merchant_adventurer" name="Merchant Adventurer" at="market" headcount="1.760" tool="horses" inputs="cloth:0.5" outputs="spices:0.938,dyestuff:1.5"/>
-    <occupation id="stapler" name="Stapler" at="market" headcount="0.935" tool="carts" outputs="wool:4.5"/>
+    <occupation id="merchant_adventurer" name="Merchant Adventurer" at="market" site="dock" headcount="1.760" tool="horses" inputs="cloth:0.5" outputs="spices:0.938,dyestuff:1.5"/>
+    <occupation id="stapler" name="Stapler" at="market" site="merchants_workshop" headcount="0.935" tool="carts" outputs="wool:4.5"/>
     <occupation id="mercer" name="Mercer" at="market" headcount="0.291" inputs="cloth:0.5" outputs="silk:1"/>
     <occupation id="draper" name="Draper" at="market" headcount="1.239" outputs="retail:4.5"/>
     <occupation id="linendraper" name="Linendraper" at="market" headcount="1.239" outputs="retail:4.5"/>
     <occupation id="haberdasher" name="Haberdasher" at="market" headcount="0.291" inputs="laces:3,pins:3" outputs="hats:2.14"/>
-    <occupation id="broker" name="Broker" at="market" headcount="0.495" tool="quills" inputs="coinage:1.2" outputs="haulage:7.5"/>
-    <occupation id="galleyman" name="Galleyman" at="water" headcount="2.933" tool="boats" outputs="silk:0.3,spices:0.562"/>
-    <occupation id="opener" name="Opener" at="market" headcount="0.291" inputs="pins:3,cups:1" outputs="purses:3"/>
-    <occupation id="corsour" name="Corsour" at="market" headcount="0.291" outputs="horses:0.2"/>
-    <occupation id="horsemonger" name="Horsemonger" at="market" headcount="0.291" inputs="hay:8.4" outputs="horses:0.387"/>
-    <occupation id="hackneyman" name="Hackneyman" at="street" headcount="0.495" tool="horses" inputs="hay:6" outputs="haulage:7.5"/>
+    <occupation id="broker" name="Broker" at="market" site="merchants_workshop" headcount="0.495" tool="quills" inputs="coinage:1.2" outputs="haulage:7.5"/>
+    <occupation id="galleyman" name="Galleyman" at="water" site="dock" headcount="2.933" tool="boats" outputs="silk:0.3,spices:0.562"/>
+    <occupation id="opener" name="Opener" at="market" site="merchants_workshop" headcount="0.291" inputs="pins:3,cups:1" outputs="purses:3"/>
+    <occupation id="corsour" name="Corsour" at="market" site="carters_workshop" headcount="0.291" outputs="horses:0.2"/>
+    <occupation id="horsemonger" name="Horsemonger" at="market" site="carters_workshop" headcount="0.291" inputs="hay:8.4" outputs="horses:0.387"/>
+    <occupation id="hackneyman" name="Hackneyman" at="street" site="carters_workshop" headcount="0.495" tool="horses" inputs="hay:6" outputs="haulage:7.5"/>
   </occupations>
   <board>
     <posting id="merchants_supplies" title="Carts wanted" item="carts" qty="1" reward-coin="59" reward-standing="5"

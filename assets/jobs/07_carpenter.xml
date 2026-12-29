@@ -12,29 +12,30 @@
   </guild>
   <structures>
     <structure id="workshop" name="Carpentry Workshop" sprite="workshop" width="12" depth="9" height="8" capacity="3" cost-coin="65" cost-wood="14" min-rank="0"/>
-    <structure id="sawmill" name="Sawmill" sprite="sawmill" width="14" depth="10" height="9" capacity="3" cost-coin="140" cost-wood="24" cost-iron="4" min-rank="1"/>
-    <structure id="timber_yard" name="Timber Yard" sprite="sawmill" width="15" depth="11" height="11" capacity="3" cost-coin="220" cost-wood="30" cost-iron="6" cost-tools="3" min-rank="2"/>
+    <structure id="sawmill" like="workshop" name="Sawmill" sprite="sawmill" width="14" depth="10" height="9" capacity="6" cost-coin="140" cost-wood="24" cost-iron="4" min-rank="1"/>
+    <structure id="timber_yard" like="sawmill" name="Timber Yard" sprite="sawmill" width="15" depth="11" height="11" capacity="3" cost-coin="220" cost-wood="30" cost-iron="6" cost-tools="3" min-rank="2"/>
     <structure id="guild_hall" name="Timber Guildhall" sprite="guild_hall_timber" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="22" guild-hall="true" min-rank="3"/>
+    <structure id="cooperage" name="Cooperage" sprite="workshop" width="11" depth="8" height="7" capacity="6" hands="2"/>
   </structures>
   <occupations>
-    <occupation id="carpenter" name="Carpenter" at="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="building:0.6"/>
+    <occupation id="carpenter" name="Carpenter" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="building:0.6"/>
     <occupation id="woodcutter" name="Woodcutter" at="forest" headcount="14.113" tool="tools" outputs="wood:4.2"/>
-    <occupation id="sawyer" name="Sawyer" at="workshop" headcount="1.443" tool="tools" inputs="wood:2" outputs="planks:2.5"/>
+    <occupation id="sawyer" name="Sawyer" at="home" site="sawmill,workshop" headcount="1.443" tool="tools" inputs="wood:2" outputs="planks:2.5"/>
     <occupation id="woodmonger" name="Woodmonger" at="market" headcount="1.239" tool="carts" outputs="retail:4.5"/>
-    <occupation id="joiner" name="Joiner" at="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="furniture:0.682"/>
-    <occupation id="coffrer" name="Coffrer" at="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="chests:1"/>
+    <occupation id="joiner" name="Joiner" at="home" site="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="furniture:0.682"/>
+    <occupation id="coffrer" name="Coffrer" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="chests:1"/>
     <occupation id="casketmaker" name="Casketmaker" at="home" headcount="0.291" tool="tools" inputs="planks:0.5,leather:0.429" outputs="chests:1" aka="forcer"/>
     <occupation id="turner" name="Turner" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.35,spindle:1.07"/>
-    <occupation id="loom_maker" name="Loom Maker" at="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,wood_frames:0.75" outputs="loom:0.429"/>
-    <occupation id="cooper" name="Cooper" at="workshop" headcount="2.708" tool="tools" inputs="planks:0.5,iron:0.75" outputs="barrels:3"/>
-    <occupation id="wheelwright" name="Wheelwright" at="workshop" headcount="0.291" tool="tools" inputs="wood_frames:0.75,iron:0.75" outputs="wheels:1.67"/>
-    <occupation id="cartwright" name="Cartwright" at="workshop" headcount="0.291" tool="tools" inputs="wheels:0.467,planks:0.7" outputs="carts:0.435"/>
+    <occupation id="loom_maker" name="Loom Maker" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,wood_frames:0.75" outputs="loom:0.429"/>
+    <occupation id="cooper" name="Cooper" at="home" site="cooperage" headcount="2.708" tool="tools" inputs="planks:0.5,iron:0.75" outputs="barrels:3"/>
+    <occupation id="wheelwright" name="Wheelwright" at="home" site="workshop" headcount="0.291" tool="tools" inputs="wood_frames:0.75,iron:0.75" outputs="wheels:1.67"/>
+    <occupation id="cartwright" name="Cartwright" at="home" site="workshop" headcount="0.291" tool="tools" inputs="wheels:0.467,planks:0.7" outputs="carts:0.435"/>
     <occupation id="platemaker" name="Platemaker" at="home" headcount="0.291" tool="tools" inputs="wood_frames:1.5" outputs="cups:5"/>
     <occupation id="mazerer" name="Mazerer" at="home" headcount="0.291" tool="tools" inputs="wood_frames:0.75,precious:0.12" outputs="cups:5"/>
     <occupation id="hafter" name="Hafter" at="home" headcount="0.291" tool="tools" inputs="wood:1,horn:1.5" outputs="sheaths:5"/>
-    <occupation id="palingman" name="Palingman" at="street" headcount="0.291" tool="tools" inputs="wood:2" outputs="building:0.6"/>
+    <occupation id="palingman" name="Palingman" at="street" site="building_site" headcount="0.291" tool="tools" inputs="wood:2" outputs="building:0.6"/>
     <occupation id="carver" name="Carver" at="home" headcount="0.291" tool="tools" inputs="wood:2.8" outputs="paintings:0.435"/>
-    <occupation id="engineer" name="Engineer" at="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,wire:0.5" outputs="building:0.6"/>
+    <occupation id="engineer" name="Engineer" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,wire:0.5" outputs="building:0.6"/>
   </occupations>
   <board>
     <posting id="timber_for_yard" title="Timber for the yard" item="wood" qty="4" reward-coin="18" reward-standing="5"

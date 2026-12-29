@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -187,7 +187,51 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     }
     found = pick != nullptr;
   } else {
-    found = false;
+    // a place of work by its id ("quarry", "brewers_workshop"), with "in:" before it to stand inside;
+    // "patient" is a sick person's bedside with the physician there. Where the most people are at work.
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    }
+    const bool within = what.rfind("in:", 0) == 0 || what == "patient";
+    const std::string id = what.rfind("in:", 0) == 0 ? what.substr(3) : what;
+    std::vector<int> busy(w.buildings.size(), 0);
+    for (const Agent& a : sim_.agents)
+      if (a.alive && a.loc == LOC_work && !a.moving && a.workB >= 0 && (id != "patient" || a.workAt == AT_patients)) ++busy[(size_t)a.workB];
+    int pick = -1;
+    for (size_t i = 0; i < w.buildings.size(); ++i)
+      if ((id == "patient" ? busy[i] > 0 : w.buildings[i].structureId == id || w.buildings[i].spriteName == id) && (pick < 0 || busy[i] > busy[(size_t)pick])) pick = (int)i;
+    found = pick >= 0;
+    if (found) {
+      const Building& b = w.buildings[(size_t)pick];
+      Vec2 look{b.x, b.y};
+      if (within && !b.yard) {  // across the room they are in, from the free spot furthest from them
+        float best = -1.f;
+        int room = 0, floor = 0;
+        for (int i = (int)b.rooms.size() - 1; i >= 0 && id != "patient"; --i)
+          if (b.rooms[(size_t)i].floor == 0 && b.rooms[(size_t)i].type == RM_workroom) room = i;
+        for (const Agent& a : sim_.agents)
+          if (id == "patient" && a.alive && a.loc == LOC_work && !a.moving && a.workB == pick && a.workAt == AT_patients) look = {a.x, a.y}, room = std::max(0, (int)a.room);
+        if (room < (int)b.rooms.size()) floor = b.rooms[(size_t)room].floor;
+        const Room& r = b.rooms[(size_t)std::min(room, (int)b.rooms.size() - 1)];
+        look = b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f);
+        for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
+          for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f) {
+            const Vec2 q = b.toWorld(u, v);
+            if (dist(q, look) > best && !w.onStairs(q.x, q.y) && !w.blocked(q.x, q.y, 0.35f, true, floor)) best = dist(q, look), pl.pos = q;
+          }
+        pl.y = floorLevel(b, floor);
+      } else {
+        for (float d = b.d * 0.5f + (b.yard ? 5.f : 11.f); d > b.d * 0.5f + 3.f; d -= 1.f) {
+          pl.pos = b.toWorld(b.w * 0.3f, d);
+          if (w.buildingAt(pl.pos.x, pl.pos.y, 3.f) < 0) break;
+        }
+      }
+      pl.yaw = facing(look), pl.pitch = within ? -0.08f : 0.f;
+      inside = within && !b.yard;
+      if (b.settlement >= 0) pl.settlement = b.settlement;
+    }
   }
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
@@ -195,7 +239,8 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else toast("There is no " + what + " on this island.", 1);
     return;
   }
-  if (skipTime && what != "farm" && what != "boats" && what != "beach" && what != "weir") {
+  static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0)) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

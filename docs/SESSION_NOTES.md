@@ -134,7 +134,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 * **Occupation** = the job a villager holds (`Agent::occ` → `Jobs::occs`); **JobDef** = the guild (`Agent::job`). No limit on either.
   `<occupation id name at headcount tool inputs outputs shift loot aka/>`: quantities are per 8-hour day; `headcount` is relative within the guild (the shipped files use people per 1000 residents at the start), the guild's `share` sets its part of the population.
-* `at`: `workshop | home | water | forest | market | street | tavern | temple | healer | hall`. Only `workshop` gets buildings. `water/forest/market/street` workers have `workB == -1` and a `pitch` (`choosePitch`); home workers have `workB == homeB`.
+* Where a trade is done: `site` (its buildings, the best first), `at` (without one: home, market, street, water, forest, gate, road, wilds, doors, ...), `gear` (a still or a loom at home), `later` (from eleven o'clock). `Agent::workAt`/`workB` say where somebody works now. Guild halls only hold 1-4 seniors a day (`hallDay`). See `docs/PROFESSIONS.md`; `--places` prints it all.
+* `at`: `water/forest/market/street` workers have `workB == -1` and a `pitch` (`choosePitch`); home workers have `workB == homeB`.
 * `shift`: `day` 8–16, `early` 5–13, `late` 13–21, `night` 19–3, `rota` (three shifts), `lamps` 17–23 and 4–10 (the lamplighters).
 * **Tools**: a resource with `tool-days`. `Agent::toolWear` rises while working; at 1 the work goes at 35 % until a new one is bought.
 * **Wants**: a resource with `life-days` and `want` (share of people who use it). `Agent::wear[]` runs down each night (`wearOut`); at 0 it counts as demand and is bought on the next market trip (`doShop`). `category="service"` perishes; `larder` feeds the pantry.

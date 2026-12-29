@@ -29,6 +29,10 @@ bool rectsOverlap(const Building& a, const Building& b, float pad);
 // Sets the floor level and divides the building into furnished rooms. Call once its place and size are final.
 void finishBuilding(const World& w, Building& b);
 
+bool isYard(const std::string& sprite);        // a place of work under the open sky
+int gearType(const std::string& name);         // the piece of furniture a trade's `gear` is, or -1
+void fitOut(Building& home, const std::string& gear);  // puts it up in a house where somebody works, if it can stand there
+
 // Lantern posts along the streets and round the square. Call once all buildings stand.
 void placeLanterns(const World& w, Settlement& s);
 

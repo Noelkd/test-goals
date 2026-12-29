@@ -34,6 +34,31 @@ that is not, so that there is always something to do; the loader checks this.
 On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work on whatever is in store and leave plenty and want to prices;
 `leave-months` says when people give the trade up for another.
 
+## Where a trade is done
+
+Guild halls are for the senior ranks, for lessons and for giving out jobs: each day `Sim::callToHalls` puts one to four
+senior members on duty there (`Agent::hallDay`). Everybody else works where the work is. On the `<occupation>`:
+
+| attribute | meaning |
+|---|---|
+| `site` | the buildings it is done in, by the id of the `<structure>`, the best first: `quarry,masons_workshop` |
+| `at` | where, when the town has none of these or they are full: `home`, `market`, `street`, `water`, `forest`, `gate`, `road`, `wilds`, `doors` (from door to door), `household` (in service in a big house), `churchyard`, `patients`, ... |
+| `gear` | what they put up in their own house to work there: `still`, `oven`, `loom`, `vat` |
+| `later` | where the work goes on from eleven o'clock: physicians and surgeons stand on the square in the morning, then go to the sick (`later="patients"`, `Sim::changePlaces`) |
+
+A `<task>` can have `at` and `site` as well, for work that is somewhere else on some days. On the `<structure>`:
+
+| attribute | meaning |
+|---|---|
+| `hands` | the town raises it by itself once so many people would work in it, and one more for each `capacity` after that |
+| `ground` | where it stands: `street`, or in the country at the `edge` of town, by the `water`, in the `woods` or in the `hills` |
+| `like` | counts as this other building when a guild looks whether its members may rise (`Sim::structuresFor`) |
+| `said` | how people say they work there: "at the brewhouse" |
+
+Places under the open sky (`town::isYard`: mine, quarry, building site, boatyard ...) have no walls, only what `layYard`
+puts there; `addGear` in `src/game/render.cpp` draws it, and the big tools indoors. `test_goals_sim --places` prints where
+the people of every trade work, which town has which place, and the highest rank a guild can reach in each town.
+
 ## The next profession, step by step
 
 1. Find out how the work really filled the day and the year: what was done when, where, with which tool, and what it
@@ -47,7 +72,8 @@ On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work o
    `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
-   For the fishers there are `boats`, `beach` and `weir`.
+   For the fishers there are `boats`, `beach` and `weir`. Any place of work can be named by its id: `--at quarry`,
+   `--at in:brewers_workshop` for the inside, `--at patient` for a physician's visit.
 
 ## How the farms work
 

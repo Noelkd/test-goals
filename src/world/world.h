@@ -66,7 +66,10 @@ enum RoomType : uint8_t {
   RM_taproom, RM_nave, RM_ward, RM_dormitory, RM_cell, RM_landing, RM_COUNT
 };
 enum FurnitureType : uint8_t {
-  FU_bed = 0, FU_table, FU_bench, FU_chest, FU_hearth, FU_barrel, FU_shelf, FU_counter, FU_workbench, FU_sack, FU_desk, FU_altar
+  FU_bed = 0, FU_table, FU_bench, FU_chest, FU_hearth, FU_barrel, FU_shelf, FU_counter, FU_workbench, FU_sack, FU_desk, FU_altar,
+  FU_still, FU_vat, FU_oven, FU_loom, FU_manger,  // tools of a trade too big to carry
+  // out of doors
+  FU_adit, FU_rockface, FU_spoil, FU_cart, FU_blocks, FU_timber, FU_clamp, FU_kiln, FU_scaffold, FU_hull, FU_tenter, FU_dummy, FU_fence, FU_pans, FU_ropewalk, FU_claypit
 };
 // The insides of a building are measured in its own frame: u along the front, v towards the street
 // (the front door is at u = 0, v = +d/2).
@@ -106,6 +109,7 @@ struct Building {
   int capacity = 0;
   uint8_t kind = BK_home;
   bool solid = true;
+  bool yard = false;           // an open-air place of work: one walks in anywhere, and only the furniture is in the way
   bool playerBuilt = false;
   uint32_t livery = 0;         // 0xRRGGBB: the colours of the noble house that lives there, 0 = none
   int doorNode = -1;           // settlement street-graph node
@@ -140,6 +144,7 @@ inline int floorAfter(const Building& b, const Vec2& l, int floor) { return b.st
 std::string roomName(const Building& b, int room);
 // Does a body of this radius at (u, v) touch the walls, or the furniture, of a building with rooms?
 bool blockedInside(const Building& b, const Vec2& l, float radius, bool furniture = true, int floor = 0);
+bool blockedInYard(const Building& b, const Vec2& l, float radius);  // the same for an open-air place of work
 
 struct StreetNode {
   Vec2 p;

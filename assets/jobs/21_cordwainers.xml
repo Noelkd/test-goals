@@ -16,22 +16,22 @@
     <structure id="cordwainers_hall" name="Cordwainers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="cordwainer" name="Cordwainer" at="workshop" headcount="2.596" tool="needles" inputs="leather:0.857" outputs="shoes:1.25"/>
+    <occupation id="cordwainer" name="Cordwainer" at="home" site="cordwainers_workshop" headcount="2.596" tool="needles" inputs="leather:0.857" outputs="shoes:1.25"/>
     <occupation id="corviser" name="Corviser" at="home" headcount="2.596" tool="needles" inputs="leather:0.857" outputs="shoes:1.25"/>
     <occupation id="cobbler" name="Cobbler" at="street" headcount="0.352" tool="needles" inputs="leather:0.857" outputs="repairs:7.5"/>
     <occupation id="piecer" name="Piecer" at="home" headcount="0.352" tool="needles" inputs="leather:0.857" outputs="repairs:7.5"/>
     <occupation id="galochemaker" name="Galochemaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3"/>
     <occupation id="pattenmaker" name="Pattenmaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3"/>
     <occupation id="glover" name="Glover" at="home" headcount="0.589" tool="needles" inputs="leather:0.857" outputs="gloves:2.5"/>
-    <occupation id="girdler" name="Girdler" at="workshop" headcount="0.291" tool="tools" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
+    <occupation id="girdler" name="Girdler" at="home" site="cordwainers_workshop" headcount="0.291" tool="tools" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
     <occupation id="braeler" name="Braeler" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
     <occupation id="breechgirdler" name="Breechgirdler" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
     <occupation id="pouchmaker" name="Pouchmaker" at="home" headcount="0.291" tool="needles" inputs="leather:0.857" outputs="purses:3"/>
     <occupation id="purser" name="Purser" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,laces:3" outputs="purses:3" aka="burser"/>
     <occupation id="malemaker" name="Malemaker" at="home" headcount="0.291" tool="needles" inputs="leather:0.857" outputs="purses:3"/>
-    <occupation id="bottlemaker" name="Bottlemaker" at="workshop" headcount="0.315" tool="knives" inputs="leather:0.857" outputs="bottles:3.75"/>
+    <occupation id="bottlemaker" name="Bottlemaker" at="home" site="cordwainers_workshop" headcount="0.315" tool="knives" inputs="leather:0.857" outputs="bottles:3.75"/>
     <occupation id="sheather" name="Sheather" at="home" headcount="0.291" tool="knives" inputs="leather:0.857" outputs="sheaths:5"/>
-    <occupation id="saddler" name="Saddler" at="workshop" headcount="0.291" tool="needles" inputs="leather:0.429,wood_frames:0.75" outputs="saddlery:0.536"/>
+    <occupation id="saddler" name="Saddler" at="home" site="cordwainers_workshop" headcount="0.291" tool="needles" inputs="leather:0.429,wood_frames:0.75" outputs="saddlery:0.536"/>
     <occupation id="fuster" name="Fuster" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.75"/>
   </occupations>
   <board>

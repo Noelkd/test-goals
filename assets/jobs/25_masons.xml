@@ -11,24 +11,28 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="masons_workshop" name="Masons Workshop" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
-    <structure id="masons_workshop_great" name="Great Masons Workshop" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
+    <structure id="masons_workshop" name="Masons' Yard" sprite="workshop" width="11" depth="8" height="7" capacity="6" cost-coin="60" cost-wood="12" min-rank="0"/>
+    <structure id="masons_workshop_great" name="Great Masons' Yard" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="masons_hall" name="Masons' Lodge Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
+    <structure id="building_site" like="masons_workshop" name="House being built" said="on the house being built" sprite="building_site" width="11" depth="10" height="5" capacity="10" hands="1"/>
+    <structure id="quarry" name="Quarry" sprite="quarry" width="18" depth="14" height="4" capacity="12" hands="1" ground="hills"/>
+    <structure id="clay_pit" name="Clay Pit" sprite="clay_pit" width="14" depth="12" height="2" capacity="8" hands="1" ground="water"/>
+    <structure id="kiln_yard" name="Kiln Yard" sprite="kiln_yard" width="16" depth="13" height="4" capacity="12" hands="1" ground="edge"/>
   </structures>
   <occupations>
-    <occupation id="mason" name="Mason" at="street" headcount="0.291" tool="tools" inputs="stone:1.5,lime:1.5" outputs="building:0.6"/>
-    <occupation id="quarryman" name="Quarryman" at="forest" headcount="1.073" tool="tools" outputs="stone:4.5"/>
-    <occupation id="clay_digger" name="Clay Digger" at="water" headcount="0.364" tool="tools" outputs="clay:9"/>
-    <occupation id="marbler" name="Marbler" at="workshop" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>
+    <occupation id="mason" name="Mason" at="street" site="building_site" headcount="0.291" tool="tools" inputs="stone:1.5,lime:1.5" outputs="building:0.6"/>
+    <occupation id="quarryman" name="Quarryman" at="forest" site="quarry" headcount="1.073" tool="tools" outputs="stone:4.5"/>
+    <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" headcount="0.364" tool="tools" outputs="clay:9"/>
+    <occupation id="marbler" name="Marbler" at="home" site="masons_workshop" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>
     <occupation id="imager" name="Imager" at="home" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>
-    <occupation id="painter" name="Painter" at="street" headcount="0.291" tool="dyestuff" inputs="dyestuff:0.84,linen:0.467" outputs="paintings:0.435"/>
-    <occupation id="tiler" name="Tiler" at="street" headcount="0.291" tool="tools" inputs="tiles:1.2" outputs="building:0.6"/>
-    <occupation id="tile_burner" name="Tile Burner" at="workshop" headcount="0.291" tool="tools" inputs="clay:3,coal:3" outputs="tiles:3"/>
-    <occupation id="plasterer" name="Plasterer" at="street" headcount="0.291" tool="tools" inputs="lime:3" outputs="building:0.6"/>
+    <occupation id="painter" name="Painter" at="street" site="building_site" headcount="0.291" tool="dyestuff" inputs="dyestuff:0.84,linen:0.467" outputs="paintings:0.435"/>
+    <occupation id="tiler" name="Tiler" at="street" site="building_site" headcount="0.291" tool="tools" inputs="tiles:1.2" outputs="building:0.6"/>
+    <occupation id="tile_burner" name="Tile Burner" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="clay:3,coal:3" outputs="tiles:3"/>
+    <occupation id="plasterer" name="Plasterer" at="street" site="building_site" headcount="0.291" tool="tools" inputs="lime:3" outputs="building:0.6"/>
     <occupation id="paviour" name="Paviour" at="street" headcount="0.291" tool="tools" inputs="stone:3" outputs="building:0.6"/>
-    <occupation id="glasier" name="Glasier" at="street" headcount="0.291" tool="tools" inputs="glass:0.375,lead:0.75" outputs="building:0.6"/>
-    <occupation id="glassmaker" name="Glassmaker" at="workshop" headcount="0.291" tool="tools" inputs="coal:3,lime:1.5" outputs="glass:1.88"/>
-    <occupation id="limeburner" name="Limeburner" at="workshop" headcount="0.716" tool="tools" inputs="stone:1.5,coal:3" outputs="lime:7.5"/>
+    <occupation id="glasier" name="Glasier" at="street" site="building_site" headcount="0.291" tool="tools" inputs="glass:0.375,lead:0.75" outputs="building:0.6"/>
+    <occupation id="glassmaker" name="Glassmaker" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="coal:3,lime:1.5" outputs="glass:1.88"/>
+    <occupation id="limeburner" name="Limeburner" at="home" site="kiln_yard" headcount="0.716" tool="tools" inputs="stone:1.5,coal:3" outputs="lime:7.5"/>
   </occupations>
   <board>
     <posting id="masons_supplies" title="Lime wanted" item="lime" qty="6" reward-coin="20" reward-standing="5"

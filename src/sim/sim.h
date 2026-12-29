@@ -68,6 +68,8 @@ struct Agent {
   uint16_t occ = 0;   // occupation (index into Jobs::occs)
   uint8_t rank = 0, settlement = 0, spriteSet = 0;
   int homeB = -1, workB = -1;
+  uint8_t workAt = 0;       // WorkAt: where they work now. AT_workshop in a building of the trade, whatever Occupation::at says
+  bool hallDay = false;     // a senior member on duty in the guild hall today (Sim::callToHalls)
   bool alive = true;
   PersonId person = kNoPerson;  // who they are (Sim::families); a slot passes to somebody else after a death
   uint8_t fate = DC_none;     // what killed them
@@ -236,6 +238,7 @@ class Sim {
     return a.task >= 0 && a.task < (int)o.tasks.size() ? &o.tasks[(size_t)a.task] : nullptr;
   }
   std::string workText(const Agent& a) const;       // "reaping the winter corn", or where they work
+  std::string workPlaceText(const Agent& a) const;  // "at the brewhouse", "at home", "in the fields"
   bool isNight() const { int h = hour(); return h >= 21 || h < 6; }
   static constexpr int kMinutesPerDay = 1440;
   void setHour(int h);
@@ -254,6 +257,7 @@ class Sim {
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
   bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
   int structuresIn(int settlement, const std::string& structureId) const;
+  int structuresFor(int settlement, const std::string& structureId) const;  // as a guild counts them: with those like it
   float foodDays(int settlement) const;
   int agentJobAt(int agentIdx) const { return agents[(size_t)agentIdx].job; }
   double avgMsPerTick() const { return ticksRun_ ? simMsTotal_ / (double)ticksRun_ : 0.0; }
@@ -398,7 +402,10 @@ class Sim {
   void wearOut(Agent& a);           // a day's wear on what the agent owns
   void choosePitch(Agent& a, uint32_t salt);
   void findPitches();
-  void setWorkplace(Agent& a);
+  void mapWorkplaces();             // which buildings each kind of workplace has in each town
+  void setWorkplace(Agent& a);      // the building of their trade if the town has one, else home or a pitch
+  void changePlaces();              // every hour: who goes on to work somewhere else, and which patient is next
+  void callToHalls();               // each guild hall gets a few of its senior members for the day
   void startFarms();
   void planWork();                  // gives everybody whose trade has a calendar their task for the day
   void bookFarm(int farm, const std::vector<Agent*>& hands);
@@ -494,7 +501,9 @@ class Sim {
   double daySold_ = 0, dayHauled_ = 0;
   int dayTradeChanges_ = 0;
   std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell
-  std::vector<std::vector<int>> workplaces_;      // settlement * guilds -> workplace buildings
+  std::vector<std::vector<Vec2>> gates_, roads_, wilds_;  // where roads leave the town, places along them, and lonely ones
+  std::vector<std::vector<int>> sites_;           // settlement * Jobs::sites -> buildings to work in
+  std::vector<std::vector<int>> homes_, bigHouses_;  // per settlement
   int dayPromotions_ = 0, dayDeaths_ = 0, dayRelief_ = 0, dayMeals_ = 0;
   double dayFoodProd_ = 0, dayFoodCons_ = 0;
   bool dayStarted_ = false;

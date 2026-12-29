@@ -12,13 +12,21 @@
   </guild>
   <structures>
     <structure id="tower" name="Wizard's Tower" sprite="wizard_tower" width="9" depth="9" height="24" capacity="4" cost-coin="150" cost-wood="14" cost-planks="8" guild-hall="true" min-rank="0"/>
-    <structure id="library" name="Library" sprite="library" width="13" depth="10" height="10" capacity="3" cost-coin="120" cost-wood="12" cost-planks="14" min-rank="0"/>
-    <structure id="academy" name="Academy" sprite="academy" width="18" depth="12" height="12" capacity="4" cost-coin="220" cost-wood="18" cost-planks="20" cost-coin="0" min-rank="1"/>
+    <structure id="library" name="Library" sprite="library" width="13" depth="10" height="10" capacity="20" cost-coin="120" cost-wood="12" cost-planks="14" min-rank="0"/>
+    <structure id="academy" name="Academy" sprite="academy" width="18" depth="12" height="12" capacity="20" cost-coin="220" cost-wood="18" cost-planks="20" cost-coin="0" min-rank="1"/>
     <structure id="observatory" name="Observatory" sprite="wizard_tower" width="10" depth="10" height="28" capacity="3" cost-coin="320" cost-wood="16" cost-planks="18" cost-iron="8" cost-tools="4" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="wizard" name="Wizard" at="workshop" headcount="3.492" tool="books" inputs="fruit:3,spices:0.375" outputs="potions:1.07"/>
-    <occupation id="enchanter" name="Enchanter" at="workshop" headcount="3.492" tool="books" inputs="potions:0.429" outputs="elixirs:0.682"/>
+    <occupation id="wizard" name="Wizard" at="home" gear="still" headcount="3.492" tool="books" inputs="fruit:3,spices:0.375" outputs="potions:1.07">
+      <task id="read" name="studying old books" site="library,academy" at="home" tool="books" often="3"/>
+      <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="3"/>
+      <task id="herbs" name="gathering herbs" at="wilds" tool="baskets" months="apr-oct"/>
+    </occupation>
+    <occupation id="enchanter" name="Enchanter" at="home" gear="still" headcount="3.492" tool="books" inputs="potions:0.429" outputs="elixirs:0.682">
+      <task id="read" name="studying old books" site="library,academy" at="home" tool="books" often="3"/>
+      <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="3"/>
+      <task id="herbs" name="gathering herbs" at="wilds" tool="baskets" months="apr-oct"/>
+    </occupation>
   </occupations>
   <board>
     <posting id="potions_for_tower" title="Potions for the tower" item="potions" qty="1" reward-coin="20" reward-standing="6"

@@ -16,12 +16,13 @@
     <structure id="physicians_hall" name="Physicians' College Hall" sprite="healer" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="physician" name="Physician" at="healer" headcount="0.511" tool="books" inputs="potions:0.429" outputs="care:2.5"/>
+    <!-- They cry their skill on the square in the morning, and see to the sick in their homes from eleven. -->
+    <occupation id="physician" name="Physician" at="market" headcount="0.511" tool="books" inputs="potions:0.429" outputs="care:2.5" later="patients"/>
     <occupation id="medical_practitioner" name="Medical Practitioner" at="healer" headcount="0.511" tool="knives" inputs="potions:0.429" outputs="care:2.5" aka="medical practicioner"/>
-    <occupation id="surgeon" name="Surgeon" at="healer" headcount="0.511" tool="knives" inputs="linen:0.667" outputs="care:2.5"/>
-    <occupation id="barber_surgeon" name="Barber-Surgeon" at="workshop" headcount="2.065" tool="knives" inputs="linen:0.667" outputs="care:1.25,shaves:7.5"/>
-    <occupation id="leech" name="Leech" at="street" headcount="0.851" tool="baskets" outputs="care:1.5"/>
-    <occupation id="barber" name="Barber" at="street" headcount="1.033" tool="knives" inputs="soap:4" outputs="shaves:15"/>
+    <occupation id="surgeon" name="Surgeon" at="market" headcount="0.511" tool="knives" inputs="linen:0.667" outputs="care:2.5" later="patients"/>
+    <occupation id="barber_surgeon" name="Barber-Surgeon" at="healer" site="physicians_workshop" headcount="2.065" tool="knives" inputs="linen:0.667" outputs="care:1.25,shaves:7.5"/>
+    <occupation id="leech" name="Leech" at="doors" headcount="0.851" tool="baskets" outputs="care:1.5"/>
+    <occupation id="barber" name="Barber" at="street" site="physicians_workshop" headcount="1.033" tool="knives" inputs="soap:4" outputs="shaves:15"/>
   </occupations>
   <board>
     <posting id="physicians_supplies" title="Books wanted" item="books" qty="1" reward-coin="52" reward-standing="5"

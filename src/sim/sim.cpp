@@ -310,6 +310,15 @@ bool Sim::applyReload(std::string* err) {
     if (a.wear.size() != econ.wants().size()) a.wear.assign(econ.wants().size(), Agent::kNoUse);  // the list of daily wants changed
     if (a.job < jobs.count()) a.rank = std::min<uint8_t>(a.rank, (uint8_t)(jobs.at(a.job).guild.ranks.size() - 1));
   }
+  if (!world.settlements.empty()) {  // trades may be done somewhere else now
+    mapWorkplaces();
+    for (auto& a : agents) {
+      if (!a.alive || a.boat >= 0 || a.hallDay || a.afield || jobs.at(a.job).closed || feuds.prisoner(a)) continue;
+      const int was = a.workB;
+      setWorkplace(a);
+      if (a.loc == LOC_work && a.workB != was) a.loc = LOC_none;
+    }
+  }
   if (player.job >= 0 && player.job < jobs.count())
     player.rank = std::min(player.rank, (int)jobs.at(player.job).guild.ranks.size() - 1);
   reloadCount_++;
@@ -467,14 +476,8 @@ void Sim::resetDayAccumulators() {
 void Sim::spawnAgents() {
   agents.clear();
   Rng rng = Rng::fromSeed(world.params.seed, 9001);
-  const int J = jobs.count();
   findPitches();
-  workplaces_.assign(world.settlements.size() * (size_t)J, {});
-  for (size_t bi = 0; bi < world.buildings.size(); ++bi) {
-    const Building& b = world.buildings[bi];
-    if (b.job >= 0 && b.job < J && (b.kind == BK_workplace || b.kind == BK_farmhouse))
-      workplaces_[(size_t)b.settlement * (size_t)J + (size_t)b.job].push_back((int)bi);
-  }
+  mapWorkplaces();
   for (auto& s : world.settlements) {
     int sid = s.id;
     std::vector<int> homes;
@@ -522,7 +525,7 @@ void Sim::spawnAgents() {
           if (rankMax >= 3 && a.rng.chance(0.12f)) want = 3;
           for (int r = 1; r <= std::min(want, rankMax); ++r) {
             const RankDef& rd = ranks[(size_t)r];
-            if (!rd.requiresStructure.empty() && world.countStructures(sid, rd.requiresStructure) == 0) break;
+            if (!rd.requiresStructure.empty() && structuresFor(sid, rd.requiresStructure) == 0) break;
             rank = r;
           }
         }
@@ -714,7 +717,10 @@ bool Sim::canEarnRank(const Agent& a) const {
 // hardly ever change: call this whenever the buildings or the guild ranks do.
 void Sim::refreshStructures() {
   std::set<std::pair<int, std::string>> standing;
-  for (auto& b : world.buildings) standing.emplace(b.settlement, b.structureId);
+  for (auto& b : world.buildings) {
+    if (b.kind == BK_home || b.kind == BK_stall || !standing.emplace(b.settlement, b.structureId).second) continue;
+    if (const std::string& like = jobs.likeOf(b.structureId); !like.empty()) standing.emplace(b.settlement, like);
+  }
   structuresSeen_ = world.buildings.size();
   rankFirst_.assign((size_t)jobs.count(), 0);
   rankCount_ = 0;
@@ -1034,6 +1040,9 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   }
   const uint32_t hourKey = a.id * 977u + (uint32_t)(minute_ / 60);
   if (a.loc == LOC_work && !own) {
+    if (a.hallDay) return pick({hashFloat((int)hourKey, 9, 5501) < 0.4f ? RM_council : RM_office, RM_hall}, a.id);
+    if (a.workAt == AT_patients) return pick({RM_chamber, RM_hall}, (uint32_t)a.workB);
+    if (a.workAt == AT_household) return pick({hashFloat((int)hourKey, 9, 5501) < 0.5f ? RM_kitchen : RM_hall, RM_hall}, a.id);
     auto is = [&](const char* w) { return oc.id.find(w) != std::string::npos; };
     if (const Task* t = taskOf(a); t && t->step == LS_thresh) return pick({RM_store, RM_hall}, a.id);
     if (is("cook") || is("baker") || is("scullion")) return pick({RM_kitchen, RM_workroom, RM_hall}, a.id);
@@ -1045,7 +1054,12 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   }
   if (a.loc == LOC_healer) return pick({RM_ward, RM_shop}, a.id);
   if (own) {
-    if (a.loc == LOC_work) return pick({RM_workroom, RM_shop, RM_hall}, a.id);
+    if (a.loc == LOC_work) {
+      if (const int g = town::gearType(oc.gear); g >= 0)  // beside the still, the oven or the loom
+        for (auto& f : b.furniture)
+          if (f.type == g) return f.room;
+      return pick({RM_workroom, RM_shop, RM_hall}, a.id);
+    }
     if (a.activity == ACT_eat) return pick({RM_hall, RM_kitchen}, a.id);
     const float u = hashFloat((int)hourKey, 5, 5501);
     if (u < 0.3f) return pick({RM_kitchen, RM_hall}, a.id);
@@ -1363,7 +1377,8 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     farmPitch(a, m);
     a.x = a.pitch.x, a.y = a.pitch.y;
   }
-  if (a.workB < 0 && (oc.at == AT_street || oc.at == AT_water || oc.at == AT_forest) && a.boat < 0 && !(task && task->on == LU_weir) && a.rng.f() < 1.f / 100.f) {
+  const bool roams = a.workAt == AT_street || a.workAt == AT_water || a.workAt == AT_forest || a.workAt == AT_road || a.workAt == AT_doors;
+  if (a.workB < 0 && roams && a.boat < 0 && !(task && task->on == LU_weir) && a.rng.f() < (a.workAt == AT_doors ? 1.f / 45.f : 1.f / 100.f)) {
     choosePitch(a, (uint32_t)m);
     a.loc = LOC_none;
     startMove(a, LOC_work, -1);
@@ -1840,6 +1855,10 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
   a.loc = a.moveTo;
   a.arrivedAt = m;
   a.locBuilding = a.moveBuilding;
+  if (a.loc == LOC_work && a.moveBuilding != (a.afield || a.workB < 0 ? -1 : a.workB)) {  // sent somewhere else on the way
+    a.loc = LOC_none, a.locBuilding = -1, a.activity = ACT_idle;
+    return;
+  }
   if (a.loc == LOC_home) a.locBuilding = a.homeB;
   else if (a.loc == LOC_work) a.locBuilding = a.afield ? -1 : a.workB;
   else if ((a.loc == LOC_plaza || a.loc == LOC_market) && a.moveBuilding < 0) a.locBuilding = -1;  // stall stays recorded
@@ -1851,6 +1870,15 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
     const Building& bb = world.buildings[(size_t)a.locBuilding];
     const float fx = std::cos(bb.rot), fz = std::sin(bb.rot), tx = -fz, tz = fx;
     const float span = std::max(2.0f, std::min(bb.w, 14.f) * 0.5f + 0.6f);
+    if (bb.yard) {  // anywhere in the yard where nothing stands
+      for (int k = 0; k < 12; ++k) {
+        const Vec2 l{(hashFloat((int)a.id, k, 31338) - 0.5f) * (bb.w - 1.f), (hashFloat((int)a.id, k, 31339) - 0.5f) * (bb.d - 1.f)};
+        if (blockedInYard(bb, l, 0.45f)) continue;
+        const Vec2 q = bb.toWorld(l.x, l.y);
+        a.x = q.x, a.y = q.y;
+        return;
+      }
+    }
     const float u = (hashFloat((int)a.id, 7, 31337) * 2.f - 1.f) * span;
     const float v = (hashFloat((int)a.id, 11, 31337) * 2.f - 1.f) * 1.3f;
     a.x = bb.doorX + tx * u + fx * v;
@@ -1881,6 +1909,12 @@ int Sim::workersOf(int settlement, int job) const {
   return n;
 }
 
+int Sim::structuresFor(int settlement, const std::string& structureId) const {
+  int n = 0;
+  for (auto& b : world.buildings)
+    if (b.settlement == settlement && b.kind != BK_home && b.kind != BK_stall) n += b.structureId == structureId || jobs.likeOf(b.structureId) == structureId;
+  return n;
+}
 int Sim::structuresIn(int settlement, const std::string& structureId) const { return world.countStructures(settlement, structureId); }
 
 float Sim::foodDays(int settlement) const {
@@ -2192,6 +2226,7 @@ void Sim::tick() {
 
   admitVisitors(m);
   sailBoats();
+  if (m % 60 == 0) changePlaces();
   nobility.minute(*this);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
@@ -2502,6 +2537,27 @@ void Sim::findPitches() {
   const size_t n = world.settlements.size();
   shore_.assign(n, {});
   woods_.assign(n, {});
+  gates_.assign(n, {});
+  roads_.assign(n, {});
+  wilds_.assign(n, {});
+  for (auto& e : world.roads)
+    for (int end : {e.a, e.b}) {
+      const Settlement& s = world.settlements[(size_t)end];
+      bool out = false;
+      float next = 0;
+      for (size_t q = 0; q < e.pts.size(); ++q) {  // from this town outwards
+        const Vec2 p = end == e.a ? e.pts[q] : e.pts[e.pts.size() - 1 - q];
+        const float d = dist(p, s.center);
+        if (d < s.radius) continue;
+        if (d > s.radius + 1000.f) break;
+        const Vec2 dir = (p - s.center) * (1.f / d), side{-dir.y, dir.x};
+        auto beside = [&](const Vec2& at, float off) { return world.isWaterCell(world.toCell(at.x + side.x * off), world.toCell(at.y + side.y * off)) ? at : at + side * off; };
+        if (!out) gates_[(size_t)end].push_back(beside(s.center + dir * (s.radius + 6.f), 4.f)), out = true;
+        if (d < next) continue;
+        next = d + 60.f;
+        if (d > s.radius + 60.f && !world.isWaterCell(world.toCell(p.x), world.toCell(p.y))) roads_[(size_t)end].push_back(beside(p, 5.f));
+      }
+    }
   for (size_t k = 0; k < n; ++k) {
     const Settlement& s = world.settlements[k];
     const float reach = s.radius + 1100.f, far = s.radius + 5000.f;
@@ -2513,6 +2569,9 @@ void Sim::findPitches() {
         const float d = dist(c, s.center);
         if (d > far) continue;
         if (d <= reach && world.biomeAtCell(x, y) == B_Forest) wd.push_back({d, c});
+        if (const uint8_t b = world.biomeAtCell(x, y); d > s.radius + 250.f && d < s.radius + 2200.f && (b == B_Grass || b == B_Forest || b == B_Beach) &&
+                                                       world.slopeAt(x, y) < 0.5f && hash2(x, y, 5077u) % 41 == 0)
+          wilds_[k].push_back(c);
         static const int kD[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (auto& v : kD) {
           const uint8_t b = world.biomeAtCell(x + v[0], y + v[1]);
@@ -2541,7 +2600,27 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   auto near = [&](const Vec2& p, float r) {
     return Vec2{p.x + (hashFloat((int)a.id, (int)salt, 811) * 2.f - 1.f) * r, p.y + (hashFloat((int)a.id, (int)salt, 812) * 2.f - 1.f) * r};
   };
-  switch (jobs.occ(a.occ).at) {
+  auto oneOf = [&](const std::vector<Vec2>& places, float r) { a.pitch = near(places[h % places.size()], r); };
+  switch (a.workAt) {
+    case AT_gate: oneOf(gates_[a.settlement], 4.f); break;
+    case AT_road: oneOf(roads_[a.settlement], 3.f); break;
+    case AT_wilds: oneOf(wilds_[a.settlement], 9.f); break;
+    case AT_doors: {
+      const Building& b = world.buildings[(size_t)homes_[a.settlement][h % homes_[a.settlement].size()]];
+      const float aside = hashFloat((int)a.id, (int)salt, 813) - 0.5f;
+      a.pitch = {b.doorX - std::sin(b.rot) * aside, b.doorY + std::cos(b.rot) * aside};
+    } break;
+    case AT_churchyard: {
+      const Building* b = publicBuilding(a.settlement, "temple");
+      a.pitch = near(s.plaza, 6.f);
+      for (int k = 0; b && k < 16; ++k) {  // among the graves, on either side of the church
+        const float u = (b->w * 0.5f + 1.2f + 3.f * hashFloat((int)a.id, k, 814)) * (k & 1 ? 1.f : -1.f), v = (hashFloat((int)a.id, k, 815) - 0.5f) * b->d;
+        const Vec2 p = b->toWorld(u, v);
+        if (world.blocked(p.x, p.y, 0.5f)) continue;
+        a.pitch = p;
+        break;
+      }
+    } break;
     case AT_water: a.pitch = waterPitch(a, salt); break;
     case AT_forest: a.pitch = near(woods_[a.settlement][h % woods_[a.settlement].size()], 9.f); break;
     case AT_market: {
@@ -2556,34 +2635,127 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   }
 }
 
+void Sim::mapWorkplaces() {
+  const size_t K = jobs.sites.size();
+  sites_.assign(world.settlements.size() * std::max<size_t>(K, 1), {});
+  homes_.assign(world.settlements.size(), {});
+  bigHouses_.assign(world.settlements.size(), {});
+  std::unordered_map<std::string, int> siteOf;
+  for (auto& b : world.buildings) {
+    if (b.kind == BK_home) {
+      homes_[(size_t)b.settlement].push_back(b.id);
+      if (b.structureId == "house_large") bigHouses_[(size_t)b.settlement].push_back(b.id);
+      continue;
+    }
+    if (b.structureId == "manor") bigHouses_[(size_t)b.settlement].insert(bigHouses_[(size_t)b.settlement].end(), 4, b.id);  // the lord keeps the most servants
+    const auto [it, fresh] = siteOf.try_emplace(b.structureId, -1);
+    if (fresh) it->second = jobs.siteOf(b.structureId);
+    if (it->second >= 0) sites_[(size_t)b.settlement * K + (size_t)it->second].push_back(b.id);
+  }
+}
+
 void Sim::setWorkplace(Agent& a) {
   const Settlement& s = world.settlements[a.settlement];
+  const Occupation& oc = jobs.occ(a.occ);
+  const Task* task = taskOf(a);
+  const bool elsewhere = task && task->moves;
   a.workB = -1;
+  a.workAt = elsewhere ? task->place.at : oc.at;
+  a.hallDay = false;
+  for (int k : elsewhere ? task->place.sites : oc.sites) {
+    const std::vector<int>& there = sites_[(size_t)a.settlement * jobs.sites.size() + (size_t)k];
+    if (there.empty()) continue;
+    a.workB = there[hash64(a.id * 31u + a.occ) % there.size()];
+    a.workAt = AT_workshop;
+    return;
+  }
   auto building = [&](const char* id) {
     const Building* b = publicBuilding(a.settlement, id);
-    return b ? b->id : a.homeB;
+    return b ? b->id : -1;
   };
-  switch (jobs.occ(a.occ).at) {
-    case AT_water:
-      if (shore_[a.settlement].empty()) a.workB = a.homeB;  // no water within reach: mend nets at home
-      break;
-    case AT_forest:
-      if (woods_[a.settlement].empty()) a.workB = a.homeB;
-      break;
-    case AT_market:
-    case AT_street: break;
-    case AT_home: a.workB = a.homeB; break;
-    case AT_tavern: a.workB = s.taverns.empty() ? a.homeB : s.taverns[a.id % s.taverns.size()]; break;
+  switch (a.workAt) {
+    case AT_tavern: a.workB = s.taverns.empty() ? -1 : s.taverns[a.id % s.taverns.size()]; break;
     case AT_temple: a.workB = building("temple"); break;
     case AT_healer: a.workB = building("healer"); break;
-    default: {
-      const std::vector<int>& sites = workplaces_[(size_t)a.settlement * (size_t)jobs.count() + a.job];
-      const int hall = s.guildHall[a.job];
-      if (jobs.occ(a.occ).at == AT_workshop && !sites.empty()) a.workB = sites[hash64(a.id * 31u + a.occ) % sites.size()];
-      else a.workB = hall >= 0 ? hall : a.homeB;
+    case AT_hall: a.workB = s.guildHall[a.job]; break;
+    case AT_household: {
+      const std::vector<int>& big = bigHouses_[a.settlement];
+      if (!big.empty()) a.workB = big[hash64(a.id * 67u + 3u) % big.size()];
+    } break;
+    default: break;
+  }
+  const bool nowhere = (a.workAt == AT_water && shore_[a.settlement].empty()) || (a.workAt == AT_forest && woods_[a.settlement].empty()) ||
+                       (a.workAt == AT_gate && gates_[a.settlement].empty()) || (a.workAt == AT_road && roads_[a.settlement].empty()) ||
+                       (a.workAt == AT_wilds && wilds_[a.settlement].empty()) || (a.workAt == AT_doors && homes_[a.settlement].empty());
+  if (a.workB < 0 && atPitch(a.workAt) && !nowhere) return choosePitch(a, elsewhere ? 2u + (uint32_t)day() / 3u : 1u);
+  if (a.workB >= 0) return;
+  // everything else can be done in the house one lives in, with a still, an oven or a loom put up there
+  a.workB = a.homeB, a.workAt = AT_home;
+  if (!oc.gear.empty() && a.homeB >= 0) town::fitOut(world.buildings[(size_t)a.homeB], oc.gear);
+}
+
+constexpr int kPlacesChange = 11;  // o'clock
+
+void Sim::changePlaces() {
+  const int h = hour();
+  if (h < kPlacesChange || h > 20) return;
+  std::vector<std::vector<Agent*>> doctors(world.settlements.size());
+  for (auto& a : agents) {
+    const Occupation& oc = jobs.occ(a.occ);
+    if (oc.later == AT_COUNT || !a.alive || a.hallDay || a.spell || a.inCombat || feuds.prisoner(a) || !inShift(a, h)) continue;
+    if (oc.later == AT_patients) doctors[a.settlement].push_back(&a);
+    else if (a.workAt != oc.later && h == kPlacesChange) {
+      a.workB = -1, a.workAt = oc.later;
+      if (atPitch(a.workAt)) choosePitch(a, (uint32_t)day());
+      else setWorkplace(a);
+      if (a.loc == LOC_work) a.loc = LOC_none;
     }
   }
-  if (a.workB < 0) choosePitch(a, 1);
+  for (size_t t = 0; t < doctors.size(); ++t) {
+    if (doctors[t].empty()) continue;
+    // the sick first, then the old, among those who are at home at this hour
+    std::vector<std::pair<float, Agent*>> sick;
+    for (auto& a : agents)
+      if (a.alive && a.settlement == t && (a.loc == LOC_home || (a.loc == LOC_work && a.workB == a.homeB)) && !a.moving && a.homeB >= 0 && !a.spell && jobs.occ(a.occ).later != AT_patients)
+        sick.push_back({a.health - 0.2f * families.age(a.person) + 12.f * hashFloat((int)a.id, h, (uint32_t)day()), &a});
+    const size_t n = std::min(sick.size(), doctors[t].size());
+    std::partial_sort(sick.begin(), sick.begin() + (std::ptrdiff_t)n, sick.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first < b.first : a.second->id < b.second->id; });
+    size_t next = 0;
+    for (Agent* d : doctors[t]) {
+      if (d->loc == LOC_work && !d->moving && d->workAt == AT_patients)  // the hour at this bedside did some good
+        for (auto& p : agents)
+          if (p.alive && p.locBuilding == d->workB && p.homeB == d->workB) p.health = std::min(100.f, p.health + 12.f);
+      if (next >= n) continue;  // nobody else at home: stay where they are
+      const int to = sick[next++].second->homeB;
+      if (d->workB == to) continue;
+      d->workB = to, d->workAt = AT_patients;
+      if (d->loc == LOC_work) d->loc = LOC_none;
+    }
+  }
+}
+
+// Everyday work is done in workshops, homes and outdoors. The hall is where a guild's senior members meet: a few of them,
+// in turn, keep its books, look over the work brought in and see to the notices and the training for a day.
+void Sim::callToHalls() {
+  const size_t J = (size_t)jobs.count();
+  std::vector<std::vector<Agent*>> members(world.settlements.size() * J);
+  for (auto& a : agents)
+    if (a.alive && a.boat < 0 && !a.patrolDuty && !a.spell && a.settlement < world.settlements.size() && !feuds.prisoner(a)) members[(size_t)a.settlement * J + a.job].push_back(&a);
+  for (size_t k = 0; k < members.size(); ++k) {
+    std::vector<Agent*>& m = members[k];
+    const int hall = world.settlements[k / J].guildHall[k % J];
+    if (hall < 0 || m.empty() || jobs.at((int)(k % J)).closed || jobs.at((int)(k % J)).worksInHall) continue;
+    std::sort(m.begin(), m.end(), [](const Agent* a, const Agent* b) {
+      return a->rank != b->rank ? a->rank > b->rank : (a->standing != b->standing ? a->standing > b->standing : a->id < b->id);
+    });
+    const size_t wanted = std::clamp<size_t>(1 + m.size() / 30, 1, 4), pool = std::min(m.size(), wanted * 3);
+    for (size_t i = 0; i < wanted && i < pool; ++i) {
+      Agent& a = *m[((size_t)day() * wanted + i) % pool];
+      a.hallDay = true, a.afield = false;
+      a.workB = hall, a.workAt = AT_hall;
+      if (a.loc == LOC_work) a.loc = LOC_none;
+    }
+  }
 }
 
 // ============================================================ player guilds
@@ -2649,7 +2821,7 @@ std::string Sim::promotionBlocker(int job) const {
   if (player.coin + 1e-6 < rd.fee) return util::fmt("Need %.0f coins for the promotion fee", rd.fee);
   if (!rd.requiresStructure.empty()) {
     const StructureDef* sd = jd.structure(rd.requiresStructure);
-    if (s.id >= 0 && world.countStructures(player.settlement, rd.requiresStructure) == 0)
+    if (s.id >= 0 && structuresFor(player.settlement, rd.requiresStructure) == 0)
       return util::fmt("The guild requires a %s in %s - commission it below", sd ? sd->name.c_str() : rd.requiresStructure.c_str(), s.name.c_str());
   }
   return {};
@@ -2772,6 +2944,7 @@ bool Sim::playerCommission(int job, const std::string& structureId, std::string*
   const JobDef& jd = jobs.at(job);
   const StructureDef* sd = jd.structure(structureId);
   if (!sd) return say("Unknown structure"), false;
+  if (sd->hands > 0) return say("The town builds one by itself once enough people need it"), false;
   Settlement& s = world.settlements[(size_t)player.settlement];
   if (world.countStructures(player.settlement, structureId) > 0) return say("One already stands in " + s.name), false;
   if (player.rank < sd->minRank) return say(util::fmt("Requires guild rank %d to commission", sd->minRank + 1)), false;
@@ -2842,7 +3015,7 @@ bool Sim::playerCommission(int job, const std::string& structureId, std::string*
   world.buildings.push_back(b);
   refreshStructures();
   world.spatialAdd(b.id);
-  if (b.kind == BK_workplace) workplaces_[(size_t)b.settlement * (size_t)jobs.count() + (size_t)job].push_back(b.id);
+  mapWorkplaces();
   if (sd->guildHall) s.guildHall[(size_t)job] = b.id;
   s.structureCount[(size_t)job]++;
   logEvent(0, util::fmt("The %s commissioned a new %s in %s", jd.guild.name.c_str(), sd->name.c_str(), s.name.c_str()));

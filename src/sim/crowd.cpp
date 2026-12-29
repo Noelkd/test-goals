@@ -157,7 +157,7 @@ const Building* Crowd::houseAt(const World& w, Vec2 p) {
   for (int i : it->second) {
     const Building& h = w.buildings[(size_t)i];
     const Vec2 l = h.toLocal(p.x, p.y);
-    if (std::fabs(l.x) < h.w * 0.5f + kOff && std::fabs(l.y) < h.d * 0.5f + kOff) return &h;
+    if (h.yard ? blockedInYard(h, l, kOff) : std::fabs(l.x) < h.w * 0.5f + kOff && std::fabs(l.y) < h.d * 0.5f + kOff) return &h;
   }
   return nullptr;
 }
@@ -165,7 +165,7 @@ const Building* Crowd::houseAt(const World& w, Vec2 p) {
 // Stepping aside may leave the corner of a house in somebody's way: along the wall, then, and round it.
 void Crowd::slideAlongHouse(const World& w, Body& b, Vec2 was, float metres, float minutes) {
   const Building* h = houseAt(w, b.pos);
-  if (!h || b.noWayRound == b.next || metres <= 0.f) return;
+  if (!h || h->yard || b.noWayRound == b.next || metres <= 0.f) return;
   Vec2 l = h->toLocal(b.pos.x, b.pos.y);
   const float hu = h->w * 0.5f + kOff + 0.01f, hv = h->d * 0.5f + kOff + 0.01f;
   if (hu - std::fabs(l.x) < hv - std::fabs(l.y)) l.x = l.x < 0.f ? -hu : hu;

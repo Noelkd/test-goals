@@ -11,7 +11,7 @@
     </ranks>
   </guild>
   <structures>
-    <structure id="farmhouse" name="Farmstead" sprite="farmhouse" width="17" depth="10" height="8" capacity="12" cost-coin="35" cost-wood="10" min-rank="0"/>
+    <structure id="farmhouse" name="Farmstead" said="at the farmstead" sprite="farmhouse" width="17" depth="10" height="8" capacity="12" cost-coin="35" cost-wood="10" min-rank="0"/>
     <structure id="mill" name="Mill" sprite="windmill" width="9" depth="9" height="16" capacity="2" cost-coin="85" cost-wood="22" min-rank="0"/>
     <structure id="granary" name="Granary" sprite="granary" width="13" depth="9" height="10" capacity="2" cost-coin="150" cost-wood="26" cost-planks="8" min-rank="1"/>
     <structure id="grange" name="Grange Hall" sprite="granary" width="15" depth="10" height="12" capacity="2" cost-coin="230" cost-wood="30" cost-planks="12" min-rank="2"/>
@@ -72,7 +72,7 @@
       <task id="pull"  name="pulling the flax" on="garden" months="jul-sep" tool="sickle"/>
       <task id="break" name="breaking and combing flax" months="sep-mar" tool="flail"/>
     </occupation>
-    <occupation id="dairymaid" name="Dairymaid" at="home" headcount="1.338" tool="cauldron" inputs="hay:6" outputs="milk:15"/>
+    <occupation id="dairymaid" name="Dairymaid" at="home" site="farmhouse" headcount="1.338" tool="cauldron" inputs="hay:6" outputs="milk:15"/>
     <occupation id="haymaker" name="Haymaker" at="workshop" headcount="5.289" tool="tools" outputs="hay:9">
       <task id="mow"    name="mowing the meadow" on="meadow" months="jun-jul" hours="6-16" tool="scythe"/>
       <task id="turn"   name="turning and cocking the hay" on="meadow" months="jun-aug" tool="rake"/>
