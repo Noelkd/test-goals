@@ -25,6 +25,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   bool inside = false;
   if (std::sscanf(what.c_str(), "%f,%f,%f,%f", &x, &z, &yaw, &pitch) >= 2) {
     pl.pos = {x, z}, pl.yaw = yaw, pl.pitch = pitch;
+    if (skipTime && opt_.hour > 5) sim_.setHour(5), sim_.advance((opt_.hour - 5) * 60);  // the morning is lived through, so people are where they work
   } else if ((what == "mountain" || what == "summit") && !w.peaks.empty()) {
     std::vector<Vec2> high;
     for (const Vec2& q : w.peaks)

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <string>
 #include <thread>
@@ -3644,6 +3645,79 @@ TEST(work_is_done_where_it_belongs) {
     visits += a.alive && a.workAt == AT_patients && a.workB >= 0 && w.buildings[(size_t)a.workB].kind != BK_guildhall;
   std::printf("    %d on duty in the halls, %d brewers (%d stills at home), %d doctors on the square and %d with patients, %d in the yards\n", duty, brewers, stills, square, visits, yards);
   CHECK(visits > 0);
+}
+
+TEST(everybody_has_a_spot_at_work) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(11), &err));
+  const World& w = sim.world;
+  auto look = [&](const char* when) {
+    std::map<int, int> land, stead;      // people by piece of land, and in and round each farmstead
+    std::map<std::pair<int, int>, int> corner;  // outdoor workers by the exact spot
+    std::vector<int> in(w.buildings.size(), 0);
+    int most = 0, out = 0, shared = 0;
+    for (const Agent& a : sim.agents) {
+      if (!a.alive || a.hallDay) continue;
+      if (a.workB >= 0 && sim.farmland.farmAt(a.workB) >= 0) {
+        if (a.afield && !a.inYard) ++land[w.toCell(a.pitch.y) * w.S + w.toCell(a.pitch.x)];
+        else ++stead[a.workB];
+      }
+      if (a.workB < 0 && a.spot) ++out, shared += ++corner[{(int)std::lround(a.pitch.x * 4), (int)std::lround(a.pitch.y * 4)}] > 1;
+      if (a.workAt == AT_workshop && a.workB >= 0 && !sim.jobs.at(a.job).worksInHall) most = std::max(most, ++in[(size_t)a.workB] - 2 * sim.spotsIn(w.buildings[(size_t)a.workB]));
+    }
+    int field = 0, farm = 0;
+    for (auto& [c, n] : land) field = std::max(field, n);
+    for (auto& [b, n] : stead) farm = std::max(farm, n);
+    std::printf("    %s: at most %d on a piece of land, %d at a farmstead; %d outdoor spots taken, %d shared\n", when, field, farm, out, shared);
+    CHECK(!land.empty() && field <= Sim::kFieldSpots);
+    CHECK(farm <= 16);
+    CHECK(most <= 0);
+    CHECK(out > 100 && shared * 50 < out);
+  };
+  look("first day");
+  sim.setHour(5);
+  sim.advance(3 * 1440 + 5 * 60);
+  look("three days later");
+}
+
+TEST(people_on_call_are_free_and_paid) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(11), &err));
+  const int fire = sim.jobs.occIndex("firefighter");
+  CHECK_EQ(sim.jobs.occ(fire).onCall, 2);
+  sim.setHour(6);
+  sim.advance(5 * 60 + 30);  // half past eleven
+  int free = 0, away = 0, station = 0, duty = 0;
+  std::map<int, float> coin;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.occ != fire || a.hallDay || !sim.onShift(a)) continue;
+    if (sim.onCall(a, sim.hour())) ++free, away += a.loc != LOC_work, coin[(int)a.id] = a.coin;
+    else ++duty, station += a.loc == LOC_work;
+  }
+  std::printf("    firefighters: %d on call, %d of them away from the station; %d on duty, %d of them there\n", free, away, duty, station);
+  CHECK(free > duty && duty > 0);
+  CHECK(away > free * 8 / 10);
+  CHECK(station > duty / 2);
+  sim.advance(10);
+  int paid = 0;
+  for (auto& [i, c] : coin) paid += sim.agents[(size_t)i].coin > c;
+  CHECK(paid > free / 2);  // the others have spent it already
+  // in a war every soldier is under arms
+  const int soldier = sim.jobs.occIndex("soldier");
+  auto idle = [&] {
+    int n = 0;
+    for (const Agent& a : sim.agents) n += a.alive && a.occ == soldier && a.settlement == 0 && sim.onCall(a, sim.hour());
+    return n;
+  };
+  CHECK(idle() > 0);
+  Feuds::War war;
+  war.attacker = 0, war.defender = 1;
+  sim.feuds.wars.push_back(war);
+  CHECK_EQ(idle(), 0);
 }
 
 TEST(ranks_follow_the_buildings) {

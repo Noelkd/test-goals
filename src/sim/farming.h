@@ -41,7 +41,8 @@ class Farmland {
   const Field& fieldOf(const Farm& f, uint8_t landUse) const { return f.arable[(landUse + 3 - turn_) % 3]; }
   // The cell being worked for this step, or -1 if the farm has no such land.
   // ahead: for those who find no room on it, the next one.
-  int front(const Farm& f, const Task& t, uint32_t salt, int ahead) const;
+  // The land somebody with this task works on, and in `start` the piece where the work has got to: the first to go to.
+  const std::vector<int>& landFor(const Farm& f, const Task& t, uint32_t salt, size_t* start) const;
 
   FieldLook look(int cell) const { return cell >= 0 && cell < (int)look_.size() ? (FieldLook)look_[(size_t)cell] : FL_none; }
   const std::vector<uint8_t>& looks() const { return look_; }

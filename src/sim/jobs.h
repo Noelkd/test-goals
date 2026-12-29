@@ -120,6 +120,7 @@ struct Occupation {
   uint8_t shift = SHIFT_day;
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
+  int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift
   float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
   float share = 0;             // starting share of the population
   int8_t sex = -1;             // 1 only women do it, 0 only men, -1 anybody (from its name)

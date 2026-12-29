@@ -59,6 +59,21 @@ Places under the open sky (`town::isYard`: mine, quarry, building site, boatyard
 puts there; `addGear` in `src/game/render.cpp` draws it, and the big tools indoors. `test_goals_sim --places` prints where
 the people of every trade work, which town has which place, and the highest rank a guild can reach in each town.
 
+### Work spots
+
+`src/sim/workspots.cpp` gives everybody a spot of their own, and no place takes more people than it has spots:
+
+* a building has its `capacity` (`Sim::spotsIn`). `setWorkplace` picks the one with the most room and keeps people where they
+  are used to work. When all are full, those with an outdoor `at` go there; the watch and the like squeeze in.
+* out of doors, `placesFor` and `spotAt` list the places of a town and the spots at each: three at a gate, four at a stall, then single
+  spots all over the square. A full gate sends people out along the road, a full market into the streets.
+* a piece of land (35 m square) takes `kFieldSpots`, a farmstead `kBarnSpots` threshers indoors and `kYardSpots` round the house.
+* spots are handed out on the main thread only. In the parallel part of a tick set `Agent::moveOn`; `movePitches` does the rest.
+
+`on-call="2"` on an `<occupation>` means two hours of duty in a shift. For the rest of it they are free, as after work, and
+paid by the town (`Sim::onCall`, `onCallWage`). Soldiers are all on duty while their town is at war. Doctors are on call whenever
+nobody is ill or old enough to need them.
+
 ## The next profession, step by step
 
 1. Find out how the work really filled the day and the year: what was done when, where, with which tool, and what it

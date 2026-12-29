@@ -17,7 +17,7 @@
     <structure id="brigade_hall" name="Brigade Hall" sprite="fire_station" width="14" depth="11" height="11" capacity="2" cost-coin="210" cost-wood="20" cost-iron="6" cost-planks="10" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="firefighter" name="Firefighter" at="workshop" headcount="14.6" tool="tools" shift="rota"/>
+    <occupation id="firefighter" on-call="2" name="Firefighter" at="workshop" headcount="14.6" tool="tools" shift="rota"/>
     <occupation id="lamplighter" name="Lamplighter" at="street" headcount="7" tool="lanterns" shift="lamps"/>
   </occupations>
   <board>
