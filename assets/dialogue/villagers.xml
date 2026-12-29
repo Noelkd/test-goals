@@ -14,6 +14,7 @@
                  task:plough task:sow task:weed task:reap task:thresh task:tar task:other  (what they do today, for trades with a
                  calendar; {doing} says it in words)
                  married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
+                 our_marriage our_child (married to the player, the player's child)
                  noble (of a ruling family) ruler retainer | no_lord | tax:low tax:high | loyal restless (the townspeople)
                  war (the town is at war) | player_rules | captive (held for a ransom) lord_captive (the lord of the town is)
                  other:hunger other:health other:tool  (rumour_neighbour only: what ails the neighbour)
@@ -35,6 +36,11 @@
     <line if="known">You again. What can I do for you?</line>
     <line if="known">Ah, back in {town}, are you?</line>
     <line if="known morning">Good morning. You are about early.</line>
+    <line if="our_marriage" priority="3">There you are, love. I was beginning to wonder.</line>
+    <line if="our_marriage" priority="3">You are back! Come here and let me look at you.</line>
+    <line if="our_marriage night" priority="3">Do you know what hour it is? Never mind. I am glad you are safe.</line>
+    <line if="our_child" priority="3">Father! What brings you here?</line>
+    <line if="our_child" priority="3">Hello, father. Before you ask, yes, I am eating well.</line>
     <line if="friend" priority="1">There you are! It is always good to see you.</line>
     <line if="friend" priority="1">My friend! What do you need?</line>
     <line if="guildmate !friend">Always a pleasure to meet another of the {guild}.</line>
@@ -216,6 +222,37 @@
     <line if="one_child" priority="1">There is one child: {children}.</line>
     <line if="!one_child" priority="1">The children are {children}.</line>
     <line if="old !one_child" priority="1">I have children of my own yet living: {children}.</line>
+  </section>
+  <section id="family_ours">
+    <line>I am {age}, and I am married to you, in case you had forgotten.</line>
+    <line>My family? That is you, first of all.</line>
+  </section>
+  <section id="propose_yes">
+    <line>Yes. Yes, of course I will! Let us have the feast before you change your mind.</line>
+    <line>I had begun to think you would never ask. Yes.</line>
+    <line if="ruler" priority="1">I bend my knee to nobody, but I will take your hand. Yes.</line>
+    <line if="noble !ruler" priority="1">The house has given its blessing, and I give you mine. Yes.</line>
+  </section>
+  <section id="propose_no">
+    <line>No. I am sorry, but it cannot be.</line>
+  </section>
+  <section id="propose_soon">
+    <line>We hardly know each other. Lend me a hand now and then, and ask me again.</line>
+    <line if="stranger" priority="1">Marry you? I have only just learned your face!</line>
+  </section>
+  <section id="propose_age">
+    <line>You are sweet to ask, but there are too many years between us.</line>
+  </section>
+  <section id="propose_rank">
+    <line>House {house} does not give its name to just anybody. Win its favour first.</line>
+    <line if="ruler" priority="1">You ask the head of House {house} for her hand? Show me first that you are a friend of this house.</line>
+  </section>
+  <section id="propose_poor">
+    <line>And the feast? Come back when you can pay for a wedding. Forty coins should do it.</line>
+  </section>
+  <section id="supper">
+    <line>Sit down, then. There is bread, and something warm to go with it.</line>
+    <line>It tastes better with two at the table.</line>
   </section>
   <section id="family_parents">
     <line>My parents are gone.</line>

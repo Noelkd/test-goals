@@ -24,6 +24,14 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"town", {"days"}},
       {"family", {"age", "spouse", "spouse_trade"}},
       {"family_children", {"children"}},
+      {"family_ours", {"age"}},
+      {"propose_yes", {}},
+      {"propose_no", {}},
+      {"propose_soon", {}},
+      {"propose_age", {}},
+      {"propose_rank", {"house"}},
+      {"propose_poor", {}},
+      {"supper", {}},
       {"family_parents", {"parents"}},
       {"rumour_wedding", {"groom", "bride"}},
       {"rumour_birth", {"mother", "father", "child"}},
@@ -73,7 +81,7 @@ bool knownTag(const std::string& t) {
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
-      "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan",
+      "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:other"};
@@ -304,6 +312,8 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   const Person& self = families.person(a.person);
   t.insert(families.spouseOf(self.id) ? "married" : (self.spouse ? "widowed" : "single"));
   if (self.celibate) t.insert("vowed");
+  if (families.spouseOf(self.id) == player.person) t.insert("our_marriage");
+  if (self.father == player.person) t.insert("our_child");
   const float age = families.age(self.id);
   if (age < 25.f) t.insert("young");
   if (age >= 60.f) t.insert("old");
@@ -401,7 +411,7 @@ std::string Sim::familyTalk(Conversation& c) const {
     v["spouse"] = s.first;
     v["spouse_trade"] = s.trade >= 0 ? withArticle(util::lower(jobs.occ(s.trade).name)) : "still without a trade";
   }
-  std::string out = talkLine(c, "family", v);
+  std::string out = p.spouse == player.person ? talkLine(c, "family_ours", {{"age", v["age"]}}) : talkLine(c, "family", v);
   const auto kids = families.childrenOf(p.id);
   if (!kids.empty()) out += " " + talkLine(c, "family_children", {{"children", list(kids, kids.size() <= 3)}});
   std::vector<PersonId> parents;
@@ -645,7 +655,15 @@ void Sim::talkOptions(Conversation& c) const {
                                                     : "I have brought the " + (e.kind == Errand::Meal ? std::string("meal") : util::lower(econ.def(e.res).name)) + " you asked for");
   add(TalkAct::Work, "What do you do?");
   add(TalkAct::Needs, "How are you faring?");
-  add(TalkAct::Family, "Tell me about your family");
+  // what one asks after that takes its place in the list, which has no room to grow
+  if (c.askedFamily && families.spouseOf(a.person) == player.person) {
+    add(TalkAct::Supper, "Let us eat together");
+    c.options.back().enabled = here && a.larder >= 1.f && player.hunger >= 12.f;
+  } else if (c.askedFamily && playerMayCourt(a)) {
+    add(TalkAct::Propose, "Will you marry me?");
+  } else {
+    add(TalkAct::Family, "Tell me about your family");
+  }
   add(TalkAct::Town, "Tell me about " + s.name);
   if (nobility.seatOf((int)a.id) >= 0 && !feuds.prisoner(a)) add(TalkAct::Petition, "I have something to ask of you");
   else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
@@ -668,7 +686,27 @@ void Sim::talkChoose(Conversation& c, size_t option) {
   switch (o.act) {
     case TalkAct::Work: say(talkLine(c, "work")); break;
     case TalkAct::Needs: say(talkLine(c, "needs")); break;
-    case TalkAct::Family: say(familyTalk(c)); break;
+    case TalkAct::Family:
+      c.askedFamily = true;
+      say(familyTalk(c));
+      break;
+    case TalkAct::Propose:
+      switch (playerPropose(a.id)) {
+        case Courted::Yes: say(talkLine(c, "propose_yes")); break;
+        case Courted::No: say(talkLine(c, "propose_no")); break;
+        case Courted::TooSoon: say(talkLine(c, "propose_soon")); break;
+        case Courted::TooOld: say(talkLine(c, "propose_age")); break;
+        case Courted::TooHigh: say(talkLine(c, "propose_rank", {{"house", nobility.houses[(size_t)families.person(a.person).house].name}})); break;
+        case Courted::NoMoney: say(talkLine(c, "propose_poor")); break;
+      }
+      c.askedFamily = families.spouseOf(a.person) == player.person;
+      break;
+    case TalkAct::Supper:
+      a.larder -= 1.f;
+      a.belonging = std::min(100.f, a.belonging + 6.f);
+      player.hunger = std::max(0.f, player.hunger - econ.hungerPerMeal);
+      say(talkLine(c, "supper"));
+      break;
     case TalkAct::Town: say(talkLine(c, "town")); break;
     case TalkAct::Rumour: say(rumour(c)); break;
     case TalkAct::Ruler: say(talkLine(c, "ruler")); break;

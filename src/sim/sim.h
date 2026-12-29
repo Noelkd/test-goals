@@ -157,6 +157,7 @@ struct Player {
   float velY = 0;
   bool onGround = true;
   int settlement = 0;
+  PersonId person = kNoPerson;  // in Sim::families; the player has no Agent
   double coin = 30;
   int job = -1;
   int rank = 0;
@@ -272,6 +273,9 @@ class Sim {
   // ---- player
   Player player;
   void startPlayer();
+  bool playerMayCourt(const Agent& a) const;      // both free, of age and not related
+  enum class Courted : uint8_t { Yes, No, TooSoon, TooOld, TooHigh, NoMoney };
+  Courted playerPropose(uint32_t agent);          // and marries them if they say yes
   const Building* hallNearPlayer(float maxDist) const;  // the hall whose door you stand at, or face
   int guildHallNearPlayer(float maxDist) const;  // job index of guild hall whose door is near the player, or -1
   void updatePlayerSettlement();  // the town the player is in; open countryside keeps the last one
@@ -411,6 +415,14 @@ class Sim {
   void settleCouple(PersonId stays, PersonId comes);
   int roomiestHome(int town) const;
   void makeBeds(int home);
+  int nobleOcc() const { return jobs.occIndex("noble"); }
+  std::vector<PersonId> chooseHouse(const Settlement& s, const std::vector<PersonId>& people, int places);  // the noble family of a new town
+  void joinHouse(PersonId id, int seat, bool children);  // by marriage, or called back to inherit
+  void playerJoinsHouse(int seat);        // with husband or wife and children, if any
+  void leaveHouse(PersonId id);          // a younger child makes their own way
+  int commonTrade(const Person& p, int town, Rng& r) const;  // one they could take up, or -1
+  int noblePlaces(int town) const;       // the lord's included
+  void nobleNight(DayStats& d);          // marriages of the noble houses, and those who leave them
   std::vector<PersonId> movers_;         // married into another town and waiting for a place there
   bool tryPromoteNPC(Agent& a, ThreadDelta& td);
 

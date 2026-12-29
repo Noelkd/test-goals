@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "sim/family.h"
+
 struct Agent;
 struct Person;
 class Sim;
@@ -42,6 +44,8 @@ class Nobility {
   struct Seat {
     int house = -1;
     int ruler = -1;            // agent index, -1 while the seat is free. Read it through rulerOf()
+    PersonId person = kNoPerson;  // the same ruler, for life: agent indices are used again after a death
+    PersonId last = kNoPerson;    // the seat is free since this one died; their next of kin is looked for
     bool captive = false;      // the ruler sits in another house's manor (Feuds::prisoners)
     float tax = 0.03f;         // part of savings taken each night
     float loyalty = 60;        // 0..100: what the townspeople think of their lord
@@ -71,7 +75,8 @@ class Nobility {
   std::vector<Seat> seats;     // one per settlement
   std::vector<News> news;      // the latest last
 
-  void found(Sim& sim);        // when a world has been made and peopled
+  void raise(Sim& sim);        // when a world has been made: names the houses, before there are people
+  void found(Sim& sim);        // when it is peopled (Sim::foundFamilies chose who belongs to which house)
   void minute(Sim& sim);       // the household's comings and goings
   void night(Sim& sim);        // taxes, spending, decrees, unrest
 
@@ -84,6 +89,9 @@ class Nobility {
   std::string styled(const Sim& sim, const Agent& a) const; // title and name
   std::string manorName(int seat) const;
   Character character(const Sim& sim, uint32_t agent) const;
+  // Who would follow the ruler, or follows the last one: the nearest grown relative by blood, but the widow or
+  // widower while there are only small children. kNoPerson if nobody is left.
+  PersonId heir(const Sim& sim, int seat) const;
   const char* mood(int seat) const;                // the townspeople's, in a word or two
   static std::string perHundred(float tax);        // "1 coin", "2.5 coins": what is taken of every 100
   static Duty dutyAt(int hour);
@@ -92,7 +100,7 @@ class Nobility {
   // Rising into the nobility. A town has a fixed number of posts (per-town / per-city in 36_nobility.xml).
   int freePosts(const Sim& sim, int seat, int occ) const;
   int nobleOccupation() const { return noble_; }
-  bool mayFollow(const Sim& sim, const Person& p, int occ) const;  // may a grown child step into this post unasked?
+  bool mayFollow(const Person& p, int occ) const;  // may a grown child step into this post unasked?
   int worthiest(const Sim& sim, int seat, bool soldier) const;  // the commoner most fit to rise, or -1
   void ennoble(Sim& sim, int agent, int occ);      // they move into the manor of their town
   void foundHouse(Sim& sim, int seat, int agent);  // a commoner takes a free seat and gives it their name
@@ -106,9 +114,8 @@ class Nobility {
  private:
   friend class Feuds;
   void gather(const Sim& sim);
-  int successor(const Sim& sim, int seat) const;   // who follows a dead ruler, or -1
   void crown(Sim& sim, int seat, int agent);
-  void checkRulers(Sim& sim);
+  void checkRulers(Sim& sim, bool now = false);    // now: do not wait for the full hour
   void decree(Sim& sim, int seat);
   void fillPosts(Sim& sim);
   void riot(Sim& sim, int seat);
