@@ -15,6 +15,7 @@
                  married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
                  our_marriage our_child (married to the player, the player's child)
                  noble (of a ruling family) ruler retainer | no_lord | tax:low tax:high | loyal restless (the townspeople)
+                 war (the town is at war) | player_rules | captive (held for a ransom) lord_captive (the lord of the town is)
                  other:hunger other:health other:tool  (rumour_neighbour only: what ails the neighbour)
     job      : guild ids separated by commas, any of which will do
     priority : only the lines with the highest priority among those that fit are used (default 0)
@@ -60,6 +61,8 @@
     <line if="ruler known" priority="3">You again. {town} must be treating you well.</line>
     <line if="noble !ruler" priority="2">You may address me as {name}. What is it?</line>
     <line if="retainer" priority="2">I serve the house. State your business.</line>
+    <line if="captive" priority="5">A visitor? They let me have those, it seems. I am {name}, and I should not be here.</line>
+    <line if="captive" priority="5">Do you bring word of my ransom? No? Then sit down anyway.</line>
   </section>
 
   <section id="work">
@@ -103,6 +106,8 @@
     <line if="ruler" priority="3">I rule {town}. Court in the morning, the market at noon, then whatever has gone wrong since yesterday.</line>
     <line if="ruler" priority="3">I judge, I tax and I am blamed for the weather. Somebody has to be.</line>
     <line if="noble !ruler" priority="3">My family rules {town}. I learn how it is done, and I try to look as if I enjoyed it.</line>
+    <line if="captive" priority="5">I wait for my family to pay. The food is decent. The company is not.</line>
+    <line if="ruler war" priority="4">I am fighting a war. It costs more than anybody told me, and I sleep less.</line>
     <line if="noble !ruler" priority="3">Being seen, mostly. People like to know that somebody is up at the manor.</line>
     <line if="retainer" priority="3">I am {a_trade}. Where the house needs me, there I am.</line>
     <line if="underworld" priority="2">I am in business. That is all you need to know.</line>
@@ -146,6 +151,11 @@
   </section>
 
   <section id="ruler">
+    <line if="player_rules" priority="6">You do. I hope you have not forgotten it, because I have not.</line>
+    <line if="player_rules restless" priority="7">You do, and people are not happy about it. The tax is {tax} in 100. Think about that.</line>
+    <line if="lord_captive" priority="2">{lord} does, or should. They are sitting in some other manor until somebody pays.</line>
+    <line if="war" priority="1">{lord}, who has got us into a war. I hope it is worth it to House {house}.</line>
+    <line if="war loyal" priority="2">{lord}, and we will see this war through with them.</line>
     <line>{lord}, of House {house}. We pay {tax} in every 100 we have put by. That is how it is.</line>
     <line>House {house} rules {town}. You will see {lord} in the town hall of a morning, sitting in judgement.</line>
     <line if="tax:low">{lord}. And only {tax} in 100 for the tax. I have known worse, believe me.</line>
@@ -349,6 +359,14 @@
   </section>
   <section id="petition_again">
     <line>You have had my ear once already. Come back in a few days.</line>
+  </section>
+  <section id="petition_noble">
+    <line>Kneel. Now rise, as one of House {house}. Do not make me regret it.</line>
+    <line>There is a place at my table, and it is yours. House {house} looks after its own.</line>
+  </section>
+  <section id="petition_not_noble">
+    <line>House {house} has no place free, or none for you yet. Make yourself a friend of ours first.</line>
+    <line>One does not walk in and become a noble. Come back when this house owes you something and a place is free.</line>
   </section>
   <section id="petition_gift">
     <line>That is handsome of you. My house does not forget its friends.</line>

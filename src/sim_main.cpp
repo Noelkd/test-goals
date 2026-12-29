@@ -219,6 +219,23 @@ int main(int argc, char** argv) {
       for (int f : sim.econ.foods()) fu += (double)st.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
       std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, st.safety);
     }
+    if (!sim.nobility.seats.empty()) {
+      std::printf("\n%-14s %-28s %5s %8s %9s %9s  greed mercy valour\n", "house", "ruler", "tax", "loyalty", "coffer", "taxed/d");
+      for (size_t i = 0; i < sim.nobility.seats.size(); ++i) {
+        const Nobility::Seat& t = sim.nobility.seats[i];
+        const Nobility::Character c = t.ruler >= 0 ? sim.nobility.character(sim, (uint32_t)t.ruler) : Nobility::Character{};
+        std::printf("%-14s %-28s %4.1f%% %8.0f %9.0f %9.0f  %5.2f %5.2f %5.2f\n", sim.nobility.houses[(size_t)t.house].name.c_str(),
+                    t.ruler >= 0 ? sim.nobility.styled(sim, sim.agents[(size_t)t.ruler]).c_str() : "(free)", t.tax * 100.f, t.loyalty, t.coffer, t.taxed, c.greed, c.mercy, c.valour);
+      }
+      const std::string* last = nullptr;
+      for (auto& w : sim.nobility.news) {
+        if (!last || *last != w.text) std::printf("  day %3d  %s\n", w.minute / Sim::kMinutesPerDay, w.text.c_str());
+        last = &w.text;  // what concerns two towns is told in both
+      }
+      std::printf("Feuds: %d killed, %d at war, %d prisoners, land:", sim.feuds.slain, (int)sim.feuds.wars.size() * 2, (int)sim.feuds.prisoners.size());
+      for (size_t i = 0; i < sim.nobility.seats.size(); ++i) std::printf(" %d", sim.feuds.landHeld((int)i));
+      std::printf("\n");
+    }
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
       std::printf("Other folks and beasts:");
@@ -236,16 +253,6 @@ int main(int argc, char** argv) {
         for (uint8_t b = (uint8_t)(a + 1); b < FK_COUNT; ++b)
           std::printf("  %s and %s: %s for %d days, grudge %.0f, %d wars so far\n", folkName(a), folkName(b), sim.diplomacy.atWar(a, b) ? "war" : "peace", (sim.minute() - sim.diplomacy.since(a, b)) / 1440,
                       sim.diplomacy.grudge(a, b), sim.diplomacy.wars(a, b));
-    }
-    if (!sim.nobility.seats.empty()) {
-      std::printf("\n%-14s %-28s %5s %8s %9s %9s  greed mercy valour\n", "house", "ruler", "tax", "loyalty", "coffer", "taxed/d");
-      for (size_t i = 0; i < sim.nobility.seats.size(); ++i) {
-        const Nobility::Seat& t = sim.nobility.seats[i];
-        const Nobility::Character c = t.ruler >= 0 ? sim.nobility.character(sim, (uint32_t)t.ruler) : Nobility::Character{};
-        std::printf("%-14s %-28s %4.1f%% %8.0f %9.0f %9.0f  %5.2f %5.2f %5.2f\n", sim.nobility.houses[(size_t)t.house].name.c_str(),
-                    t.ruler >= 0 ? sim.nobility.styled(sim, sim.agents[(size_t)t.ruler]).c_str() : "(free)", t.tax * 100.f, t.loyalty, t.coffer, t.taxed, c.greed, c.mercy, c.valour);
-      }
-      for (auto& w : sim.nobility.news) std::printf("  day %3d  %s\n", w.minute / Sim::kMinutesPerDay, w.text.c_str());
     }
     if (market) {
       std::printf("\n%-14s %6s %9s %9s %9s\n", "resource", "price", "stock", "asked/d", "made/d");

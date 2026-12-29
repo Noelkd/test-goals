@@ -22,6 +22,7 @@
 #include "sim/goal.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
+#include "sim/feud.h"
 #include "sim/nobility.h"
 #include "world/world.h"
 #include "world/worldgen.h"
@@ -175,6 +176,7 @@ struct Player {
   // people: whom the player has talked to (by agent id), and the favour promised to one of them
   std::unordered_map<uint32_t, Acquaintance> known;
   Errand errand;
+  int nobleOf = -1;          // the seat whose house raised them to the nobility, or -1
 };
 
 struct RuleSet;
@@ -253,6 +255,7 @@ class Sim {
   int pickStall(Agent& a, bool foodOnly) const;
   void startPatrolLeg(Agent& a);
   void killAgent(Agent& a);  // a violent death, outside tick()
+  void setHome(PersonId id, int home);  // with the children who still need them
   void entomb(Agent& a);     // puts them to bed at home at once, as Agent::Entombed
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
@@ -310,14 +313,16 @@ class Sim {
   Jobs jobs;
   Maslow maslow;
   Dialogue dialogue;
+  Nobility nobility;
+  Feuds feuds;
   Families families;
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
-  Nobility nobility;
   std::vector<Agent> agents;
   util::Log log;
 
  private:
+  friend class Feuds;
   friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in
@@ -395,13 +400,13 @@ class Sim {
   void fillPlaces(int32_t day);
   bool tooOldFor(PersonId id, int occ) const;  // soldiers, the watch, the fire brigade and those who roam
   void retire();                         // the old among them change places with somebody young
-  void setHome(PersonId id, int home);
   void settleCouple(PersonId stays, PersonId comes);
   int roomiestHome(int town) const;
   void makeBeds(int home);
   int nobleOcc() const { return jobs.occIndex("noble"); }
   std::vector<PersonId> chooseHouse(const Settlement& s, const std::vector<PersonId>& people, int places);  // the noble family of a new town
   void joinHouse(PersonId id, int seat, bool children);  // by marriage, or called back to inherit
+  void playerJoinsHouse(int seat);        // with husband or wife and children, if any
   void leaveHouse(PersonId id);          // a younger child makes their own way
   int commonTrade(const Person& p, int town, Rng& r) const;  // one they could take up, or -1
   int noblePlaces(int town) const;       // the lord's included
