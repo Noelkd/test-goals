@@ -25,7 +25,7 @@
     and carting fill the rest.
   -->
   <occupations>
-    <occupation id="farmer" name="Farmer" at="workshop" headcount="285.7" tool="tools" outputs="grain:2.1">
+    <occupation id="farmer" name="Farmer" at="workshop" headcount="285.7" tool="tools" outputs="grain:2.1" hens="2">
       <task id="thresh"        name="threshing corn in the barn" step="thresh" tool="flail" outputs="grain:7.8"/>
       <task id="reap_winter"   name="reaping the winter corn" on="winter_corn" step="reap" months="aug-sep" days="9" rush="true" hours="6-18" tool="sickle"/>
       <task id="reap_spring"   name="reaping the spring corn" on="spring_corn" step="reap" months="sep-oct" days="8" rush="true" hours="6-18" tool="sickle"/>
@@ -35,7 +35,7 @@
       <task id="plough_winter" name="ploughing the stubble under" on="winter_corn" step="plough" months="nov-feb" days="8" tool="hoe"/>
       <task id="weed_winter"   name="weeding the winter corn" on="winter_corn" step="weed" months="may-jul" days="5" tool="hoe"/>
       <task id="weed_spring"   name="weeding the spring corn" on="spring_corn" step="weed" months="jun-aug" days="5" tool="hoe"/>
-      <task id="hay"           name="making hay"              on="meadow"      months="jun-jul" outputs="" tool="rake"/>
+      <task id="hay"           name="making hay"              on="meadow"      step="stack" months="jun-jul" outputs="hay:5" tool="rake"/>
       <task id="muck"          name="carting dung to the fallow" on="fallow"   months="feb-may,aug-sep" outputs="" tool="rake"/>
       <task id="ditch"         name="clearing the ditches"    on="fallow"      months="oct-mar" outputs="" tool="hoe"/>
       <task id="mend"          name="mending tools and hurdles" months="nov-mar" outputs="" tool="tools"/>

@@ -245,8 +245,9 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         }
       }
     }
-  } else if (what == "debt" || what == "belongings" || what == "beggar") {
-    // a collector talking to a debtor out of doors, one on the way back with a sack, or a beggar on the square
+  } else if (what == "debt" || what == "belongings" || what == "beggar" || what == "forager") {
+    // a collector talking to a debtor out of doors, one on the way back with a sack, a beggar on the square, or somebody poor picking wild food
+    if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     if (skipTime && opt_.days <= 0) sim_.advance((what == "belongings" ? 14 : 7) * Sim::kMinutesPerDay);  // by then the first payments have been missed, or the second visits are made
     const Agent* at = nullptr;
     // a place on open ground with somebody in full view
@@ -264,7 +265,10 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     };
     for (int wait = 0; wait < (skipTime ? 12 * Sim::kMinutesPerDay : 1) && !at; ++wait) {
       if (wait) sim_.advance(1);
-      if (what == "beggar") {
+      if (what == "forager") {
+        for (const Foraging::Trip& t : sim_.foraging.trips)
+          if (!at && t.until - sim_.minute() > 20 && view(sim_.agents[(size_t)t.who])) at = &sim_.agents[(size_t)t.who];
+      } else if (what == "beggar") {
         for (const Agent& a : sim_.agents)
           if (!at && a.alive && sim_.jobs.occ(a.occ).begs && a.loc == LOC_work && !a.moving && a.room < 0 && sim_.hour() < 18 && view(a)) at = &a;
       } else {

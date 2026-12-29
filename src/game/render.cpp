@@ -2385,6 +2385,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
           if (a.loc == LOC_work || a.activity == ACT_train) m.act = figures_.workAct(a.occ), p.toolInHand = true;
           if (const Task* t = sim.taskOf(a); t && a.loc == LOC_work && a.activity == ACT_work && !t->tool.empty())
             p.tool = FigureRenderer::toolIndex(t->tool), m.act = FigureRenderer::toolUse(t->tool);
+          if (const Task* t = sim.taskOf(a); t && t->gathers() && a.loc == LOC_work && a.activity == ACT_work) m.act = FigureAct::Reap, p.toolInHand = false;  // bent over the plants
           if (a.loc == LOC_work && a.activity == ACT_work && (a.hallDay || a.workAt == AT_patients)) {  // no tools: papers and talk, or a hand on the sick
             m.act = a.workAt == AT_patients ? FigureAct::Reach : (a.id & 1 ? FigureAct::Fine : FigureAct::Talk);
             p.toolInHand = false;
@@ -2410,6 +2411,10 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         const Debts::Round* r = o ? nullptr : sim.debts.roundOf(body.agent);  // or with somebody's belongings
         p.toolInHand = r ? !r->goods.empty() : o && o->picked;
         if (p.toolInHand) p.tool = FigureRenderer::toolIndex("sacks"), m.carry = 3;
+        if (const Foraging::Trip* t = sim.foraging.of(a)) {  // a basket on the way there, then bent over the plants
+          p.toolInHand = true, p.tool = FigureRenderer::toolIndex("baskets"), m.carry = 2;
+          if (t->until && body.arrived && !body.walking) m.act = FigureAct::Reap, p.toolInHand = false;
+        }
       }
       const bool begs = sim.jobs.occ(a.occ).begs && a.loc == LOC_work && body.arrived && !body.walking && !indoors;
       if (begs) m.act = FigureAct::Beg, p.toolInHand = false;

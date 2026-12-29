@@ -22,6 +22,7 @@
 #include "sim/family.h"
 #include "sim/farming.h"
 #include "sim/fishing.h"
+#include "sim/foraging.h"
 #include "sim/goal.h"
 #include "sim/goods.h"
 #include "sim/livestock.h"
@@ -141,13 +142,14 @@ struct Agent {
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
   static constexpr uint8_t kNoUse = 255;
+  int32_t foraged = -1;     // day they last went to look for food in the wild (sim/foraging.h)
   int32_t lastShopDay = -1;
   int32_t tradeSince = -1000;  // day the current trade was taken up
 
   // what they have made and not yet sold, and the materials for more (sim/goods.h)
   std::vector<Ware> store;
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round) or for milk (Dairy); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy) or for wild food (Foraging); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   bool shortOf = false;     // no work for want of materials
@@ -299,6 +301,16 @@ class Sim {
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
   // goods (goods.cpp)
   std::vector<Order> orders;                      // on their way
+  const std::vector<Recipe::Item>& inputsOf(const Agent& a) const {   // what today's work needs
+    const Task* t = taskOf(a);
+    return t && t->ownInputs ? t->inputs : jobs.occ(a.occ).inputs;
+  }
+  const std::vector<Recipe::Item>& outputsOf(const Agent& a) const {  // and what it makes
+    const Task* t = taskOf(a);
+    return t && t->ownOutputs ? t->outputs : jobs.occ(a.occ).outputs;
+  }
+  static float daysIn(const Agent& a, const Recipe::Item& i);  // of work for which they have this material, or what does as well
+  std::string plantPicked(const Agent& a, int res) const;      // "blackberries": which of the plants in season they are after
   bool salaried(const Occupation& o) const;       // paid by the town or the house; everybody else lives from what they sell
   float postWage(const Agent& a) const;           // coin a minute for those
   static float stored(const Agent& a, int res);
@@ -402,6 +414,7 @@ class Sim {
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
+  Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Livestock livestock;               // cattle, sheep and goats
   Dairy dairy;                       // dairymaids, milkmen and their rounds
@@ -416,6 +429,7 @@ class Sim {
  private:
   friend class Dairy;
   friend class Debts;
+  friend class Foraging;
   friend class Feuds;
   friend class Planning;
   friend class Nobility;  // moves households into their manors
@@ -489,6 +503,8 @@ class Sim {
   void startFarms();
   void planWork();                  // gives everybody whose trade has a calendar their task for the day
   void bookFarm(int farm, const std::vector<Agent*>& hands);
+  void tendHens(Farm& f, float keep, int doy);
+  void sellFromFarm(int farm, const std::vector<Agent*>& hands, int doy);
   void planFarm(int farm, std::vector<Agent*>& hands);
   void giveFarmSpots();                 // a piece of land, or a place at the farmstead, with room for each
   void farmPitch(Agent& a, int32_t m);  // where they stand in the field at this minute

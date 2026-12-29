@@ -19,14 +19,14 @@
     <structure id="charcoal_clamp" name="Charcoal Clamps" said="at the charcoal clamps" sprite="charcoal_clamp" width="14" depth="12" height="3" capacity="8" hands="2" ground="woods"/>
   </structures>
   <occupations>
-    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:3" outputs="tools:1.5" aka="blackmith,smith,ferrour"/>
-    <occupation id="weaponsmith" name="Weaponsmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:3" outputs="weapons:1.25"/>
-    <occupation id="iron_miner" name="Iron Miner" at="forest" site="mine" headcount="1.843" tool="tools" outputs="iron:5.5"/>
-    <occupation id="copper_miner" name="Copper Miner" at="forest" site="mine" headcount="1.132" tool="tools" outputs="copper:1.8"/>
-    <occupation id="tin_miner" name="Tin Miner" at="forest" site="mine" headcount="0.569" tool="tools" outputs="tin:1.8"/>
-    <occupation id="lead_miner" name="Lead Miner" at="forest" site="mine" headcount="0.431" tool="tools" outputs="lead:2.25"/>
-    <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" headcount="1.067" tool="tools" outputs="precious:0.36"/>
-    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="5.860" tool="tools" outputs="coal:9"/>
+    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:2" outputs="tools:1.5" aka="blackmith,smith,ferrour"/>
+    <occupation id="weaponsmith" name="Weaponsmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:2" outputs="weapons:1.25"/>
+    <occupation id="iron_miner" name="Iron Miner" at="forest" site="mine" headcount="1.843" tool="tools" outputs="iron:5.5" finds="gems:0.0015"/>
+    <occupation id="copper_miner" name="Copper Miner" at="forest" site="mine" headcount="1.132" tool="tools" outputs="copper:1.8" finds="gems:0.0015"/>
+    <occupation id="tin_miner" name="Tin Miner" at="forest" site="mine" headcount="0.569" tool="tools" outputs="tin:1.8" finds="gems:0.0015"/>
+    <occupation id="lead_miner" name="Lead Miner" at="forest" site="mine" headcount="0.431" tool="tools" outputs="lead:2.25" finds="gems:0.0015"/>
+    <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" headcount="1.067" tool="tools" outputs="precious:0.36" finds="gems:0.0015"/>
+    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="5.860" tool="tools" inputs="wood:1.5" outputs="coal:9"/>
     <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5" outputs="hardware:3.75"/>
     <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5"/>
     <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5" outputs="hardware:3.75"/>

@@ -32,7 +32,7 @@
     <occupation id="shearman" name="Shearman" at="home" site="weavers_workshop" headcount="0.510" tool="knives" inputs="grey_cloth:0.75" outputs="cloth:1.25"/>
     <occupation id="tenter" name="Tenter" at="home" site="tenter_ground" headcount="0.510" tool="tools" inputs="grey_cloth:0.75" outputs="cloth:1.25"/>
     <occupation id="friser" name="Friser" at="home" site="weavers_workshop" headcount="0.510" tool="cards" inputs="grey_cloth:0.75" outputs="cloth:1.25"/>
-    <occupation id="calender" name="Calender" at="home" site="weavers_workshop" headcount="0.510" tool="tools" inputs="grey_cloth:0.375,coal:3" outputs="cloth:1.25"/>
+    <occupation id="calender" name="Calender" at="home" site="weavers_workshop" headcount="0.510" tool="tools" inputs="grey_cloth:0.375,coal:2" outputs="cloth:1.25"/>
     <occupation id="clothworker" name="Clothworker" at="home" site="weavers_workshop" headcount="0.510" tool="knives" inputs="grey_cloth:0.75" outputs="cloth:1.25"/>
     <occupation id="tapicer" name="Tapicer" at="home" gear="loom" headcount="0.291" tool="loom" inputs="yarn:1.05,dyestuff:0.84" outputs="tapestry:0.435"/>
     <occupation id="stainer" name="Stainer" at="home" headcount="0.291" tool="dyestuff" inputs="linen:0.467,dyestuff:0.84" outputs="tapestry:0.435"/>
