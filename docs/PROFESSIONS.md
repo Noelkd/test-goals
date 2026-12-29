@@ -96,6 +96,10 @@ a tool in `kActs` (`render.cpp`) and a sound in `Soundscape::shows`.
 paid by the town (`Sim::onCall`, `onCallWage`). Soldiers are all on duty while their town is at war. Doctors are on call whenever
 nobody is ill or old enough to need them.
 
+`collects="true"` makes an `<occupation>` go after debts that are not paid back to the bank, and `begs="true"` makes it live on
+what passers-by give: nobody chooses it, and people come to it only when they lose home and trade (`Debts`, session notes §5g-2).
+Beggars are not `salaried`.
+
 ## The next profession, step by step
 
 1. Find out how the work really filled the day and the year: what was done when, where, with which tool, and what it

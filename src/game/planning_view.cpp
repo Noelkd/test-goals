@@ -79,13 +79,19 @@ void App::drawPlanningPanel(ScreenSize screen) {
   }
   if (!any) ui::label("Nobody.", x + 4, y, 16, ui::th.dim), y += 22;
   // ---- the bank
-  y = std::max(y + 8, bottom - 146);
+  y = std::max(y + 8, bottom - 168);
   DrawLineEx({x, y}, {x + half, y}, 1.f, ui::th.border);
   y += 10;
   const Planning::Vault& v = pl.banks[(size_t)planTown_];
   ui::label("The bank", x, y, 17, ui::th.accent2);
   y += 24;
   ui::labelf(x + 4, y, 16, ui::th.text, "%.0f coins in the chest, %.0f lent out in %d %s", v.coin, v.lent, (int)v.loans.size(), v.loans.size() == 1 ? "loan" : "loans");
+  y += 22;
+  int small = 0, behind = 0;
+  float smallLeft = 0;
+  for (const Debts::Debt& d : sim_.debts.debts)
+    if (d.town == planTown_) ++small, behind += d.overdue > 0.f, smallLeft += d.left;
+  ui::labelf(x + 4, y, 16, ui::th.text, "Villagers owe it %.0f more in %d small %s, %d behind", smallLeft, small, small == 1 ? "loan" : "loans", behind);
   y += 22;
   const Planning::Loan* owed = pl.playerLoan(planTown_);
   if (owed) {

@@ -92,6 +92,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/nobility.{h,cpp}`, `src/game/court_view.cpp` | Noble houses: who rules, taxes, duties, riots; the panel at the manor (§5e). |
 | `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
 | `src/sim/planning.{h,cpp}`, `src/game/planning_view.cpp` | Requests for buildings, lots, builders' work, the bank and its loans (§5g). |
+| `src/sim/debts.{h,cpp}` | Small loans to villagers, the collectors' rounds, who loses home and trade (§5g-2). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -280,11 +281,34 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   builders `dayPay` on top of their wage, and the lot fee goes to the treasury. The coin is conserved (`towns_plan_and_build` counts it).
 * Work is done only by builders who stand on the lot (`minute`, every 10 minutes). `placeBuilders` sends up to 4 to each lot after
   `planWork`. While lots are open, two people a night become builders and none leave the trade.
-* A `Vault` per town: savings come in, loans go out (`ownPart` 25 % down, 30 days, 10 % in all), interest goes to the savers and
-  the chest. After 10 missed payments the bank takes the building. Savings go to the heirs with the rest of an estate.
+* A `Vault` per town: savings come in, loans for buildings go out (`ownPart` 25 % down, `loanDays` 60, 10 % in all), interest goes to the
+  savers and the chest. After 10 missed payments the bank takes the building. Savings go to the heirs with the rest of an estate.
+* The numbers fit purses of about 20 coins (§9.3): villagers save what they have above `saveAbove` 40, a guild that owes takes `loanDues`
+  times its dues from its members and keeps a quarter of its purse when it borrows. With the older numbers more than half of
+  the building loans ended with the bank taking the building.
 * What has changed is counted in `Planning::revision`; the game then rebuilds the building meshes, at most once a night and once for each order.
 * The scaffolds that world generation puts up are the towns' own first works and become houses.
 * Treasuries are far below zero after the first days (§9.3), so the town itself hardly ever pays for a building.
+
+### 5g-2. Small loans, debt collectors and beggars
+
+`Debts` (`src/sim/debts.{h,cpp}`, `Sim::debts`), out of the same chest as the loans for buildings. All numbers are in `DebtRules`.
+
+* `night`: whoever lacks a tool or materials, or has nothing left, asks for a few coins (at most 40), if they earn enough to pay them
+  back. They pay in 6 parts, one every 5 days. A bank lends at most half of its money this way.
+* A payment missed sends a collector (occupation with `collects="true"`) out between 8 and 15 h, also while on call. `Round`: Seek (they walk to
+  where the debtor is right now, `LOC_errand` and `Sim::errandAt`), Talk (15 minutes), Carry (to the town hall). First visit: the coin
+  the debtor has, and half from the spouse. Second: belongings too, up to a sack of 8 coins' worth. Third: the whole loan is due. Fourth: `putOut`.
+  Paying on the day sets the visits back to none.
+* `putOut` makes somebody a beggar who sleeps in the temple. Spouse and children keep the house. The rest of the debt is the bank's loss, and
+  there is no new loan for 60 days. Never put out (`mayFall`): appointed and closed guilds, nobles, boat crews, the player's spouse, the last of a craft.
+* Passers-by with more than 10 coins give a beggar something. A beggar who takes up another trade (`Sim::changeTrades`) gets a home again.
+* No coin is made or lost: what a round carries is in `Round::coin`, and the belongings are sold to the town's market
+  (`debts_make_and_lose_no_coin`). Estates pay debts before the heirs.
+* `test_goals --play --at debt|belongings|beggar` shows each; `test_goals_sim` prints the tally at the end.
+* 90 days on the default island (10 521 people): 3 776 loans, 4 461 payments missed, 35 collectors with 6 128 visits, 1 246 loans called in, 8 people
+  lost home and trade (2 found work again); 1 of 59 building loans ended with the bank taking the building. `takesGoods`, `callsIn`, `takesHome` and
+  `sack` decide how many fall: when belongings covered any debt nobody did, and with too small a sack over a hundred in 60 days on a third of the people.
 
 ### 5h. Villages and empty plots
 
