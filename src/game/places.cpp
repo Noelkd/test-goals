@@ -5,8 +5,9 @@
 
 #include "game/app.h"
 #include "raymath.h"
+#include "world/signs.h"
 
-// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -135,6 +136,22 @@ void App::startAtPlace(const std::string& what) {
       pl.pos = {to.x + std::cos(a) * d, to.y + std::sin(a) * d};
       pl.yaw = facing(to), pl.pitch = -0.06f;
     }
+  } else if (what.rfind("sign:", 0) == 0) {
+    // under the nearest sign of a trade or an alehouse: sign:bakers, sign:Golden Boar, or sign:tavern for any of them
+    const std::string of = what.substr(5);
+    float best = 1e30f;
+    for (const Building& b : w.buildings) {
+      const std::string job = b.job >= 0 ? sim_.jobs.at(b.job).id : "";
+      const float d = dist2({b.x, b.y}, home);
+      if (signs::forBuilding(b, job) < 0 || d >= best || (of != job && b.name != "The " + of && (of != "tavern" || b.structureId != of))) continue;
+      best = d;
+      const float u = doorHalf(b) + 0.55f;
+      pl.pos = b.toWorld(u - 2.6f, b.d * 0.5f + 1.7f);
+      pl.yaw = facing(b.toWorld(u, b.d * 0.5f + 0.67f)), pl.pitch = 0.3f;
+    }
+    pl.thirdPerson = false;
+    found = best < 1e30f;
+    if (!found) toast("Nobody hangs out a sign of " + of + " on this island.", 1);
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     const int until = opt_.hour >= 0 ? opt_.hour : 10;
