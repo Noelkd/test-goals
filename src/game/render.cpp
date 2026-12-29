@@ -2335,6 +2335,21 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         p.toolInHand = o && o->picked;
         if (p.toolInHand) p.tool = FigureRenderer::toolIndex("sacks"), m.carry = 3;
       }
+      const uint8_t act = sim.jobs.occ(a.occ).performs;
+      const Show* show = act != PF_none && a.onStage && body.arrived ? sim.shows.of(body.agent) : nullptr;
+      if (act != PF_none) {
+        static const struct { FigureAct act; const char* tool; } kActs[PF_COUNT] = {{FigureAct::Stand, ""}, {FigureAct::Strum, "lute"}, {FigureAct::Pipe, "pipe"}, {FigureAct::Drum, "tabor"}, {FigureAct::Juggle, ""}, {FigureAct::Tell, ""}};
+        const bool playing = show && show->playing(sim.minute()) && a.activity != ACT_eat && a.activity != ACT_drink;
+        p.tool = FigureRenderer::toolIndex(kActs[act].tool);
+        p.toolInHand = p.tool >= 0 && (playing || (show && act == PF_lute)) && !body.walking && !chatting;  // else it is in the bag
+        if (playing) m.act = kActs[act].act;
+        else if (a.activity == ACT_work && a.loc == LOC_work) m.act = FigureAct::Stand;
+      }
+      if (a.activity == ACT_listen && body.arrived && a.listening >= 0) {
+        const Show* s = sim.shows.of(a.listening);
+        m.act = s && s->applause(sim.minute()) ? FigureAct::Clap : FigureAct::Stand;
+        p.toolInHand = p.toolInHand && m.act == FigureAct::Stand;
+      }
       if (!p.toolInHand) m.carry = 0;
       if (chatting) m.act = FigureAct::Talk;
       if (body.lying) {
@@ -2354,6 +2369,16 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       else {
         const Vector3 grip = figures_.add(p);
         if (p.lantern) lamps_.carry({grip.x, grip.y - 0.22f, grip.z});
+        if (show && p.distance < 90.f && !chatting) {
+          static const int kBall = FigureRenderer::toolIndex("ball"), kHat = FigureRenderer::toolIndex("hat"), kCoins = FigureRenderer::toolIndex("hat with coins");
+          const float c = std::cos(p.yaw), s = std::sin(p.yaw), hx = std::cos(a.yaw), hz = std::sin(a.yaw);
+          if (m.act == FigureAct::Juggle)
+            for (int k = 0; k < 3; ++k) {
+              const Vector3 q = jugglerBall(m.time, k);
+              figures_.addProp(kBall, {p.pos.x + c * q.x - s * q.z, p.pos.y + q.y, p.pos.z + s * q.x + c * q.z}, p);
+            }
+          if (const Vec2 h{px + hx * 1.1f - hz * 0.4f, pz + hz * 1.1f + hx * 0.4f}; !indoors) figures_.addProp(show->takings > 0.f ? kCoins : kHat, {h.x, w.surfaceAt(h.x, h.y), h.y}, p);
+        }
       }
       ++npcsDrawn;
       if (body.lying) continue;

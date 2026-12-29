@@ -22,7 +22,7 @@ Place roomAt(uint8_t at) {
     case AT_water: return {4, 2.8f};
     case AT_forest: return {4, 8.f};
     case AT_market: return {4, 2.4f};
-    case AT_churchyard: return {1, 0.f};
+    case AT_churchyard: case AT_stage: return {1, 0.f};
     default: return {3, 2.2f};  // a street corner
   }
 }
@@ -46,6 +46,7 @@ int Sim::placesFor(int town, uint8_t at, int* slots) const {
     case AT_doors: return (int)homes_[t].size();
     case AT_water: return (int)shore_[t].size();
     case AT_forest: return (int)woods_[t].size();
+    case AT_stage: return (int)stages_[t].size();
     case AT_churchyard: return publicBuilding(town, "temple") ? kGraves : 0;
     case AT_market: {
       const float r = squareRadius(s) / kSquareStep;
@@ -67,6 +68,7 @@ bool Sim::spotAt(int town, uint8_t at, int place, int slot, Vec2* p) const {
     case AT_wilds: mid = wilds_[t][i]; break;
     case AT_water: mid = shore_[t][i]; break;
     case AT_forest: mid = woods_[t][i]; break;
+    case AT_stage: mid = stages_[t][i]; break;
     case AT_doors: {  // on either side of the door
       const Building& b = world.buildings[(size_t)homes_[t][i]];
       const float aside = slot ? room.radius : -room.radius;
@@ -117,6 +119,7 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   const int town = a.settlement;
   const Settlement& s = world.settlements[(size_t)town];
   const uint64_t h = hash64((uint64_t)a.id * 2654435761u + salt);
+  const uint64_t before = a.spot & ~(uint64_t)0xFF;
   leaveSpot(a);
   auto hold = [&](uint8_t at, int place, int slots, auto&& where) {
     uint16_t& used = spots_[spotKey(town, at, place)];
@@ -150,7 +153,7 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   // Where a kind of place is full they go to the next best: from the gate out along the road, from the market into the streets.
   uint8_t kinds[3] = {a.workAt, AT_COUNT, AT_COUNT};
   if (a.workAt == AT_gate) kinds[1] = AT_road, kinds[2] = AT_street;
-  else if (a.workAt == AT_market || a.workAt == AT_road) kinds[1] = AT_street;
+  else if (a.workAt == AT_market || a.workAt == AT_road || a.workAt == AT_stage) kinds[1] = AT_street;
   for (const uint8_t at : kinds) {
     if (at == AT_COUNT) break;
     int slots = 0;
@@ -166,8 +169,11 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
       for (int k = 0; k < stalls; ++k)
         if (take((int)((h + (uint64_t)k) % (uint64_t)stalls))) return;
     }
-    for (int k = 0; k < n - stalls; ++k)
-      if (take(stalls + (int)((h + (uint64_t)k) % (uint64_t)(n - stalls)))) return;
+    for (const bool again : {false, true})  // performers do not play the same corner twice running, if there is another
+      for (int k = 0; k < n - stalls; ++k) {
+        const int place = stalls + (int)((h + (uint64_t)k) % (uint64_t)(n - stalls));
+        if ((at == AT_stage && spotKey(town, at, place) == before) == again && take(place)) return;
+      }
   }
   // more people than the town has spots: they share one
   int slots = 0;

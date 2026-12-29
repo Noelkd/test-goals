@@ -86,7 +86,7 @@ bool knownTag(const std::string& t) {
       "other:hunger", "other:health", "other:tool",
       "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
-      "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "hall_day"};
+      "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:other"};
   if (steps.count(t)) return true;

@@ -2142,7 +2142,7 @@ TEST(the_player_marries) {
     sim.endTalk(c);
   }
   // children come, and carry the player's name and looks
-  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f;
+  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f, f.rules.adultDeath = 0.f;  // ten years go by here, and she has to live through them
   sim.advance(3 * 1440);
   checkFamilies(sim);
   CHECK(!f.person(me).children.empty());
@@ -3858,6 +3858,102 @@ TEST(people_on_call_are_free_and_paid) {
   CHECK_EQ(idle(), 0);
 }
 
+TEST(performers_draw_a_crowd) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(11), &err));
+  const World& w = sim.world;
+  std::set<int> acts;      // seen before a crowd
+  std::set<int> stood;     // people who listened out of doors
+  std::map<int, std::set<std::pair<int, int>>> corners;  // where each street performer played
+  int shows = 0, most = 0, street = 0, tavern = 0, minutes = 0, hungry = 0, late = 0, lost = 0, apart = 0;
+  sim.setHour(6);
+  for (int m = 0; m < 16 * 60; ++m) {
+    sim.advance(1);
+    std::set<int> seen;
+    for (const Show& s : sim.shows.now) {
+      const Agent& p = sim.agents[(size_t)s.performer];
+      const Occupation& o = sim.jobs.occ(p.occ);
+      CHECK(p.alive && p.onStage && o.performs == s.act && s.act != PF_none);
+      CHECK_EQ(p.loc, LOC_work);
+      CHECK_EQ(sim.shows.of(s.performer), &s);
+      CHECK(seen.insert(s.performer).second);
+      const int n = s.listeners();
+      if (n > 0) acts.insert(s.act);
+      ++shows, most = std::max(most, n);
+      (s.building >= 0 ? tavern : street) += n;
+      if (s.building >= 0) {
+        for (int i : s.guests) lost += sim.agents[(size_t)i].listening == s.performer && sim.agents[(size_t)i].locBuilding != s.building;
+        continue;
+      }
+      corners[s.performer].insert({(int)s.at.x, (int)s.at.y});
+      CHECK(s.seats.size() >= Shows::kRoom && s.seats.size() == s.taken.size());
+      for (size_t k = 0; k < s.taken.size(); ++k) {
+        if (s.taken[k] < 0) continue;
+        const Agent& a = sim.agents[(size_t)s.taken[k]];
+        if (a.listening != s.performer) continue;  // left this very minute
+        CHECK(seen.insert(s.taken[k]).second);     // in one crowd only
+        stood.insert(s.taken[k]);
+        ++minutes;
+        hungry += a.hunger > 90.f, late += sim.busySoon(a);
+        apart += dist({a.x, a.y}, s.seats[k]) > 0.1f || dist(s.at, s.seats[k]) > 6.f;
+      }
+      for (const Vec2& q : s.seats) CHECK(!w.blocked(q.x, q.y, 0.35f));
+    }
+  }
+  int moved = 0, held = 0;
+  for (auto& [i, at] : corners) moved += at.size() > 1;
+  std::printf("    %d kinds of show, on average %.1f at once; listeners %.1f in the streets and %.1f in taverns, at most %d; %d people stood in a crowd; %d of %d performers changed corners\n",
+              (int)acts.size(), shows / 960.0, street / 960.0, tavern / 960.0, most, (int)stood.size(), moved, (int)corners.size());
+  CHECK_EQ((int)acts.size(), (int)PF_COUNT - 1);
+  CHECK(most >= 8 && street > 960 && tavern > 960);
+  CHECK(stood.size() > 100);
+  CHECK(moved * 2 > (int)corners.size());
+  CHECK_EQ(hungry, 0), CHECK_EQ(lost, 0), CHECK_EQ(apart, 0);
+  CHECK(late * 50 < minutes);
+  // at night everybody has gone home
+  sim.advance(3 * 60);
+  for (const Agent& a : sim.agents) held += a.listening >= 0 || a.seated || a.onStage;
+  CHECK(sim.shows.now.empty());
+  CHECK_EQ(held, 0);
+}
+
+TEST(listeners_tip_from_their_own_purse) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(11), &err));
+  sim.setHour(16);
+  size_t k = 0;
+  auto good = [&] {
+    for (k = 0; k < sim.shows.now.size(); ++k)
+      if (sim.shows.now[k].building < 0 && sim.shows.now[k].listeners() >= 5) return true;
+    return false;
+  };
+  for (int m = 0; m < 240 && !good(); ++m) sim.advance(1);
+  CHECK(good());
+  if (!good()) return;
+  Show& s = sim.shows.now[k];
+  const int performer = s.performer;
+  std::vector<int> crowd;
+  for (int i : s.taken)
+    if (i >= 0) crowd.push_back(i);
+  auto purses = [&] {
+    double sum = sim.agents[(size_t)performer].coin;
+    for (int i : crowd) sum += sim.agents[(size_t)i].coin;
+    return sum;
+  };
+  const double before = purses();
+  const float had = sim.agents[(size_t)performer].coin;
+  s.until = sim.minute();  // that was the last tune
+  sim.shows.minute(sim);
+  CHECK(sim.agents[(size_t)performer].coin > had);
+  CHECK(std::fabs(purses() - before) < 0.01);
+  for (int i : crowd) CHECK(!sim.agents[(size_t)i].seated && sim.agents[(size_t)i].listening < 0);
+  CHECK(sim.shows.of(performer) == nullptr && !sim.agents[(size_t)performer].onStage);
+}
+
 TEST(ranks_follow_the_buildings) {
   Sim sim(0);
   std::string err;
@@ -5557,6 +5653,58 @@ TEST(birds_are_heard_where_they_are) {
   for (int id = SND_songbird; id <= SND_rooster; ++id) CHECK_EQ(mix.played((SoundId)id), 0);
 }
 
+TEST(a_show_is_seen_and_heard) {
+  using namespace audio;
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(testParams(11), &err));
+  Crowd crowd;
+  combat::Skirmish sk;
+  sk.reset(sim);
+  sim.setHour(16);
+  // from the start of a tune in the street until the crowd has gone home
+  int performer = -1;
+  for (int m = 0; m < 240 && performer < 0; ++m) {
+    sim.advance(1);
+    for (const Show& s : sim.shows.now)
+      if (s.building < 0 && s.act == PF_lute && s.listeners() >= 4) performer = s.performer;
+  }
+  CHECK(performer >= 0);
+  if (performer < 0) return;
+  const Vec2 at = sim.shows.of(performer)->at;
+  sim.player.pos = {at.x + 9.f, at.y};
+  crowd.reset(sim);
+  Mixer mix;
+  mix.setBank(testBank());
+  Soundscape scape;
+  std::vector<float> out(2 * 1470);
+  int facing = 0, away = 0, watching = 0;
+  for (int f = 0; f < 90 * 30; ++f) {  // a minute and a half at normal speed
+    if (f % 30 == 29) sim.tick();
+    crowd.update(sim, 1.f / 30.f);
+    scape.update(mix, sim, crowd, sk, 1.f / 30.f, 1.f);
+    mix.render(out.data(), 1470);
+    const Show* s = sim.shows.of(performer);
+    if (!s || f % 30) continue;
+    const Body* p = crowd.bodyOf(performer);
+    CHECK(p != nullptr);
+    if (!p || !p->arrived) continue;
+    for (int i : s->taken) {
+      const Body* b = i >= 0 ? crowd.bodyOf(i) : nullptr;
+      if (!b || !b->arrived || !sim.agents[(size_t)i].seated) continue;
+      ++watching;
+      const float to = std::atan2(p->pos.y - b->pos.y, p->pos.x - b->pos.x);
+      (std::cos(to - b->yaw) > 0.9f ? facing : away)++;
+      CHECK(b->building < 0 && dist(b->pos, p->pos) < 9.f);
+    }
+  }
+  std::printf("    %d looks at the crowd, %d facing the performer; %d tunes, %d rounds of applause, %d coins\n", watching, facing, mix.played(SND_lute), mix.played(SND_applause), mix.played(SND_coin));
+  CHECK(watching > 60 && away * 20 < facing);
+  CHECK(mix.played(SND_lute) >= 1 && mix.played(SND_lute) <= 8);
+  CHECK(mix.played(SND_applause) >= 1);
+}
+
 TEST(blows_are_heard) {
   using namespace audio;
   using namespace combat;
@@ -5804,7 +5952,8 @@ TEST(dogs_follow_their_owners) {
   CHECK(waited > 0);
   CHECK_EQ(s.jumps, 0);
   CHECK_EQ(s.inWall, 0);
-  s.sim.setHour(23);
+  s.sim.setHour(22);
+  s.sim.advance(60);  // their owners walk home and go to bed
   s.moveTo(PK_dog);
   int elsewhere = 0;
   for (const wild::TownAnimal& t : s.town.all())

@@ -469,6 +469,101 @@ Samples saw(Rng& r) {
   return s;
 }
 
+// ---- music
+// A tune in an old mode: two lines of four bars, the first played twice. Pitches are steps of the scale, -1 rests.
+struct Note { float at, len; int step; };
+std::vector<Note> tune(float beat, Rng& r, float* total) {
+  std::vector<Note> line[2], all;
+  for (auto& l : line) {
+    int step = r.irange(2, 5);
+    for (int bar = 0; bar < 4; ++bar)
+      for (float t = 0; t < 2.99f;) {  // three beats to the bar: long and short, or three even ones
+        const bool last = bar == 3;
+        const float len = last ? 3.f : (r.chance(0.35f) ? 2.f : (r.chance(0.3f) ? 0.5f : 1.f));
+        const float fit = std::min(len, 3.f - t);
+        l.push_back({((float)bar * 3.f + t) * beat, fit * beat, last ? 0 : step});
+        step = std::clamp(step + r.irange(-2, 2), 0, 8);
+        t += fit;
+      }
+  }
+  float at = 0;
+  for (int k : {0, 0, 1}) {
+    for (Note n : line[k]) n.at += at, all.push_back(n);
+    at += 12.f * beat;
+  }
+  *total = at;
+  return all;
+}
+float dorian(float base, int step) {
+  static const int kSemis[7] = {0, 2, 3, 5, 7, 9, 10};
+  return base * std::pow(2.f, ((float)kSemis[step % 7] + 12.f * (float)(step / 7)) / 12.f);
+}
+
+// A plucked string: a burst of noise that goes round and round, duller each time.
+void pluck(Samples& s, float at, float hz, float gain, float decay, Rng& r) {
+  std::vector<float> loop((size_t)std::max(2, (int)((float)kRate / hz)));
+  OnePole soft(3800.f);
+  float mean = 0;
+  for (float& v : loop) v = soft.low(noise(r)), mean += v;
+  for (float& v : loop) v -= mean / (float)loop.size();
+  const float keep = std::pow(0.001f, 1.f / (decay * hz));
+  size_t k = 0;
+  for (int i = 0, i0 = samples(at), n = samples(decay); i < n; ++i) {
+    const size_t next = (k + 1) % loop.size();
+    put(s, i0 + i, gain * loop[k] * smooth((float)(n - i) / 2000.f));
+    loop[k] = keep * 0.5f * (loop[k] + loop[next]);
+    k = next;
+  }
+}
+
+Samples lute(Rng& r) {
+  float total = 0;
+  const float beat = r.range(0.30f, 0.36f), base = r.range(210.f, 235.f);
+  const std::vector<Note> notes = tune(beat, r, &total);
+  Samples s = blank(total + 1.2f);
+  for (const Note& n : notes) pluck(s, n.at, dorian(base, n.step), 1.f, 1.1f, r);
+  for (float t = 0; t < total - 0.1f; t += 3.f * beat) pluck(s, t, base * (r.chance(0.7f) ? 0.5f : 0.75f), 0.9f, 1.6f, r);  // the bass string
+  return s;
+}
+
+Samples pipe(Rng& r) {
+  float total = 0;
+  const float beat = r.range(0.27f, 0.33f), base = r.range(560.f, 620.f);
+  const std::vector<Note> notes = tune(beat, r, &total);
+  Samples s = blank(total + 0.3f);
+  for (const Note& n : notes) {
+    const float hz = dorian(base, n.step);
+    whistle(s, n.at, n.len * 0.94f, hz * 0.985f, hz, 1.f, 5.2f, n.len > beat * 1.5f ? hz * 0.008f : 0.f, 0.22f);
+    burst(s, n.at, 0.012f, 0.25f, hz, 5000.f, r);  // the breath
+  }
+  return s;
+}
+
+Samples drum(Rng& r) {
+  const float beat = r.range(0.21f, 0.25f);
+  Samples s = blank(beat * 48.f + 0.4f);
+  bool hit[12];
+  for (int k = 0; k < 12; ++k) hit[k] = k % 6 == 0 || (k % 6 == 3 ? r.chance(0.8f) : r.chance(0.5f));
+  for (int k = 0; k < 48; ++k) {
+    const bool roll = k >= 44;
+    if (!hit[k % 12] && !roll) continue;
+    const bool heavy = k % 6 == 0;
+    thud(s, (float)k * beat, heavy ? 125.f : 210.f, heavy ? 0.10f : 0.05f, heavy ? 1.5f : 0.8f);
+    burst(s, (float)k * beat, 0.012f, heavy ? 0.9f : 1.3f, 300.f, 3200.f, r);
+  }
+  return s;
+}
+
+Samples applause(Rng& r) {
+  const float len = 3.6f;
+  Samples s = blank(len);
+  for (int p = 0; p < 9; ++p) {
+    const float every = r.range(0.19f, 0.28f), lo = r.range(500.f, 900.f), loud = r.range(0.5f, 1.f), stop = r.range(2.2f, 3.3f);
+    for (float t = r.range(0.f, 0.5f); t < stop; t += every * r.range(0.93f, 1.07f)) burst(s, t, 0.009f, loud, lo, lo * 3.2f, r);
+  }
+  return s;
+}
+
 // ---- weapons
 Samples swish(float len, float lo, float hi, Rng& r) {
   Samples s = blank(len);
@@ -552,7 +647,7 @@ Samples grunt(int k, Rng& r) {
 const char* soundName(uint8_t id) {
   static const char* n[] = {"wind", "sea", "river", "leaves", "murmur", "fire", "songbird", "songbird_alarm", "crow", "crow_alarm", "gull", "owl", "hen", "hen_alarm",
                             "rooster", "cricket", "bell", "voice",
-                            "anvil", "hammer", "saw", "chisel", "swish", "swish_heavy", "clang", "knock", "cut", "thump", "fall", "grunt", "draw",
+                            "anvil", "hammer", "saw", "chisel", "lute", "pipe", "drum", "applause", "coin", "swish", "swish_heavy", "clang", "knock", "cut", "thump", "fall", "grunt", "draw",
                             "sheathe", "rustle"};
   static_assert(sizeof(n) / sizeof(n[0]) == SND_COUNT);
   return id < SND_COUNT ? n[id] : "?";
@@ -591,6 +686,11 @@ Bank makeBank(uint64_t seed) {
     burst(s, 0, 0.004f, 3.f, 1200.f, 7000.f, r);
     return s;
   });
+  make(SND_lute, 4, [](int, Rng& r) { return lute(r); });
+  make(SND_pipe, 4, [](int, Rng& r) { return pipe(r); });
+  make(SND_drum, 3, [](int, Rng& r) { return drum(r); });
+  make(SND_applause, 2, [](int, Rng& r) { return applause(r); });
+  make(SND_coin, 3, [](int, Rng& r) { return metal(0.5f, 3200.f, 8200.f, 4, 0.07f, r); });
   make(SND_swish, 4, [](int, Rng& r) { return swish(0.24f, 500.f, r.range(1500.f, 1900.f), r); });
   make(SND_swishHeavy, 4, [](int, Rng& r) { return swish(0.34f, 260.f, r.range(850.f, 1100.f), r); });
   make(SND_clang, 5, [](int, Rng& r) { return clang(r); });

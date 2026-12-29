@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|show|show:juggle|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -155,6 +155,31 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     found = best < 1e30f;
     if (found) pl.thirdPerson = false;
     else toast("Nobody hangs out a sign of " + of + " on this island.", 1);
+  } else if (what.rfind("show", 0) == 0) {
+    // the biggest crowd round a performer; show:lute, show:pipe, show:drum, show:juggle or show:story for one of a kind
+    static const char* const kKinds[PF_COUNT] = {"", "lute", "pipe", "drum", "juggle", "story"};
+    const std::string kind = what.size() > 5 ? what.substr(5) : "";
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(12);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 17) - 12) * 60));
+    }
+    const Show* pick = nullptr;
+    for (int wait = 0; wait < (skipTime ? 90 : 1) && (!pick || pick->listeners() < 8); ++wait) {
+      if (wait) sim_.advance(1);
+      pick = nullptr;
+      for (const Show& s : sim_.shows.now)
+        if (s.building < 0 && s.playing(sim_.minute()) && s.until - sim_.minute() > 12 && (kind.empty() || kind == kKinds[s.act]) && (!pick || s.listeners() > pick->listeners())) pick = &s;
+    }
+    found = pick != nullptr;
+    if (found) {  // from beside the crowd
+      for (const float turn : {1.75f, -1.75f, 2.1f, -2.1f, 1.4f, -1.4f, 2.6f}) {
+        pl.pos = {pick->at.x + std::cos(pick->yaw + turn) * 4.2f, pick->at.y + std::sin(pick->yaw + turn) * 4.2f};
+        if (!w.blocked(pl.pos.x, pl.pos.y, 0.6f)) break;
+      }
+      pl.settlement = pick->town, pl.thirdPerson = false;
+      pl.yaw = facing(pick->at + Vec2{std::cos(pick->yaw), std::sin(pick->yaw)}), pl.pitch = -0.08f;
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {
@@ -247,6 +272,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   }
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
+    else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
     else toast("There is no " + what + " on this island.", 1);
     return;
@@ -298,7 +324,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
   const float x = r.x + 12, width = r.width - 24;

@@ -36,6 +36,7 @@ class Soundscape {
   void beds(Mixer& mix, const Sim& sim, float day, float dt);
   void insects(Mixer& mix, const Sim& sim, float day, float dt);
   void people(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt);
+  void shows(Mixer& mix, const Sim& sim, const Crowd& crowd, float dt, float speed);
   void bells(Mixer& mix, const Sim& sim, float speed);
   void fight(Mixer& mix, const Sim& sim, combat::Skirmish& fights, bool jumped);
   bool now(float perSecond, float dt) { return rng_.f() < perSecond * dt; }
@@ -49,6 +50,8 @@ class Soundscape {
   int32_t minute_ = 0;
   float birdRest_ = 0;                           // seconds until another far bird is heard
   std::unordered_map<int, Worker> workers_;      // agents one can hear working
+  struct Playing { float next = 0, takings = 0; bool clapped = false, near = false; };
+  std::unordered_map<int, Playing> playing_;     // performers one can hear
   std::vector<const Body*> talkers_;
   std::unordered_map<int, uint8_t> phases_;      // of the fighters, last frame
   bool drawn_ = false;

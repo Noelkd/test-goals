@@ -39,12 +39,12 @@ int Jobs::index(std::string_view id) const {
 const char* workAtText(uint8_t at) {
   static const char* n[AT_COUNT] = {"in the workshop", "at home", "by the water", "in the woods", "at the market",
                                     "in the streets", "at the tavern", "at the temple", "at the healer's", "at the guild hall",
-                                    "at the town gate", "on the road", "out in the wilds", "from door to door", "in one of the big houses", "in the churchyard", "at the bedside of the sick"};
+                                    "at the town gate", "on the road", "out in the wilds", "from door to door", "in one of the big houses", "in the churchyard", "at the bedside of the sick", "before a crowd in the streets"};
   return at < AT_COUNT ? n[at] : "?";
 }
 
 static const char* const kAt[AT_COUNT] = {"workshop", "home", "water", "forest", "market", "street", "tavern", "temple", "healer", "hall",
-                                          "gate", "road", "wilds", "doors", "household", "churchyard", "patients"};
+                                          "gate", "road", "wilds", "doors", "household", "churchyard", "patients", "stage"};
 const char* workAtId(uint8_t at) { return at < AT_COUNT ? kAt[at] : "?"; }
 
 const std::string& Jobs::likeOf(const std::string& structureId) const {
@@ -366,6 +366,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         };
         if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 6, o.shift)) return false;
+        static const char* kPerforms[PF_COUNT] = {"", "lute", "pipe", "drum", "juggle", "story"};
+        if (!pick("performs", "", kPerforms, PF_COUNT, o.performs)) return false;
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {

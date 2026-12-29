@@ -280,6 +280,7 @@ void Crowd::letGo(int agent) {
 // few points; people stand around them.
 Vec2 Crowd::standingSpot(const Sim& sim, const Agent& a) const {
   const Vec2 p{a.x, a.y};
+  if (a.seated) return p;
   if (a.room >= 0 || (a.loc != LOC_plaza && a.loc != LOC_market)) return p;
   for (int t = 0; t < 4; ++t) {
     const float ang = 6.2832f * hashFloat((int)a.id, t, 4409), r = 0.6f + 3.4f * hashFloat((int)a.id, t, 4410);
@@ -359,11 +360,16 @@ void Crowd::sync(const Sim& sim) {
 }
 
 void Crowd::plan(const Sim& sim, Body& b) {
-  if (b.held || !b.route.empty()) return;  // finish this walk first
   const World& w = sim.world;
   const Agent& a = sim.agents[(size_t)b.agent];
+  if (a.seated && !b.held && !b.route.empty() && b.building < 0 && dist2(b.route.back(), {a.x, a.y}) > 0.01f) {  // stops to listen, on the way to something else
+    b.route.clear();
+    b.next = b.outFrom = b.outTo = 0, b.noWayRound = -1;
+    b.waitUntil = clock_;
+  }
+  if (b.held || !b.route.empty()) return;  // finish this walk first
   // where to: the agent's place, or the end of its way
-  const bool there = !a.moving || a.path.empty();
+  const bool there = a.seated || !a.moving || a.path.empty();
   int destB = there ? (a.room >= 0 ? a.locBuilding : -1) : a.moveBuilding;
   Vec2 dest = there ? standingSpot(sim, a) : a.path.back();
   const int destFloor = there ? sim.floorOf(a) : 0;
@@ -471,6 +477,13 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.chatWith = -1;
   const bool nearPlayer = dist2(b.pos, player_.pos) < kCareRadius * kCareRadius;
   if (b.route.empty()) {
+    if (b.arrived && a.onStage) b.yaw = a.yaw;
+    else if (b.arrived && a.listening >= 0 && a.activity == ACT_listen) {
+      const Agent& p = sim.agents[(size_t)a.listening];
+      const Body* seen = bodyOf(a.listening);
+      const Vec2 at = seen && seen->arrived ? seen->pos : Vec2{p.x, p.y};
+      b.yaw = std::atan2(at.y - b.pos.y, at.x - b.pos.x);
+    }
     if (!b.lying && a.lampAt < 0 && minutes > 0.f && nearPlayer) {
       const bool hurry = sameSpace(b, player_) && dist2(b.pos, player_.pos) < kPlayerRoom * kPlayerRoom;  // the player walks faster than they shuffle
       shuffle(sim.world, b, (hurry ? 2.4f : 1.2f) * std::min(minutes, 0.1f));
@@ -533,7 +546,7 @@ void Crowd::chats(const Sim& sim) {
   for (size_t i = 0; i < bodies_.size(); ++i) {
     Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (b.held || a.lampAt >= 0 || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
+    if (b.held || a.lampAt >= 0 || a.listening >= 0 || a.onStage || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
     const bool sociable = b.arrived ? (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep
                                     : !b.route.empty() && b.building < 0 && !nearDoor(b);
     if (!sociable) continue;

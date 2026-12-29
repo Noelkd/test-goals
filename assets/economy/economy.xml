@@ -144,7 +144,7 @@
   <resource id="prayers" name="Prayers and Rites" category="service" price="1" stock-per-capita="0.05385" life-days="10" want="0.7"/>
   <resource id="legal" name="Legal Work" category="service" price="15" stock-per-capita="0.000569" life-days="700" want="0.4"/>
   <resource id="writing" name="Letters and Records" category="service" price="4" stock-per-capita="0.00197" life-days="200" want="0.4"/>
-  <resource id="music" name="Music" category="service" price="1" stock-per-capita="0.03529" life-days="14" want="0.6"/>
+  <resource id="music" name="Entertainment" category="service" price="1" stock-per-capita="0.03529" life-days="14" want="0.6"/>
   <resource id="repairs" name="Mending" category="service" price="2" stock-per-capita="0.01111" life-days="60" want="0.7"/>
   <resource id="farriery" name="Horse Shoeing" category="service" price="3" stock-per-capita="0.00127" life-days="60" want="0.08"/>
   <resource id="building" name="Building Work" category="service" price="25" stock-per-capita="0.0003995" life-days="2500" want="1"/>

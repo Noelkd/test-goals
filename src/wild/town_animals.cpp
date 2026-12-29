@@ -151,10 +151,11 @@ void TownAnimals::sync(const Sim& sim, const Crowd& crowd, bool fresh) {
   for (size_t i = 0; i < all_.size();) {
     const TownAnimal& t = all_[i];
     const Pet* p = sim.pets.find(t.pet);
-    if (p && (t.leader == TownAnimal::kPlayer || dist(t.a.f.pos, from_) < reach(*p, t.building) + 20.f)) {
+    if (p && (t.leader == TownAnimal::kPlayer || dist(t.a.f.pos, from_) < reach(*p, t.leader >= 0 ? -1 : t.building) + 20.f)) {
       here.push_back(t.pet), ++i;
       continue;
     }
+    here.push_back(t.pet);  // gone from sight: not back at its door in the same breath
     if (i + 1 < all_.size()) all_[i] = std::move(all_.back());
     all_.pop_back();
   }

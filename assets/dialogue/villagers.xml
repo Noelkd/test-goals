@@ -9,7 +9,7 @@
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) | at:workshop at:home at:water at:forest at:market at:street at:tavern
-                 at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients |
+                 at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
                  rough_sea calm_sea (crews of boats)
                  task:plough task:sow task:weed task:reap task:thresh task:tar task:other  (what they do today, for trades with a
@@ -124,7 +124,10 @@
     <line job="weavers,tailors">I am {a_trade}. Every thread you are wearing passed through hands like mine.</line>
     <line job="physicians">I am {a_trade}. Wash your hands, eat your greens and do not come to me too late.</line>
     <line job="clergy">I am {a_trade}. Some come for the prayers, some for the roof. Both are welcome.</line>
-    <line job="musicians">I am {a_trade}. A tavern without a tune is only a room with a smell.</line>
+    <line job="musicians">I am {a_trade}. You have not lived until a whole square has clapped for you.</line>
+    <line job="musicians" if="at:tavern">I am {a_trade}. A tavern without a tune is only a room with a smell.</line>
+    <line job="musicians" if="at:stage">I am {a_trade}. I find a corner, I begin, and by and by people stop. The rest is up to the hat.</line>
+    <line job="musicians" if="at:stage evening">Come and listen, I am {a_trade}. In the evening half of {town} has nowhere better to be.</line>
     <line if="ruler" priority="3">I rule {town}. Court in the morning, the market at noon, then whatever has gone wrong since yesterday.</line>
     <line if="ruler" priority="3">I judge, I tax and I am blamed for the weather. Somebody has to be.</line>
     <line if="noble !ruler" priority="3">My family rules {town}. I learn how it is done, and I try to look as if I enjoyed it.</line>

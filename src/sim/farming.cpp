@@ -344,6 +344,11 @@ std::string Sim::workText(const Agent& a) const {
   if (onCall(a, hour())) return "on call, and free until somebody needs them";
   if (a.hallDay) return "seeing to the guild's business at the hall";
   if (const Task* t = taskOf(a)) return t->name;
+  if (const uint8_t act = jobs.occ(a.occ).performs) {
+    static const char* const kDoing[PF_COUNT] = {"", "playing the lute", "playing the pipe", "beating the drum", "juggling", "telling a story"};
+    if (const Show* s = a.onStage ? shows.of((int)a.id) : nullptr) return util::fmt("%s for %d listeners", kDoing[act], s->listeners());
+    return "between two performances";
+  }
   return workPlaceText(a);
 }
 

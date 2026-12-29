@@ -149,7 +149,7 @@ void Sim::placeOrders(int32_t m) {
   if (h < kFirstOrder || h > kLastOrder) return;
   std::vector<std::vector<int>> sellers(S * R), porters(S);
   auto free = [&](const Agent& a) {
-    return a.alive && !a.fetching && !a.moving && !a.inCombat && !a.spell && !a.aboard && a.boat < 0 && !a.patrolDuty && a.travelPhase == 0 && a.busyUntil <= m && a.loc == LOC_work && inShift(a, h) &&
+    return a.alive && !a.fetching && !a.onStage && a.listening < 0 && !a.moving && !a.inCombat && !a.spell && !a.aboard && a.boat < 0 && !a.patrolDuty && a.travelPhase == 0 && a.busyUntil <= m && a.loc == LOC_work && inShift(a, h) &&
            !feuds.prisoner(a);
   };
   for (auto& a : agents) {
