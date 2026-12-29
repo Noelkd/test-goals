@@ -145,6 +145,9 @@ class FigureRenderer {
   void drawList(LitShader& sh, int cascade = -1);  // cascade >= 0: into that shadow map
 
   std::vector<Outfit> outfits_;  // [0] is the player
+  Outfit child_;                 // of children; the colour of the cloth is that of a parent's trade
+  static constexpr float kGrownUp = 14;
+  const Outfit& worn(const Person& p) const { return p.look >= 0 && p.age < kGrownUp ? child_ : outfit(p.look); }
   std::vector<Queued> people_;
   std::vector<Plain> plain_;
   Mesh plainMesh_{};

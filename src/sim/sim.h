@@ -326,6 +326,8 @@ class Sim {
   std::vector<Agent> agents;
   util::Log log;
 
+  void feedChildren();                   // part of familyNight
+
  private:
   friend class Feuds;
   friend class Nobility;  // moves households into their manors

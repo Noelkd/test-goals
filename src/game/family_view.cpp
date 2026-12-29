@@ -161,3 +161,45 @@ void App::familyToasts() {
     if (!s.empty() && ++told <= 3) toast(s, n.kind == FamilyNews::Death ? 1 : 0);
   }
 }
+
+// To the largest group of children at play in the town the player is in.
+void App::demoChildren() {
+  const World& w = sim_.world;
+  const Settlement& s = w.settlements[(size_t)sim_.player.settlement];
+  Vec2 best = s.center;
+  int most = 0;
+  auto teleport = [&](Vec2 p, float yaw) {
+    Player& pl = sim_.player;
+    pl.pos = p, pl.floor = 0, pl.y = playerY_ = w.groundAt(p.x, p.y, 0), pl.velY = 0, pl.yaw = yaw, pl.pitch = -0.08f;
+    pl.thirdPerson = false;
+    crowd_.reset(sim_);
+    updateCamera();
+  };
+  for (int k = 0; k < 6; ++k) {
+    const float a = (float)k * 1.0472f;
+    teleport({s.center.x + std::cos(a) * s.radius * 0.6f, s.center.y + std::sin(a) * s.radius * 0.6f}, 0);
+    for (int i = 0; i < 200; ++i) crowd_.update(sim_, 0.1f);
+    for (const Child& c : crowd_.children().all()) {
+      if (c.building >= 0) continue;
+      int n = 0;
+      for (const Child& o : crowd_.children().all()) n += o.building < 0 && dist2(o.spot, c.spot) < 1.f;
+      if (n > most) most = n, best = c.spot;
+    }
+  }
+  auto look = [&](Vec2 at, float from) {
+    for (int k = 0; k < 16; ++k) {
+      const float a = (float)k * 0.3927f;
+      const Vec2 p{at.x + std::cos(a) * from, at.y + std::sin(a) * from};
+      if (w.blocked(p.x, p.y, 0.6f) || w.insideOf(p.x, p.y) >= 0 || !w.clearLine(p, at)) continue;
+      teleport(p, a + PI);
+      return;
+    }
+  };
+  look(best, 7.f);
+  // the middle of those who really are there now
+  Vec2 mid;
+  int n = 0;
+  for (const Child& c : crowd_.children().all())
+    if (c.building < 0 && dist2(c.spot, best) < 1.f) mid = mid + c.pos, ++n;
+  if (n > 0) look(mid * (1.f / (float)n), 5.f);
+}

@@ -46,7 +46,7 @@ struct Person {
 
 struct FamilyRules {
   float daysPerYear = 4, grown = 14, marryMen = 20, marryWomen = 18, wedding = 0.35f, fertile = 44, birth = 0.13f;
-  float infantDeath = 0.06f, childDeath = 0.006f, adultDeath = 0.004f, ageing = 0.0012f, ageingRise = 0.08f, foundingYears = 120;
+  float infantDeath = 0.06f, childDeath = 0.006f, adultDeath = 0.004f, ageing = 0.0012f, ageingRise = 0.08f, foundingYears = 120, childFood = 0.2f;
   bool load(const std::string& assetsDir, std::string& err);
   float deathRate(float age) const;   // chance per year
   float childrenPerAdult() const;     // in a population that keeps its size

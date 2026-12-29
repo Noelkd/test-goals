@@ -10,6 +10,8 @@
     infant/child/adult-death : chance to die per year, in the first year, while growing up, and at any age after that
     ageing, ageing-rise      : what old age adds to it: ageing * e^(ageing-rise * (age - 20))
     founding-years   : how far back the family trees go when a new island is made
+    child-food       : what a child of seven eats a day, from the family's larder; a grown villager eats about 0.8.
+                       Smaller ones eat half of it, bigger ones up to one and a half times as much
 -->
 <family days-per-year="4" grown="14" marry-men="20" marry-women="18" wedding="0.35" fertile="44" birth="0.13"
-        infant-death="0.06" child-death="0.006" adult-death="0.004" ageing="0.0012" ageing-rise="0.08" founding-years="120"/>
+        infant-death="0.06" child-death="0.006" adult-death="0.004" ageing="0.0012" ageing-rise="0.08" founding-years="120" child-food="0.2"/>

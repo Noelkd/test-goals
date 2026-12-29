@@ -1737,8 +1737,10 @@ Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const
 }
 
 // Who they are, rather than what they do: sex, age and what they have from their parents.
-static void setKin(FigureRenderer::Person& f, const Sim& sim, const Agent& a) {
-  const Person& p = sim.families.person(a.person);
+static constexpr uint32_t kChildMotion = 0x80000000u;  // agents and children share one table of motions
+
+static void setKin(FigureRenderer::Person& f, const Sim& sim, PersonId who) {
+  const Person& p = sim.families.person(who);
   f.seed = p.id;
   f.woman = p.woman;
   f.age = sim.families.age(p.id);
@@ -1935,21 +1937,21 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   lamps_.update(sim, crowd, cam.position, camBuilding, camFloor, light, dt);
   figures_.begin(cam.position);
   if (motion_.size() > 12000) motion_.clear();
+  // People in other houses, and those outside while the camera is in a house, are only seen through the front door.
+  const Doorway::P3 eye{camx, cam.position.y, camz};
+  std::optional<Doorway> ownDoor;
+  if (camInside) ownDoor.emplace(w.buildings[(size_t)camBuilding], eye);
+  // where their shadows may fall; beyond 40 m nobody out of sight throws one
+  const bool sunlit = Vector3Length(light.sun) > 0.01f;
+  const Vector3 cast = Vector3Scale(light.sunDir, sunlit ? -40.f : 0.f);
+  auto throughDoors = [&](int building, const Doorway::P3& at, float r, const Doorway::P3& move) {
+    if (building == camBuilding) return true;
+    if (ownDoor && !ownDoor->shows(at, r, move)) return false;
+    if (building < 0) return true;
+    const Doorway door(w.buildings[(size_t)building], eye);
+    return door.looksIn() ? door.shows(at, r, move) : door.touches(at, r);
+  };
   {
-    // People in other houses, and those outside while the camera is in a house, are only seen through the front door.
-    const Doorway::P3 eye{camx, cam.position.y, camz};
-    std::optional<Doorway> ownDoor;
-    if (camInside) ownDoor.emplace(w.buildings[(size_t)camBuilding], eye);
-    // where their shadows may fall; beyond 40 m nobody out of sight throws one
-    const bool sunlit = Vector3Length(light.sun) > 0.01f;
-    const Vector3 cast = Vector3Scale(light.sunDir, sunlit ? -40.f : 0.f);
-    auto throughDoors = [&](int building, const Doorway::P3& at, float r, const Doorway::P3& move) {
-      if (building == camBuilding) return true;
-      if (ownDoor && !ownDoor->shows(at, r, move)) return false;
-      if (building < 0) return true;
-      const Doorway door(w.buildings[(size_t)building], eye);
-      return door.looksIn() ? door.shows(at, r, move) : door.touches(at, r);
-    };
     for (auto& body : crowd.bodies()) {
       const Agent& a = sim.agents[(size_t)body.agent];
       if (!a.alive) continue;
@@ -1970,7 +1972,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
 
       FigureRenderer::Person p;
       p.look = a.occ;
-      setKin(p, sim, a);
+      setKin(p, sim, a.person);
       const int house = sim.nobility.houseOf(sim, a);
       if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
       p.pos = {px, ground, pz};
@@ -2066,11 +2068,44 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     }
   }
 
+  for (const Child& c : crowd.children().all()) {
+    if (c.abed) continue;
+    const bool indoors = c.building >= 0;
+    FigureRenderer::Person p;
+    p.distance = dist(c.pos, {camx, camz});
+    if (p.distance > (indoors ? tune.interiorRadius : tune.npcRadius)) continue;
+    const Person& kid = sim.families.person(c.id);
+    const int trade = std::max(sim.families.person(kid.father).trade, 0);
+    p.look = trade < figures_.lookCount() ? trade : 0;
+    setKin(p, sim, c.id);
+    if (kid.house >= 0) p.livery = sim.nobility.houses[(size_t)kid.house].colour;
+    p.pos = {c.pos.x, indoors ? w.groundAt(c.pos.x, c.pos.y, 0) : w.surfaceAt(c.pos.x, c.pos.y) - 0.02f, c.pos.y};
+    p.visible = p.distance < 3.f || inView({c.pos.x - camx, p.pos.y + 0.6f - cam.position.y, c.pos.y - camz}, 1.5f);
+    if (!p.visible && p.distance > 40.f) continue;
+    const Doorway::P3 middle{c.pos.x, p.pos.y + 0.6f, c.pos.y};
+    if (!throughDoors(c.building, middle, 1.8f, {cast.x, cast.y, cast.z})) continue;
+    p.visible = p.visible && throughDoors(c.building, middle, 1.8f, {0, 0, 0});
+    if (!p.visible && !sunlit) continue;
+    p.indoors = indoors;
+    p.toolInHand = false;
+    p.yaw = c.yaw;
+    ++npcsDrawn;
+    if (p.distance > FigureRenderer::kPlain) {
+      figures_.addPlain(p, c.walking ? timeSec * 8.f + (float)(c.id % 63) * 0.1f : 0.f);
+      continue;
+    }
+    FigureMotion m;
+    m.time = timeSec + (float)(c.id % 997) * 0.77f;
+    m.act = c.talking && !c.walking ? FigureAct::Talk : FigureAct::Stand;
+    animate(motion_[kChildMotion | c.id], p, m, c.yaw, dt, c.walking);
+    figures_.add(p);
+  }
+
   for (const Downed& f : downed) {
     const Agent& a = sim.agents[(size_t)f.agent];
     FigureRenderer::Person p;
     p.look = a.occ;
-    setKin(p, sim, a);
+    setKin(p, sim, a.person);
     const int house = sim.nobility.houseOf(sim, a);
     if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
     p.distance = dist(f.pos, {camx, camz});
