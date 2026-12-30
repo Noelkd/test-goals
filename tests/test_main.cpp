@@ -9836,6 +9836,119 @@ TEST(gold_makes_only_the_coin_that_is_struck) {
   CHECK(worst < 0.5);  // the least that anybody is paid is 5
 }
 
+TEST(metal_is_smelted_from_ore) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  auto res = [&](const char* id) { return sim.econ.index(id); };
+  const int smelter = sim.jobs.occIndex("smelter"), coal = res("coal"), clipper = sim.jobs.occIndex("coin_clipper");
+  CHECK(smelter >= 0);
+  if (smelter < 0) return;
+  const Occupation& sm = sim.jobs.occ(smelter);
+  float often = 0;
+  for (auto& t : sm.tasks) often += (float)t.often;
+  for (const char* id : {"iron", "copper", "tin", "lead", "silver"}) {
+    const std::string ore = std::string(id) + "_ore", miner = std::string(id) + "_miner";
+    CHECK(trade(miner.c_str()).digs && trade(miner.c_str()).outputs.size() == 1 && trade(miner.c_str()).outputs[0].res == res(ore.c_str()));
+    // nobody else makes the metal, but for those who clip coins
+    for (int o = 0; o < sim.jobs.occCount(); ++o)
+      if (o != smelter && o != clipper)
+        for (int w : sim.jobs.occ(o).wares) CHECK(w != res(id));
+    // the trade as a whole is the average of its tasks, or the plans of the island are wrong
+    float in = 0, out = 0;
+    for (auto& t : sm.tasks) {
+      CHECK(t.inputs.size() == 2 && t.inputs[1].res == coal && t.outputs.size() == 1);
+      if (t.outputs[0].res == res(id)) CHECK_EQ(t.inputs[0].res, res(ore.c_str())), in = t.inputs[0].qty * (float)t.often / often, out = t.outputs[0].qty * (float)t.often / often;
+    }
+    for (auto& i : sm.inputs) CHECK(i.res != res(ore.c_str()) || std::fabs(i.qty - in) < 0.02f);
+    for (auto& i : sm.outputs) CHECK(i.res != res(id) || std::fabs(i.qty - out) < 0.02f);
+  }
+  // handles; and gold is not silver
+  for (const char* id : {"weaponsmith", "bladesmith", "cutler"}) CHECK(trade(id).uses(res("sheaths")));
+  CHECK(trade("blacksmith").uses(res("wood")));
+  CHECK(res("precious") < 0);
+  CHECK(trade("goldsmith").uses(res("gold")) && trade("goldsmith").uses(res("silver")) && trade("goldbeater").uses(res("gold")));
+  CHECK(!trade("moneyer").uses(res("gold")));
+  // with ore and charcoal there is metal, and without ore none
+  std::vector<Agent*> some;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.occ == smelter && some.size() < 2) some.push_back(&a);
+  CHECK_EQ(some.size(), (size_t)2);
+  if (some.size() < 2) return;
+  sim.setHour(9);
+  for (auto& s : sim.world.settlements)
+    for (const char* ore : {"iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore"}) s.marketStock[(size_t)res(ore)] = 0;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).digs || a.occ == smelter) a.store.clear();
+  const int iron = res("iron");
+  for (Agent* a : some) a->task = 0, a->toolWear = 0;
+  some[0]->store = {{res("iron_ore"), 20.f}, {coal, 20.f}}, some[1]->store = {{coal, 20.f}};
+  sim.advance(120);
+  std::printf("    %.2f iron from ore, %.2f without\n", Sim::stored(*some[0], iron), Sim::stored(*some[1], iron));
+  CHECK(Sim::stored(*some[0], iron) > 0.5f && Sim::stored(*some[0], res("iron_ore")) < 20.f);
+  CHECK(Sim::stored(*some[1], iron) == 0.f);
+}
+
+TEST(mines_run_out_and_towns_dig_new_ones) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Mines& m = sim.mines;
+  // everybody who digs has somewhere to do it, and some pits are older than others
+  for (const Agent& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).digs) CHECK(m.of(sim, a) != nullptr);
+  CHECK(!m.pits.empty());
+  for (auto& p : m.pits) CHECK(p.left > 0 && p.left <= p.had && !m.text(p.building).empty());
+  Mines::Pit half{0, 0, 0, 100.f, 50.f}, thin{0, 0, 0, 100.f, 5.f};
+  CHECK(m.gradeOf(half) == 1.f && m.gradeOf(thin) < 0.7f && m.gradeOf(thin) >= m.rules.dregs);
+  // the last days of every mine of one town
+  const int miner = sim.jobs.occIndex("iron_miner"), ore = sim.econ.index("iron_ore"), site = sim.jobs.occ(miner).sites[0];
+  int town = -1, digger = -1;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.occ == miner && digger < 0) digger = (int)a.id, town = a.settlement;
+  CHECK(digger >= 0);
+  if (digger < 0) return;
+  std::vector<int> old;
+  for (auto& p : m.pits)
+    if (p.town == town && p.site == site) p.left = 0.5f, old.push_back(p.building);
+  sim.world.settlements[(size_t)town].treasury += 2000;
+  while (m.anyFor(town, site) && sim.day() < 4) sim.advance(60);
+  CHECK(!m.anyFor(town, site) && m.tally.spent == (int)old.size());
+  for (int b : old) CHECK(sim.world.buildings[(size_t)b].structureId == "old_mine" && m.text(b).empty());
+  CHECK(std::any_of(sim.planning.works.begin(), sim.planning.works.end(), [&](const Planning::Works& k) { return k.town == town && k.structure == "mine"; }));
+  Agent& d = sim.agents[(size_t)digger];
+  CHECK(std::find(old.begin(), old.end(), d.workB) == old.end());
+  // nothing comes out of the ground until there is a new one
+  sim.setHour(9);
+  d.store.clear();
+  sim.advance(60);
+  if (d.occ == miner) CHECK(Sim::stored(d, ore) == 0.f);
+  for (int n = 0; n < 8 && !m.anyFor(town, site); ++n) sim.advance(Sim::kMinutesPerDay), finishWorks(sim), m.night(sim);
+  std::printf("    %d mines worked out, a new one on day %d\n", m.tally.spent, sim.day());
+  CHECK(m.anyFor(town, site) && m.tally.opened > 0);
+}
+
+TEST(towns_sell_spare_gold_to_goldsmiths) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const size_t gold = (size_t)sim.econ.index("gold");
+  for (auto& s : sim.world.settlements) s.marketStock[gold] = 0, s.marketCoin += 500;
+  sim.gold.night(sim);
+  CHECK_EQ(sim.gold.tally.sold, 0.0);  // there is none in the vaults yet
+  double bars = 0;
+  for (auto& b : sim.planning.banks) b.bars = 5, bars += 5;
+  const double coin = allCoin(sim);
+  for (int n = 0; n < 5; ++n) sim.gold.night(sim);
+  double left = 0, stock = 0;
+  for (auto& b : sim.planning.banks) {
+    left += b.bars;
+    CHECK(b.bars >= sim.gold.rules.keeps);
+  }
+  for (auto& s : sim.world.settlements) stock += s.marketStock[gold];
+  std::printf("    %.0f of %.0f bars sold\n", sim.gold.tally.sold, bars);
+  CHECK(sim.gold.tally.sold >= 1 && std::fabs(stock - sim.gold.tally.sold) < 1e-3 && std::fabs(bars - left - stock) < 1e-3);
+  CHECK(std::fabs(allCoin(sim) - coin) < 0.5);
+}
+
 TEST(bandits_come_for_the_gold) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
