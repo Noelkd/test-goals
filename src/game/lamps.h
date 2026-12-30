@@ -4,23 +4,15 @@
 // The nearest lamps light each surface properly (SceneLight::lampPos). The light of all the others, and what
 // falls out of windows, is drawn into the glow map, a small picture of the ground around the camera.
 // Which houses have a light on follows from who is at home and awake; street lanterns are lit by lamplighters.
+#include <unordered_map>
 #include <vector>
 
 #include "game/lighting.h"
 #include "raylib.h"
 #include "sim/crowd.h"
 #include "sim/sim.h"
+#include "world/roomlamps.h"
 
-enum class LampKind : uint8_t { Candle, Hanging, Hearth, Forge };
-
-// A light inside a building, in the building's frame; y is above the floor of its room.
-struct RoomLamp {
-  LampKind kind = LampKind::Candle;
-  int room = 0;
-  float u = 0, v = 0, y = 1;
-  bool always = false;  // the candles on an altar are never put out
-};
-std::vector<RoomLamp> lampsInside(const Building& b);
 // From outside nobody sees the upper rooms: they are drawn and lit only for somebody who is in the building or about to be.
 bool upstairsShown(const Building& b, const Vector3& cam);
 
@@ -60,6 +52,7 @@ class Lamps {
     float kind = 0;    // 0 haze, 1 flame
     float seed = 0;
   };
+  bool hasLight(const Sim& sim, int building, int floor) const;
   Lamp underground(const Vector3& at, const Vector3& col, float reach) const;
   float flicker(float seed, float depth) const;
   void splat(const Lamp& l, float share);
@@ -68,6 +61,7 @@ class Lamps {
   std::vector<char> body_;          // agents who are bodies
   std::vector<int32_t> lastUp_;     // when somebody was last up, by tag less one
   std::vector<int> firstLantern_;
+  std::unordered_map<int, std::vector<float>> flame_;  // of the candles in the houses near by, how high each burns: 0 out .. 1
   int32_t minute_ = -1;
   const World* world_ = nullptr;
   std::vector<Lamp> out_, in_;

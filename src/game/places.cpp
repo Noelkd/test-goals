@@ -14,6 +14,8 @@
 #include "world/signposts.h"
 #include "world/signs.h"
 
+#include "world/roomlamps.h"
+
 namespace {
 struct Lookout { Vec2 pos; float yaw = 0, worth = 0, pitch = 0; };
 
@@ -95,9 +97,10 @@ void App::pointAtItem() {
   Vector3 at{};
   const belongings::Inside in = belongings::lookInto(sim_, {bi})[0];
   for (const belongings::Thing& t : in.things) {
-    if (!t.there || t.floor != pl.floor || t.at == belongings::Kept::Bed) continue;
+    if ((!t.there && opt_.at != "item:candle:empty") || t.floor != pl.floor || t.at == belongings::Kept::Bed) continue;
+    if (opt_.at.rfind("item:candle", 0) == 0 && t.kind != belongings::Thing::Candle) continue;
     const Vec2 p = b.toWorld(t.u, t.v);
-    const Vector3 q{p.x, (b.kind == BK_stall ? stallFoot(w, b) : floorLevel(b, t.floor)) + t.y + 0.05f, p.y};
+    const Vector3 q{p.x, (b.kind == BK_stall ? stallFoot(w, b) : floorLevel(b, t.floor)) + t.y + (t.there ? 0.05f : 0.f), p.y};
     const Vector3 to{q.x - eye.x, q.y - eye.y, q.z - eye.z};
     const float d = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z), before = (to.x * std::cos(pl.yaw) + to.z * std::sin(pl.yaw)) / d;
     if (d < (b.kind == BK_stall ? 2.8f : 2.2f) && before - 0.2f * d > best) best = before - 0.2f * d, at = to;
@@ -110,7 +113,7 @@ void App::pointAtItem() {
   if (best > -1.f) pl.yaw = std::atan2(at.z, at.x), pl.pitch = std::atan2(at.y, std::hypot(at.x, at.z));
 }
 
-// --at kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|birth|notary|papers|papers:court|papers:deaths|papers:notary|papers:sales|papers:guild|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at candle|candle:new|candle:stub|candle:empty|candle:change|kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|birth|notary|papers|papers:court|papers:deaths|papers:notary|papers:sales|papers:guild|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -861,6 +864,47 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       for (size_t i = 0; i < in.things.size() && pl.taken.size() < 8; i += 5)
         if (in.things[i].there) sim_.playerTake(bi, in.things[i], nullptr);
       setModal(Modal::Pack);
+    }
+  } else if (what == "candle" || what.rfind("candle:", 0) == 0) {
+    // in a home in the evening, before a candle that is half burnt down; candle:new, stub or empty: before one of those; candle:change: somebody is putting in a new one
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 20) - 5) * 60));
+    }
+    const std::string state = what.size() > 7 ? what.substr(7) : "";
+    found = false;
+    for (int minute = 0; minute < 90 && !found; ++minute) {
+      float best = -100.f;
+      for (const Building& b : w.buildings) {
+        if (b.kind != BK_home || b.settlement != pl.settlement || b.id >= (int)sim_.candles.houses.size()) continue;
+        const std::vector<RoomLamp> lamps = lampsInside(b);
+        for (const Candles::Stick& s : sim_.candles.houses[(size_t)b.id].sticks) {
+          const RoomLamp& l = lamps[(size_t)s.lamp];
+          const Room& r = b.rooms[(size_t)l.room];
+          if (l.kind != LampKind::Candle || r.floor > 0) continue;
+          const bool fits = state == "new" ? s.left > 0.93f && s.burning : state == "stub" ? s.left > 0.04f && s.left < 0.15f && s.burning : state == "empty" || state == "change" ? s.left <= 0.f : s.burning && s.left > 0.35f && s.left < 0.6f;
+          if (!fits) continue;
+          int people = 0;
+          bool changes = false;
+          for (const Agent& a : sim_.agents)
+            if (a.alive && a.locBuilding == b.id && a.room == l.room) ++people, changes |= a.tendUntil > sim_.minute() + 1;
+          if (state == "change" ? !changes : people == 0) continue;
+          const float worth = state == "change" ? (float)people : -(float)people;  // nobody stands in the way of a look at the candle
+          if (worth <= best) continue;
+          const Vec2 it = b.toWorld(l.u, l.v);
+          const float away = state == "change" ? 2.4f : 0.9f;
+          for (int k = 0; k < 24; ++k) {
+            const float turn = 0.2618f * (float)k;
+            const Vec2 q{l.u + away * std::cos(turn), l.v + away * std::sin(turn)}, p = b.toWorld(q.x, q.y);
+            if (q.x < r.u0 + 0.3f || q.x > r.u1 - 0.3f || q.y < r.v0 + 0.3f || q.y > r.v1 - 0.3f || w.onStairs(p.x, p.y) || w.blocked(p.x, p.y, 0.25f, true, 0)) continue;
+            best = worth, found = inside = true;
+            pl.pos = p, pl.y = floorLevel(b, 0), pl.yaw = facing(it), pl.pitch = std::atan2(l.y + 0.08f - 1.62f, away), pl.thirdPerson = false;
+            break;
+          }
+        }
+      }
+      if (!found) sim_.advance(1);
     }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there

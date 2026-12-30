@@ -8636,6 +8636,152 @@ TEST(guards_frighten_rustlers_or_fight_them) {
   }
 }
 
+// ---------------------------------------------------------------- candles
+static size_t candleWant(const Sim& sim) {
+  const std::vector<int>& w = sim.econ.wants();
+  return (size_t)(std::find(w.begin(), w.end(), sim.econ.candles) - w.begin());
+}
+
+// A home of several people, all of them with a full bundle or with none.
+static int candleHome(Sim& sim, uint8_t bundle) {
+  std::map<int, int> people;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.homeB >= 0 && sim.world.buildings[(size_t)a.homeB].kind == BK_home) ++people[a.homeB];
+  int home = -1;
+  for (auto& [b, n] : people)
+    if (home < 0 && n >= 4 && sim.candles.houses[(size_t)b].sticks.size() >= 4) home = b;
+  for (Agent& a : sim.agents)
+    if (a.homeB == home) a.wear[candleWant(sim)] = bundle, a.store.clear();
+  return home;
+}
+
+// They get shorter where somebody is up after dark, and nowhere else but on the altars.
+TEST(candles_burn_down) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  auto all = [&] {
+    std::vector<std::pair<float, bool>> v;
+    for (auto& h : sim.candles.houses)
+      for (auto& s : h.sticks) v.push_back({s.left, s.always});
+    return v;
+  };
+  sim.setHour(10);
+  auto before = all();
+  sim.advance(4 * 60);
+  auto after = all();
+  int byDay = 0, altars = 0;
+  for (size_t i = 0; i < after.size(); ++i) (after[i].second ? altars : byDay) += after[i].first < before[i].first;
+  CHECK(before.size() > 500);
+  CHECK_EQ(byDay, 0);
+  CHECK(altars > 0);
+
+  const int home = candleHome(sim, 250);
+  CHECK(home >= 0);
+  if (home < 0) return;
+  std::vector<Candles::Stick>& sticks = sim.candles.houses[(size_t)home].sticks;
+  for (auto& s : sticks) s.left = 1.f;
+  sim.setHour(19);
+  sim.advance(60);
+  const auto shortest = std::min_element(sticks.begin(), sticks.end(), [](auto& a, auto& b) { return a.left < b.left; });
+  CHECK(std::fabs(shortest->left - (1.f - 1.f / sim.econ.def(sim.econ.candles).burnHours)) < 0.02f);  // an hour of it
+  for (auto& s : sticks) CHECK(s.left <= 1.f && s.left > 0.8f);
+}
+
+// Somebody of the house puts in new ones, out of the bundle, as long as there are any.
+TEST(candles_are_replaced) {
+  for (const bool have : {true, false}) {
+    Sim sim(2);
+    CHECK(makeTestWorld(sim));
+    sim.setHour(18);
+    const int home = candleHome(sim, have ? 250 : 0);
+    CHECK(home >= 0);
+    if (home < 0) return;
+    const size_t k = candleWant(sim);
+    auto bundles = [&] {
+      int n = 0;
+      for (const Agent& a : sim.agents)
+        if (a.homeB == home) n += Candles::inBundle(sim, a.wear[k]);
+      return n;
+    };
+    std::vector<Candles::Stick>& sticks = sim.candles.houses[(size_t)home].sticks;
+    for (auto& s : sticks) s.left = 0.f;
+    const int had = bundles();
+    int seen = 0;
+    for (int m = 0; m < 5 * 60; ++m) {
+      if (!have)  // nor do they buy any
+        for (Agent& a : sim.agents)
+          if (a.homeB == home) a.wear[k] = 0;
+      sim.advance(1);
+      for (const Agent& a : sim.agents) seen += a.homeB == home && a.tendUntil > sim.minute() && a.tendRoom == a.room;
+    }
+    const int full = (int)std::count_if(sticks.begin(), sticks.end(), [](auto& s) { return s.left > 0.f; });
+    std::printf("    %d of %zu holders have a candle again, %d taken from the bundles\n", full, sticks.size(), had - bundles());
+    if (have) CHECK(full == (int)sticks.size() && had - bundles() == full && seen > full);
+    else CHECK(full == 0 && seen == 0);
+  }
+}
+
+// It is a thing like others: one can take it, put it back, and put one of one's own into an empty holder.
+TEST(candles_can_be_taken) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  sim.startPlayer();
+  const int home = candleHome(sim, 250);
+  CHECK(home >= 0);
+  if (home < 0) return;
+  sim.candles.houses[(size_t)home].sticks[0].left = 0.5f;
+  auto candle = [&] {
+    const Inside in = lookInto(sim, {home})[0];
+    for (const Thing& t : in.things)
+      if (t.kind == Thing::Candle && t.unit == 0) return t;
+    return Thing{};
+  };
+  const Thing t = candle();
+  const float each = 1.f / (float)Candles::bundle(sim);
+  CHECK(t.there && t.left == 0.5f && t.res == sim.econ.candles && condition(sim, t) == 0.5f);
+  CHECK(ownerOf(sim, home, t).kind == Owner::Person);
+  const uint64_t look = lookInto(sim, {home})[0].look;
+  CHECK(sim.playerTake(home, t, nullptr));
+  CHECK(!candle().there && lookInto(sim, {home})[0].look != look);
+  CHECK(sim.player.taken.size() == 1 && std::fabs(sim.player.taken[0].ware.qty - 0.5f * each) < 1e-4f && sim.player.taken[0].stolen);
+  CHECK(sim.playerPutBack(0, nullptr));
+  CHECK(std::fabs(candle().left - 0.5f) < 1e-4f && lookInto(sim, {home})[0].look == look);
+  CHECK(!sim.playerSetCandle(home, 0));  // none to put in, and no room for it
+  sim.player.goods.assign((size_t)sim.econ.count(), 0);
+  sim.player.goods[(size_t)sim.econ.candles] = 1;
+  CHECK(!sim.playerSetCandle(home, 0));
+  CHECK_EQ(sim.player.goods[(size_t)sim.econ.candles], 1);
+  sim.candles.remove(home, 0);
+  const float load = sim.playerLoad();
+  CHECK(sim.playerSetCandle(home, 0));
+  CHECK(candle().left == 1.f);
+  CHECK_EQ(sim.player.goods[(size_t)sim.econ.candles], 0);
+  CHECK_EQ(sim.player.candles, Candles::bundle(sim) - 1);  // the bundle is open now
+  CHECK(sim.playerLoad() < load);
+}
+
+// Homes and halls stay lit from what the chandlers make.
+TEST(candles_last_through_the_weeks) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  const int res = sim.econ.candles;
+  sim.advance(12 * 1440);
+  long lit = 0, dark = 0, burnt = 0, placed = 0;
+  for (int d = 0; d < 6; ++d) {
+    sim.advance(1440);
+    lit += sim.candles.last.lit, dark += sim.candles.last.dark, burnt += sim.candles.last.burnt, placed += sim.candles.last.placed;
+  }
+  double price = 0;
+  for (auto& s : sim.world.settlements) price += s.priceMul[(size_t)res] / (double)sim.world.settlements.size();
+  std::printf("    rooms with people in them dark %.1f%% of the time; %ld burnt down and %ld put in within 6 days; price x%.2f\n", 100.0 * (double)dark / (double)(lit + dark), burnt, placed, price);
+  CHECK(burnt > 500);
+  CHECK(std::labs(burnt - placed) < burnt / 10);
+  CHECK(dark * 20 < lit + dark);
+  CHECK(price < 2.0);
+  CHECK(sim.candles.all.bought > 0);
+}
+
 // ---------------------------------------------------------------- belongings
 static int thingsThere(const belongings::Inside& in, int kind = -1) {
   return (int)std::count_if(in.things.begin(), in.things.end(), [&](const belongings::Thing& t) { return t.there && (kind < 0 || t.kind == kind); });
@@ -9513,20 +9659,20 @@ TEST(items_go_back_where_they_were) {
   CHECK(makeTestWorld(sim));
   std::vector<int> all;
   for (const Building& b : sim.world.buildings) all.push_back(b.id);
-  int tried[6] = {}, failed = 0;
+  int tried[Thing::Spare + 1] = {}, failed = 0;
   for (const Inside& in : lookInto(sim, all))
     for (const Thing& t : in.things) {
       if (!t.there || t.kind == Thing::Book || tried[t.kind] >= 5) continue;
       const Inside before = lookInto(sim, {in.building})[0];
       const Ware w = take(sim, in.building, t);
-      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale;  // a full shelf stays full
+      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale || t.kind == Thing::Spare;  // a full shelf stays full, and so does a bundle with another behind it
       const bool back = putBack(sim, in.building, t, w);
       failed += w.qty <= 0.f || !gone || !back || lookInto(sim, {in.building})[0].look != before.look;
       ++tried[t.kind];
       if (t.kind == Thing::Owned) failed += putBack(sim, in.building, t, w);  // there is one already
     }
   CHECK_EQ(failed, 0);
-  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper}) CHECK(tried[k] > 0);
+  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper, Thing::Candle, Thing::Spare}) CHECK(tried[k] > 0);
 }
 
 // Who may help themselves: the owner and the family they live with, and in a workshop whoever keeps wares there.

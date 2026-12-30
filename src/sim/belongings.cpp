@@ -8,6 +8,7 @@
 #include "core/rng.h"
 #include "core/util.h"
 #include "sim/sim.h"
+#include "world/roomlamps.h"
 
 namespace belongings {
 namespace {
@@ -115,6 +116,14 @@ Room4 placesIn(const Building& b) {
     }
   }
   p.under.insert(p.under.end(), tops.begin(), tops.end());
+  // nothing lies where a candle stands
+  for (const RoomLamp& l : lampsInside(b)) {
+    if (!l.candle() || l.furniture < 0) continue;
+    for (Cells* c : {&p.table, &p.spare, &p.bench}) {
+      auto close = [&](const Cell& x) { return x.furniture == l.furniture && std::hypot(x.u - l.u, x.v - l.v) < 0.17f; };
+      if (std::count_if(c->begin(), c->end(), close) < (std::ptrdiff_t)c->size()) std::erase_if(*c, close);
+    }
+  }
   return p;
 }
 
@@ -222,6 +231,10 @@ void furnishHome(const Sim& sim, const Building& b, const People& who, const Roo
       }
       Thing t;
       t.res = (int16_t)wants[k], t.owner = (int32_t)a.id, t.want = (int16_t)k, t.at = at, t.there = isThere(a, k, wants[k]);
+      if (wants[k] == sim.econ.candles) {
+        const int n = Candles::inBundle(sim, a.wear[k]);
+        t.there = t.there && n > 0, t.left = (float)n / (float)Candles::bundle(sim);
+      }
       add(t, n);
     }
     Thing coin;  // the purse goes where its owner goes
@@ -364,6 +377,32 @@ void layPapers(const Sim& sim, const Building& b, const People& who, const Room4
   }
 }
 
+// The candles in their holders, and an empty place for each that has burnt down; and the bundle that is put by.
+void setCandles(const Sim& sim, const Building& b, const People& who, const Room4& p, Inside& in) {
+  if (b.id >= (int)sim.candles.houses.size() || sim.econ.candles < 0) return;
+  const Candles::House& h = sim.candles.houses[(size_t)b.id];
+  const std::vector<RoomLamp> lamps = lampsInside(b);
+  for (size_t i = 0; i < h.sticks.size(); ++i) {
+    const Candles::Stick& s = h.sticks[i];
+    if (s.lamp >= (int)lamps.size()) break;  // furnished anew this minute
+    const RoomLamp& l = lamps[(size_t)s.lamp];
+    Thing t;
+    t.kind = Thing::Candle, t.res = (int16_t)sim.econ.candles, t.unit = (int16_t)i, t.at = Kept::Table;
+    t.owner = who.live.empty() ? -1 : who.live.front();
+    t.room = (int8_t)l.room, t.furniture = l.furniture, t.floor = (uint8_t)b.rooms[(size_t)l.room].floor;
+    t.u = l.u, t.v = l.v, t.y = l.y + kDish;
+    t.there = s.left > 0.f, t.left = s.left;
+    in.things.push_back(t);
+  }
+  const Cells& at = !p.under.empty() ? p.under : p.shelf;
+  if (at.empty() || h.sticks.empty() || b.kind == BK_home || b.kind == BK_farmhouse) return;
+  Thing t;
+  t.kind = Thing::Spare, t.res = (int16_t)sim.econ.candles, t.at = Kept::Floor;
+  t.there = h.spare > 0, t.left = std::min(1.f, (float)h.spare / (float)Candles::bundle(sim));
+  in.things.push_back(t);
+  lay(sim, in.things, {(int)in.things.size() - 1}, at, at.size() - 1);
+}
+
 int stallsSelling(const Sim& sim, const Building& b) {
   int n = 0;
   for (int s : sim.world.settlements[(size_t)b.settlement].marketStalls)
@@ -425,10 +464,11 @@ std::vector<Inside> lookInto(const Sim& sim, const std::vector<int>& buildings) 
       if (home || !who[i].live.empty()) furnishHome(sim, b, who[i], p, shop, in);
       if (shop) stockShop(sim, who[i].keep, p, !who[i].live.empty(), in);
       layPapers(sim, b, who[i], p, in);
+      setCandles(sim, b, who[i], p, in);
     }
     uint64_t h = hash64((uint64_t)in.level * 31u + in.things.size());
     for (uint8_t c : in.covers) h = hash64(h + c);
-    for (const Thing& t : in.things) h = hash64(h ^ ((uint64_t)(uint16_t)t.res << 40 ^ (uint64_t)(uint32_t)t.owner << 3 ^ (uint64_t)t.there ^ (uint64_t)t.paper << 20 ^ (t.kind == Thing::Coin ? (uint64_t)t.unit << 1 : 0)));
+    for (const Thing& t : in.things) h = hash64(h ^ ((uint64_t)(uint16_t)t.res << 40 ^ (uint64_t)(uint32_t)t.owner << 3 ^ (uint64_t)t.there ^ (uint64_t)t.paper << 20 ^ (t.kind == Thing::Coin ? (uint64_t)t.unit << 1 : 0)) ^ ((uint64_t)(stepOfCandle(t.left) * (float)kCandleSteps + 0.5f) << 50));
     in.look = h;
   }
   return out;
@@ -445,6 +485,17 @@ Ware take(Sim& sim, int building, const Thing& t) {
   if (t.kind == Thing::Book) return got;
   if (t.kind == Thing::Paper) {
     got.qty = sim.contracts.lose(t.paper) ? 1.f : 0.f;
+    return got;
+  }
+  if (t.kind == Thing::Candle) {
+    const float q = sim.candles.remove(building, t.unit) / (float)Candles::bundle(sim);
+    if (q > 0.f) got = {t.res, q};
+    return got;
+  }
+  if (t.kind == Thing::Spare) {
+    int& spare = sim.candles.houses[(size_t)building].spare;
+    const int n = std::min(spare, Candles::bundle(sim));
+    if (n > 0) spare -= n, got = {t.res, (float)n / (float)Candles::bundle(sim)};
     return got;
   }
   if (t.kind == Thing::OnSale) {
@@ -489,6 +540,8 @@ bool putBack(Sim& sim, int building, const Thing& t, const Ware& w) {
     return true;
   }
   if (t.kind == Thing::Book) return false;
+  if (t.kind == Thing::Candle) return sim.candles.place(building, t.unit, w.qty * (float)Candles::bundle(sim));
+  if (t.kind == Thing::Spare) return sim.candles.houses[(size_t)building].spare += (int)std::lround(w.qty * (float)Candles::bundle(sim)), true;
   if (t.owner < 0) {  // the workshop's: to whoever has a place for it
     const int to = ownerOf(sim, building, t).agent;
     if (to < 0) return false;
@@ -518,7 +571,7 @@ Owner ownerOf(const Sim& sim, int building, const Thing& t) {
   if (t.kind == Thing::Paper)
     for (const Contracts::Lying& l : sim.contracts.lyingIn(building))
       if (l.key == t.paper && !l.record()) return {Owner::Person, -1, sim.families.person(l.owner).name()};  // whoever has no hand in the game yet
-  if (t.kind == Thing::Paper || t.kind == Thing::Book) return {Owner::Office, -1, house};
+  if (t.kind == Thing::Paper || t.kind == Thing::Book || t.kind == Thing::Candle || t.kind == Thing::Spare) return {Owner::Office, -1, house};
   if (t.kind != Thing::Store) return o;
   o.kind = Owner::Workshop, o.name = house;
   float most = -1.f;
@@ -530,6 +583,7 @@ Owner ownerOf(const Sim& sim, int building, const Thing& t) {
 bool mayTake(const Sim& sim, PersonId who, int building, const Thing& t) {
   if (who == kNoPerson || t.kind == Thing::Book) return false;
   const Person& p = sim.families.person(who);
+  if (t.kind == Thing::Candle && t.owner < 0) return p.home == building;  // alone at home
   const Owner o = ownerOf(sim, building, t);
   if (o.kind == Owner::Workshop) return p.agent >= 0 && sim.agents[(size_t)p.agent].alive && sim.agents[(size_t)p.agent].person == who && sim.agents[(size_t)p.agent].storeB == building;
   if (o.kind != Owner::Person || o.agent < 0) return false;
@@ -541,6 +595,7 @@ bool mayTake(const Sim& sim, PersonId who, int building, const Thing& t) {
 }
 
 float condition(const Sim& sim, const Thing& t) {
+  if (t.kind == Thing::Candle || t.kind == Thing::Spare) return t.left;
   if (t.kind != Thing::Owned || t.owner < 0 || t.want < 0) return 1.f;
   const uint8_t w = sim.agents[(size_t)t.owner].wear[(size_t)t.want];
   return w == Agent::kNoUse ? 0.f : (float)w / 250.f;
@@ -552,7 +607,7 @@ float weight(const Sim& sim, const Ware& w, uint8_t kind) {
   if (kind == Thing::Coin) return 0.003f * w.qty;
   if (kind == Thing::Paper) return 0.05f;
   if (w.res < 0) return kind == Thing::Book ? 4.f : 0.f;
-  return sim.econ.def(w.res).weight * (kind == Thing::Owned ? 1.f : w.qty);  // worn things weigh what they did
+  return sim.econ.def(w.res).weight * (kind == Thing::Owned && w.res != sim.econ.candles ? 1.f : w.qty);  // worn things weigh what they did
 }
 
 std::string nameOf(const Sim& sim, const Thing& t) {
@@ -562,6 +617,7 @@ std::string nameOf(const Sim& sim, const Thing& t) {
     const Contracts::Contract* c = sim.contracts.find(t.paper / 4);
     return c ? sim.contracts.title(sim, *c) : "Paper";
   }
+  if (t.kind == Thing::Candle) return "Candle";
   return t.res >= 0 ? sim.econ.def(t.res).name : "";
 }
 

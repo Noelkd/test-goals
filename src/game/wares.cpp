@@ -3,6 +3,7 @@
 #include <cmath>
 #include <unordered_map>
 
+#include "world/roomlamps.h"
 #include "raymath.h"
 
 Vector3 dyeColor(int dye) {
@@ -14,7 +15,7 @@ Vector3 dyeColor(int dye) {
 
 namespace {
 enum Shape : unsigned char {
-  Crate, Loaf, Pie, Cheese, Heap, Greens, Fish, Bird, Joint, Jug, Bottle, Cup, Pewter, Candles, Bars, Folded, Bolt, Skein, Shoes, Clogs, Hat, Belt, Coil,
+  Crate, Loaf, Pie, Cheese, Heap, Greens, Fish, Bird, Joint, Jug, Bottle, Cup, Pewter, Candles, Candle, Bars, Folded, Bolt, Skein, Shoes, Clogs, Hat, Belt, Coil,
   Pouch, Book, Scroll, Casket, Beads, Tray, Lock, Picture, Hanging, Clock, Sword, Knife, Bow, Arrows, Lantern, Basket, Pot, Keg, Sack, Logs, Boards,
   Hammer, Lute, Wheel, Helmet, Hide, Stool, Saddle, Bunch, Vial, Coins, Panes
 };
@@ -47,7 +48,7 @@ const std::unordered_map<std::string, Look>& looks() {
       {"embroidery", {Folded, D_cream, D_gold}}, {"bedding", {Folded, D_paper, D_blue}}, {"hats", {Hat, D_leather, D_red}}, {"shoes", {Shoes, D_leather, D_dark}}, {"pattens", {Clogs, D_straw, D_leather}},
       {"belts", {Belt, D_leather, D_gold}}, {"purses", {Pouch, D_leather, D_gold}}, {"sheaths", {Knife, D_leather, D_leather}}, {"armour", {Helmet, D_steel, D_gold}},
       // things of the house
-      {"cups", {Cup, D_clay, D_wood}}, {"tableware", {Pewter, D_steel, D_steel}}, {"bottles", {Bottle, D_leather, D_dark}}, {"candles", {Candles, D_cream, D_paper}}, {"lanterns", {Lantern, D_dark, D_glow}},
+      {"cups", {Cup, D_clay, D_wood}}, {"tableware", {Pewter, D_steel, D_steel}}, {"bottles", {Bottle, D_leather, D_dark}}, {"candles", {Candles, D_cream, D_paper}}, {"candle", {Candle, D_cream, D_paper}}, {"lanterns", {Lantern, D_dark, D_glow}},
       {"cauldron", {Pot, D_dark, D_steel}}, {"baskets", {Basket, D_straw, D_ochre}}, {"barrels", {Keg, D_wood, D_dark}}, {"sacks", {Folded, D_straw, D_straw}}, {"furniture", {Stool, D_wood, D_straw}},
       {"chests", {Casket, D_wood, D_dark}}, {"tapestry", {Hanging, D_red, D_gold}}, {"paintings", {Picture, D_gold, D_green}}, {"clocks", {Clock, D_wood, D_paper}}, {"locks", {Lock, D_steel, D_dark}},
       {"jewellery", {Casket, D_red, D_gold}}, {"beads", {Beads, D_dark, D_gold}}, {"pins", {Tray, D_red, D_steel}}, {"needles", {Tray, D_blue, D_steel}}, {"trinkets", {Beads, D_blue, D_gold}},
@@ -87,6 +88,7 @@ std::vector<WarePart> warePartsOf(const std::string& name) {
       rod(at(a), at(b), thick, thick, dye, 4);
     }
   };
+  const int whole = size > 0 ? size : 7;
   switch (k.shape) {
     case Crate: box(0, 0, 0, 0.06f, 0.05f, 0.05f, one), box(0, 0.04f, 0, 0.062f, 0.01f, 0.052f, two); break;
     case Loaf:
@@ -120,9 +122,20 @@ std::vector<WarePart> warePartsOf(const std::string& name) {
     case Cup: up(0, 0.075f, 0.027f, 0.038f, one, 8), up(0.0745f, 0.077f, 0.031f, 0.031f, D_dark, 8), up(0.05f, 0.058f, 0.037f, 0.038f, two, 8); break;
     case Pewter: up(0, 0.008f, 0.040f, 0.064f, one, 10), up(0.010f, 0.018f, 0.040f, 0.062f, two, 10), up(0.018f, 0.07f, 0.024f, 0.029f, one, 8), up(0.069f, 0.072f, 0.024f, 0.024f, D_dark, 8); break;
     case Candles:
-      for (int i = 0; i < 4; ++i) rod({-0.036f + 0.024f * (float)i, 0.012f, -0.055f}, {-0.036f + 0.024f * (float)i, 0.012f, 0.055f}, 0.011f, 0.011f, one, 5);
-      for (int i = 0; i < 3; ++i) rod({-0.024f + 0.024f * (float)i, 0.032f, -0.05f}, {-0.024f + 0.024f * (float)i, 0.032f, 0.058f}, 0.011f, 0.011f, two, 5);
+      // "candles 3": what is left of the bundle
+      for (int i = 0; i < std::min(4, whole); ++i) rod({-0.036f + 0.024f * (float)i, 0.012f, -0.055f}, {-0.036f + 0.024f * (float)i, 0.012f, 0.055f}, 0.011f, 0.011f, one, 5);
+      for (int i = 0; i < whole - 4; ++i) rod({-0.024f + 0.024f * (float)i, 0.032f, -0.05f}, {-0.024f + 0.024f * (float)i, 0.032f, 0.058f}, 0.011f, 0.011f, two, 5);
       break;
+    case Candle: {  // "candle 24" is new, "candle 1" a stub in what has run down from it
+      if (size <= 0) break;
+      const float left = (float)size / (float)kCandleSteps, h = kCandleTall * left, pool = 0.021f + 0.017f * (1.f - left);
+      up(0, 0.004f + 0.010f * (1.f - left), pool, pool * 0.8f, two, 9), up(0, h, 0.019f, 0.0175f, one, 9);
+      if (left < 0.9f) {  // the wax that has run down one side of it
+        const float a = 2.f * (float)(size % 3);
+        rod({0.019f * std::cos(a), 0, 0.019f * std::sin(a)}, {0.0165f * std::cos(a), h * 0.8f, 0.0165f * std::sin(a)}, 0.007f, 0.003f, two, 5);
+      }
+      up(h - 0.001f, h + 0.012f, 0.0022f, 0.0018f, D_coal, 4);
+    } break;
     case Bars: box(-0.032f, 0, 0, 0.028f, 0.017f, 0.055f, one), box(0.032f, 0, 0, 0.028f, 0.017f, 0.055f, one), box(0, 0.034f, 0, 0.028f, 0.017f, 0.055f, two); break;
     case Folded: box(0, 0, 0, 0.070f, 0.016f, 0.056f, one), box(0.002f, 0.032f, -0.002f, 0.066f, 0.010f, 0.053f, one), box(0.002f, 0.028f, 0.0f, 0.071f, 0.004f, 0.057f, two); break;
     case Bolt:

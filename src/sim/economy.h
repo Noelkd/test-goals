@@ -42,6 +42,8 @@ struct ResourceDef {
   float strength = 0;       // and what one does to the head, see Agent::drunk
   // gear for a day out in the wilds (sim/outfitters.h): days out before it is worn, and how much more is found with it
   float tripDays = 0, tripFinds = 0;
+  float burnHours = 0;      // of candles: how long one gives light, and how many are sold together (sim/candles.h)
+  int bundle = 1;
   bool shopOnly = false;    // sold="shop": over the counter of the adventurers' shop, which has it made to order; no maker brings it to the market
   int second = -1;          // of clothes: what those buy instead who cannot pay for new ones; it lasts lifeDays of its own
   float rags = 0;           // linen rags left of one that is past mending
@@ -88,6 +90,7 @@ class Economy {
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
+  int candles = -1;  // what has burn-hours
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;
   ShipDef ship;

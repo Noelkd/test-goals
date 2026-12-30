@@ -619,7 +619,13 @@ Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold
   the shaders as uniforms (`lampsOn` in `lighting.cpp`); lanterns further off, and the light of windows, go into the
   **glow map**, 256 m of ground around the camera (rgb light, alpha height weighted by light). A lamp near the limit is
   shared between the two, so nothing pops. No lamp casts shadows; indoor lamps are held in their room by its rectangle.
-* `lampsInside(b)` decides where a building's candles and fires are; both the geometry and the light use it.
+* `lampsInside(b)` (`src/world/roomlamps.*`) decides where a building's candles and fires are; the simulation, the geometry and the light use it.
+* **Candles** (`src/sim/candles.{h,cpp}`, `Sim::candles`): `House::sticks` has one for every holder, `left` is 1 new .. 0 an empty holder. Every five minutes `burn` finds out who is up in which room and shortens what burns;
+  `send` picks somebody at home (or at work there) for one empty holder of each house (`Agent::tendUntil`, `tendRoom`), and the candle is put in when they are done.
+  New ones come from the bundle of somebody who lives there (`Agent::wear` of `candles`, a seventh each; `wearOut` leaves it alone), from a maker's or a priest's own store, or from `House::spare`, which `restock` fills for halls, taverns, workshops and the farmhouses where nobody lives: the guild pays, or the noble house, the town, or the richest who works there.
+  `burn-hours` and `bundle` in `economy.xml`: 8 hours and 7 to a bundle make the island use about 480 bundles a day in homes, as much as when candles just wore out after 15 days. `test_goals_sim` prints a line that starts with "Candles:"; its share of dark rooms is the number to watch.
+  In `belongings` a candle in its holder is `Thing::Candle` (`unit` is its index in `sticks`, `left` how much there is of it) and a bundle put by is `Thing::Spare`. The model has 24 heights (`stepOfCandle`), so a house near by is made anew every 20 minutes at most for each candle.
+  Only the renderer knows how a flame is lit or put out gently (`Lamps::flame_`). A house without any candle or fire shows no light in its windows.
 * A wall vertex carries a tag (`vertexTexCoord2.x`: `Lamps::buildingTag` or `lanternTag`), by which the shader looks
   up how brightly that house or lantern is lit. Its alpha says what it is: 254 embers, 253 daylight in a window seen
   from inside, 252 lantern glass. A house is lit while somebody is up in it, or in the evening while one of its people
