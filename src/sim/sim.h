@@ -14,6 +14,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/clothes.h"
 #include "sim/contracts.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
@@ -168,6 +169,10 @@ struct Agent {
   static constexpr uint8_t kNoUse = 255;
   std::vector<uint8_t> kit;   // per Economy::gear(): what they own for days out in the wilds, 0 none .. 250 new (sim/outfitters.h)
   float bespoke = 0;          // days of work left on something they make to order; it comes before their usual wares
+  bool looksForSecond = false;  // and when they wore out, second-hand ones were all they could pay for
+  bool secondHand = false;    // the clothes they wear were somebody else's before
+  std::vector<Ware> bundle;   // old clothes they have for the dealer, cast_offs and rags (sim/clothes.h)
+  int32_t bundledOn = 0;      // the day they put it by
   int32_t foraged = -1;     // day they last went to look for food in the wild (sim/foraging.h)
   int32_t lastShopDay = -1;
   int32_t tradeSince = -1000;  // day the current trade was taken up
@@ -460,6 +465,7 @@ class Sim {
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
+  Clothes clothes;                   // what becomes of worn-out clothes
   Dairy dairy;                       // dairymaids, milkmen and their rounds
   Outfitters outfitters;             // the adventurers' shop, and what they carry
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
@@ -539,6 +545,7 @@ class Sim {
   void doWork(Agent& a, ThreadDelta& td, int32_t m);
   int foodsByPrice(const Agent& a, std::array<int, 16>& order) const;
   void doShop(Agent& a, ThreadDelta& td);
+  float toSpare(const Agent& a) const;  // coin for belongings, after food and materials
   void wearOut(Agent& a);           // a day's wear on what the agent owns
   void choosePitch(Agent& a, uint32_t salt);  // a free spot out of doors, starting the search at a place that depends on the salt
   bool spotAt(int town, uint8_t at, int place, int slot, Vec2* p) const;

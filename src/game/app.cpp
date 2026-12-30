@@ -1219,7 +1219,8 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label(how.c_str(), r.x + 14, r.y + 78, 15, ui::th.dim);
   snprintf(buf, sizeof(buf), "hunger %2.0f  thirst %2.0f  tired %2.0f", a->hunger, a->thirst, a->fatigue);
   ui::label(buf, bx, by, 15, ui::th.dim);
-  snprintf(buf, sizeof(buf), "coin %.0f  skill %.0f  standing %.0f", a->coin, a->skill, a->standing);
+  const float worn = sim_.clothes.worn(sim_, *a);
+  snprintf(buf, sizeof(buf), "coin %.0f  skill %.0f  standing %.0f  %s", a->coin, a->skill, a->standing, worn >= 1.f ? "in rags" : a->secondHand ? "second-hand clothes" : worn < 0.3f ? "new clothes" : "");
   ui::label(buf, bx, by + 20, 15, ui::th.dim);
   ui::label("goals:", bx, by + 44, 15, ui::th.accent2);
   std::string g = wrapCsv(goalsText(*a), 34);

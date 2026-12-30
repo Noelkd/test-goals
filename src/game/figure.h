@@ -95,6 +95,7 @@ class FigureRenderer {
     int look = -1;           // index into the looks given to setLooks; -1 = the player
     uint32_t seed = 0;       // picks body, face, hair and colours
     uint32_t livery = 0;     // 0xRRGGBB: clothes in the colours of a noble house, 0 = those of the trade
+    float shabby = 0;        // 0 new clothes .. 1 in rags: the colours have gone
     Vector3 pos{};           // where the feet stand (for Lie: where the head rests)
     float yaw = 0;
     FigurePose pose;

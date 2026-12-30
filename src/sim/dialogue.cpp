@@ -82,7 +82,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -313,6 +313,10 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (a.boat >= 0) t.insert(roughSea(day()) ? "rough_sea" : "calm_sea");
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
+  if (clothes.inRags(*this, a)) t.insert("in_rags");
+  if (a.secondHand) t.insert("second_hand");
+  if (oc.oldClothes) t.insert("mends_clothes");
+  if (oc.id == "papermaker") t.insert("papermaker");
   if (!oc.outputs.empty()) t.insert("makes");
   if (a.fetching && debts.roundOf((int)a.id)) t.insert("collecting");
   else if (rustlers.guardOf(a)) t.insert("guarding");
@@ -846,7 +850,7 @@ void Sim::talkChoose(Conversation& c, size_t option) {
         player.goods[(size_t)e.res] -= 1;
         if (jobs.occ(a.occ).tool == e.res) a.toolWear = 0.f, a.toolAsked = false;
         for (size_t k = 0; k < econ.wants().size() && k < a.wear.size(); ++k)
-          if (econ.wants()[k] == e.res) a.wear[k] = 250;
+          if (econ.wants()[k] == e.res) clothes.renew(*this, a, k, false);
       }
       player.coin += e.reward;
       player.known[e.giver].favours += 1;
