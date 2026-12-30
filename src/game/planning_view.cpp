@@ -90,6 +90,8 @@ void App::drawPlanningPanel(ScreenSize screen) {
   if (const Goldfields::House& gold = sim_.gold.houses[(size_t)planTown_]; v.bars >= 1.f || gold.mint >= 0) {
     ui::labelf(x + 4, y, 16, ui::th.accent, "%.0f gold bars in the vault, worth %.0f coins%s", std::floor(v.bars), std::floor(v.bars) * sim_.gold.rules.coins, gold.ore >= 1.f ? util::fmt("; %.0f ore at the mint", gold.ore).c_str() : "");
     y += 22;
+  } else {
+    ui::label("No gold yet in the vault, which stands in the store room of the town hall", x + 4, y, 16, ui::th.dim), y += 22;
   }
   int small = 0, behind = 0;
   float smallLeft = 0;

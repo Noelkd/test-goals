@@ -669,6 +669,7 @@ struct Furnisher {
         wall(i, FU_barrel, 0.6f, 0.6f);
         break;
       case RM_store:
+        if (b.structureId == "town_hall" && r.floor == 0) wall(i, FU_vault, 1.9f, 0.8f);
         for (int k = 0; k < 5; ++k) wall(i, k & 1 ? FU_sack : FU_barrel, 0.65f, 0.65f);
         wall(i, FU_shelf, 1.3f, 0.4f);
         break;
