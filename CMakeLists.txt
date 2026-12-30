@@ -136,6 +136,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/court_view.cpp
     src/game/planning_view.cpp
     src/game/papers_view.cpp
+    src/game/items_view.cpp
     src/game/sound_view.cpp
     src/game/render.cpp
     src/game/sprites.cpp

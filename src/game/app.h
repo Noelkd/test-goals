@@ -57,7 +57,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet, Papers };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet, Papers, Pack };
 
   struct GenJob {
     std::thread thread;
@@ -165,6 +165,16 @@ class App {
   int papersHere() const;
   std::string papersLine(int building) const;
   void openPapers(int building);
+  // things to point at (items_view.cpp)
+  void aimAtItem();
+  void pointAtItem();
+  void updateItems();
+  void drawItemFrame();
+  void drawItemCard(ScreenSize screen);
+  void drawPackPanel(ScreenSize screen);
+  WorldRenderer::ItemView item_;
+  bool aimed_ = false;  // item_ is what the player points at
+  int gap_ = -1;        // and this of Player::taken has its empty place there
   void drawPapersPanel(ScreenSize screen);
   int papersAt_ = -1, paperPage_ = 0;
   uint32_t paper_ = 0;       // the contract that is being read

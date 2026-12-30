@@ -79,7 +79,38 @@ std::vector<Lookout> overlooks(const World& w) {
 }
 }  // namespace
 
-// --at kitchen|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// item:kitchen, item:stall, item:shelf:bakers_workshop ...: there, and pointing at the nearest thing.
+void App::pointAtItem() {
+  Player& pl = sim_.player;
+  const World& w = sim_.world;
+  int bi = w.insideOf(pl.pos.x, pl.pos.y, nullptr, pl.floor);
+  if (bi < 0)
+    for (const Building& b : w.buildings)
+      if (b.kind == BK_stall && (bi < 0 || dist2({b.x, b.y}, pl.pos) < dist2({w.buildings[(size_t)bi].x, w.buildings[(size_t)bi].y}, pl.pos))) bi = b.id;
+  if (bi < 0) return;
+  const Building& b = w.buildings[(size_t)bi];
+  if (b.kind == BK_stall) pl.pos = b.toWorld(0.3f, -b.d * 0.5f + 2.1f), pl.y = w.groundAt(pl.pos.x, pl.pos.y);  // up to the counter
+  const Vector3 eye{pl.pos.x, pl.y + 1.62f, pl.pos.y};
+  float best = -1.f;
+  Vector3 at{};
+  const belongings::Inside in = belongings::lookInto(sim_, {bi})[0];
+  for (const belongings::Thing& t : in.things) {
+    if (!t.there || t.floor != pl.floor || t.at == belongings::Kept::Bed) continue;
+    const Vec2 p = b.toWorld(t.u, t.v);
+    const Vector3 q{p.x, (b.kind == BK_stall ? stallFoot(w, b) : floorLevel(b, t.floor)) + t.y + 0.05f, p.y};
+    const Vector3 to{q.x - eye.x, q.y - eye.y, q.z - eye.z};
+    const float d = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z), before = (to.x * std::cos(pl.yaw) + to.z * std::sin(pl.yaw)) / d;
+    if (d < (b.kind == BK_stall ? 2.8f : 2.2f) && before - 0.2f * d > best) best = before - 0.2f * d, at = to;
+  }
+  for (const belongings::Taken& t : pl.taken)  // item:pack: at the empty place of something in the bag
+    if (const Vec2 p = b.toWorld(t.thing.u, t.thing.v); t.building == bi && dist(p, pl.pos) < 1.9f) {
+      at = {p.x - eye.x, floorLevel(b, t.thing.floor) + t.thing.y - eye.y, p.y - eye.z}, best = 1.f;
+      modal_ = Modal::None;
+    }
+  if (best > -1.f) pl.yaw = std::atan2(at.z, at.x), pl.pitch = std::atan2(at.y, std::hypot(at.x, at.z));
+}
+
+// --at kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -708,7 +739,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.settlement = b.settlement;
       pl.y = floorLevel(b, 0), inside = true;
     }
-  } else if (what == "kitchen" || what == "chest" || what == "stall" || what.rfind("shelf:", 0) == 0) {
+  } else if (what == "kitchen" || what == "pack" || what == "chest" || what == "stall" || what.rfind("shelf:", 0) == 0) {
     // before the shelf or an open chest of a full house, a stall on the market, or the shelf (or the desk with the book) of a place of work (shelf:bakers_workshop)
     if (skipTime) {
       if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
@@ -747,6 +778,13 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
     }
     found = best > 0, pl.thirdPerson = false;
+    if (found && what == "pack") {  // with some of what lies there in the bag
+      const int bi = w.insideOf(pl.pos.x, pl.pos.y);
+      const belongings::Inside in = belongings::lookInto(sim_, {bi})[0];
+      for (size_t i = 0; i < in.things.size() && pl.taken.size() < 8; i += 5)
+        if (in.things[i].there) sim_.playerTake(bi, in.things[i], nullptr);
+      setModal(Modal::Pack);
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {

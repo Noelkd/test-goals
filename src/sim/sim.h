@@ -14,6 +14,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/belongings.h"
 #include "sim/clothes.h"
 #include "sim/contracts.h"
 #include "sim/dairy.h"
@@ -257,6 +258,7 @@ struct Player {
   float hunger = 25.f;  // 0 fed .. 100 starving
   int meals = 0;        // bought meals carried in the satchel
   std::vector<int> goods;  // non-food wares carried, indexed by Economy resource (-1..)
+  std::vector<belongings::Taken> taken;  // things from where they lay, carried about
   // jobs board: one active posting at a time
   int activeJob = -1;
   std::string activePosting;
@@ -433,6 +435,13 @@ class Sim {
   bool playerBuyResource(int res, float qty, std::string* msg);  // bulk purchase at the town market
   std::string promotionBlocker(int job) const;
   bool playerBuy(int stallBuildingIdx, std::string* msg);  // buy one unit at a market stall
+  // Things lying about (sim/belongings.h). Whoever takes what is not theirs steals it, see Taken::stolen.
+  bool playerTake(int building, const belongings::Thing& t, std::string* msg);
+  bool playerPutBack(size_t taken, std::string* msg);     // where it lay
+  bool playerBuyThing(int building, const belongings::Thing& t, std::string* msg);  // from a stall, or from a maker who is there
+  int sellerOf(int building, const belongings::Thing& t) const;  // the agent who would sell it now, or -1
+  float playerLoad() const;                                // kg carried
+  float playerStrength() const;                            // and how much of it is too much to pick up another thing
   bool playerBuyWare(int res, std::string* msg);           // one unit of anything sold in the town the player is in
   bool playerEat(std::string* msg);                         // eat a meal from the satchel
   // jobs board: accept a posting, deliver its wares at the guild hall, or abandon it

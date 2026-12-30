@@ -8679,6 +8679,133 @@ TEST(climbers_are_seen_on_the_rock) {
   CHECK(fast * 50 < climbing);
 }
 
+// ---------------------------------------------------------------- things to point at, take and put back
+// Taking a thing and putting it back leaves everything as it was, for every kind of thing there is.
+TEST(items_go_back_where_they_were) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  std::vector<int> all;
+  for (const Building& b : sim.world.buildings) all.push_back(b.id);
+  int tried[6] = {}, failed = 0;
+  for (const Inside& in : lookInto(sim, all))
+    for (const Thing& t : in.things) {
+      if (!t.there || t.kind == Thing::Book || tried[t.kind] >= 5) continue;
+      const Inside before = lookInto(sim, {in.building})[0];
+      const Ware w = take(sim, in.building, t);
+      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale;  // a full shelf stays full
+      const bool back = putBack(sim, in.building, t, w);
+      failed += w.qty <= 0.f || !gone || !back || lookInto(sim, {in.building})[0].look != before.look;
+      ++tried[t.kind];
+      if (t.kind == Thing::Owned) failed += putBack(sim, in.building, t, w);  // there is one already
+    }
+  CHECK_EQ(failed, 0);
+  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper}) CHECK(tried[k] > 0);
+}
+
+// Who may help themselves: the owner and the family they live with, and in a workshop whoever keeps wares there.
+TEST(items_have_owners) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  const Agent *wife = nullptr, *other = nullptr, *maker = nullptr;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.homeB < 0) continue;
+    const Person& p = sim.families.person(a.person);
+    if (!wife && p.spouse != kNoPerson && sim.families.person(p.spouse).alive() && sim.families.person(p.spouse).home == p.home && sim.families.person(p.spouse).agent >= 0) wife = &a;
+    if (!maker && std::any_of(a.store.begin(), a.store.end(), [&](const Ware& w) { return w.qty >= 1.f && keptAt(sim, w.res) == Kept::Shelf; }) && a.storeB >= 0 && sim.world.buildings[(size_t)a.storeB].kind == BK_workplace) maker = &a;
+  }
+  CHECK(wife && maker);
+  if (!wife || !maker) return;
+  const PersonId husband = sim.families.person(wife->person).spouse;
+  for (const Agent& a : sim.agents)
+    if (!other && a.alive && a.homeB != wife->homeB && a.storeB != maker->storeB) other = &a;
+  CHECK(other != nullptr);
+  if (!other) return;
+  int hers = 0, wrong = 0;
+  const Inside home = lookInto(sim, {wife->homeB})[0];
+  for (const Thing& t : home.things) {
+    if (t.kind != Thing::Owned || t.owner != (int)wife->id) continue;
+    ++hers;
+    const Owner o = ownerOf(sim, wife->homeB, t);
+    wrong += o.kind != Owner::Person || o.agent != (int)wife->id || o.name != wife->name;
+    wrong += !mayTake(sim, wife->person, wife->homeB, t) || !mayTake(sim, husband, wife->homeB, t);
+    wrong += mayTake(sim, other->person, wife->homeB, t) || mayTake(sim, kNoPerson, wife->homeB, t) || mayTake(sim, sim.player.person, wife->homeB, t);
+  }
+  CHECK(hers > 0);
+  CHECK_EQ(wrong, 0);
+  const Inside shop = lookInto(sim, {maker->storeB})[0];
+  int wares = 0;
+  for (const Thing& t : shop.things) {
+    if (t.kind != Thing::Store || !t.there) continue;
+    ++wares;
+    const Owner o = ownerOf(sim, maker->storeB, t);
+    CHECK(o.kind == Owner::Workshop && o.agent >= 0);
+    CHECK(mayTake(sim, maker->person, maker->storeB, t));
+    CHECK(!mayTake(sim, other->person, maker->storeB, t));
+    break;
+  }
+  CHECK(wares > 0);
+}
+
+// The player: steals, puts back, buys from a maker who is there, eats what was picked up, and can only carry so much.
+TEST(items_the_player_carries) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  for (const ResourceDef& d : sim.econ.all()) CHECK(d.service || (d.weight > 0.f && d.weight < 1000.f));
+  Player& pl = sim.player;
+  const int bread = sim.econ.index("bread");
+  Agent* baker = nullptr;
+  for (Agent& a : sim.agents)
+    if (!baker && a.alive && sim.jobs.occ(a.occ).id == "baker" && a.storeB >= 0 && a.workB == a.storeB) baker = &a;
+  CHECK(baker != nullptr);
+  if (!baker) return;
+  const int shop = baker->storeB;
+  for (Agent& a : sim.agents)
+    if (a.storeB == shop) a.store.clear(), a.loc = LOC_none;
+  Sim::stow(*baker, bread, 10.f);
+  Thing loaf;
+  const Inside in = lookInto(sim, {shop})[0];
+  for (const Thing& t : in.things)
+    if (t.there && t.kind == Thing::Store) loaf = t;
+  CHECK_EQ((int)loaf.res, bread);
+  std::string msg;
+
+  // nobody there: nobody sells
+  pl.coin = 50;
+  CHECK(!sim.playerBuyThing(shop, loaf, &msg));
+  CHECK(pl.coin == 50 && std::fabs(Sim::stored(*baker, bread) - 10.f) < 1e-3f);
+  baker->loc = LOC_work, baker->moving = false;
+  const float had = baker->coin;
+  CHECK(sim.playerBuyThing(shop, loaf, &msg));
+  CHECK(std::fabs((50.0 - pl.coin) - (double)(baker->coin - had)) < 1e-3);
+  CHECK(pl.coin < 50 && pl.goods[(size_t)bread] == 1 && pl.taken.empty());
+  CHECK(std::fabs(Sim::stored(*baker, bread) - 9.f) < 1e-3f);
+
+  CHECK(sim.playerTake(shop, loaf, &msg));
+  CHECK_EQ((int)pl.taken.size(), 1);
+  CHECK(pl.taken[0].stolen && pl.taken[0].ware.res == bread);
+  CHECK(std::fabs(Sim::stored(*baker, bread) - 8.f) < 1e-3f);
+  CHECK(sim.playerPutBack(0, &msg));
+  CHECK(pl.taken.empty() && std::fabs(Sim::stored(*baker, bread) - 9.f) < 1e-3f);
+
+  CHECK(sim.playerTake(shop, loaf, &msg));
+  pl.meals = 0, pl.hunger = 80.f;
+  CHECK(sim.playerEat(&msg));
+  CHECK(pl.taken.empty() && pl.hunger < 40.f && pl.goods[(size_t)bread] == 1);
+  CHECK(sim.playerEat(&msg));  // then what was bought
+  CHECK_EQ(pl.goods[(size_t)bread], 0);
+
+  // forty kilograms and no more
+  Sim::stow(*baker, bread, 500.f);
+  int n = 0;
+  while (n < 1000 && sim.playerTake(shop, loaf, &msg)) ++n;
+  CHECK(n > 10 && n < 100);
+  CHECK(sim.playerLoad() <= sim.playerStrength());
+  CHECK(sim.playerLoad() + sim.econ.def(bread).weight > sim.playerStrength());
+}
+
 int main(int argc, char** argv) {
   gAssets = argc > 1 ? argv[1] : util::findAssetsDir();
   if (gAssets.empty()) {

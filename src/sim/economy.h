@@ -29,6 +29,7 @@ struct ShipDef {
 struct ResourceDef {
   std::string id, name, category;
   float price = 1;
+  float weight = 1;         // kg
   float nutrition = 0;      // food units per item unit (0 = not food)
   float stockPerCapita = 0; // non-food initial stock per resident
   float initialShare = 0;   // food: share of the initial food pool
