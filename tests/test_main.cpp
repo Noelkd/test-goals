@@ -6331,6 +6331,13 @@ TEST(cats_roam_at_night) {
   std::set<uint32_t> walked;
   float farthest = 0;
   const auto day = share();
+  // which cats sit out is drawn anew each day: a handful near the player says little about how many do, all of the island's do
+  int sitOut = 0, cats = 0, misplaced = 0;
+  for (const Pet& p : s.sim.pets.all())
+    if (p.kind == PK_cat && p.owner != kNoPerson) ++cats, sitOut += s.town.outdoors(s.sim, p);
+  for (const wild::TownAnimal& t : s.town.all())
+    if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_cat && p->owner != kNoPerson) misplaced += (t.building < 0) != s.town.outdoors(s.sim, *p);
+  std::printf("    by day %d of all %d pet cats are out, %d near are not where they should be\n", sitOut, cats, misplaced);
   s.sim.setHour(20);
   s.crowd.reset(s.sim);
   s.live(4 * 60, [&] {
@@ -6346,7 +6353,10 @@ TEST(cats_roam_at_night) {
     if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_cat && p->owner != kNoPerson) ++pets, in += t.building >= 0;
   std::printf("    by day %d of %d pet cats near were out; at midnight %d of %d are indoors; %zu cats walked, up to %.0f m from home; %d jumps, %d in walls\n", day.first, day.second, in, pets,
               walked.size(), farthest, s.jumps, s.inWall);
-  CHECK(day.first * 2 < day.second + 1);
+  CHECK(day.second > 0);
+  CHECK(cats > 20);
+  CHECK(sitOut > 0 && sitOut * 2 < cats);
+  CHECK_EQ(misplaced, 0);
   CHECK(pets > 3);
   CHECK_EQ(in, 0);
   CHECK(walked.size() > 5);
