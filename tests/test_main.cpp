@@ -1144,6 +1144,8 @@ TEST(dine_out) {
   // Keep only the test subject alive so the town's food ledger moves by exactly one meal.
   for (auto& ag : sim.agents)
     if (&ag != a) ag.alive = false;
+  // Alone, they are also the one who buys the candles for the farm: none to be had, so that only the meal costs them.
+  s.marketStock[(size_t)sim.econ.candles] = 0;
   a->x = tavern->doorX;
   a->y = tavern->doorY;
   a->loc = LOC_none;
