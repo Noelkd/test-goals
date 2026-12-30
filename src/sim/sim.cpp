@@ -21,7 +21,9 @@ struct RuleSet {
   Dialogue dialogue;
   FamilyRules family;
   NobleRules nobles;
-  std::vector<std::shared_ptr<const goal::Program>> progs;
+  ContractRules contracts;
+  Habit drunks;
+  std::vector<std::shared_ptr<const goal::Program>> progs, drunkProgs;
 };
 
 // ============================================================ small helpers
@@ -120,6 +122,7 @@ void Sim::rebuildWatched(bool record) {
     if (t != util::kNoMTime) now.push_back({p, t});
   };
   addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
+  addFile(util::pathJoin(assetsDir_, "economy/contracts.xml"));
   addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));
   addFile(util::pathJoin(assetsDir_, "family/family.xml"));
   addFile(util::pathJoin(assetsDir_, "nobility/houses.xml"));
@@ -173,6 +176,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.maslow.load(assetsDir_, err)) return false;
   if (!rs.family.load(assetsDir_, err)) return false;
   if (!rs.nobles.load(assetsDir_, err)) return false;
+  if (!rs.contracts.load(assetsDir_, rs.econ, rs.jobs, err)) return false;
   std::vector<std::string> warnings;
   if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
   for (auto& w : warnings) log.warn(w);
@@ -189,6 +193,10 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
     if (!loadExpandedXml(f, root, e)) {
       err = e;
       return false;
+    }
+    if (root.tag == "habit") {
+      if (!rs.drunks.load(root, fname, err)) return false;
+      continue;
     }
     if (root.tag != "agent") continue;  // helper fragment
     auto prog = std::make_shared<goal::Program>();
@@ -220,10 +228,11 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
                          (int)p.rules.size(), (int)p.perceptRules.size(), (int)p.program.size()));
     }
   }
+  for (auto& p : rs.progs) rs.drunkProgs.push_back(rs.drunks.on(*p));
   // knowledge of unknown external actions
   static const char* knownVerbs[] = {"go(home)", "go(work)", "go(market)", "go(guild)", "go(plaza)", "go(tavern)", "go(healer)",
                                      "go(temple)", "go(well)", "go(explore)", "eat", "drink", "buy(food)", "sleep", "rest", "work",
-                                     "socialize", "visit(family)", "pray", "study", "train", "heal", "request_advance", "warm_up", "idle", "eat_out"};
+                                     "socialize", "visit(family)", "pray", "study", "train", "heal", "request_advance", "warm_up", "idle", "eat_out", "fill_flask", "swig"};
   auto known = [&](uint16_t atom) {
     const std::string& n = goal::name(atom);
     for (auto* k : knownVerbs)
@@ -231,7 +240,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
     return false;
   };
   for (int j = 0; j < J; ++j) {
-    const goal::Program& p = *rs.progs[(size_t)j];
+    const goal::Program& p = *rs.drunkProgs[(size_t)j];  // has all of the lines of the trade as well
     auto checkRules = [&](const std::vector<goal::Rule>& rules) {
       for (auto& r : rules) {
         for (auto& a : r.thenA)
@@ -259,7 +268,8 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   dialogue = rs->dialogue;
   families.rules = rs->family;
   nobility.rules = rs->nobles;
-  programs_ = rs->progs;
+  programs_ = rs->progs, drunkPrograms_ = rs->drunkProgs, drunks = rs->drunks;
+  contracts.rules = rs->contracts;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
   buildVariantLookup();
@@ -303,12 +313,13 @@ bool Sim::applyReload(std::string* err) {
   dialogue = rs->dialogue;
   families.rules = rs->family;
   nobility.rules = rs->nobles;
-  programs_ = rs->progs;
+  programs_ = rs->progs, drunkPrograms_ = rs->drunkProgs, drunks = rs->drunks;
+  contracts.rules = rs->contracts;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
   refreshStructures();
   for (auto& a : agents) {
-    if (a.job < programs_.size() && programs_[a.job]) a.prog = programs_[a.job];
+    giveProgram(a, false);
     if (a.wear.size() != econ.wants().size()) a.wear.assign(econ.wants().size(), Agent::kNoUse);  // the list of daily wants changed
     if (a.job < jobs.count()) a.rank = std::min<uint8_t>(a.rank, (uint8_t)(jobs.at(a.job).guild.ranks.size() - 1));
   }
@@ -344,7 +355,7 @@ void Sim::buildVariantLookup() {
       {"go(well)", V_go_well}, {"go(explore)", V_go_explore}, {"eat", V_eat}, {"drink", V_drink}, {"buy(food)", V_buy_food},
       {"sleep", V_sleep}, {"rest", V_rest}, {"work", V_work}, {"socialize", V_socialize}, {"visit(family)", V_visit_family},
       {"pray", V_pray}, {"study", V_study}, {"train", V_train}, {"heal", V_heal}, {"request_advance", V_request_advance},
-      {"warm_up", V_warm_up}, {"idle", V_idle}, {"eat_out", V_eat_out}};
+      {"warm_up", V_warm_up}, {"idle", V_idle}, {"eat_out", V_eat_out}, {"fill_flask", V_fill_flask}, {"swig", V_swig}};
   for (auto& kv : kVerbs) {
     uint16_t id = goal::find(kv.name);
     if (id != goal::kNoAtom) verbMap_[id] = kv.verb;
@@ -373,7 +384,7 @@ void Sim::buildVariantLookup() {
   const char* pn[PA_COUNT] = {"at(home)", "at(work)", "at(market)", "at(guild)", "at(plaza)", "at(tavern)", "at(healer)",
                               "at(temple)", "at(well)", "is_night", "is_shift", "is_winter", "is_weekend", "has_work",
                               "travelling", "errand", "has_explored", "no_room(guild)", "no_room(tavern)", "no_room(temple)", "no_room(plaza)",
-                              "outing(home)", "outing(tavern)", "outing(temple)", "outing(plaza)"};
+                              "outing(home)", "outing(tavern)", "outing(temple)", "outing(plaza)", "before_work", "drinking"};
   for (int i = 0; i < PA_COUNT; ++i) pa_[i] = goal::intern(pn[i]);
 
   // Maslow plan
@@ -451,6 +462,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   feuds.found(*this);
   planning.found(*this);
   debts.found(*this);
+  contracts.found(*this);
   taverns.found(*this);
   grudges.found();
   harbour.found(*this);
@@ -576,6 +588,7 @@ void Sim::spawnAgents() {
     }
   }
   foundFamilies();
+  for (Agent& a : agents) giveProgram(a, false);  // now that they are somebody
   aliveCount_ = (int)agents.size();
   startFishing();
   startFarms();
@@ -845,6 +858,8 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   p.num[goal::N_day] = (float)day;
   p.num[goal::N_townfood] = foodDays(a.settlement);
   p.num[goal::N_foodprice] = priceOf(a.settlement, econ.foods()[0]);
+  p.num[goal::N_drunk] = a.drunk;
+  p.num[goal::N_flask] = (float)a.flask;
   auto set = [&](PAtom pa, bool on) {
     if (on) p.bits.set(pa_[pa]);
   };
@@ -870,6 +885,8 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
     const uint8_t to = outing(a, hour);
     set(to == LOC_tavern ? PA_outing_tavern : (to == LOC_temple ? PA_outing_temple : (to == LOC_plaza ? PA_outing_plaza : PA_outing_home)), true);
   }
+  set(PA_drinking, a.drink >= 0);
+  set(PA_before_work, a.alcoholic && !isShift && (inShift(a, (hour + 1) % 24) || inShift(a, (hour + 2) % 24)));
   // time to see what the market has: the tool of the trade is worn out, or it has been a couple of days
   set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || day - a.lastShopDay >= 2));
 }
@@ -907,6 +924,16 @@ bool Sim::inShift(const Agent& a, int hour) const {
   const std::string& id = jobs.at(a.job).id;
   if (id == "explorer" || id == "adventurer") return hour >= 9 && hour < 17;
   return hour >= 8 && hour < 16;
+}
+
+void Sim::giveProgram(Agent& a, bool afresh) {
+  if (a.job >= programs_.size()) return;
+  const Person& p = families.person(a.person);
+  const bool was = a.alcoholic;
+  a.alcoholic = drunks.has(p, p.id == kNoPerson ? 0.f : families.age(p.id), world.params.seed);
+  a.prog = (a.alcoholic ? drunkPrograms_ : programs_)[a.job];
+  if (afresh) a.B = a.prog->beliefs, a.G = a.prog->goals;
+  else if (was != a.alcoholic) a.G = a.alcoholic ? a.G | drunks.extra.goals : a.G & ~drunks.extra.goals;
 }
 
 void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
@@ -1076,6 +1103,13 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   };
   const Occupation& oc = jobs.occ(a.occ);
   const bool own = a.locBuilding == a.homeB;
+  if (a.deskUntil > minute_) {  // all of them where the writer sits: before the altar, or at the desk
+    for (size_t i = 0; i < b.rooms.size(); ++i)
+      if (b.rooms[i].type == RM_nave) return (int)i;
+    for (auto& f : b.furniture)
+      if (f.type == FU_desk) return f.room;
+    return pick({RM_office, RM_council, RM_hall}, a.deskWith);
+  }
   if (a.calledOn > minute_) return 0;  // at the door, with a debt collector
   if ((oc.performs != PF_none || oc.tavern != TR_none) && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
@@ -1127,6 +1161,32 @@ int Sim::bedOf(const Agent& a, const Building& b) const {
   return -1;
 }
 
+Vec2 Sim::seatAt(const Agent& a, const Building& b, int room) const {
+  const Room& r = b.rooms[(size_t)room];
+  const Furniture* at = nullptr;
+  for (uint8_t type : {FU_desk, FU_altar, FU_table})
+    for (auto& f : b.furniture)
+      if (!at && f.room == room && f.type == type) at = &f;
+  if (at) {
+    // the free places round it: the writer has the first, and the next go to those right across from there
+    std::vector<Vec2> free;
+    const float du = at->w * 0.5f + 0.5f, dv = at->d * 0.5f + 0.5f;
+    for (const Vec2& o : {Vec2{0, -dv}, Vec2{0, dv}, Vec2{-du, 0}, Vec2{du, 0}, Vec2{-0.75f, dv}, Vec2{0.75f, dv}, Vec2{-0.75f, -dv}, Vec2{0.75f, -dv}, Vec2{0, dv + 0.8f}, Vec2{0, -dv - 0.8f}, Vec2{-du - 0.8f, 0}, Vec2{du + 0.8f, 0}}) {
+      const Vec2 l{at->u + o.x, at->v + o.y};
+      if (l.x > r.u0 + 0.3f && l.x < r.u1 - 0.3f && l.y > r.v0 + 0.3f && l.y < r.v1 - 0.3f && !b.stairs.holds(l) && !blockedInside(b, l, 0.25f, true, r.floor)) free.push_back(l);
+    }
+    if (!free.empty()) {
+      const Vec2 first = free[0];
+      std::stable_sort(free.begin() + 1, free.end(), [&](const Vec2& p, const Vec2& q) {
+        auto off = [&](const Vec2& l) { return std::fabs(dist(l, first) - 1.6f); };  // near enough to talk
+        return off(p) < off(q);
+      });
+      if (a.deskSeat < free.size()) return b.toWorld(free[a.deskSeat].x, free[a.deskSeat].y);
+    }
+  }
+  return world.roomSpot(b, room, a.id * 31u + (uint32_t)room);
+}
+
 void Sim::placeIndoors(Agent& a) {
   if (a.moving || a.locBuilding < 0 || a.locBuilding >= (int)world.buildings.size() || a.loc == LOC_plaza || a.loc == LOC_market) return;
   const Building& b = world.buildings[(size_t)a.locBuilding];
@@ -1137,7 +1197,7 @@ void Sim::placeIndoors(Agent& a) {
   if (room == a.room && lying == a.lying) return;
   a.room = (int8_t)room;
   a.lying = lying;
-  Vec2 p = world.roomSpot(b, room, a.id * 31u + (uint32_t)room);
+  Vec2 p = a.deskUntil > minute_ ? seatAt(a, b, room) : world.roomSpot(b, room, a.id * 31u + (uint32_t)room);
   if (lying) {
     const Furniture& f = b.furniture[(size_t)bed];
     int beds = 0;
@@ -1371,6 +1431,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   const size_t base = (size_t)sid * (size_t)econ.count();
   a.activity = ACT_work;
   float eff = 0.72f + 0.28f * a.skill / 100.f;
+  eff *= 1.f - 0.5f * std::clamp((a.drunk - 20.f) / 60.f, 0.f, 1.f);  // the hands are not what they were this morning
   float pay = 1.f;
   // Tools wear with use. Without a sound one the work goes on by hand, slowly, until it is replaced.
   if (oc.tool >= 0) {
@@ -1568,6 +1629,16 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
         a.thirst = std::max(0.f, a.thirst - 90.f);
         a.busyUntil = m + 4;
         a.activity = ACT_drink;
+      }
+      break;
+    case V_fill_flask:
+      a.wantsFlask = a.loc == LOC_tavern && !a.moving;  // Taverns::minute sells it to them
+      break;
+    case V_swig:
+      if (a.flask > 0 && a.drink < 0 && a.activity != ACT_sleep) {
+        a.drink = a.flaskOf, a.nips = true, a.drinkUntil = m + 6;
+        if (--a.flask == 0) a.flaskOf = -1;
+        taverns.goesDown(econ.def(a.drink), a);
       }
       break;
     case V_buy_food:
@@ -2373,6 +2444,7 @@ void Sim::tick() {
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
+  contracts.minute(*this);
   grudges.minute(m);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
@@ -2391,6 +2463,7 @@ void Sim::finishDay() {
   settleOrders();
   settleDrives();
   debts.settleRounds(*this);
+  contracts.settle(*this);
   dairy.settle(*this);
   foraging.settle(*this);
   familyNight(d);
@@ -2427,6 +2500,7 @@ void Sim::finishDay() {
   dairy.night(*this);
   liftPits();
   sellToMarket();
+  contracts.night(*this);
   debts.night(*this);
   pets.night(*this);
   harbour.night(*this);
@@ -2434,6 +2508,8 @@ void Sim::finishDay() {
   tradeBetweenTowns();
   changeTrades();
   taverns.night(*this);
+  for (Agent& a : agents)
+    if (a.alive) giveProgram(a, false);  // some have come of age
   planWork();
   planning.placeBuilders(*this);
   d.tradeChanges = dayTradeChanges_;
@@ -2732,9 +2808,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
     a.job = (uint16_t)to.guild;
     a.rank = 0;
     a.standing *= 0.3f;
-    a.prog = programs_[a.job];
-    a.B = a.prog->beliefs;
-    a.G = a.prog->goals;
+    giveProgram(a, true);
   }
   a.skill = std::max(10.f, a.skill * 0.6f);
   a.tradeSince = minute_ / kMinutesPerDay;
@@ -2998,6 +3072,7 @@ bool Sim::playerJoinGuild(int job, std::string* msg) {
   player.rank = 0;
   player.standing = 0;
   player.skill = std::max(player.skill, 8.f);
+  contracts.enrol(*this, player.person, job, player.settlement);
   logEvent(0, "You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name);
   return say("You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name), true;
 }
@@ -3015,6 +3090,7 @@ bool Sim::playerLeaveGuild(int job, std::string* msg) {
   player.standing = 0;
   player.activeJob = -1;  // postings are only given to members
   player.activePosting.clear();
+  if (const Contracts::Contract* c = contracts.of(Contracts::Membership, player.person)) contracts.end(c->id, day());
   const std::string text = "You left the " + jobs.at(job).guild.name;
   logEvent(0, text);
   return say(text), true;

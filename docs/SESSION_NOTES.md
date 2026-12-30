@@ -85,6 +85,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/harbour.{h,cpp}` | The spice ship, what she brings and buys, and how much coin the mint strikes (§5a). |
 | `src/sim/farming.{h,cpp}`, `fishing.{h,cpp}` | Trades with a working year: `planWork` hands out tasks each night; fields, barns, boats, weirs and rough sea (`docs/PROFESSIONS.md`). |
 | `src/sim/taverns.*` | Who keeps the taverns and lives there, trays, orders, drunkenness and going home (`docs/PROFESSIONS.md`). |
+| `src/sim/habit.*`, `assets/agents/drunk.xml` | Rules that some people follow on top of their trade: the alcoholics, how many and who they are (`docs/PROFESSIONS.md`). |
 | `src/game/held.*` | `heldBy`: what somebody has in their hands instead of their tool, worked out from the sim every frame. |
 | `src/sim/foraging.{h,cpp}` | The poor who look for food in the wild, and the names of wild plants (`docs/PROFESSIONS.md`). |
 | `src/sim/shows.*` | Performers, the crowd round them and the tips (`docs/PROFESSIONS.md`). |
@@ -490,14 +491,35 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
     the terrain shader paints from `canopyTex_`. The pictures are taken of the simple meshes at start-up, from three heights
     (`paintPictures`). Woods are sown once per 560 m square (`growGroves`), also those behind the next hill, and cost the CPU nothing after.
   * Ground: `Chunk::mesh` has four levels; the coarsest one whose error stays under `landPixels` is drawn, with hanging edges against gaps.
-  * Houses: beyond 2.5 km `ZoneMesh::block`, walls and roof only; their walls glow at night while somebody is up.
+  * Houses: beyond 2.5 km `ZoneMesh::block` (`addBlock`): the same footprint, height, roof shape and colours, and what stands out over
+    the roofs (mills, forge chimneys, turrets, awnings, ships, houses going up). Made anew with the near meshes in `buildBuildings`.
+    Their walls glow at night while somebody is up. A new kind of building with a shape of its own needs a case there too.
+  * Streets and squares: paved meshes near by; from 500 to 850 m beyond the edge of a place they go over into `Plan`, one picture of
+    the lanes and the square per town or village on a sheet that follows the ground (`drawPlans`). It is drawn 1 % nearer than it is and leaves
+    no depth, so what stands on it must be drawn after it (`town(true)`).
+* **Smooth edges:** `SmoothScene` (`smooth.*`) draws the 3D scene with four samples to a pixel; the interface goes straight to the window.
+  After drawing into another buffer in the middle of the scene, go back to `smooth.target()`, not to 0. Cut-out leaves are not smoothed.
 * **Light:** `LandShade` (`shade.*`) keeps the shade of mountains as a map of 36 km around the camera that holds the height up to which
   the ground is in shade. It is swept away from the sun over four frames and faded in. Clouds are a drifting picture. Both are in
   `shadowAt`, so everything lit gets them. Texture slots: 5, 6 shade, 7 canopy, 8 clouds.
 * `--at lookout` (`lookout:2` ...) starts at the best views; `--spin` with it turns round once and prints frame times.
+* `--at overlook` (`overlook:2` ...) looks down on a town or village from a few kilometres off, and `--zoom 8` enlarges it: houses and streets
+  keep the detail of their distance, so far and near can be compared.
 * All of this costs by what is in sight, not by the size of the map. On a much bigger map `groundTex_`, `splatTex_` and
   `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
   pieces that come and go.
+
+### 5z. Written contracts (`sim/contracts.*`)
+
+* `Sim::contracts` is the only place that knows which documents exist and where each copy lies. Ask with `of(kind, person)`,
+  `find(id)`, `lyingIn(building)` and `bookLines(building)`.
+* A new kind: an entry in `assets/economy/contracts.xml` (paper, copies, place, writers, fee, time), one in
+  `Contracts::Kind` and `kIds`, a case in `text()`, `pointless()` and, when signing it brings something about, `sign()`.
+  Whoever needs it pushes a `Visit`; walking there, waiting, writing, fees, copies, loss and throwing away are shared.
+* `Visit` uses `Agent::fetching` and `LOC_errand` like orders and debt rounds; `deskUntil`/`deskWith`/`deskSeat` put
+  the people round the writer's desk (`Sim::seatAt`). Everybody is let go at midnight (`settle`).
+* `waitDays(town, kind)` and `oldest()` say how a town keeps up: the sign for the rule by which the number of writers will
+  settle on what a town needs.
 
 ### 6a. Lamps, candles and fires
 

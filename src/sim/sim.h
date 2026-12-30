@@ -14,6 +14,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/contracts.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
 #include "sim/dialogue.h"
@@ -24,6 +25,7 @@
 #include "sim/fishing.h"
 #include "sim/foraging.h"
 #include "sim/goal.h"
+#include "sim/habit.h"
 #include "sim/goods.h"
 #include "sim/grudges.h"
 #include "sim/harbour.h"
@@ -53,7 +55,7 @@ int needIdFromName(const std::string& s);  // -1 unknown
 enum Loc : uint8_t {
   LOC_none = 0, LOC_home, LOC_work, LOC_market, LOC_guild, LOC_plaza, LOC_tavern,
   LOC_healer, LOC_temple, LOC_well, LOC_travel,
-  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders); or out for a debt (sim/debts.h)
+  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders); or out for a debt (sim/debts.h), or to sign something (sim/contracts.h)
 };
 const char* locName(uint8_t loc);
 
@@ -67,7 +69,7 @@ enum ExecVerb : uint8_t {
   V_unknown = 0, V_go_home, V_go_work, V_go_market, V_go_guild, V_go_plaza, V_go_tavern,
   V_go_healer, V_go_temple, V_go_well, V_go_explore, V_eat, V_drink, V_buy_food, V_sleep,
   V_rest, V_work, V_socialize, V_visit_family, V_pray, V_study, V_train, V_heal,
-  V_request_advance, V_warm_up, V_idle, V_eat_out
+  V_request_advance, V_warm_up, V_idle, V_eat_out, V_fill_flask, V_swig
 };
 
 // Places that only hold so many people. Whoever wants to go to one asks first, see Sim::admitVisitors.
@@ -131,6 +133,12 @@ struct Agent {
   int32_t drinkUntil = 0, askedAt = 0, nextDrink = 0;
   int32_t leaveAt = 0;      // they want to go, and will at this minute; 0 = they do not
   float drunk = 0;          // 0 sober .. 100
+  // alcoholics (sim/habit.h)
+  bool alcoholic = false;   // follows assets/agents/drunk.xml as well, see Sim::giveProgram
+  bool nips = false;        // what is in their hand comes from their own flask
+  bool wantsFlask = false;  // would like to have it filled; seen to at the end of the minute
+  int16_t flaskOf = -1;     // the drink in it
+  uint8_t flask = 0;        // and how many mugs are left
   int16_t tavern = -1;      // on the staff of: index into Taverns::houses
   int16_t trayOf = -1;      // staff: what is on the tray
   uint8_t tray = 0;         // and how many mugs
@@ -165,9 +173,12 @@ struct Agent {
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy) or for wild food (Foraging); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), or to sign something (Contracts::Visit); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
+  int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
+  uint32_t deskWith = 0;    // at the desk of this agent
+  uint8_t deskSeat = 0;     // 0 the writer, then those who sign, and the witnesses
   bool shortOf = false;     // no work for want of materials
   float offered = 0;        // days of service offered today
   float earned = 0;         // coin from sales today, less what was paid for materials
@@ -379,6 +390,9 @@ class Sim {
   // ---- taverns (taverns.cpp)
   const std::vector<Recipe::Item>& materialsOf(const Agent& a) const;  // a day's worth: what their trade takes, or what their tavern pours
   std::string tradeOf(const Agent& a) const;    // "Baker"; for those who run a tavern what they are in it
+  Habit drunks;                                 // who the alcoholics are and what they do (assets/agents/drunk.xml)
+  void giveProgram(Agent& a, bool afresh);      // of their trade, with the rules of an alcoholic if they are one. afresh: forgetting what they were about to do
+  std::string flaskText(const Agent& a) const;  // "Drinks too much, and carries a flask of ale"; empty for others
   std::string drinkText(const Agent& a) const;  // "with a mug of ale, merry"; empty if there is nothing to tell
 
   // ---- family (bloodlines.cpp)
@@ -440,6 +454,7 @@ class Sim {
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
+  Contracts contracts;               // what is written down: loans, warrants, marriages, guild books
   Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
@@ -456,6 +471,7 @@ class Sim {
   void feedChildren();                   // part of familyNight
 
  private:
+  friend class Contracts;
   friend class Dairy;
   friend class Debts;
   friend class Foraging;
@@ -612,6 +628,7 @@ class Sim {
   int roomFor(const Agent& a, const Building& b) const;
   int bedOf(const Agent& a, const Building& b) const;  // index into b.furniture, or -1
   void placeIndoors(Agent& a);
+  Vec2 seatAt(const Agent& a, const Building& b, int room) const;  // round the desk, or before the altar
   const Building* publicBuilding(int sid, const std::string& structureId, int village = -1) const;
   Vec2 locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const;
   bool startMove(Agent& a, uint8_t loc, int buildingIdx);
@@ -631,7 +648,7 @@ class Sim {
     PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,
     PA_at_temple, PA_at_well, PA_is_night, PA_is_shift, PA_is_winter, PA_is_weekend, PA_has_work,
     PA_travelling, PA_errand, PA_has_explored, PA_no_room_guild, PA_no_room_tavern, PA_no_room_temple, PA_no_room_plaza,
-    PA_outing_home, PA_outing_tavern, PA_outing_temple, PA_outing_plaza, PA_COUNT
+    PA_outing_home, PA_outing_tavern, PA_outing_temple, PA_outing_plaza, PA_before_work, PA_drinking, PA_COUNT
   };
   uint16_t pa_[PA_COUNT] = {};
   uint16_t gSleep_ = 0, gRest_ = 0, gEat_ = 0, gBuyFood_ = 0, gDrink_ = 0, gHeal_ = 0, gWarmUp_ = 0,
@@ -686,6 +703,7 @@ class Sim {
 
   // GOAL plumbing
   std::vector<std::shared_ptr<const goal::Program>> programs_;  // per job index
+  std::vector<std::shared_ptr<const goal::Program>> drunkPrograms_;  // the same with the rules of alcoholics added
   std::unordered_map<uint16_t, uint8_t> verbMap_;
   goal::Bits primaryGoalAtoms_;
   std::vector<MbNeed> mbNeeds_;  // in Maslow level order

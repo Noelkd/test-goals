@@ -82,14 +82,14 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "debt", "overdue", "collecting", "collector", "beggar", "fallen", "grudge",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
       "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
       "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day",
-      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender"};
+      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender", "alcoholic"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:stack", "task:other"};
   if (steps.count(t)) return true;
@@ -315,11 +315,13 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");
   if (a.fetching && debts.roundOf((int)a.id)) t.insert("collecting");
+  else if (contracts.visitOf(a.person)) t.insert("signing");
   else if (a.fetching) t.insert(foraging.of(a) ? "foraging" : "fetching");
   if (oc.collects) t.insert("collector");
   if (oc.begs) t.insert("beggar");
   t.insert(a.drunk >= 40.f ? "drunk" : (a.drunk >= 20.f ? "merry" : "sober"));
   if (a.drink >= 0) t.insert("drinking");
+  if (a.alcoholic) t.insert("alcoholic");
   if (a.asks >= 0) t.insert("waiting");
   if (const Taverns::House* h = taverns.houseOf(a)) t.insert(h->keeper == (int)a.id ? "keeper" : "bartender");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");

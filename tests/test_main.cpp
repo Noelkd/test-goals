@@ -4169,8 +4169,9 @@ TEST(collectors_go_after_real_debts) {
   const float purse = a->coin;
   CHECK(b.lend(sim, *a, Debts::Tool, 12));
   CHECK(!b.lend(sim, *a, Debts::Tool, 12));
-  CHECK(std::fabs(chest - bank.coin - 12) < 0.01 && std::fabs(a->coin - purse - 12) < 0.01);
-  CHECK(std::fabs(b.of(a->person)->left - 13.2f) < 0.01f);
+  CHECK(std::fabs(chest - bank.coin - 13) < 0.01 && std::fabs(a->coin - purse - 12) < 0.01);  // and one for the writing of the note
+  CHECK(std::fabs(b.of(a->person)->left - 14.3f) < 0.01f);
+  const float part = b.debts[0].part;
   // nobody is sent out while nothing is overdue
   sim.setHour(8);
   sim.advance(60);
@@ -4201,15 +4202,16 @@ TEST(collectors_go_after_real_debts) {
     }
     CHECK(b.rounds.empty());
     for (const Agent& c : sim.agents)
-      if (Debts::collects(sim, c)) CHECK(!c.fetching || sim.orderFetchedBy(c));
+      if (Debts::collects(sim, c)) CHECK(!c.fetching || sim.orderFetchedBy(c) || sim.contracts.visitOf(c.person));
   };
   miss(30);
   chest = bank.coin;
   bool met = false, carried = false;
   visit(&met, &carried);
   CHECK(met && carried);
-  CHECK(std::fabs(bank.coin - chest - 2.2) < 0.01);
-  CHECK(std::fabs(b.of(a->person)->left - 11.f) < 0.01f && b.of(a->person)->overdue == 0.f);
+  CHECK(b.of(a->person)->warrant == 0);  // asking takes no paper
+  CHECK(std::fabs(bank.coin - chest - part) < 0.01);
+  CHECK(std::fabs(b.of(a->person)->left - 14.3f + part) < 0.01f && b.of(a->person)->overdue == 0.f);
   // the second time without coin they take belongings, which the market buys
   a->store.clear();
   Sim::stow(*a, sim.econ.index("bread"), 100);
@@ -4219,6 +4221,7 @@ TEST(collectors_go_after_real_debts) {
   visit(&met, &carried);
   CHECK(met && carried);
   CHECK_EQ(b.tally.seizures, 1);
+  CHECK(sim.contracts.proven(b.of(a->person)->warrant));
   CHECK(Sim::stored(*a, sim.econ.index("bread")) < 99.f);
   CHECK(b.of(a->person)->overdue < 0.01f);
   // a payment on the day, and the bank forgets about the visits
@@ -4414,6 +4417,221 @@ TEST(a_grudge_refuses_building_alms_and_marriage) {
 
 static double allCoin(const Sim& sim);
 
+// Until something is so, or for so many minutes.
+template <class Fn>
+static bool waitFor(Sim& sim, int minutes, Fn done) {
+  for (int m = 0; m < minutes; ++m) {
+    if (done()) return true;
+    sim.advance(1);
+  }
+  return done();
+}
+
+static Agent* debtorWithCollector(Sim& sim) {
+  for (const Agent& c : sim.agents)
+    if (Debts::collects(sim, c))
+      if (Agent* a = debtorIn(sim, c.settlement)) return a;
+  return nullptr;
+}
+
+TEST(loans_are_written_and_signed) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Contracts& c = sim.contracts;
+  Agent* a = debtorWithCollector(sim);
+  CHECK(a != nullptr);
+  if (!a) return;
+  const PersonId who = a->person;
+  const int hall = sim.townHall(a->settlement), parchment = sim.econ.index("parchment"), official = sim.jobs.occIndex("royal_official");
+  const Settlement& s = sim.world.settlements[a->settlement];
+  sim.setHour(9);
+  c.askLoan(sim, *a, Debts::Tool, 12);
+  CHECK(c.asked(Contracts::Loan, who) && !sim.debts.of(who));
+  // the borrower walks to the town hall and sits down with an official
+  const Contracts::Visit* v = nullptr;
+  CHECK(waitFor(sim, 4 * 60, [&] { return (v = c.visitOf(who)) && v->stage == Contracts::Visit::Writing; }));
+  if (!v) return;
+  CHECK(!sim.debts.of(who));  // no coin before it is signed
+  sim.advance(1);
+  const Agent& w = sim.agents[(size_t)v->writer];
+  CHECK(sim.jobs.occ(w.occ).id == "royal_official" || sim.jobs.occ(w.occ).id == "clerk");
+  CHECK(a->locBuilding == hall && w.locBuilding == hall && a->room == w.room && a->room >= 0);
+  CHECK(!sim.fetchText(*a).empty() && sim.workText(w).find("writing") != std::string::npos);
+  const PersonId writer = w.person;
+  const float stock = s.marketStock[(size_t)parchment], fees = (float)c.tally.fees;
+  CHECK(waitFor(sim, 40, [&] { return sim.debts.of(who) != nullptr; }));
+  CHECK(c.tally.fees >= fees + 1 && stock >= 0);
+  const Debts::Debt* d = sim.debts.of(who);
+  if (!d) return;
+  const Contracts::Contract* note = c.of(Contracts::Loan, who);
+  CHECK(note && note->id == d->note && note->writer == writer && note->papers.size() == 2);
+  if (!note) return;
+  CHECK(note->papers[0].building == hall && note->papers[0].where == Contracts::Paper::Kept);
+  CHECK(note->papers[1].keeper == who && note->papers[1].where == Contracts::Paper::Carried);
+  CHECK(!a->fetching);
+  CHECK(c.text(sim, *note).find(a->name) != std::string::npos && c.whereText(sim, *note).find("pocket") != std::string::npos);
+  waitFor(sim, 24 * 60, [&] { return note->papers[1].where == Contracts::Paper::Kept; });
+  CHECK(note->papers[1].building == a->homeB);
+  auto lies = [&](int building, PersonId owner) {
+    const auto& in = c.lyingIn(building);
+    return std::count_if(in.begin(), in.end(), [&](const Contracts::Lying& l) { return l.contract == note->id && l.owner == owner; });
+  };
+  CHECK(lies(a->homeB, who) == 1 && lies(hall, kNoPerson) == 1 && lies(hall, who) == 0);
+  CHECK(sim.jobs.occ(official).inputs.empty());  // they write on parchment, and use none up for nothing
+  // nobody goes for a loan the bank has given meanwhile, and a note that is paid is over
+  sim.debts.settleEstate(sim, who, 100.f);
+  CHECK(note->over() && !c.of(Contracts::Loan, who));
+}
+
+TEST(no_belongings_without_a_warrant) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Debts& b = sim.debts;
+  Contracts& c = sim.contracts;
+  Agent* a = debtorWithCollector(sim);
+  CHECK(a != nullptr);
+  if (!a) return;
+  const size_t vellum = (size_t)sim.econ.index("vellum");
+  const int town = a->settlement;
+  const PersonId who = a->person;
+  CHECK(b.lend(sim, *a, Debts::Tool, 12));
+  auto behind = [&] {
+    b.debts[0].overdue = std::max(b.debts[0].overdue, b.debts[0].part), b.debts[0].nextVisit = 0;
+    a->coin = 0;
+    a->store.clear();
+    Sim::stow(*a, sim.econ.index("bread"), 100);
+  };
+  // no vellum, no warrant: after a day of waiting a collector comes for coin alone, again and again
+  behind();
+  b.debts[0].visits = 1;
+  const float bread = 100;
+  bool talked = false;
+  sim.setHour(9);
+  for (int day = 0; day < 3; ++day) {
+    for (int m = 0; m < Sim::kMinutesPerDay; ++m) {
+      sim.world.settlements[(size_t)town].marketStock[vellum] = 0;
+      a->coin = 0;
+      if (Sim::stored(*a, sim.econ.index("bread")) < bread) Sim::stow(*a, sim.econ.index("bread"), bread - Sim::stored(*a, sim.econ.index("bread")));
+      sim.advance(1);
+      talked |= b.visitTo(who) != nullptr;
+    }
+    CHECK(b.of(who) != nullptr);
+    if (!b.of(who)) return;
+    b.debts[0].nextVisit = 0, b.debts[0].overdue = std::max(b.debts[0].overdue, b.debts[0].part);
+  }
+  CHECK(talked && b.tally.unwarranted > 0);
+  CHECK(b.tally.seizures == 0 && b.tally.fallen == 0 && !b.of(who)->warrant);
+  CHECK_EQ(b.of(who)->visits, b.rules.takesGoods - 1);
+  // with vellum an official writes one, a second signs it, and it is added to the debt
+  sim.setHour(9);
+  behind();
+  const float left = b.of(who)->left;
+  bool carried = false;
+  for (int m = 0; m < 2 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {
+    sim.world.settlements[(size_t)town].marketStock[vellum] = 5;
+    a->coin = 0;
+    sim.advance(1);
+    if (const Contracts::Contract* w = b.of(who) ? c.find(b.of(who)->warrant) : nullptr) carried |= w->papers[0].where == Contracts::Paper::Carried;
+  }
+  CHECK_EQ(b.tally.seizures, 1);
+  CHECK(carried);
+  CHECK_EQ(c.tally.written[Contracts::Warrant], 1);
+  for (auto& [id, w] : c.all())
+    if (w.kind == Contracts::Warrant) {
+      CHECK(w.a == who && w.writer && w.second && w.writer != w.second);
+      CHECK(std::fabs(w.sum - left - 2.2f) < 0.01f);
+      CHECK_EQ(w.papers[0].building, sim.townHall(town));
+    }
+}
+
+TEST(one_copy_is_proof_enough) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Contracts& c = sim.contracts;
+  Agent* a = debtorWithCollector(sim);
+  CHECK(a != nullptr);
+  if (!a) return;
+  a->coin = 30;
+  CHECK(sim.debts.lend(sim, *a, Debts::Tool, 12));
+  const uint32_t note = sim.debts.debts[0].note;
+  // the mice have one
+  c.rules.lose = 1;
+  while (sim.minute() % Sim::kMinutesPerDay) sim.advance(1);
+  sim.advance(Sim::kMinutesPerDay);
+  c.rules.lose = 0;
+  const Contracts::Contract* n = c.find(note);
+  CHECK(n && n->papers[1].where == Contracts::Paper::Lost && n->proven());
+  CHECK(c.tally.lost > 100 && c.tally.unproven == 0);  // a marriage is in the book of the temple, too
+  const int copies = c.tally.copies;
+  // they pay for a new one
+  bool half = false;
+  for (int m = 0; m < 5 * Sim::kMinutesPerDay && n->papers[1].where == Contracts::Paper::Lost; ++m) {
+    a->coin = std::max(a->coin, 10.f);
+    sim.advance(1);
+    if (n->papers[1].where != Contracts::Paper::Lost) half = c.tally.copies > copies;
+  }
+  CHECK(half && n->papers[1].where != Contracts::Paper::Lost);
+  // with both gone the loan goes on, but there is no warrant to be had for it
+  for (int k = 0; k < 2; ++k) const_cast<Contracts::Contract*>(n)->papers[(size_t)k].where = Contracts::Paper::Lost;
+  CHECK(!c.proven(note) && sim.debts.of(a->person) && !n->over());
+  sim.debts.debts[0].overdue = 2, sim.debts.debts[0].nextVisit = 0, sim.debts.debts[0].visits = 1;
+  sim.setHour(9);
+  sim.advance(30);
+  CHECK(!c.asked(Contracts::Warrant, a->person));
+}
+
+TEST(marriages_and_guilds_keep_books) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Contracts& c = sim.contracts;
+  int couples = 0;
+  for (const Settlement& s : sim.world.settlements)
+    for (PersonId id : sim.families.living(s.id))
+      if (const PersonId with = sim.families.spouseOf(id)) {
+        const Contracts::Contract* m = c.of(Contracts::Marriage, id);
+        CHECK(m && (m->b == id || m->b == with) && m->papers.size() == 2 && m->papers[1].line);
+        ++couples;
+      }
+  CHECK(couples > 100);
+  // a new trade in another guild: the old line is crossed out, and the new one written in that guild's hall
+  const int baker = sim.jobs.occIndex("baker");
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (!a && x.alive && x.settlement == 0 && x.homeB >= 0 && sim.villageOf(x) < 0 && x.boat < 0 && !sim.salaried(sim.jobs.occ(x.occ)) && x.job != sim.jobs.occ(baker).guild && c.of(Contracts::Membership, x.person)) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  const PersonId who = a->person;
+  const uint32_t was = c.of(Contracts::Membership, who)->id;
+  CHECK(sim.changeTrade(*a, baker));
+  while (sim.minute() % Sim::kMinutesPerDay) sim.advance(1);
+  CHECK(c.find(was) && c.find(was)->over());
+  const int guild = a->job;
+  waitFor(sim, 6 * Sim::kMinutesPerDay, [&] { return c.of(Contracts::Membership, who) != nullptr; });
+  const Contracts::Contract* now = c.of(Contracts::Membership, who);
+  CHECK(now && now->guild == guild && now->papers.size() == 1 && now->papers[0].line && now->papers[0].building == sim.world.settlements[0].guildHall[(size_t)guild]);
+  // the weddings of these days are written at the temple, by the clergy and before witnesses
+  sim.advance(2 * Sim::kMinutesPerDay);
+  int fresh = 0, seen = 0;
+  for (auto& [id, m] : c.all())
+    if (m.kind == Contracts::Marriage && m.made >= 0) {
+      ++fresh, seen += !m.guests.empty();
+      if (m.writer) CHECK(sim.jobs.at(sim.jobs.occ(sim.families.person(m.writer).trade).guild).id == "clergy");
+    }
+  std::printf("    %d marriages written, %d with witnesses; %d guild entries\n", fresh, seen, c.tally.written[Contracts::Membership]);
+  CHECK(fresh > 5 && seen > fresh / 2);
+  // the dead are struck off, and old papers thrown away
+  const Contracts::Contract* line = c.of(Contracts::Membership, who);
+  if (!line) return;
+  const uint32_t id = line->id;
+  CHECK(c.bookLines(line->papers[0].building) > 1);
+  sim.killAgent(*a);
+  sim.advance(Sim::kMinutesPerDay);
+  CHECK(c.find(id) && c.find(id)->over());
+  c.rules.keep = 0;
+  sim.advance(2 * Sim::kMinutesPerDay);
+  CHECK(!c.find(id));
+}
+
 TEST(debts_make_and_lose_no_coin) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -4445,6 +4663,8 @@ TEST(debts_make_and_lose_no_coin) {
       if (!d || d->overdue <= 0 || sim.families.person(who).agent == collector) continue;
       Debts::Round r;
       r.collector = collector, r.collectorWas = sim.agents[(size_t)collector].person, r.debtor = who, r.town = d->town, r.stage = Debts::Round::Talk;
+      if (n + 1 >= b.rules.takesGoods && !d->warrant) CHECK(b.warranted(sim, who, d->town, -1, -1));
+      r.warrant = d->warrant;
       r.began = r.until = sim.minute();
       sim.agents[(size_t)collector].moving = false;
       b.rounds.push_back(r);
@@ -7302,6 +7522,116 @@ TEST(tavern_guests_leave_a_few_at_a_time) {
   CHECK(sober > 10 && drunk > 3);
   CHECK(drunkSum / drunk > soberSum / sober + 15.0);
   CHECK_EQ(midnight, 0);
+}
+
+// ============================================================ alcoholics
+
+// The share in drunk.xml is what the island gets, always the same people, and all of them grown.
+TEST(alcoholics_are_as_many_as_the_file_says) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const uint16_t goalDrunk = goal::find("drunk");
+  CHECK(goalDrunk != goal::kNoAtom);
+  CHECK(sim.drunks.share > 0.005f && sim.drunks.share < 0.03f);
+  auto count = [&](float share, std::set<uint32_t>* who) {
+    sim.drunks.share = share;
+    int grown = 0, wrong = 0, men = 0;
+    who->clear();
+    for (Agent& a : sim.agents) {
+      if (!a.alive) continue;
+      sim.giveProgram(a, false);
+      const bool adult = sim.families.age(a.person) >= sim.drunks.from;
+      grown += adult;
+      wrong += a.alcoholic && !adult;
+      wrong += goal::holds(a.G, goalDrunk) != a.alcoholic;
+      if (a.alcoholic) who->insert(a.id), men += !sim.families.person(a.person).woman;
+    }
+    CHECK_EQ(wrong, 0);
+    std::printf("    share %.4f: %d of %d grown people, %d of them men\n", share, (int)who->size(), grown, men);
+    return std::make_pair((float)who->size() / (float)std::max(1, grown), (float)men / (float)std::max<size_t>(1, who->size()));
+  };
+  std::set<uint32_t> few, many, none;
+  count(sim.drunks.share, &few);
+  CHECK(!few.empty());
+  const auto [share, men] = count(0.2f, &many);
+  CHECK(share > 0.16f && share < 0.24f);
+  CHECK(men > 0.58f && men < 0.8f);
+  for (uint32_t id : few) CHECK(many.count(id) == 1);
+  count(0.f, &none);
+  CHECK(none.empty());
+  // a file that makes no sense is refused, and says why
+  xml::Node root;
+  root.tag = "habit";
+  root.attrs.emplace_back("share", "lots");
+  Habit h;
+  std::string err;
+  CHECK(!h.load(root, "drunk.xml", err));
+  CHECK(err.find("share") != std::string::npos);
+}
+
+// One before work, one at work, the tavern on the way home. All of it out of a cellar and paid for, and nobody else does it.
+TEST(alcoholics_drink_before_at_and_after_work) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.drunks.share = 0.1f;  // enough of them to look at
+  for (Agent& a : sim.agents) sim.giveProgram(a, false);
+  int before = 0, at = 0, after = 0, onWay = 0, others = 0, fills = 0, wrong = 0, shown = 0;
+  std::vector<uint8_t> flask(sim.agents.size(), 0);
+  std::vector<uint8_t> shift(sim.agents.size(), 0);
+  std::set<uint32_t> fromWork;
+  for (int m = 0; m < 3 * 1440; ++m) {
+    sim.tick();
+    for (const Agent& a : sim.agents) {
+      if (!a.alive) continue;
+      const int d = (int)a.flask - (int)flask[a.id];
+      flask[a.id] = a.flask;
+      others += !a.alcoholic && (a.flask > 0 || a.nips);
+      wrong += a.flask > sim.drunks.flask || (a.flask > 0) != (a.flaskOf >= 0);
+      if (d > 0) ++fills, wrong += a.loc != LOC_tavern && a.tavern < 0;
+      if (d < 0) {
+        const bool on = sim.onShift(a);
+        if (a.moving) ++onWay;
+        else if (on && a.loc == LOC_work) ++at;
+        else if (!on && a.loc == LOC_home && sim.hour() < 12) ++before;
+        shown += sim.drinkText(a).find("from a flask") != std::string::npos;
+      }
+      const bool on = sim.onShift(a);
+      if (a.alcoholic && shift[a.id] && !on) fromWork.insert(a.id);
+      if (a.alcoholic && a.loc == LOC_tavern && !a.moving && fromWork.erase(a.id)) ++after;
+      shift[a.id] = on;
+    }
+  }
+  std::printf("    %d drinks before work, %d at it, %d on the way, %d times from work to the tavern, %d flasks filled\n", before, at, onWay, after, fills);
+  CHECK_EQ(others, 0);
+  CHECK_EQ(wrong, 0);
+  CHECK(before > 10 && at > 10 && onWay > 0 && after > 10 && fills > 10);
+  CHECK(shown > 10);
+
+  // the money and the ale change hands, and none is made up
+  Taverns& t = sim.taverns;
+  Taverns::House* h = nullptr;
+  for (Taverns::House& o : t.houses)
+    if (!h && o.keeper >= 0 && sim.agents[(size_t)o.keeper].alive) h = &o;
+  CHECK(h != nullptr);
+  if (!h) return;
+  Agent& keeper = sim.agents[(size_t)h->keeper];
+  const int ale = h->drinks[0];
+  while (sim.hour() != 18) sim.tick();
+  Agent* g = nullptr;
+  for (Agent& a : sim.agents)
+    if (!g && a.alive && a.alcoholic && a.tavern < 0 && a.settlement == h->town && !a.moving && !a.fetching) g = &a;
+  CHECK(g != nullptr);
+  if (!g) return;
+  for (int r : h->drinks) Sim::stow(keeper, r, -Sim::stored(keeper, r));
+  Sim::stow(keeper, ale, 5.f);
+  const float mug = sim.econ.def(ale).mug, price = Taverns::mugPrice(sim, h->town, ale);
+  g->flask = 0, g->flaskOf = -1, g->coin = 3.5f * price;
+  const float had = g->coin + keeper.coin;
+  t.fillFlask(sim, *h, *g);
+  CHECK_EQ((int)g->flask, 3);  // to the last coin
+  CHECK(std::fabs(Sim::stored(keeper, ale) - (5.f - 3.f * mug)) < 1e-3f);
+  CHECK(g->coin < price && g->coin >= 0.f);
+  CHECK(g->coin + keeper.coin <= had + 1e-3f);  // less what the keeper owed the stalls
 }
 
 // ---- The spice ship, the mint and the pepper growers -------------------------------------------------------------

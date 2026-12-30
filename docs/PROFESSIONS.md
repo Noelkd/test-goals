@@ -123,7 +123,14 @@ over, and everybody at that table who wants the same is served; the price goes t
 Drinks raise `Agent::drunk` (0 to 100, 6 an hour go away). Whoever would leave a tavern first asks `Sim::lingers`: up to 50 minutes
 pass, and at the end of them the drunk may have one more. Hunger, thirst, the cold, a shift and closing time (23:45) end it at once.
 
-What people hold in their hands instead of their tool comes from `heldBy` (`src/game/held.cpp`): goods on the way, a tray, a mug.
+**Alcoholics.** `assets/agents/drunk.xml` is a `<habit>`: goals, rules and program lines added to the program of any trade
+(`Habit::on`), for the `share` of grown people named in it (`Habit::has`, the same people every time; `Sim::giveProgram` hands
+out the right program, also when somebody changes trade, comes of age, or the file is saved). Its program lines are asked first,
+its rules run last. They fill a flask at a tavern (`fill_flask`, `Taverns::fillFlask`, out of the keeper's barrel and at the price
+of a mug) and drink from it anywhere (`swig`). Others stop ordering at six coins, they at `purse`. Whoever works drunk, alcoholic
+or not, gets up to half as much done (`Sim::doWork`). There is no rule for what becomes of them.
+
+What people hold in their hands instead of their tool comes from `heldBy` (`src/game/held.cpp`): goods on the way, a tray, a mug, a flask.
 
 `on-call="2"` on an `<occupation>` means two hours of duty in a shift. For the rest of it they are free, as after work, and
 paid by the town (`Sim::onCall`, `onCallWage`). Soldiers are all on duty while their town is at war. Doctors are on call whenever
