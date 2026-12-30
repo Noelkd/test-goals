@@ -1219,7 +1219,7 @@ void App::drawAgentCard(ScreenSize screen) {
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   std::string pets;
   for (const Pet* p : sim_.pets.of(a->person)) pets += (pets.empty() ? "  ·  has " : ", ") + p->name + " the " + petKindName(p->kind);
-  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.livesIn(*a).name.c_str(), pets.c_str());
+  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.livesIn(*a).name.c_str(), ((sim_.elders.isElder(a->person) ? "  ·  village elder" : "") + pets).c_str());
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + (trade.empty() ? 126.f : 146.f);
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
@@ -1272,6 +1272,13 @@ void App::drawHud() {
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"),
                  sim_.nobility.seats.size() > (size_t)s.id && sim_.nobility.seats[(size_t)s.id].playerRules ? "  ·  under your rule" : lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
+    if (here.town >= 0 && sim_.world.insideOf(pl.pos.x, pl.pos.y) < 0) {  // who speaks for them, and what they decided last
+      static std::string told;
+      static int32_t at = -1;
+      static int whose = -1;
+      if (at != sim_.minute() / 10 || whose != here.id) at = sim_.minute() / 10, whose = here.id, told = sim_.elders.villageText(sim_, here.id);
+      ui::wrapText(told.c_str(), {20, sim_.player.errand.kind == Errand::None ? 190.f : 240.f, 420, 80}, 15, ui::th.dim);
+    }
   }
   drawErrandLine();
   if (modal_ == Modal::None) drawRoomPanel(), drawItemCard({W, H});
@@ -1586,6 +1593,7 @@ void App::drawRoomPanel() {
   if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "In the pits: " : ".  In the pits: ") + pits;
   const int papers = papersHere();
   if (papers == bi) goods += (goods.empty() ? "" : ".  ") + std::string("[C] Papers: ") + papersLine(bi);
+  if (const std::string let = sim_.leases.text(sim_, bi); !let.empty()) goods += (goods.empty() ? "" : ".  ") + let;
   const float goodsH = goods.empty() ? 0.f : ui::wrapHeight(goods.c_str(), 302, 15) + 6.f;
   h += kidsH + goodsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon

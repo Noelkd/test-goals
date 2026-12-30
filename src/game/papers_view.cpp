@@ -11,7 +11,7 @@ constexpr int kRows = 16;
 const Color kInk{52, 38, 26, 255}, kFaded{120, 98, 70, 255};
 
 const char* tabName(int kind) {
-  static const char* const kNames[Contracts::KIND_COUNT] = {"Loans", "Warrants", "Marriages", "Members", "Births", "Deaths"};
+  static const char* const kNames[Contracts::KIND_COUNT] = {"Loans", "Warrants", "Marriages", "Members", "Births", "Deaths", "Leases", "Deeds", "Indentures"};
   return kNames[kind];
 }
 

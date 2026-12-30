@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!--
+  What the elders of the villages and the councils of the towns look after. Hot-reloaded. All numbers are first guesses.
+    elders, elder-age : so many in each village, chosen for life from those who are at least so old
+    gather-every      : days between two gatherings of a village, if there is something to decide;  gather-hour: when;  comers: how many come at most
+    full              : grown people for each place in the homes of a village, above which a family gets a plot of its own (0 and more; 10: never)
+    plot              : its price, as a part of that of the materials; it goes into the chest of the village
+    helpers           : neighbours who work on the house at a time, from the hour help-from until help-until
+  <training>: young people who are sent off to learn a trade that is missing
+    fee               : coins a day that the town pays the master, half when they set off and half at the end
+    youngest, oldest  : years;  learned: skill when they come home;  bound: days they owe the town their work
+  <trade>: which there should be
+    village, town     : at least so many in each village, and in each town itself (without its villages)
+    papers            : true: one more in the town when people wait for longer than a day to have a lease or a deed written
+    days              : it takes to learn
+  In a village only trades make sense that need no workshop: whoever has one in the town moves there.
+-->
+<villages elders="3" elder-age="55" gather-every="7" gather-hour="18" comers="20" full="0.75" plot="0.1" helpers="8" help-from="16" help-until="20">
+  <training fee="2" youngest="14" oldest="22" learned="40" bound="60"/>
+  <trade id="leech" village="1" town="1" days="10"/>
+  <trade id="botcher" village="1" days="10"/>
+  <trade id="tailor" village="1" days="10"/>
+  <trade id="turner" village="1" days="10"/>
+  <trade id="notary" town="1" papers="true" days="20"/>
+  <trade id="barber_surgeon" town="1" days="15"/>
+  <trade id="tinker" town="1" days="10"/>
+</villages>

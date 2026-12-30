@@ -28,6 +28,9 @@ add_library(goalsim STATIC
   src/sim/clothes.cpp
   src/sim/candles.cpp
   src/sim/contracts.cpp
+  src/sim/leases.cpp
+  src/sim/apprentices.cpp
+  src/sim/elders.cpp
   src/sim/sales.cpp
   src/sim/dairy.cpp
   src/sim/debts.cpp

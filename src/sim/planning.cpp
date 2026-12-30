@@ -57,7 +57,7 @@ double Planning::priceOf(const Sim& sim, int town, int guild, const std::string&
 }
 
 bool Planning::wanted(int town, int guild, const std::string& structure) const {
-  return std::any_of(works.begin(), works.end(), [&](const Works& k) { return k.town == town && k.stage != Standing && k.guild == guild && k.structure == structure; });
+  return std::any_of(works.begin(), works.end(), [&](const Works& k) { return k.town == town && k.stage != Standing && !k.family && k.guild == guild && k.structure == structure; });
 }
 
 Planning::Works& Planning::ask(Sim& sim, int town, uint8_t client, int guild, const std::string& structure, PersonId person) {
@@ -67,6 +67,43 @@ Planning::Works& Planning::ask(Sim& sim, int town, uint8_t client, int guild, co
   describe(sim, k);
   works.push_back(std::move(k));
   return works.back();
+}
+
+double Planning::priceAmongNeighbours(const Sim& sim, int town) const {
+  Works k;
+  describe(sim, k);
+  double sum = 0;
+  for (auto& m : k.materials) sum += (double)m.qty * sim.priceOf(town, m.res);
+  return std::ceil(sum * 1.1 * (1.0 + sim.apprentices.rules.plot));
+}
+
+const Planning::Works* Planning::raising(int village) const {
+  for (auto& k : works)
+    if (k.family && k.village == village && k.stage == Building_) return &k;
+  return nullptr;
+}
+
+Planning::Reply Planning::eldersAsk(Sim& sim, int town, int village, PersonId who) {
+  if (raising(village)) return Reply::Waiting;
+  Works& k = ask(sim, town, Villager, -1, kHouse, who);
+  k.village = village, k.family = true;
+  const Reply r = grant(sim, k, true);
+  if (r != Reply::Yes) works.pop_back();
+  else sim.buildingsChanged();
+  return r;
+}
+
+float Planning::lendAHand(int building, float days) {
+  for (Works& k : works) {
+    if (k.building != building || k.stage != Building_) continue;
+    float stocked = 1.f;
+    for (auto& m : k.materials) stocked = std::min(stocked, m.qty > 0 ? m.bought / m.qty : 1.f);
+    if (stocked > 0.999f) stocked = 1.f;
+    const float did = std::clamp(k.need * stocked - k.done, 0.f, days);
+    k.done += did;
+    return did;
+  }
+  return 0;
 }
 
 void Planning::townAsks(Sim& sim, int town, int guild, const std::string& structure) {
@@ -86,7 +123,7 @@ const Planning::Works* Planning::ownerOf(int building) const {
 }
 
 int Planning::sitesIn(int town) const {
-  return (int)std::count_if(works.begin(), works.end(), [&](const Works& k) { return k.town == town && k.stage == Building_; });
+  return (int)std::count_if(works.begin(), works.end(), [&](const Works& k) { return k.town == town && k.stage == Building_ && !k.family; });
 }
 
 int Planning::mostSites(const Sim& sim, int town) { return 2 + sim.world.settlements[(size_t)town].population / 1500; }
@@ -123,6 +160,7 @@ Planning::Board Planning::board(const Sim& sim, const Works& k) const {
       ++hands;
       if (!master || a.skill > master->skill) master = &a;
     }
+  if (k.family) b.builders = "the neighbours";
   if (master) b.builders = master->name + (hands > 2 ? util::fmt(" and %d others", hands - 1) : (hands == 2 ? " and another" : ""));
   return b;
 }
@@ -245,7 +283,7 @@ void Planning::collect(Sim& sim) {
     for (int b : {a.homeB, a.workB}) {
       if (b < 0 || owned.empty()) continue;
       const auto it = owned.find(b);
-      if (it == owned.end() || a.person == works[it->second].person || a.coin < 10.f + rules.rent) continue;
+      if (it == owned.end() || (works[it->second].family && works[it->second].client == Villager) || a.person == works[it->second].person || a.coin < 10.f + rules.rent) continue;
       a.coin -= rules.rent;
       charge(sim, works[it->second], -(double)rules.rent);
       if (a.homeB == a.workB) break;  // they live there and work there: one rent
@@ -290,6 +328,7 @@ void Planning::collect(Sim& sim) {
           ++seized;
           if (k->client == Player) v.bannedUntil = sim.day() + 60, notes.push_back({"The bank has taken your " + util::lower(k->name) + " for what you owed.", 2});
           sim.logEvent(1, util::fmt("The bank of %s took over the %s: %s could not pay", sim.world.settlements[t].name.c_str(), util::lower(k->name).c_str(), clientName(sim, *k).c_str()));
+          if (const Contracts::Contract* c = sim.contracts.of(Contracts::Title, k->person); c && (int)c->about == k->building) sim.contracts.end(c->id, sim.day());
           k->client = Bank, k->person = kNoPerson;
         }
       }
@@ -315,7 +354,7 @@ void Planning::shareInterest(int town, double earned) {
 Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
   const Settlement& s = sim.world.place(k.town, k.village);
   Vault& v = banks[(size_t)k.town];
-  k.price = priceOf(sim, k.town, k.guild, k.structure);
+  k.price = k.family ? priceAmongNeighbours(sim, k.town) : priceOf(sim, k.town, k.guild, k.structure);
   const double own = available(sim, k);
   double loan = 0;
   // villagers keep half their money in hand and guilds a quarter, for the first payments; the player asks for the most the bank gives
@@ -349,9 +388,10 @@ Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
     ++loansMade, lentInAll += loan;
   }
   k.purse = k.price;
-  const double fee = std::min(k.purse, k.price * rules.lotFee);
+  const float plot = sim.apprentices.rules.plot;
+  const double fee = std::min(k.purse, k.price * (k.family ? plot / (1.f + plot) : rules.lotFee));
   k.purse -= fee;
-  sim.world.settlements[(size_t)k.town].treasury += fee;
+  (k.family ? sim.elders.councils[(size_t)k.village].chest : sim.world.settlements[(size_t)k.town].treasury) += fee;
   open(sim, k, lot.pos, lot.rot);
   sim.logEvent(0, util::fmt("%s gave %s a lot for a new %s%s", s.name.c_str(), clientName(sim, k).c_str(), util::lower(k.name).c_str(), loan > 0 ? util::fmt(", and the bank lent %.0f coins", loan).c_str() : ""));
   return Reply::Yes;
@@ -447,23 +487,31 @@ void Planning::finish(Sim& sim, Works& k) {
   k.purse = 0;
   ++raised, ++revision;
   sim.buildingsChanged();
-  if (k.guild < 0) moveIn(sim, k);
+  const Person& owner = sim.families.person(k.person);
+  if (k.family && k.client == Villager && owner.alive() && owner.town == k.town) {
+    const PersonId with = sim.families.spouseOf(k.person);
+    sim.setHome(k.person, k.building);
+    if (with && sim.families.person(with).town == k.town) sim.setHome(with, k.building);
+    sim.contracts.askTitle(sim, k.person, k.town, k.building, true);
+  } else if (k.guild < 0) {
+    moveIn(sim, k.town, k.village, k.building);
+  }
   if (k.client == Player) notes.push_back({"Your new " + util::lower(k.name) + " in " + s.name + " is finished.", 0});
-  sim.logEvent(0, util::fmt("The builders finished a new %s in %s for %s", util::lower(k.name).c_str(), s.name.c_str(), clientName(sim, k).c_str()));
+  sim.logEvent(0, util::fmt("The %s finished a new %s in %s for %s", k.family ? "neighbours" : "builders", util::lower(k.name).c_str(), s.name.c_str(), clientName(sim, k).c_str()));
 }
 
 // The most crowded home of the town gives up a couple, with their children, to a new house.
-void Planning::moveIn(Sim& sim, const Works& k) {
-  auto grown = [&](int home) {
+void Planning::moveIn(Sim& sim, int town, int village, int home) {
+  auto grown = [&](int at) {
     int n = 0;
-    for (PersonId id : sim.families.atHome(home)) n += sim.families.grown(id);
+    for (PersonId id : sim.families.atHome(at)) n += sim.families.grown(id);
     return n;
   };
   for (int turn = 0; turn < 2; ++turn) {
     PersonId goes = kNoPerson;
     int most = 3;  // a couple on their own have no reason to move
     for (const Building& b : sim.world.buildings) {
-      if (b.kind != BK_home || b.settlement != k.town || b.village != k.village || b.id == k.building) continue;
+      if (b.kind != BK_home || b.settlement != town || b.village != village || b.id == home) continue;
       const int n = grown(b.id);
       if (n <= most) continue;
       for (PersonId id : sim.families.atHome(b.id)) {
@@ -476,8 +524,8 @@ void Planning::moveIn(Sim& sim, const Works& k) {
     }
     if (!goes) return;
     const PersonId with = sim.families.spouseOf(goes);
-    sim.setHome(goes, k.building);
-    sim.setHome(with, k.building);
+    sim.setHome(goes, home);
+    sim.setHome(with, home);
   }
 }
 
@@ -572,7 +620,7 @@ void Planning::hire(Sim& sim, int town) {
   int builders = 0;
   std::vector<Agent*> free;
   for (Agent& a : sim.agents) {
-    if (!a.alive || a.settlement != town || a.spell || a.inCombat || a.travelPhase != 0 || sim.expeditions.out(a) || sim.gold.out(a) || sim.feuds.prisoner(a)) continue;
+    if (!a.alive || a.settlement != town || a.spell || a.inCombat || a.travelPhase != 0 || sim.expeditions.out(a) || sim.gold.out(a) || sim.apprentices.away(a) || sim.feuds.prisoner(a)) continue;
     const Occupation& oc = sim.jobs.occ(a.occ);
     const JobDef& g = sim.jobs.at(a.job);
     if (sim.isBuilder(a)) {
@@ -661,6 +709,7 @@ void Planning::night(Sim& sim) {
     } else if (heir == sim.player.person && heir) {
       k.client = Player, k.person = kNoPerson;
     } else if (heir) {
+      if (const Contracts::Contract* c = sim.contracts.of(Contracts::Title, k.person); c && (int)c->about == k.building) sim.contracts.passOn(c->id, heir);
       k.person = heir;
     } else {
       k.client = Town, k.person = kNoPerson;
@@ -713,7 +762,7 @@ void Planning::placeBuilders(Sim& sim) {
   std::vector<std::vector<int>> lots(banks.size());
   std::unordered_map<int, PersonId> asks;  // lots where a villager or a noble has something built
   for (const Works& k : works)
-    if (k.stage == Building_ && k.done < k.need * 0.999f) {
+    if (k.stage == Building_ && !k.family && k.done < k.need * 0.999f) {
       lots[(size_t)k.town].push_back(k.building);
       if (k.client == Villager || k.client == Noble) asks[k.building] = k.person;
     }

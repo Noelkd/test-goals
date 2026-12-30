@@ -359,9 +359,27 @@ int main(int argc, char** argv) {
         for (auto& s : sim.world.settlements) std::printf(" %.1f", c.waitDays(s.id, k));
         std::printf("\n");
       }
+      const Leases::Tally& r = sim.leases.tally;
+      double owed = 0;
+      int behind = 0;
+      for (auto& l : sim.leases.leases) owed += l.owed, behind += l.owed > l.rent * sim.nobility.rules.leases.behind;
+      std::printf("  %d homes let; %.0f of %.0f coins of rent paid, %.0f of them in tax, %.0f owed now, %d homes far behind, %.0f never seen; %d leases made, %d renewed, %d passed on in the family, %d ended, %d households put out; %d titles, %.0f coins in tithes\n", (int)sim.leases.leases.size(), r.paid, r.due, r.tax, owed, behind, r.lost,
+                  r.made, r.renewed, r.passed, r.ended, r.putOut, r.titles, r.tithes);
       int notaries = 0;
       for (auto& a : sim.agents) notaries += a.alive && std::find(c.rules.notaries.begin(), c.rules.notaries.end(), a.occ) != c.rules.notaries.end();
       std::printf("  %d papers with the seal of a notary; %d notaries\n", t.sealed, notaries);
+      const Elders::Tally& e = sim.elders.tally;
+      const Apprentices::Tally& p = sim.apprentices.tally;
+      int elders = 0, homes = 0, sites = 0, lacking = 0;
+      float full = 0;
+      for (auto& v : sim.elders.councils) elders += (int)v.elders.size();
+      for (auto& v : sim.world.villages) full = std::max(full, sim.elders.fullness(sim, v.id)), lacking += !sim.apprentices.missing(sim, v.town, v.id).empty();
+      for (auto& k : sim.planning.works) homes += k.family && k.stage == Planning::Standing, sites += k.family && k.stage == Planning::Building_;
+      std::printf("Villages: %d elders in %d villages, %d chosen; %d gatherings with %d people, %d with too few; %d homes given, %d built by neighbours in %.0f days of work, %d going up, %d times no family could; %.0f coins in the chests; the fullest home to %.0f%%\n", elders, (int)sim.world.villages.size(), e.chosen,
+                  e.gatherings, e.comers, e.tooFew, e.homes, homes, e.help, sites, e.noFamily, sim.elders.held(), full * 100.f);
+
+      std::printf("Apprentices: %d chosen, %d set off, %d came home with a trade, %d did not, %d away now; %d times no master, %d times nobody to send; %d villages still lack a trade; %.0f coins to the masters, %.0f for meals, %.1f km walked\n", p.chosen, p.sent, p.home, p.failed, (int)sim.apprentices.all.size(), p.noMaster, p.noYouth,
+                  lacking, p.fees, p.board, p.walked / 1000.0);
       const Sales::Tally& w = sim.sales.tally;
       std::printf("Books of sales: %ld sales on %ld lines, %d of them still kept, for %.0f coins; %.0f new sheets, %d times none to be had\n", w.sales, w.lines, (int)sim.sales.linesKept(), w.coin, w.sheets, w.noSheet);
     }

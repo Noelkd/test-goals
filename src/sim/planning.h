@@ -53,6 +53,7 @@ class Planning {
     std::vector<Item> materials;
     double price = 0, purse = 0;           // agreed, and what is left of it
     int hands = 0;                         // builders at work there just now
+    bool family = false;                   // a home in a village that the neighbours build, for the family that lives in it (sim/elders.h)
     float progress() const { return need > 0 ? std::min(1.f, done / need) : 1.f; }
   };
   struct Loan {
@@ -92,6 +93,11 @@ class Planning {
   double priceOf(const Sim& sim, int town, int guild, const std::string& structure) const;
   // The player asks for a building in a town and gets the lot at once. With `loan` the bank pays all but ownPart.
   Reply playerAsks(Sim& sim, int town, int guild, const std::string& structure, bool loan, std::string* msg);
+  // A plot in a village for a family of it, given by the elders. No builders are paid: the neighbours do the work.
+  Reply eldersAsk(Sim& sim, int town, int village, PersonId who);
+  double priceAmongNeighbours(const Sim& sim, int town) const;  // the materials, with a little to spare, and the plot
+  const Works* raising(int village) const;  // what is built like that there now, or nullptr
+  float lendAHand(int building, float days);  // some work on it, as far as the materials reach; how much it came to
   void townAsks(Sim& sim, int town, int guild, const std::string& structure);  // unless it has asked already
   const Loan* playerLoan(int town) const;
   bool playerRepays(Sim& sim, int town);   // all that is left
@@ -112,9 +118,11 @@ class Planning {
   int sitesIn(int town) const;
   static int mostSites(const Sim& sim, int town);    // that its council lets go on at a time
   double closeSavings(PersonId id);        // everything somebody had put by, when they die
+  void moveIn(Sim& sim, int town, int village, int home);  // a couple or two from the most crowded homes there, with their children
   void placeBuilders(Sim& sim);            // sends them to the lots, a few to each
 
  private:
+  friend class Leases;
   bool describe(const Sim& sim, Works& k) const;     // size, work and materials from the structure
   double labour(const Works& k) const { return (double)k.need * rules.dayPay; }
   double available(const Sim& sim, const Works& k) const;  // what the client could pay themselves
@@ -126,7 +134,6 @@ class Planning {
   void collect(Sim& sim);                  // dues, rent, savings and what is owed
   void wishes(Sim& sim, int town);         // who asks for something tonight
   void hire(Sim& sim, int town);
-  void moveIn(Sim& sim, const Works& k);
   bool wanted(int town, int guild, const std::string& structure) const;  // asked for or being built
   Works& ask(Sim& sim, int town, uint8_t client, int guild, const std::string& structure, PersonId person);
   int next_ = 1;

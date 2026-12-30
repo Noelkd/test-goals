@@ -18,6 +18,7 @@
     book      : true: it is a line in the book kept at that place, besides the copies
     notary    : what a notary asks to put a seal on it; without this, nobody has it notarized
     absent    : true: written without those who have not come in time
+  Of a lease the landlord keeps one half, in the manor, and pays the writer as much again as the tenant.
 -->
 <!-- <sales>: the books in which businesses and guilds write what they sell. keep: days a line stays there; lines: that go on a sheet of paper -->
 <contracts lose="0.0004" copy-fee="0.5" keep="20" wait="5" notaries="notary" sealing="10" seal-keeps="15">
@@ -28,5 +29,8 @@
   <contract id="membership" name="Guild entry" on="parchment" sheet="0.02" copies="0" book="true" at="guild_hall" minutes="10" absent="true"/>
   <contract id="birth" name="Birth lines" on="parchment" sheet="0.15" copies="1" book="true" at="courthouse" by="court_officer,clerk" fee="0.5" free-below="5" minutes="15" absent="true" notary="1"/>
   <contract id="death" name="Death record" on="parchment" sheet="0.05" copies="0" book="true" at="courthouse" by="court_officer,clerk" fee="0.5" free-below="5" minutes="15" absent="true"/>
+  <contract id="lease" name="Lease" on="parchment" sheet="0.5" copies="2" at="courthouse" by="notary" fee="2" free-below="10" minutes="20" absent="true"/>
+  <contract id="title" name="Title deed" on="parchment" sheet="1" copies="1" book="true" at="courthouse" by="notary" fee="5" free-below="15" minutes="30" absent="true"/>
+  <contract id="indenture" name="Indenture" on="parchment" sheet="0.25" copies="2" at="town_hall" by="royal_official,clerk" fee="1" free-below="10" guests="1" minutes="20" absent="true"/>
   <sales keep="14" lines="400"/>
 </contracts>

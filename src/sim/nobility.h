@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "sim/family.h"
+#include "sim/leases.h"
 
 struct Agent;
 struct Person;
@@ -28,6 +29,7 @@ struct NobleRules {
   bool wars = true;                                 // houses feud, fight and murder (sim/feud.h)
   float warCost = 4, warFund = 40, ransomLord = 10, ransomNoble = 4;  // coins per resident
   int battleEvery = 3, warDays = 24, truceDays = 45;
+  LeaseRules leases;                                // what the homes of a town bring in
   std::vector<HouseDef> houses;
   float taxStep() const { return 0.005f * taxLevel; }
   bool load(const std::string& assetsDir, std::string& err);

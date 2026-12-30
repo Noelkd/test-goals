@@ -49,6 +49,23 @@ bool NobleRules::load(const std::string& assetsDir, std::string& err) {
     days("battle-every", battleEvery), days("war-days", warDays), days("truce-days", truceDays);
     wars = r->attr("wars", "true") == "true";
   }
+  if (const xml::Node* n = root.child("leases")) {
+    bool good = true;
+    auto num = [&](const char* key, float& v, float least, float most) {
+      if (!n->has(key)) return;
+      v = std::strtof(n->attr(key).c_str(), nullptr);
+      if (!(v >= least && v <= most)) good = false, err = path + ": bad value for " + key + " in <leases>";
+    };
+    auto days = [&](const char* key, int& v) {
+      float f = (float)v;
+      num(key, f, 1, 10000);
+      v = (int)f;
+    };
+    num("rent", leases.rent, 0, 100), num("most", leases.most, 0, 100), num("rise", leases.rise, 0, 1), num("behind", leases.behind, 0, 10000);
+    num("keeps", leases.keeps, 0, 10000), num("tax", leases.tax, 0, 1), num("tithe", leases.tithe, 0, 100), num("tithe-shop", leases.titheShop, 0, 100);
+    days("days", leases.days), days("every", leases.every), days("notice", leases.notice);
+    if (!good) return false;
+  }
   if (!(taxLevel > 0.f)) {
     err = path + ": tax-level must be above 0";
     return false;
@@ -510,8 +527,9 @@ void Nobility::night(Sim& sim) {
   for (size_t i = 0; i < seats.size(); ++i) {
     Seat& s = seats[i];
     Settlement& town = sim.world.settlements[i];
-    double kept = s.taxed * rules.houseShare;
-    town.treasury += s.taxed - kept;  // wages of the watch, the clerks and the farms
+    const double rents = sim.leases.rents((int)i);
+    double kept = std::max(rents, s.taxed * rules.houseShare);  // it lives on its rents, and the taxes make up what they fall short of
+    town.treasury += s.taxed - (kept - rents);  // wages of the watch, the clerks and the farms
     town.taxRevenue += s.taxed;
     if (crownSeat >= 0 && (int)i != crownSeat) {
       seats[(size_t)crownSeat].coffer += kept * rules.crownShare;

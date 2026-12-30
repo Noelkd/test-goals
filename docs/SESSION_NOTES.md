@@ -642,6 +642,16 @@ Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold
 * `Sales::sold` has to be called wherever something is sold, on the main thread. What people buy at the stalls happens in the worker threads and is only counted there (`ThreadDelta::retail`), so a stall's book has one line a day for each ware.
 * `Contracts::version()` changes when anything in the books does; the reading panel lists the papers anew only then.
 
+### 5z-3. Leases, elders and apprentices (`sim/leases.*`, `sim/elders.*`, `sim/apprentices.*`)
+
+* Leases are for town homes only. `Nobility::night` keeps `max(rents, taxed * share)` and the rest goes to the treasury, so a house earns what it did and the town gains the rents. `leases.found` runs after `taverns.found`, which moves the innkeepers. Shops pay no rent yet, only the tithe on new ones.
+* `Planning::Works::family` marks a village home built by neighbours: no builders, not in `sitesIn`, the plot is paid into `Elders::Council::chest`, no rent, and a `Title` with `purpose` 1 (freehold). The chests are coin: `Elders::held()` is part of `Sim::coinOnIsland` and of `allCoin` in the tests.
+* Whoever is at a gathering, helps to build or is an apprentice has `Agent::fetching` set and stands at `LOC_errand`. Gatherings and helpers are let go at midnight (`Elders::settle`); apprentices are away for weeks, so whatever moves people or changes their trade has to ask `apprentices.away()`, as with `expeditions.out()`.
+* `Agent::lodgesB` is the master's house. There an apprentice sleeps, warms up and gets a bed as at home, although `homeB` stays the same.
+* `villages.xml` may only ask villages for trades without a workshop: with one, `setWorkplace` and `moveNearWork` pull the person into the town. `moveNearWork` leaves elders and those trades where they are.
+* `Contracts::Indenture`: `a` the apprentice, `b` the master, `about` the trade, `when` the days, `sum` the fee.
+* A new contract kind needs a tab name in `src/game/papers_view.cpp`.
+
 ## 7. Demo harness (`--demo DIR`)
 
 State machine `demoStep_` in `App::update()` with `demoReal_` timer, `shot(name)` sets `pendingShot_`/`pendingShotT_ = 0.14 s` (frame-lag: 0.02 s captured the pre-teleport frame); the PNG is taken after `EndDrawing()` when `pendingShotGo_`. Screenshots are written to the cwd and moved into `demoDir_` at the end (`ChangeDirectory` is called at init so raylib's storage path is the demo dir).

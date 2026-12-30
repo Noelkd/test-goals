@@ -23,6 +23,7 @@ struct RuleSet {
   NobleRules nobles;
   ContractRules contracts;
   SalesRules sales;
+  VillageRules villages;
   Habit drunks;
   std::vector<std::shared_ptr<const goal::Program>> progs, drunkProgs;
 };
@@ -124,6 +125,7 @@ void Sim::rebuildWatched(bool record) {
   };
   addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
   addFile(util::pathJoin(assetsDir_, "economy/contracts.xml"));
+  addFile(util::pathJoin(assetsDir_, "economy/villages.xml"));
   addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));
   addFile(util::pathJoin(assetsDir_, "family/family.xml"));
   addFile(util::pathJoin(assetsDir_, "nobility/houses.xml"));
@@ -177,7 +179,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.maslow.load(assetsDir_, err)) return false;
   if (!rs.family.load(assetsDir_, err)) return false;
   if (!rs.nobles.load(assetsDir_, err)) return false;
-  if (!rs.contracts.load(assetsDir_, rs.econ, rs.jobs, err) || !rs.sales.load(assetsDir_, err)) return false;
+  if (!rs.contracts.load(assetsDir_, rs.econ, rs.jobs, err) || !rs.sales.load(assetsDir_, err) || !rs.villages.load(assetsDir_, rs.jobs, err)) return false;
   std::vector<std::string> warnings;
   if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
   for (auto& w : warnings) log.warn(w);
@@ -270,7 +272,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   families.rules = rs->family;
   nobility.rules = rs->nobles;
   programs_ = rs->progs, drunkPrograms_ = rs->drunkProgs, drunks = rs->drunks;
-  contracts.rules = rs->contracts, sales.rules = rs->sales;
+  contracts.rules = rs->contracts, sales.rules = rs->sales, apprentices.rules = rs->villages;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
   buildVariantLookup();
@@ -315,7 +317,7 @@ bool Sim::applyReload(std::string* err) {
   families.rules = rs->family;
   nobility.rules = rs->nobles;
   programs_ = rs->progs, drunkPrograms_ = rs->drunkProgs, drunks = rs->drunks;
-  contracts.rules = rs->contracts, sales.rules = rs->sales;
+  contracts.rules = rs->contracts, sales.rules = rs->sales, apprentices.rules = rs->villages;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
   refreshStructures();
@@ -466,9 +468,12 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   debts.found(*this);
   contracts.found(*this);
   sales.found();
+  apprentices.found();
   retail_.assign(world.settlements.size() * (size_t)econ.count(), 0.f);
   taverns.found(*this);
+  leases.found(*this);  // now that everybody has moved in
   grudges.found();
+  elders.found(*this);
   harbour.found(*this);
   gold.found(*this);
   diplomacy.reset(world.params.seed);
@@ -989,7 +994,8 @@ void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
 void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
   const float dm = 1.0f;
   const JobDef& job = jobs.at(a.job);
-  const bool asleep = a.activity == ACT_sleep && a.loc == LOC_home;
+  const bool lodging = a.lodgesB >= 0 && a.fetching && a.loc == LOC_errand && a.locBuilding == a.lodgesB;  // an apprentice at the master's
+  const bool asleep = a.activity == ACT_sleep && (a.loc == LOC_home || lodging);
   if (a.bought >= 0 && a.loc == LOC_home && !a.moving) a.bought = -1;  // put away
 
   // ---------- 1. needs (physiological state)
@@ -998,7 +1004,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   if (asleep) a.fatigue -= dm * (100.f / (econ.sleepHours * 60.f)) * 1.3f;
   else if (a.activity == ACT_rest && a.loc == LOC_home) a.fatigue -= dm * 0.5f;
   else a.fatigue += dm * (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
-  bool indoors = a.loc == LOC_home || a.loc == LOC_tavern || (a.loc == LOC_work && a.activity == ACT_work);
+  bool indoors = a.loc == LOC_home || lodging || a.loc == LOC_tavern || (a.loc == LOC_work && a.activity == ACT_work);
   bool cold = isNight || season() == 3;
   if (indoors) a.warmth -= dm * 0.6f;
   else if (cold) a.warmth += dm * 0.14f * (season() == 3 ? 1.5f : 1.f);
@@ -1119,7 +1125,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
     return 0;
   };
   const Occupation& oc = jobs.occ(a.occ);
-  const bool own = a.locBuilding == a.homeB;
+  const bool own = a.locBuilding == a.homeB || (a.locBuilding == a.lodgesB && a.loc == LOC_errand);
   if (a.deskUntil > minute_) {  // all of them where the writer sits: before the altar, or at the desk
     for (size_t i = 0; i < b.rooms.size(); ++i)
       if (b.rooms[i].type == RM_nave) return (int)i;
@@ -1211,7 +1217,7 @@ void Sim::placeIndoors(Agent& a) {
   const Building& b = world.buildings[(size_t)a.locBuilding];
   if (b.rooms.empty()) return;
   const int room = roomFor(a, b);
-  const int bed = a.activity == ACT_sleep && a.locBuilding == a.homeB ? bedOf(a, b) : -1;
+  const int bed = a.activity == ACT_sleep && (a.locBuilding == a.homeB || (a.locBuilding == a.lodgesB && a.loc == LOC_errand)) ? bedOf(a, b) : -1;
   const bool lying = bed >= 0;
   if (room == a.room && lying == a.lying) return;
   a.room = (int8_t)room;
@@ -1992,13 +1998,9 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   return true;
 }
 
-bool Sim::startTravel(Agent& a, int destSettlement) {
-  if (a.aboard) return false;
+// Along the roads from one town to another, from wherever `out` has come to.
+bool Sim::roadTo(int from, int destSettlement, std::vector<Vec2>& out) const {
   const int n = (int)world.settlements.size();
-  const bool returning = destSettlement == (int)a.settlement && a.travelDest >= 0;
-  const int from = returning ? (int)a.travelDest : (int)a.settlement;
-  if (from < 0 || from >= n || destSettlement < 0 || destSettlement >= n || from == destSettlement) return false;
-  if (n < 2) return false;
   // road-graph Dijkstra between settlements
   std::vector<float> d((size_t)n, 1e30f);
   std::vector<int> prev((size_t)n, -1), prevEdge((size_t)n, -1);
@@ -2031,21 +2033,31 @@ bool Sim::startTravel(Agent& a, int destSettlement) {
   std::vector<int> pathEdges;
   for (int c = destSettlement; c != from; c = prev[(size_t)c]) pathEdges.push_back(prevEdge[(size_t)c]);
   std::reverse(pathEdges.begin(), pathEdges.end());
-  a.faceLeg = -1;
-  a.path.clear();
-  a.path.push_back({a.x, a.y});
-  if (const int v = world.villageNear(from, {a.x, a.y}); v >= 0) world.way(from, v, nearestStreetNode(world.villages[(size_t)v], a.x, a.y), -1, 0, a.path);
   for (int e : pathEdges) {
     const RoadEdge& re = world.roads[(size_t)e];
     // orient the polyline so it continues from where we are
-    Vec2 cur = a.path.back();
+    Vec2 cur = out.back();
     bool forward = dist2(cur, re.pts.front()) <= dist2(cur, re.pts.back());
     if (forward) {
-      for (auto& p : re.pts) a.path.push_back(p);
+      for (auto& p : re.pts) out.push_back(p);
     } else {
-      for (auto it = re.pts.rbegin(); it != re.pts.rend(); ++it) a.path.push_back(*it);
+      for (auto it = re.pts.rbegin(); it != re.pts.rend(); ++it) out.push_back(*it);
     }
   }
+  return true;
+}
+
+bool Sim::startTravel(Agent& a, int destSettlement) {
+  if (a.aboard) return false;
+  const int n = (int)world.settlements.size();
+  const bool returning = destSettlement == (int)a.settlement && a.travelDest >= 0;
+  const int from = returning ? (int)a.travelDest : (int)a.settlement;
+  if (from < 0 || from >= n || destSettlement < 0 || destSettlement >= n || from == destSettlement) return false;
+  if (n < 2) return false;
+  std::vector<Vec2> road{{a.x, a.y}};
+  if (const int v = world.villageNear(from, {a.x, a.y}); v >= 0) world.way(from, v, nearestStreetNode(world.villages[(size_t)v], a.x, a.y), -1, 0, road);
+  if (!roadTo(from, destSettlement, road)) return false;
+  a.path = std::move(road), a.faceLeg = -1;
   a.path.push_back(world.settlements[(size_t)destSettlement].plaza);
   a.pathIdx = 0;
   a.moving = true;
@@ -2517,6 +2529,8 @@ void Sim::tick() {
   planning.minute(*this);
   debts.minute(*this);
   contracts.minute(*this);
+  apprentices.minute(*this);
+  elders.minute(*this);
   grudges.minute(m);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
@@ -2536,6 +2550,7 @@ void Sim::finishDay() {
   settleDrives();
   debts.settleRounds(*this);
   contracts.settle(*this);
+  elders.settle(*this);
   dairy.settle(*this);
   foraging.settle(*this);
   outfitters.settle(*this);
@@ -2568,6 +2583,9 @@ void Sim::finishDay() {
     a.mealsToday = 0;
     wearOut(a);
   }
+  elders.night(*this);
+  apprentices.night(*this);
+  leases.night(*this);  // the houses live on it
   nobility.night(*this);
   feuds.night(*this);
   planning.night(*this);
@@ -2856,7 +2874,7 @@ void Sim::changeTrades() {
       Agent& a = agents[(size_t)i];
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
-      if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || gold.out(a) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
+      if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || gold.out(a) || apprentices.of(a) || apprentices.teaches(a.person) || apprentices.bound(a.person, day) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.shop) continue;  // the guild pays them
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       const bool spare = spared(cur);
