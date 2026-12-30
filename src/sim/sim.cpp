@@ -465,6 +465,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   planning.found(*this);
   debts.found(*this);
   contracts.found(*this);
+  leases.found(*this);
   sales.found();
   retail_.assign(world.settlements.size() * (size_t)econ.count(), 0.f);
   taverns.found(*this);
@@ -2568,6 +2569,7 @@ void Sim::finishDay() {
     a.mealsToday = 0;
     wearOut(a);
   }
+  leases.night(*this);  // the houses live on it
   nobility.night(*this);
   feuds.night(*this);
   planning.night(*this);

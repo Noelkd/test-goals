@@ -35,6 +35,7 @@
 #include "sim/goods.h"
 #include "sim/grudges.h"
 #include "sim/harbour.h"
+#include "sim/leases.h"
 #include "sim/livestock.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -494,6 +495,7 @@ class Sim {
   Debts debts;                       // small loans, collectors, and those who lost everything
   Sales sales;                       // and what everybody has sold
   Contracts contracts;               // what is written down: loans, warrants, marriages, guild books
+  Leases leases;                     // who a home belongs to, and the rent
   Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
@@ -524,6 +526,7 @@ class Sim {
   friend class Contracts;
   friend class Dairy;
   friend class Debts;
+  friend class Leases;
   friend class Outfitters;
   friend class Rustlers;
   friend class Expeditions;

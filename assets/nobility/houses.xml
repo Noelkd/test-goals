@@ -12,6 +12,15 @@
   alms             : coins given to somebody destitute
   riot-below       : loyalty under which people riot
 
+  <leases>: what the homes in the towns bring the house that rules there. Village homes are freehold.
+  rent             : coins a day for each place in a home; 0 for none, and then the house keeps its share of the taxes as before
+  most, rise       : the most that may come to, and by what part it goes up when a tenant who has always paid renews
+  days, every      : how long a lease runs, and the days between two rent days
+  behind, notice   : with more than so many days' rent owed when it runs out, the household has so many days left to go
+  keeps            : coins nobody has to pay rent from
+  tax              : the part of the rents that goes to the town
+  tithe, tithe-shop: coins a day for the land under a home, or another building, put up since the story began
+
   Between the houses:
   wars             : false for an island at peace, without murder either
   war-cost         : coins per resident for a day of war, paid to soldiers and knights
@@ -23,6 +32,7 @@
   <rule tax-level="2" tax-min="0.02" tax-max="0.16" tax-free="15" house-share="0.3" crown-share="0.20" upkeep="1"
         watch-cost="0.02" feast-cost="0.8" feast-every="14" alms="3" riot-below="25"
         wars="true" war-cost="0.4" war-fund="2.5" battle-every="3" war-days="24" truce-days="45" ransom-lord="3" ransom-noble="1.2"/>
+  <leases rent="0.05" most="0.17" rise="0.1" days="120" every="5" behind="10" notice="10" keeps="8" tax="0.2" tithe="0.1" tithe-shop="0.2"/>
   <house name="Ravenscar" colour="#7a2636"/>
   <house name="Aldermere" colour="#28507e"/>
   <house name="Thornhold" colour="#2f6a46"/>

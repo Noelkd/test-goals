@@ -112,9 +112,11 @@ class Planning {
   int sitesIn(int town) const;
   static int mostSites(const Sim& sim, int town);    // that its council lets go on at a time
   double closeSavings(PersonId id);        // everything somebody had put by, when they die
+  void moveIn(Sim& sim, int town, int village, int home);  // a couple or two from the most crowded homes there, with their children
   void placeBuilders(Sim& sim);            // sends them to the lots, a few to each
 
  private:
+  friend class Leases;
   bool describe(const Sim& sim, Works& k) const;     // size, work and materials from the structure
   double labour(const Works& k) const { return (double)k.need * rules.dayPay; }
   double available(const Sim& sim, const Works& k) const;  // what the client could pay themselves
@@ -126,7 +128,6 @@ class Planning {
   void collect(Sim& sim);                  // dues, rent, savings and what is owed
   void wishes(Sim& sim, int town);         // who asks for something tonight
   void hire(Sim& sim, int town);
-  void moveIn(Sim& sim, const Works& k);
   bool wanted(int town, int guild, const std::string& structure) const;  // asked for or being built
   Works& ask(Sim& sim, int town, uint8_t client, int guild, const std::string& structure, PersonId person);
   int next_ = 1;

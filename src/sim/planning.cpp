@@ -447,23 +447,23 @@ void Planning::finish(Sim& sim, Works& k) {
   k.purse = 0;
   ++raised, ++revision;
   sim.buildingsChanged();
-  if (k.guild < 0) moveIn(sim, k);
+  if (k.guild < 0) moveIn(sim, k.town, k.village, k.building);
   if (k.client == Player) notes.push_back({"Your new " + util::lower(k.name) + " in " + s.name + " is finished.", 0});
   sim.logEvent(0, util::fmt("The builders finished a new %s in %s for %s", util::lower(k.name).c_str(), s.name.c_str(), clientName(sim, k).c_str()));
 }
 
 // The most crowded home of the town gives up a couple, with their children, to a new house.
-void Planning::moveIn(Sim& sim, const Works& k) {
-  auto grown = [&](int home) {
+void Planning::moveIn(Sim& sim, int town, int village, int home) {
+  auto grown = [&](int at) {
     int n = 0;
-    for (PersonId id : sim.families.atHome(home)) n += sim.families.grown(id);
+    for (PersonId id : sim.families.atHome(at)) n += sim.families.grown(id);
     return n;
   };
   for (int turn = 0; turn < 2; ++turn) {
     PersonId goes = kNoPerson;
     int most = 3;  // a couple on their own have no reason to move
     for (const Building& b : sim.world.buildings) {
-      if (b.kind != BK_home || b.settlement != k.town || b.village != k.village || b.id == k.building) continue;
+      if (b.kind != BK_home || b.settlement != town || b.village != village || b.id == home) continue;
       const int n = grown(b.id);
       if (n <= most) continue;
       for (PersonId id : sim.families.atHome(b.id)) {
@@ -476,8 +476,8 @@ void Planning::moveIn(Sim& sim, const Works& k) {
     }
     if (!goes) return;
     const PersonId with = sim.families.spouseOf(goes);
-    sim.setHome(goes, k.building);
-    sim.setHome(with, k.building);
+    sim.setHome(goes, home);
+    sim.setHome(with, home);
   }
 }
 
@@ -661,6 +661,7 @@ void Planning::night(Sim& sim) {
     } else if (heir == sim.player.person && heir) {
       k.client = Player, k.person = kNoPerson;
     } else if (heir) {
+      if (const Contracts::Contract* c = sim.contracts.of(Contracts::Title, k.person); c && (int)c->about == k.building) sim.contracts.passOn(c->id, heir);
       k.person = heir;
     } else {
       k.client = Town, k.person = kNoPerson;

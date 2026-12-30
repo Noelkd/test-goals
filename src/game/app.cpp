@@ -1586,6 +1586,7 @@ void App::drawRoomPanel() {
   if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "In the pits: " : ".  In the pits: ") + pits;
   const int papers = papersHere();
   if (papers == bi) goods += (goods.empty() ? "" : ".  ") + std::string("[C] Papers: ") + papersLine(bi);
+  if (const std::string let = sim_.leases.text(sim_, bi); !let.empty()) goods += (goods.empty() ? "" : ".  ") + let;
   const float goodsH = goods.empty() ? 0.f : ui::wrapHeight(goods.c_str(), 302, 15) + 6.f;
   h += kidsH + goodsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon

@@ -47,7 +47,7 @@ struct ContractRules {
 
 class Contracts {
  public:
-  enum Kind : uint8_t { Loan = 0, Warrant, Marriage, Membership, Birth, Death, KIND_COUNT };
+  enum Kind : uint8_t { Loan = 0, Warrant, Marriage, Membership, Birth, Death, Lease, Title, KIND_COUNT };
   // A copy, or the line in the book.
   struct Paper {
     enum Where : uint8_t { Kept = 0, Carried, Lost };
@@ -58,13 +58,13 @@ class Contracts {
   };
   struct Contract {
     uint32_t id = 0;
-    uint8_t kind = Loan, purpose = 0;  // purpose: Debts::Purpose, or the DeathCause
+    uint8_t kind = Loan, purpose = 0;  // purpose: Debts::Purpose, or the DeathCause; of a title: 1 with the land, 0 for a tithe
     int town = 0, guild = -1;
     PersonId a = kNoPerson, b = kNoPerson;  // borrower, debtor, husband, new member, the child or the dead; and the wife
     float sum = 0;
-    uint32_t about = 0;            // a warrant: the loan note it rests on
+    uint32_t about = 0;            // a warrant: the loan note it rests on; a lease or a title: the building
     int made = 0, ended = -1;      // days; made < 0: from before the story begins
-    int when = 0;                  // a birth or a death: the day it happened; before 0: in the days before the story
+    int when = 0;                  // a birth or a death: the day it happened; before 0: in the days before the story. A lease: the day it runs out
     PersonId writer = kNoPerson, second = kNoPerson;
     PersonId told = kNoPerson;     // who came to have it registered
     PersonId notary = kNoPerson;   // whose seal is on it
@@ -84,7 +84,7 @@ class Contracts {
     uint8_t kind = Loan, purpose = 0, stage = Agreed;
     bool copy = false;             // about a paper there is already
     bool seal = false;             // likewise, to a notary
-    uint32_t about = 0;            // the contract to be copied or sealed, or the note a warrant rests on
+    uint32_t about = 0;            // the contract to be copied or sealed, the note a warrant rests on, or the building
     int when = 0;
     int town = 0, guild = -1;
     PersonId a = kNoPerson, b = kNoPerson;
@@ -114,6 +114,10 @@ class Contracts {
   // Asks for a document. The parties come and sign on one of the next days.
   void askLoan(Sim& sim, const Agent& a, uint8_t purpose, float sum);
   void askWarrant(Sim& sim, PersonId debtor, int town, uint32_t note, float sum);
+  void askLease(Sim& sim, PersonId tenant, int town, int building, float rent, int until);
+  void askTitle(Sim& sim, PersonId holder, int town, int building, bool freehold);
+  uint32_t foundLease(Sim& sim, PersonId tenant, int town, int building, float rent, int until);  // from before the story begins
+  void passOn(uint32_t id, PersonId to);  // somebody else of the household is named in it now
   bool asked(uint8_t kind, PersonId a, int32_t* since = nullptr) const;
   double promised(int town) const;  // loans agreed and not yet signed
   // Writes it at once: takes the sheet, and pays the fee to the writer (an agent, or -1: the town). 0 if there is nothing to write on.
@@ -170,6 +174,8 @@ class Contracts {
   void register_(Sim& sim, uint8_t kind, PersonId who, int when);  // a birth or a death of last night
   void toNotary(Sim& sim);                             // those who have a new paper and the coin for a seal
   bool pointless(const Sim& sim, const Visit& v) const;
+  static Contract drawnUp(const Visit& v);  // what is written there
+  int landlords(const Sim& sim, int town) const;  // where the house that lets the homes of a town keeps its papers
   Contract* mine(uint32_t id);  // to change it, which spoils the index
   void index() const;
   mutable std::vector<std::vector<Lying>> lying_;       // per building

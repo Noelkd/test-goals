@@ -359,6 +359,12 @@ int main(int argc, char** argv) {
         for (auto& s : sim.world.settlements) std::printf(" %.1f", c.waitDays(s.id, k));
         std::printf("\n");
       }
+      const Leases::Tally& r = sim.leases.tally;
+      double owed = 0;
+      int behind = 0;
+      for (auto& l : sim.leases.leases) owed += l.owed, behind += l.owed > l.rent * sim.nobility.rules.leases.behind;
+      std::printf("  %d homes let; %.0f of %.0f coins of rent paid, %.0f of them in tax, %.0f owed now, %d homes far behind, %.0f never seen; %d leases made, %d renewed, %d passed on in the family, %d ended, %d households put out; %d titles, %.0f coins in tithes\n", (int)sim.leases.leases.size(), r.paid, r.due, r.tax, owed, behind, r.lost,
+                  r.made, r.renewed, r.passed, r.ended, r.putOut, r.titles, r.tithes);
       int notaries = 0;
       for (auto& a : sim.agents) notaries += a.alive && std::find(c.rules.notaries.begin(), c.rules.notaries.end(), a.occ) != c.rules.notaries.end();
       std::printf("  %d papers with the seal of a notary; %d notaries\n", t.sealed, notaries);
