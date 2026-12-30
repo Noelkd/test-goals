@@ -1381,12 +1381,17 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     }
   }
   const Task* task = taskOf(a);
-  const std::vector<Recipe::Item>&inputs = inputsOf(a), &outputs = outputsOf(a);
   const float effort = eff / 480.f;  // tarring a boat takes as long whatever fish sells for
+  // the finer work comes first, on the days when there is something to do it with
+  bool side = !oc.sideIn.empty() && !post;
+  for (auto& in : oc.sideIn) side &= stored(a, in.res) >= in.qty * effort;
+  const std::vector<Recipe::Item>& inputs = side ? oc.sideIn : inputsOf(a);
+  const std::vector<Recipe::Item>& outputs = side ? oc.sideOut : outputsOf(a);
   if (!oc.outputs.empty()) {
     // Nobody fills a storeroom that is already overflowing. Only steady trades go on: land that is not tended is lost.
-    bool glut = true, full = !post;
+    bool glut = true, full = !post && !side;
     for (auto& out : task && task->step == LS_none && !outputs.empty() && !econ.def(outputs[0].res).plants.empty() ? outputs : oc.outputs) {  // foragers look at what they pick today
+      if (out.side || out.given) continue;
       const ResourceDef& rd = econ.def(out.res);
       if (!rd.service) glut = false;
       if (out.resold) full = false;  // a dealer buys no more than sells
@@ -1408,11 +1413,14 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
         if (const float d = stored(a, other) / q; d > most) most = d, res = other, *qty = q;
     return res;
   };
+  if (side)
+    for (auto& in : oc.inputs) td.demand[base + (size_t)in.res] += in.qty * flow;  // on average, as on any other day
   for (auto& in : inputs) {
     float qty;
     const int res = using_(in, &qty);
     const size_t i = base + (size_t)res;
-    if (!in.resold) td.demand[i] += qty * flow;  // the dealers' own trade is no use of the ware
+    if (!in.resold && !side) td.demand[i] += qty * flow;  // the dealers' own trade is no use of the ware
+    if (in.side) continue;
     if (!in.resold && (post ? snapshot_[i] + td.stock[i] : stored(a, res)) < qty * flow) ok = false;  // a dealer with bare shelves still minds the shop
     // the town eats before it brews
     if (econ.def(in.res).food && foodDays(sid) < world.params.initialFoodDays * 0.3f) ok = false;
@@ -1420,7 +1428,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   a.shortOf = !ok;
   if (ok) {
     for (auto& in : inputs) {
-      if (in.resold) continue;  // changes hands in Sim::sellToMarket
+      if (in.resold || in.side) continue;  // changes hands in Sim::sellToMarket
       float qty;
       const int res = using_(in, &qty);
       if (post) {  // from the market, at the town's expense
@@ -1437,8 +1445,14 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     for (auto& out : outputs) {
       if (waiting || oc.herd != SK_none) break;  // milk, wool and beasts come from the herd (sim/livestock.h)
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
-      if (out.resold) continue;
+      if (out.resold || out.side || out.given) continue;
       const float q = out.qty * flow;
+      if (oc.soakDays > 0) {
+        const int32_t ready = m / kMinutesPerDay + oc.soakDays;
+        if (a.pits.empty() || a.pits.back().ready != ready || a.pits.back().res != out.res) a.pits.push_back({out.res, 0.f, ready});
+        a.pits.back().qty += q;
+        continue;
+      }
       if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
       else stow(a, out.res, q);
       td.supply[base + (size_t)out.res] += q;
@@ -2403,6 +2417,7 @@ void Sim::finishDay() {
   feuds.night(*this);
   planning.night(*this);
   livestock.night(*this);
+  liftPits();
   sellToMarket();
   debts.night(*this);
   pets.night(*this);
@@ -2634,7 +2649,7 @@ void Sim::changeTrades() {
       float v = now / std::max(1.f, list);
       for (auto& i : o.inputs) {
         auto have = [&](int res) { return s.marketStock[(size_t)res] + shelves_[(size_t)s.id * R + (size_t)res]; };
-        if (have(i.res) < i.qty && std::none_of(i.instead.begin(), i.instead.end(), [&](auto& e) { return have(e.first) >= e.second; })) v *= 0.5f;  // idle for want of materials
+        if (!i.side && have(i.res) < i.qty && std::none_of(i.instead.begin(), i.instead.end(), [&](auto& e) { return have(e.first) >= e.second; })) v *= 0.5f;  // idle for want of materials
       }
       float sells = 0, parts = 0;  // the part of a day's work that would find a buyer, with one more doing it
       for (auto& i : o.outputs) {
@@ -2659,7 +2674,7 @@ void Sim::changeTrades() {
       Agent& a = agents[(size_t)i];
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
-      if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12)) continue;
+      if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;

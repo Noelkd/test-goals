@@ -161,6 +161,7 @@ struct Agent {
 
   // what they have made and not yet sold, and the materials for more (sim/goods.h)
   std::vector<Ware> store;
+  std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
   int storeB = -1;          // the building it is kept in
   bool fetching = false;    // out for an Order, which Sim::runOrders sees to, or for a debt (Debts::Round); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
@@ -329,6 +330,7 @@ class Sim {
   static float stored(const Agent& a, int res);
   static void stow(Agent& a, int res, float qty);  // puts into the store, or takes out of it
   std::vector<Ware> storeOf(int building) const;  // all that is kept there, the most first
+  std::vector<Ware> pitsOf(int building) const;   // and what lies in the pits there
   std::string storeText(const std::vector<Ware>& wares, size_t most) const;  // "12 flour, 30 bread"
   std::vector<uint8_t> storeLevels() const;       // per building: how full its stores are, 0 bare .. 8 full; 255 nobody keeps any there
   float materialsCost(const Agent& a) const;      // coin for a day's materials
@@ -552,6 +554,7 @@ class Sim {
   void deliver(Order& o);
   void sellUp(Agent& a);
   void sellToMarket();
+  void liftPits();                      // every night: what has soaked long enough goes into the store
   void settlePrices();
   float foodTarget(const Settlement& s, int food) const;
   void tradeBetweenTowns();

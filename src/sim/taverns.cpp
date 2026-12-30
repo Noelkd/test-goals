@@ -69,7 +69,7 @@ void Taverns::found(Sim& sim) {
       for (size_t d = 0; d < all.size(); ++d)
         if (d == 0 || (h.village < 0 && (k == 0 || d == 1 + luck % (all.size() - 1))) || (h.village >= 0 && d == 1 && luck % 2)) h.drinks.push_back(all[d]);
       const float room = (float)Sim::visitorLimit(b);
-      for (int r : h.drinks) h.daily.push_back(Recipe::Item{r, 0.7f * room * sim.econ.def(r).mug * (r == h.drinks[0] ? 1.5f : 0.5f), {}, false});
+      for (int r : h.drinks) h.daily.push_back(Recipe::Item{r, 0.7f * room * sim.econ.def(r).mug * (r == h.drinks[0] ? 1.5f : 0.5f), {}, false, false});
       h.poured.assign(h.drinks.size(), 0.f);
       Vec2 bar{b.x, b.y};
       for (uint8_t kind : {FU_barrel, FU_counter})

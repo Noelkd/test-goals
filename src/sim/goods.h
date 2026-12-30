@@ -9,6 +9,12 @@ struct Ware {
   int res = -1;
   float qty = 0;
 };
+// What lies in the tanner's pits, one batch for each day's work.
+struct Soaking {
+  int res = -1;
+  float qty = 0;
+  int32_t ready = 0;  // the day it is lifted out
+};
 
 // Materials somebody has bought and is having fetched. The goods have left the seller's store and the coin the
 // buyer's purse; the seller is paid when the goods are picked up.
