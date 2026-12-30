@@ -54,7 +54,10 @@ const char* kWallFS =
     "  if (kind == 254) col = t.rgb * vColor.rgb * (0.40 + 0.9 * on);\n"
     "  if (kind == 253) col = t.rgb * vColor.rgb * (uSky * 1.25 + uSun * 0.35);\n"
     "  if (kind == 252) col = mix(col, t.rgb * vColor.rgb * 1.35, on);\n"
-    "  if (kind == 251) col = mix(col, vec3(1.0, 0.72, 0.36), 0.75 * smoothstep(0.25, 0.9, uNight) * on);\n"  // windows too small to see one by one
+    "  if (kind == 251) {\n"  // a house far off: its windows glow, and more of the wall the smaller they get, or no light would be left of them
+    "    vec2 t = fwidth(vUv) * vec2(textureSize(texture0, 0));\n"
+    "    col = mix(col, vec3(1.0, 0.72, 0.36), max(glass, 0.5 * smoothstep(12.0, 60.0, max(t.x, t.y))) * smoothstep(0.25, 0.9, uNight) * on);\n"
+    "  }\n"
     "  finalColor = vec4(finish(col, vRel), 1.0);\n"
     "}\n";
 
