@@ -142,6 +142,7 @@ class Goldfields {
   const Member* memberOf(const Agent& a) const;
   const Raid* raidOf(const Agent& a) const;
   const Minting* mintingOf(const Agent& a) const;
+  bool out(const Agent& a) const { return of(a) || raidOf(a); }  // away from the town, so nobody may change their trade
   bool fighting(const Agent& a) const;
   bool inPlace(const Agent& a) const;  // does something in the camp, and looks that way (Agent::yaw)
   bool sociable(const Agent& a) const; // sits by the fire

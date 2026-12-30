@@ -2844,7 +2844,7 @@ void Sim::changeTrades() {
       Agent& a = agents[(size_t)i];
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
-      if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
+      if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || gold.out(a) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.shop) continue;  // the guild pays them
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       const bool spare = spared(cur);
