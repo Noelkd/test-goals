@@ -679,16 +679,31 @@ void Planning::night(Sim& sim) {
 
 void Planning::placeBuilders(Sim& sim) {
   std::vector<std::vector<int>> lots(banks.size());
+  std::unordered_map<int, PersonId> asks;  // lots where a villager or a noble has something built
   for (const Works& k : works)
-    if (k.stage == Building_ && k.done < k.need * 0.999f) lots[(size_t)k.town].push_back(k.building);
+    if (k.stage == Building_ && k.done < k.need * 0.999f) {
+      lots[(size_t)k.town].push_back(k.building);
+      if (k.client == Villager || k.client == Noble) asks[k.building] = k.person;
+    }
   std::vector<size_t> next(banks.size(), 0);
   for (Agent& a : sim.agents) {
     if (!a.alive || a.settlement >= banks.size() || a.hallDay || a.spell || sim.feuds.prisoner(a) || !sim.isBuilder(a) || lots[a.settlement].empty()) continue;
     const std::vector<int>& l = lots[a.settlement];
     const size_t n = next[a.settlement]++, i = n / kPerSite;
-    const int to = l[i < l.size() ? i : n % l.size()];
+    const size_t first = i < l.size() ? i : n % l.size();
+    int to = -1;
+    for (size_t q = 0; q < l.size() && to < 0; ++q) {  // who bears the client a grudge goes to another lot
+      const int lot = l[(first + q) % l.size()];
+      const auto client = asks.find(lot);
+      if (client == asks.end() || !sim.grudges.refuses(a.person, client->second, Grudges::Building)) to = lot;
+    }
     if (a.workB == to) continue;
-    a.workB = to, a.workAt = AT_workshop;
+    if (to >= 0) {
+      a.workB = to, a.workAt = AT_workshop;
+    } else {  // there is no other: small jobs about the streets
+      a.workB = -1, a.workAt = sim.jobs.occ(a.occ).at;
+      sim.choosePitch(a, (uint32_t)sim.day());
+    }
     if (a.loc == LOC_work) a.loc = LOC_none;
     if (a.moving && a.moveTo == LOC_work) a.moving = false, a.path.clear(), a.loc = LOC_none;
   }
