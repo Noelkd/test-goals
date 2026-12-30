@@ -1,6 +1,6 @@
 #pragma once
 // Agreements in writing. Every contract is a document: who agreed on what, who wrote and signed it, and where each copy of
-// it lies: in the chest at home, in the bank's chest in the town hall, in a pocket, or as a line in a book.
+// it lies: in the chest at home, on the shelves of the town hall, in a pocket, or as a line in a book.
 //
 // What there is to write is asked for by whoever needs it (Debts, a wedding, a new member of a guild) and becomes a Visit:
 // by day those who have to sign walk to the writer, wait on the bench until one is free, sign, and carry their copy home.
@@ -123,6 +123,7 @@ class Contracts {
   };
   const std::vector<Lying>& lyingIn(int building) const;    // cheap: looked up anew only when something has changed
   int bookLines(int building) const;                        // entries in force in the book kept there; 0: no book
+  bool lose(uint32_t key);                                  // a copy that lay somewhere is gone; false if it was not there
   bool proven(uint32_t id) const { const Contract* c = find(id); return c && !c->over() && c->proven(); }
   void carry(uint32_t id, PersonId by);     // a warrant in the hands of a collector
   void putBack(uint32_t id);

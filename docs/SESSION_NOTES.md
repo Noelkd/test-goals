@@ -87,6 +87,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/taverns.*` | Who keeps the taverns and lives there, trays, orders, drunkenness and going home (`docs/PROFESSIONS.md`). |
 | `src/sim/habit.*`, `assets/agents/drunk.xml` | Rules that some people follow on top of their trade: the alcoholics, how many and who they are (`docs/PROFESSIONS.md`). |
 | `src/game/held.*` | `heldBy`: what somebody has in their hands instead of their tool, worked out from the sim every frame. |
+| `src/sim/belongings.*`, `src/game/wares.*` | Where the things lie that people own, make and sell, and what each kind looks like (§5a, Things to be seen). |
 | `src/sim/foraging.{h,cpp}` | The poor who look for food in the wild, and the names of wild plants (`docs/PROFESSIONS.md`). |
 | `src/sim/shows.*` | Performers, the crowd round them and the tips (`docs/PROFESSIONS.md`). |
 | `src/sim/workspots.cpp` | Work spots in buildings, on farms and out of doors, and people on call (`docs/PROFESSIONS.md`). |
@@ -154,6 +155,13 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers leave only in October and November, and few do).
 * **Goods** (`src/sim/goods.{h,cpp}`): each maker keeps materials and unsold wares in `Agent::store`, which lies in the building `storeB`; the store of a workshop is the sum (`Sim::storeOf`, `storeLevels` for how full it looks).
   `doWork` takes inputs from the store and puts wares into it, and pays makers nothing; with 8 days of wares unsold (farms 40) they stop. Services go to the market's stock and are shared out at night by hours offered.
+* **Things to be seen** (`src/sim/belongings.{h,cpp}`): there is no second list. `belongings::lookInto(sim, buildings)` works out from `Agent::wear`, `Agent::store`, the purse and `marketStock`
+  what lies in a building or on a stall, and where: on shelves, tables and walls, in chests, under tables. A place is kept for what is worn out, sold or away, so nothing else moves when one thing goes.
+  `belongings::take` removes one thing from its owner and from sight (nobody calls it in the game yet; it is there for burglars). `Agent::bought` is what somebody carries home from the market; it lies at home when they are there.
+  Where a good is kept: `places()` in belongings.cpp. What it looks like: `looks()` in `src/game/wares.cpp` (boxes, rods and balls in the colours of `Dye`; the same shape on the shelf and in the hand). A new resource
+  without an entry goes on a shelf as a small crate. The renderer keeps one mesh per building near the player (`goods_`, `refreshGoods`), looks once a game minute and rebuilds a mesh only when `Inside::look` changed, two a frame at most.
+  Written contracts come from `Contracts::lyingIn`: private copies in the owner's chest, records on the shelves of the office, a book on its desk or table. `take` on one calls `Contracts::lose`.
+  Other halls and offices where nobody keeps goods have bare shelves.
 * **Orders**: `placeOrders` (hourly, 6 to 16) orders whatever would not last a day, from the nearest maker who has it at 95 % of the price, else from the market. A free porter or the buyer fetches it (`Agent::fetching`, `LOC_errand`, `runOrders` each minute). The buyer's coin is set aside with the order and the seller gets it at the pickup. `settleOrders` closes what is open at midnight.
 * **Where raw materials come from**: hay and hens from the farms (`Farm::stack`, `hens`), charcoal from the colliers, who buy the wood for it, gems from miners' lucky finds, wild food from the fruiterers and from the poor themselves (`src/sim/foraging.{h,cpp}`). Dealers only sell what they bought. How to write all this down in XML is in `docs/PROFESSIONS.md`.
 * `Occupation::inputs` is not the whole story any more: a task can have its own (`Sim::inputsOf`, `outputsOf`), and an input can have alternatives (`daysIn` counts them all). `Occupation::wares` is everything somebody may ever sell.
@@ -503,6 +511,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   the ground is in shade. It is swept away from the sun over four frames and faded in. Clouds are a drifting picture. Both are in
   `shadowAt`, so everything lit gets them. Texture slots: 5, 6 shade, 7 canopy, 8 clouds.
 * `--at lookout` (`lookout:2` ...) starts at the best views; `--spin` with it turns round once and prints frame times.
+* `--at kitchen|chest|stall|shelf:PLACE|shopper|fetching` show things people own, make, sell and carry; `TEST_GOALS_TRACE=1` prints their triangles (`goods=`).
 * `--at overlook` (`overlook:2` ...) looks down on a town or village from a few kilometres off, and `--zoom 8` enlarges it: houses and streets
   keep the detail of their distance, so far and near can be compared.
 * All of this costs by what is in sight, not by the size of the map. On a much bigger map `groundTex_`, `splatTex_` and

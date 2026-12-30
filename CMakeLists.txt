@@ -23,6 +23,7 @@ add_library(goalsim STATIC
   src/sim/economy.cpp
   src/sim/farming.cpp
   src/sim/goods.cpp
+  src/sim/belongings.cpp
   src/sim/livestock.cpp
   src/sim/contracts.cpp
   src/sim/dairy.cpp
@@ -137,6 +138,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/shade.cpp src/game/smooth.cpp
     src/game/figure.cpp
     src/game/held.cpp
+    src/game/wares.cpp
     src/game/foliage.cpp
     src/game/beast.cpp
     src/game/creature.cpp

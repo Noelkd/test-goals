@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "core/rng.h"
+#include "game/wares.h"
 #include "raymath.h"
 #include "rlgl.h"
 
@@ -32,7 +33,7 @@ float ease(float t) { return t * t * (3.f - 2.f * t); }
 // ---------------------------------------------------------------- mesh building
 
 // Palette slots; a vertex names its slot and the shader looks up the colour, so one mesh serves many people.
-enum Slot { S_skin = 0, S_hair, S_cloth, S_legs, S_hat, S_leather, S_accent, S_trim, S_wood, S_steel, S_dark, S_paper, S_straw, S_glow, S_red, S_blue, S_COUNT };
+enum Slot { S_skin = 0, S_hair, S_cloth, S_legs, S_hat, S_leather, S_accent, S_trim, S_wood, S_steel, S_dark, S_paper, S_straw, S_glow, S_red, S_blue, S_COUNT = D_END };  // from S_wood on they are the dyes of wares.h
 enum Tile { T_plain = 0, T_cloth, T_leather, T_hair, T_mail, T_wood, T_straw, T_face };  // T_face + 0..7 are faces
 constexpr int kTiles = 4, kTilePx = 256;
 
@@ -754,6 +755,29 @@ void buildTool(Builder& B, const std::string& t) {
   }
 }
 
+// A ware carried before the chest, or three of them.
+void buildWare(Builder& B, const std::string& id, bool armful) {
+  const std::vector<WarePart> parts = warePartsOf(id);
+  float wide = 0.01f, high = 0.01f;
+  for (const WarePart& p : parts) {
+    if (p.kind == WarePart::Rod) wide = std::max({wide, std::fabs(p.a.x) + p.r0, std::fabs(p.b.x) + p.r1}), high = std::max({high, p.a.y, p.b.y});
+    else wide = std::max(wide, std::fabs(p.a.x) + p.b.x), high = std::max(high, p.a.y + p.b.y);
+  }
+  const float k = std::min(1.7f, (armful ? 0.115f : 0.20f) / wide);
+  for (int i = 0; i < (armful ? 3 : 1); ++i) {
+    const Vector3 at{0.27f, std::max(1.02f, 1.13f - high * k * 0.5f) + (i == 2 ? high * k * 0.85f : 0.f), armful && i < 2 ? (i ? 0.10f : -0.10f) : 0.f};
+    auto to = [&](const Vector3& v) { return Vector3{at.x + v.z * k, at.y + v.y * k, at.z + v.x * k}; };
+    for (const WarePart& p : parts) {
+      const Vector3 a = to(p.a);
+      if (p.kind == WarePart::Box) B.box({a.x - p.b.z * k, a.y - p.b.y * k, a.z - p.b.x * k}, {a.x + p.b.z * k, a.y + p.b.y * k, a.z + p.b.x * k}, FB_chest, p.dye, T_plain);
+      else if (p.kind == WarePart::Ball) B.ball(a, {p.b.z * k, p.b.y * k, p.b.x * k}, FB_chest, p.dye, T_plain, p.sides);
+      else B.rod(a, to(p.b), p.r0 * k, p.r1 * k, FB_chest, p.dye, T_plain, p.sides);
+    }
+  }
+}
+
+std::vector<std::string> gWares;  // by resource; each has two models behind those of kToolNames
+
 // ---------------------------------------------------------------- shaders
 
 const char* kFigureVS =
@@ -773,7 +797,7 @@ const char* kFigureVS =
 
 const char* kFigureFS =
     "flat in int vSlot;\n"
-    "uniform vec3 uPal[16];\n"
+    "uniform vec3 uPal[32];\n"
     "void main(){\n"
     "  vec4 t = texture(texture0, vUv);\n"
     "  vec3 base = uPal[vSlot];\n"
@@ -855,7 +879,6 @@ Mesh plainMesh() {
 
 Vector3 rgb(int r, int g, int b) { return {(float)r / 255.f, (float)g / 255.f, (float)b / 255.f}; }
 
-const Vector3 kFixed[S_COUNT - 8] = {rgb(132, 98, 66), rgb(158, 162, 170), rgb(62, 46, 36), rgb(226, 214, 184), rgb(204, 172, 108), rgb(255, 214, 120), rgb(138, 58, 48), rgb(64, 92, 142)};
 
 }  // namespace
 
@@ -1201,6 +1224,22 @@ bool FigureRenderer::init(std::string* err) {
   return true;
 }
 
+void FigureRenderer::setWares(const std::vector<std::string>& ids) {
+  for (size_t i = std::size(kToolNames); i < tools_.size(); ++i) UnloadMesh(tools_[i]);
+  tools_.resize(std::size(kToolNames));
+  gWares = ids;
+  for (const std::string& id : ids)
+    for (bool armful : {false, true}) {
+      Builder b;
+      buildWare(b, id, armful);
+      tools_.push_back(b.toMesh());
+    }
+}
+
+int FigureRenderer::wareIndex(int res, bool armful) {
+  return res >= 0 && res < (int)gWares.size() ? (int)std::size(kToolNames) + res * 2 + armful : -1;
+}
+
 void FigureRenderer::unload() {
   for (auto& [k, m] : bodies_) UnloadMesh(m);
   bodies_.clear();
@@ -1428,7 +1467,7 @@ void FigureRenderer::draw(const SceneLight& s) {
   lit_.use(s);
   insideLoc_ = lit_.inside, inside_ = s.inside;
   Vector3 pal[S_COUNT] = {};
-  for (int i = 8; i < S_COUNT; ++i) pal[i] = kFixed[i - 8];
+  for (int i = S_wood; i < S_COUNT; ++i) pal[i] = dyeColor(i);
   rlSetUniform(palLoc_, pal, SHADER_UNIFORM_VEC3, S_COUNT);
   drawList(lit_);
 

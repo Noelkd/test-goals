@@ -974,6 +974,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   const float dm = 1.0f;
   const JobDef& job = jobs.at(a.job);
   const bool asleep = a.activity == ACT_sleep && a.loc == LOC_home;
+  if (a.bought >= 0 && a.loc == LOC_home && !a.moving) a.bought = -1;  // put away
 
   // ---------- 1. needs (physiological state)
   a.hunger += dm * (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
@@ -1346,6 +1347,7 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
     coin = a.coin - econ.reliefReserve;
     a.larder += v;
     need -= v;
+    if (a.bought < 0) a.bought = (int16_t)f;
   }
   // Browsing the stalls for a few minutes after buying keeps the market square busy.
   if (need < need0 - 1e-3f) a.busyUntil = minute_ + 4 + (int32_t)(hash64(a.id * 131u + (uint64_t)minute_ * 7u) % 6u);
@@ -1392,6 +1394,7 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
     if (!buy(wants[k], (a.coin - keep) * 0.7f)) continue;
     a.wear[k] = 250;
     a.larder += rd.larder;
+    if (!rd.service && (a.bought < 0 || rd.price > econ.def(a.bought).price)) a.bought = (int16_t)wants[k];
   }
 }
 

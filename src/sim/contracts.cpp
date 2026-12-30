@@ -143,6 +143,16 @@ int Contracts::bookLines(int building) const {
   return building >= 0 && (size_t)building < lines_.size() ? lines_[(size_t)building] : 0;
 }
 
+bool Contracts::lose(uint32_t key) {
+  const Contract* had = find(key / 4);
+  if (!had || key % 4 >= had->papers.size() || had->papers[key % 4].line || had->papers[key % 4].where != Paper::Kept) return false;
+  Contract* c = mine(key / 4);
+  c->papers[key % 4].where = Paper::Lost;
+  ++tally.lost;
+  tally.unproven += !c->proven();
+  return true;
+}
+
 int Contracts::homeOf(const Sim& sim, uint8_t kind, int town, int guild) const {
   switch (rules.kinds[kind].at) {
     case ContractKind::TownHall: return sim.townHall(town);
@@ -788,7 +798,7 @@ std::string Contracts::whereText(const Sim& sim, const Contract& c) const {
     if (p.where == Paper::Lost) at = "One copy, that of " + whose + ", is lost";
     else if (p.where == Paper::Carried) at = "One copy is in the pocket of " + whose;
     else if (p.line) at = "It is in the book of the " + house;
-    else at = p.keeper ? "One copy is in the chest at the home of " + whose : "One copy is in the chest of the " + house;
+    else at = p.keeper ? "One copy is in the chest at the home of " + whose : "One copy is on the shelves of the " + house;
     s += (s.empty() ? "" : ". ") + at;
   }
   return s.empty() ? s : s + ".";

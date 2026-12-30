@@ -1,0 +1,64 @@
+#pragma once
+// Where the things lie that people own, make and sell: on shelves and tables, in chests, on the counters of the stalls.
+//
+// There is no second list of them. Everything is worked out from Agent::wear, Agent::store, the purse and the stock of
+// the market whenever somebody looks, so what is taken, sold or worn out is gone from its place, and what is bought is
+// back on it. A thing keeps its place while others come and go.
+#include <cstdint>
+#include <vector>
+
+#include "sim/goods.h"
+
+class Sim;
+struct Building;
+struct Furniture;
+
+namespace belongings {
+
+enum class Kept : uint8_t {
+  Table,   // food, some of it on the table and the rest on the shelves
+  Shelf,
+  Chest,
+  Wall,
+  Floor,   // under a table, or on top of a shelf
+  Hearth,  // the first pot hangs over the fire, the others stand on the floor
+  Bed,     // the covers
+  Nowhere  // stands in the yard, or is seen anyway: carts, boats, the furniture itself; and services
+};
+Kept keptAt(const Sim& sim, int res);
+bool standsOpen(const Building& b, const Furniture& f);  // a chest in a home or a bedroom, not one in an office
+
+struct Thing {
+  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale, Paper, Book };
+  uint8_t kind = Owned;
+  bool there = false;      // false: its place is empty, for it is worn out, sold, taken or on its way home
+  int16_t res = -1;        // Economy resource; -1 for coin, a contract or a book of them
+  int32_t owner = -1;      // agent; -1 for what the workshop, the market or an office has
+  int16_t want = -1;       // Owned: index into Economy::wants and Agent::wear
+  int16_t unit = 0;        // Store, OnSale: the nth of its kind that has a place here
+  uint32_t paper = 0;      // Paper: Contracts::Lying::key
+  Kept at = Kept::Nowhere;
+  int16_t furniture = -1;  // of Building::furniture, -1 for the counter of a stall
+  uint8_t floor = 0;
+  float u = 0, y = 0, v = 0;  // of its foot, in the frame of the building; y from the floor of the room
+  float turn = 0;          // about the upright, radians; 0 looks along +v
+  float size = 1;          // a smaller pot stands on a bigger one
+};
+
+// All there is to see in a building.
+struct Inside {
+  int building = -1;
+  std::vector<Thing> things;     // also those that are not there
+  uint8_t level = 0;             // how full the barrels and sacks are, 0 .. 8
+  std::vector<uint8_t> covers;   // per bed: whether it has its bedding
+  int unseen = 0;                // things that found no place, for want of furniture
+  uint64_t look = 0;             // changes when something here does
+};
+std::vector<Inside> lookInto(const Sim& sim, const std::vector<int>& buildings);  // one pass over the agents for all of them
+
+// Takes one thing away from its owner, or as much of it as there is. Nothing (res -1, qty 0) if it is not there any
+// more. Coin comes back as qty with res -1, a contract as qty 1 (it is then lost, see Contracts), and a book stays where
+// it is. The owner will want to buy another.
+Ware take(Sim& sim, int building, const Thing& t);
+
+}  // namespace belongings

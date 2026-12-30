@@ -634,6 +634,9 @@ void App::enterGame() {
   std::vector<std::string> guilds;
   for (int j = 0; j < sim_.jobs.count(); ++j) guilds.push_back(sim_.jobs.at(j).id);
   renderer_.setGuilds(std::move(guilds));
+  std::vector<std::string> wares;
+  for (const ResourceDef& d : sim_.econ.all()) wares.push_back(d.id);
+  renderer_.setWares(wares);
   const double t0 = GetTime();
   renderer_.setWorld(sim_.world);
   TRACE("[trace] world made in %.0f ms\n", 1000 * (GetTime() - t0));
