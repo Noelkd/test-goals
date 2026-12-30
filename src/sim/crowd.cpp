@@ -515,7 +515,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.arrived = b.lying = false;
   b.walking = true;
   const bool late = a.lampAt >= 0 && dist2(b.pos, {a.x, a.y}) > 12.f * 12.f;
-  float metres = (late ? kLateLighter : pace((uint32_t)b.agent)) * minutes;
+  float metres = (late || sim.thefts.called(a) ? kLateLighter : pace((uint32_t)b.agent)) * minutes;
   const Vec2 end = b.route.back(), was = b.pos;
   // a way through the streets may cut the corner of a house, but that is not going in
   const bool startedIn = b.building >= 0;

@@ -599,6 +599,7 @@ void Sim::spawnAgents() {
   dairy.found(*this);
   outfitters.found(*this);
   rustlers.found();
+  thefts.found();
   expeditions.found(*this);
   shareLanterns();
   settleLanterns();
@@ -1076,7 +1077,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   if (a.patrolDuty) {
     if (isShift && jobs.occ(a.occ).shift == SHIFT_lamps) {
       lampRound(a, td, m);
-    } else if (isShift) {
+    } else if (isShift && !a.fetching) {
       policePatrolTick(a, td, m);
       if (!a.moving && a.chatUntil <= m && a.travelPhase == 0) startPatrolLeg(a);
     }
@@ -1117,6 +1118,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
       if (f.type == FU_desk) return f.room;
     return pick({RM_office, RM_council, RM_hall}, a.deskWith);
   }
+  if (a.pries >= 0 && a.loc == LOC_errand && a.pries < (int)b.rooms.size()) return a.pries;
   if (a.calledOn > minute_) return 0;  // at the door, with a debt collector
   if ((oc.performs != PF_none || oc.tavern != TR_none) && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
@@ -2485,6 +2487,7 @@ void Sim::tick() {
   foraging.minute(*this);
   outfitters.minute(*this);
   rustlers.minute(*this);
+  thefts.minute(*this);
   expeditions.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
@@ -2513,6 +2516,7 @@ void Sim::finishDay() {
   foraging.settle(*this);
   outfitters.settle(*this);
   rustlers.settle(*this);
+  thefts.settle(*this);
   familyNight(d);
   grudges.night(*this);
   shareLanterns();

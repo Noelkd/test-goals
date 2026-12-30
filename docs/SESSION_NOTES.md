@@ -400,6 +400,15 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_more_and_wears_out`, `rustlers_drive_off_real_beasts_and_farmers_hire_guards`, `the_watch_stops_only_rustlers_it_sees`, `guards_frighten_rustlers_or_fight_them`. `test_goals_sim --days 30 --market` prints both tallies.
 
+### Stealing and those who see it
+
+`src/sim/theft.{h,cpp}` (`Sim::thefts`). A thing leaves its place only through `belongings::take`; after that the game calls `Thefts::byPlayer` (`App::updateItems`), and NPC thieves go through `Thefts::byVillager`. Both end in `react`.
+- `Thefts::sees` decides who notices: 14 m by day and indoors, 6 m outdoors at night, 100 degrees to either side, 1.8 m in any direction, and no wall in between (stalls and furniture do not hide anything). For the player the `Crowd` bodies count, for villagers `Agent::x, y`. Kin, housemates and members of the same underworld guild say nothing.
+- A witness without a grudge gets one (`Grudges::Theft`), shouts (`crying`: red bubble) and the nearest watchman on duty within 300 m is sent (`calls`). A witness with a grudge goes into `attacks`. `Skirmish::thieves` takes those near the player and calls `goFor`; what is left after two minutes is reckoned. A watchman who was called may follow the player indoors, others may not.
+- The bounty is 5 coins and twice the worth, at most 60. `returned` takes it off again. When the player is beaten by the watch or by witnesses, `recover` puts everything stolen back.
+- Occupations with `steals="stalls"` or `"homes"` try it now and then during their shift (`plan`, `step`): they stand by the thing for some minutes, so that their body has time to get there, and take it when they think nobody looks. What they get away with is sold on after four hours: it comes back on the market and they get half the price. Their `loot` from the tills is as before.
+- `test_goals_sim` prints a tally.
+
 ### 5g-5. Camps and climbing
 
 `src/world/climbs.{h,cpp}` fills `World::climbs` at the end of world generation: up to 48 steep faces on mountains and gorge walls (rise 32 to 110 m, steeper than 0.85), each with a level place for a camp near one end, a way on foot from the camp to the rock, and a place beyond it. **Nobody climbs anywhere else**, the player nowhere. `climbs::trail` finds the way there from a town: a coarse grid for far places, a fine one where that fails.

@@ -78,7 +78,7 @@ class Crowd {
   static constexpr float kPlayerRoom = 1.f;     // and for anybody near the player
   static constexpr float kCareRadius = 110.f;   // further from the player than this nobody notices who overlaps
   static constexpr float kBeside = 2.5f;        // how far from their place somebody may stand and still be there
-  static constexpr float kLateLighter = 4.4f;  // a lamplighter who has fallen behind their round runs
+  static constexpr float kLateLighter = 4.4f;  // a lamplighter who has fallen behind their round runs, and so does a watchman who is called
   static float pace(uint32_t agentId);  // metres per sim minute, so per real second at normal speed
 
  private:
