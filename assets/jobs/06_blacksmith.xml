@@ -35,7 +35,7 @@
     <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5" deals="hardware,tools,knives"/>
     <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5,coal:1.5" outputs="hardware:3.75"/>
     <occupation id="farrier" name="Farrier" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:1.5,coal:1.5" outputs="farriery:5"/>
-    <occupation id="marshal" name="Marshal" at="street" site="carters_workshop,forge" headcount="0.291" tool="tools" inputs="iron:0.75,hay:3,coal:1.5" outputs="farriery:5"/>
+    <occupation id="marshal" name="Marshal" at="street" site="carters_workshop,forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:1.5" outputs="farriery:5"/>
     <occupation id="locksmith" name="Locksmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,brass:0.375,coal:1" outputs="locks:2.14" aka="lockier"/>
     <occupation id="needler" name="Needler" at="home" headcount="0.291" tool="tools" inputs="wire:1" outputs="needles:15"/>
     <occupation id="grinder" name="Grinder" at="doors" headcount="0.586" tool="tools" outputs="repairs:4.5"/>

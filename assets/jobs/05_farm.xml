@@ -83,6 +83,12 @@
       <task id="graze" name="minding the goats on the meadow" on="meadow" months="may-oct" tool="staff"/>
       <task id="shed"  name="feeding hay to the goats in the yard" months="nov-feb" tool="rake"/>
     </occupation>
+    <occupation id="horse_breeder" name="Horse Breeder" herd="horses" at="workshop" headcount="0.3" per-city="1" tool="rope" inputs="hay:3" outputs="horses:0.066">
+      <task id="foal"  name="seeing to the mares and their foals" on="meadow" months="mar-apr" tool="staff"/>
+      <task id="graze" name="minding the mares on the meadow" on="meadow" months="may-aug" tool="staff"/>
+      <task id="break" name="breaking young horses to the harness" on="meadow" months="sep-nov" tool="rope"/>
+      <task id="shed"  name="feeding hay to the horses in the yard" months="dec-feb" tool="rake"/>
+    </occupation>
     <occupation id="flax_grower" name="Flax Grower" at="workshop" headcount="2.522" tool="tools" outputs="flax:2.25,hemp:2.25">
       <task id="sow"   name="sowing flax and hemp" on="garden" months="mar-may" tool="seed basket"/>
       <task id="weed"  name="weeding the flax" on="garden" months="may-jul" tool="hoe"/>

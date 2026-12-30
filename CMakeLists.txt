@@ -27,6 +27,7 @@ add_library(goalsim STATIC
   src/sim/goods.cpp
   src/sim/belongings.cpp
   src/sim/livestock.cpp
+  src/sim/stables.cpp
   src/sim/clothes.cpp
   src/sim/candles.cpp
   src/sim/contracts.cpp
@@ -183,6 +184,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/fishing_view.cpp
     src/game/camp_view.cpp
     src/game/gold_view.cpp
+    src/game/horse_view.cpp
     src/game/places.cpp
     src/game/cave_view.cpp
     src/game/lamps.cpp

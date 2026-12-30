@@ -48,6 +48,7 @@
 #include "sim/planning.h"
 #include "sim/rustlers.h"
 #include "sim/shows.h"
+#include "sim/stables.h"
 #include "sim/tables.h"
 #include "sim/taverns.h"
 #include "sim/theft.h"
@@ -181,6 +182,8 @@ struct Agent {
   bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
   float labour = 0;         // work done on the task today, in days of 8 hours
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
+  uint32_t horse = 0;       // the one they own (Stables::Horse::id), or 0
+  float pull = 1;           // for those who need one: how well the work goes with the horse they have, or without
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
   static constexpr uint8_t kNoUse = 255;
@@ -506,6 +509,7 @@ class Sim {
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
+  Stables stables;                   // every horse that is not on a farm: who owns it, where it stands, who sells it
   Clothes clothes;                   // what becomes of worn-out clothes
   Candles candles;                   // in every room, and who puts in new ones
   Dairy dairy;                       // dairymaids, milkmen and their rounds
@@ -530,6 +534,7 @@ class Sim {
   friend class Candles;
   friend class Contracts;
   friend class Dairy;
+  friend class Stables;
   friend class Debts;
   friend class Leases;
   friend class Apprentices;

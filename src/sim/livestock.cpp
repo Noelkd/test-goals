@@ -14,6 +14,7 @@ const StockDef kStock[SK_COUNT] = {
     {"cattle", "a cow", "cattle", "cow", "bull", "calf", 9, 0.92f, 8.f, 0.55f, 0.f},
     {"sheep", "a sheep", "sheep", "ewe", "ram", "lamb", 22, 1.45f, 2.f, 0.f, 3.5f},
     {"goats", "a goat", "goats", "nanny goat", "billy goat", "kid", 15, 1.5f, 2.f, 0.48f, 0.f},
+    {"horses", "a horse", "horses", "mare", "stallion", "foal", 10, 0.8f, 0.f, 0.f, 0.f},  // sold to dealers (sim/stables.h), never to a butcher
 };
 constexpr int kBirthDays = 20;      // the first of the year: March and April
 constexpr int kOld = 720;           // days after which a female is sold with the others
@@ -37,7 +38,7 @@ const StockDef& stock(uint8_t kind) { return kStock[kind < SK_COUNT ? kind : 0];
 
 std::string describe(uint8_t kind, const std::vector<Beast>& beasts, int day) {
   const int young = (int)std::count_if(beasts.begin(), beasts.end(), [&](const Beast& b) { return day - b.born < Livestock::kGrown; }), old = (int)beasts.size() - young;
-  const std::string calves = young == 1 ? std::string("a ") + stock(kind).young : std::to_string(young) + " calves";
+  const std::string calves = young == 1 ? std::string("a ") + stock(kind).young : std::to_string(young) + (kind == SK_horses ? " foals" : " calves");
   return young == 0 ? countBeasts(kind, old) : old == 0 ? calves : countBeasts(kind, old) + " and " + calves;
 }
 
@@ -274,7 +275,7 @@ void Livestock::night(Sim& sim) {
     }
     // ---- how many may go: the rest have to last until the next are grown
     const int sale = forSale(h, day);
-    const float price = town.priceMul[(size_t)sim.econ.livestock];
+    const float price = town.priceMul[(size_t)(h.kind == SK_horses && sim.econ.horses >= 0 ? sim.econ.horses : sim.econ.livestock)];
     h.due = std::min((float)sale, h.due + (float)sale / (float)daysToSpread(doy) * std::clamp(price, 0.6f, 2.f));
   }
 }
@@ -338,7 +339,7 @@ void Sim::placeDrives(int32_t m) {
   auto smallest = [&](const Herd& k) { return k.kind == SK_cattle && calves(k) ? kVealUnits : k.due >= 1.f ? stock(k.kind).units : 1e9f; };  // that it sells now
   std::vector<std::vector<size_t>> sellers(world.settlements.size());
   for (size_t i = 0; i < livestock.herds.size(); ++i)
-    if (const Herd& k = livestock.herds[i]; k.farm >= 0 && k.keeper >= 0 && smallest(k) < 1e9f) sellers[(size_t)k.town].push_back(i);
+    if (const Herd& k = livestock.herds[i]; k.kind != SK_horses && k.farm >= 0 && k.keeper >= 0 && smallest(k) < 1e9f) sellers[(size_t)k.town].push_back(i);
   for (auto& [shop, crew] : shops) {
     const int sid = crew[0]->settlement;
     Settlement& town = world.settlements[(size_t)sid];
@@ -441,7 +442,7 @@ void payKeeper(Sim& sim, Drive& d) {
   float all = 0;
   for (const Drive::Share& s : d.shares) all += s.units;
   if (!d.stolen && all > 0)
-    for (const Drive::Share& s : d.shares) sim.sales.sold(sim, (int)k.id, d.from, sim.econ.livestock, s.units, d.coin * s.units / all, Sales::Someone, s.buyerWas);
+    for (const Drive::Share& s : d.shares) sim.sales.sold(sim, (int)k.id, d.from, d.kind == SK_horses ? sim.econ.horses : sim.econ.livestock, s.units, d.coin * s.units / all, Sales::Someone, s.buyerWas);
   if (k.alive && k.person == d.keeperWas) k.coin += d.coin, k.earned += d.coin;
   else sim.world.settlements[(size_t)d.town].treasury += d.coin;
 }
@@ -449,6 +450,14 @@ void payKeeper(Sim& sim, Drive& d) {
 
 void Sim::arriveWith(Drive& d) {
   if (!d.picked) payKeeper(*this, d), dayMakerSales_ += d.coin;
+  auto home = [&] {
+    Agent& r = agents[(size_t)d.driver];
+    if (r.moving && r.moveTo == LOC_errand) r.moving = false, r.path.clear(), r.pathIdx = 0, r.loc = LOC_none, r.activity = ACT_idle;
+    r.coin += d.fee, r.earned += d.fee;
+    if (r.fetching && r.loc == LOC_errand) r.loc = LOC_none, r.activity = ACT_idle;
+    r.fetching = false;
+  };
+  if (d.kind == SK_horses) return stables.bought(*this, d), home();
   // the hides come off at once, and each has the part they paid for
   Settlement& town = world.settlements[(size_t)d.town];
   const int bought = d.placed / kMinutesPerDay;  // what was a calf then is one still, though it is past midnight
@@ -474,11 +483,7 @@ void Sim::arriveWith(Drive& d) {
     give(econ.livestock, s.units);
     for (int k = 0; k < 3; ++k) give(kinds[k], off[k] * s.units / std::max(0.01f, units));
   }
-  Agent& r = agents[(size_t)d.driver];
-  if (r.moving && r.moveTo == LOC_errand) r.moving = false, r.path.clear(), r.pathIdx = 0, r.loc = LOC_none, r.activity = ACT_idle;
-  r.coin += d.fee, r.earned += d.fee;
-  if (r.fetching && r.loc == LOC_errand) r.loc = LOC_none, r.activity = ACT_idle;
-  r.fetching = false;
+  home();
 }
 
 // Every minute: the drover walks out to the farm, and comes back with the beasts.

@@ -417,7 +417,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (od->hasAttr("herd")) {
           for (o.herd = 0; o.herd < SK_COUNT && od->attr("herd") != stock(o.herd).id;) ++o.herd;
           if (o.herd == SK_COUNT) {
-            err = path + ": occupation " + o.id + " has unknown herd=\"" + od->attr("herd") + "\"; it is cattle, sheep or goats";
+            err = path + ": occupation " + o.id + " has unknown herd=\"" + od->attr("herd") + "\"; it is cattle, sheep, goats or horses";
             return false;
           }
         }
@@ -452,6 +452,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " uses '" + tool + "', which is not a resource with tool-days";
           return false;
         }
+        o.horse = od->attr("horse") == "true" || (econ.horses >= 0 && (tool == "horses" || tool == "carts"));  // no cart goes far without one
         if (!parseItems("occupation " + o.id, od->attr("inputs"), o.inputs)) return false;
         if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
         std::vector<Recipe::Item> leaves;
