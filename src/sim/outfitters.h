@@ -32,6 +32,7 @@ struct ShopRules {
   float mostWork = 2;                  // days of work given to one maker at a time
   int patience = 4;                    // days after which an order that nobody can fill is taken back
   float wage = 3.5f, share = 0.12f;    // the keeper's day, and their part of what the till holds beyond its need
+  float over = 1.15f;                  // the shop asks at least so much of what a thing cost
   float bare = 0.5f;                   // what is found without any gear, of a usual day; the gear's trip-finds are added to it
   int lanternUntil = 20;               // o'clock, for those who have a light
 };
@@ -42,6 +43,7 @@ class Outfitters {
     float have = 0;
     float asked = 0;                   // a day, on average
     float today = 0;
+    float cost = 0;                    // what one costs the shop, with somebody to fetch it
     int sold = 0, missed = 0, unmade = 0;        // since the shop opened
   };
   struct Shop {
@@ -83,6 +85,7 @@ class Outfitters {
   std::string makingText(const Sim& sim, const Agent& a) const;  // "2 spades for the adventurers' shop"; empty unless they have such an order
   const Visit* visitOf(int agent) const;
   double held() const;                 // coin in the till
+  float price(const Sim& sim, int gear) const; // over the counter: as in the market, but never below what it cost
   int target(const Sim& sim, int gear) const;  // how many the shop likes to have
 
   static bool carries(const Agent& a, int gear);
@@ -110,6 +113,7 @@ class Outfitters {
   void serve(Sim& sim, Agent& a);
   void finish(Sim& sim, const Visit& v);
   float coming(const Sim& sim, int gear) const;
+  void costs(int gear, float each);
   int lanterns_ = -1, pack_ = -1;      // gear
   std::unordered_map<PersonId, int> cameOn_;  // day of the last visit
 };

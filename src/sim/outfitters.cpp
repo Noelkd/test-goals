@@ -64,6 +64,13 @@ std::string Outfitters::kitText(const Sim& sim, const Agent& a) const {
 
 double Outfitters::held() const { return shop.till; }
 
+float Outfitters::price(const Sim& sim, int gear) const { return std::max(sim.priceOf(shop.town, sim.econ.gear()[(size_t)gear]), shop.shelves[(size_t)gear].cost * rules.over); }
+
+void Outfitters::costs(int gear, float each) {
+  float& c = shop.shelves[(size_t)gear].cost;
+  c = c > 0.f ? c + 0.3f * (each - c) : each;
+}
+
 int Outfitters::target(const Sim& sim, int gear) const {
   (void)sim;
   return std::max(1, (int)std::ceil(shop.shelves[(size_t)gear].asked * rules.stockDays));
@@ -229,6 +236,7 @@ bool Outfitters::buyReady(Sim& sim, int gear, int qty) {
     o.coin = o.qty * price * kMakerPrice;
     if (!send(sim, o)) return false;
     Sim::stow(*from, res, -o.qty);
+    costs(gear, price * kMakerPrice);
     return true;
   }
   if (shelf < 1.f || town.marketStalls.empty()) return false;
@@ -236,6 +244,7 @@ bool Outfitters::buyReady(Sim& sim, int gear, int qty) {
   o.qty = std::min((float)qty, std::floor(shelf)), o.coin = o.qty * price;
   if (!send(sim, o)) return false;
   shelf -= o.qty;
+  costs(gear, price);
   return true;
 }
 
@@ -271,6 +280,7 @@ void Outfitters::commission(Sim& sim, int gear, int qty) {
   shop.till -= c.ahead, maker->coin += c.ahead;
   tally.paid += c.ahead;
   ++tally.ordered;
+  costs(gear, each + std::min(1.f, 0.2f + 0.05f * each * (float)qty) / (float)qty);
   commissions.push_back(c);
 }
 
@@ -346,18 +356,18 @@ void Outfitters::restock(Sim& sim) {
 
 // Who needs something from the shop, and has the time and the coin for it. Those who go out into the wilds come before they set off.
 void Outfitters::invite(Sim& sim) {
-  const std::vector<int>&gear = sim.econ.gear(), &wants = sim.econ.wants();
+  const std::vector<int>& wants = sim.econ.wants();
   const int h = sim.hour(), day = sim.day();
   std::vector<std::pair<size_t, float>> sold;  // index into Agent::wear, price
   for (size_t k = 0; k < wants.size(); ++k)
-    if (sim.econ.def(wants[k]).shopOnly && sim.econ.gearIndex(wants[k]) >= 0) sold.push_back({k, sim.priceOf(shop.town, wants[k])});
+    if (sim.econ.def(wants[k]).shopOnly && sim.econ.gearIndex(wants[k]) >= 0) sold.push_back({k, price(sim, sim.econ.gearIndex(wants[k]))});
   for (Agent& a : sim.agents) {
     if (a.settlement != shop.town || (int)a.id == shop.keeper || !free(sim, a)) continue;
     const std::vector<int>& kit = sim.jobs.occ(a.occ).kit;
     const auto came = cameOn_.find(a.person);
     if (came != cameOn_.end() && day - came->second < kAgain) continue;
     bool lacks = false;
-    for (int g : kit) lacks |= !carries(a, g) && a.coin - kFoodCoin >= sim.priceOf(shop.town, gear[(size_t)g]);
+    for (int g : kit) lacks |= !carries(a, g) && a.coin - kFoodCoin >= price(sim, g);
     const bool working = sim.onDuty(a, h);
     if (lacks) {
       const Task* t = sim.taskOf(a);
@@ -381,7 +391,7 @@ void Outfitters::serve(Sim& sim, Agent& a) {
   auto buy = [&](int g, float budget) {
     const int res = gear[(size_t)g];
     Shelf& s = shop.shelves[(size_t)g];
-    const float price = sim.priceOf(shop.town, res);
+    const float price = this->price(sim, g);
     if (price > budget) return false;
     s.today += 1.f, town.demandToday[(size_t)res] += 1.f;
     if (s.have < 1.f) return ++s.missed, false;
@@ -478,7 +488,7 @@ void Outfitters::night(Sim& sim) {
       Shelf& shelf = shop.shelves[g];
       shelf.today += s.demandAvg[(size_t)res];  // whether any goes there today or not
       const int asks = (int)std::floor(15.f * s.demandAvg[(size_t)res] + 0.5f - s.marketStock[(size_t)res]);
-      if (asks < 1) continue;
+      if (asks < 1 || price * 0.9f < shelf.cost) continue;  // not at a loss: the price there rises while they wait
       const int n = std::min({asks, (int)shelf.have, (int)(std::max(0.0, s.marketCoin) * 0.05 / price)});
       if (n < 1) continue;
       shelf.have -= (float)n, shelf.sold += n, tally.shipped += n;
