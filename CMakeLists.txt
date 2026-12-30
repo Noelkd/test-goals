@@ -97,7 +97,11 @@ if(TEST_GOALS_BUILD_TESTS)
   set_tests_properties(economy_sustainability PROPERTIES COST 100 LABELS long-1)
   set_tests_properties(villagers_change_trades the_farming_year_goes_round PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(tools_wear_out_and_are_replaced PROPERTIES COST 30 LABELS long-2)
-  set_tests_properties(underworld prices_follow_want_and_plenty fishers_go_out_in_boats PROPERTIES COST 30)
+  set_tests_properties(herds_through_the_year fishers_go_out_in_boats PROPERTIES COST 60 LABELS long-3)
+  set_tests_properties(battles_and_prisoners commoners_rise_to_free_seats the_player_becomes_a_lord the_crown_speaks_for_all_humans
+    noble_houses_are_families prices_follow_want_and_plenty myth_villagers_and_woods_survive underworld PROPERTIES COST 30 LABELS long-3)
+  set_tests_properties(myth_trade_only_in_peace hides_soak_in_the_pits vellum_needs_calves no_beasts_no_meat
+    farmers_work_their_fields the_player_marries milkmen_walk_their_rounds PROPERTIES COST 30)
 endif()
 
 if(TEST_GOALS_BUILD_GAME)
