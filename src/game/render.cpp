@@ -2135,6 +2135,17 @@ void addInterior(MB& m, const Building& b, bool upper) {
   }
 }
 
+std::string lookOf(const belongings::Thing& t, const std::vector<std::string>& wares) {
+  if (t.kind == belongings::Thing::Paper) return "roll";
+  if (t.kind == belongings::Thing::Book) return "books";
+  if (t.kind == belongings::Thing::Coin) return "coins " + std::to_string(t.unit);
+  return (size_t)t.res < wares.size() ? wares[(size_t)t.res] : std::string();
+}
+
+float sizeOf(const Building& b, const belongings::Thing& t) {
+  return b.kind == BK_stall ? 1.5f : (t.at == belongings::Kept::Chest || t.at == belongings::Kept::Floor || t.at == belongings::Kept::Table ? 1.2f : 1.f) * t.size;
+}
+
 // What lies about in a building or on a stall, the barrels and sacks, and the covers of the beds.
 // `ground`: the foot of a stall. `flush` is called when the mesh is full.
 template <class Flush>
@@ -2194,11 +2205,11 @@ void addThings(MB& m, const Building& b, const belongings::Inside& in, bool uppe
     if (!t.there || (t.furniture < 0 && b.kind != BK_stall) || (t.floor > 0 && !upper)) continue;
     const int key = t.kind == belongings::Thing::Coin ? -1 - t.unit : t.kind == belongings::Thing::Paper ? -100 : t.kind == belongings::Thing::Book ? -101 : t.res;
     auto [it, fresh] = parts.try_emplace(key);
-    if (fresh) it->second = warePartsOf(key == -100 ? "roll" : key == -101 ? "books" : key < 0 ? "coins " + std::to_string(t.unit) : (size_t)key < wares.size() ? wares[(size_t)key] : std::string());
+    if (fresh) it->second = warePartsOf(lookOf(t, wares));
     if (m.v.size() / 3 > 55000) flush();
     m.tag = Lamps::buildingTag(b.id, t.floor);
     const float y0 = (b.kind == BK_stall ? ground : floorLevel(b, t.floor)) + t.y, c = std::cos(t.turn), s = std::sin(t.turn);
-    const float size = b.kind == BK_stall ? 1.5f : (t.at == belongings::Kept::Chest || t.at == belongings::Kept::Floor || t.at == belongings::Kept::Table ? 1.2f : 1.f) * t.size;
+    const float size = sizeOf(b, t);
     auto at = [&](const Vector3& q) { return P(t.u + size * (q.x * c + q.z * s), y0 + size * q.y, t.v + size * (q.z * c - q.x * s)); };
     // four corners in any order round, to be seen from the side `out` points to
     auto face = [&](const Vector3& p, const Vector3& q, const Vector3& r, const Vector3& w, const Vector3& out, Color col) {
@@ -2332,6 +2343,52 @@ void WorldRenderer::buildNear(const Vector3& cam) {
   }
   if (!m.idx.empty()) near_.push_back(m.toMesh());
   if (!doors.idx.empty()) shut_.push_back(doors.toMesh());
+}
+
+bool WorldRenderer::itemAt(const Ray& ray, const Vector3& eye, float reach, int building, int room, ItemView& out) const {
+  float best = 1e9f;
+  for (const belongings::Inside& in : insides_) {
+    const Building& b = world_->buildings[(size_t)in.building];
+    const bool stall = b.kind == BK_stall;
+    if (building >= 0 ? in.building != building : !stall || dist({b.x, b.y}, {eye.x, eye.z}) > 8.f) continue;
+    const float ground = world_->groundAt(b.x, b.y);
+    for (const belongings::Thing& t : in.things) {
+      if (!t.there || t.at == belongings::Kept::Bed || (!stall && (t.furniture < 0 || (int)b.furniture[(size_t)t.furniture].room != room))) continue;
+      const Vec2 foot = b.toWorld(t.u, t.v);
+      const float y0 = (stall ? ground : floorLevel(b, t.floor)) + t.y, size = sizeOf(b, t);
+      if (Vector3Distance({foot.x, y0, foot.y}, eye) > reach + (stall ? 0.6f : 0.f)) continue;  // over the counter
+      Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+      for (const WarePart& w : warePartsOf(lookOf(t, wares_))) {
+        auto grow = [&](const Vector3& p, const Vector3& r) { lo = Vector3Min(lo, Vector3Subtract(p, r)), hi = Vector3Max(hi, Vector3Add(p, r)); };
+        if (w.kind == WarePart::Rod) grow(w.a, {w.r0, w.r0, w.r0}), grow(w.b, {w.r1, w.r1, w.r1});
+        else grow(w.a, w.b);
+      }
+      if (lo.x > hi.x) continue;
+      lo.y = std::max(lo.y, 0.f);
+      // the ray as the thing sees it
+      const float c = std::cos(t.turn), s = std::sin(t.turn);
+      auto within = [&](const Vector3& p) {
+        const Vec2 q = b.toLocal(p.x, p.z);
+        const float du = (q.x - t.u) / size, dv = (q.y - t.v) / size;
+        return Vector3{du * c - dv * s, (p.y - y0) / size, du * s + dv * c};
+      };
+      Ray r;
+      r.position = within(ray.position);
+      const Vector3 along = Vector3Subtract(within(Vector3Add(ray.position, ray.direction)), r.position);
+      r.direction = Vector3Normalize(along);
+      const float pad = 0.008f;
+      const RayCollision hit = GetRayCollisionBox(r, {Vector3SubtractValue(lo, pad), Vector3AddValue(hi, pad)});
+      if (!hit.hit || hit.distance * size >= best) continue;
+      best = hit.distance * size;
+      out.building = in.building, out.thing = t;
+      for (int k = 0; k < 8; ++k) {
+        const Vector3 q{k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z};
+        const Vec2 g = b.toWorld(t.u + size * (q.x * c + q.z * s), t.v + size * (q.z * c - q.x * s));
+        out.corner[k] = {g.x, y0 + size * q.y, g.y};
+      }
+    }
+  }
+  return best < 1e9f;
 }
 
 void WorldRenderer::rebuildBuildings() { clearGoods(), buildBuildings(); }
