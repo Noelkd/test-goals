@@ -112,6 +112,14 @@ float World::heightAt(float wx, float wy) const {
   return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
 }
 
+float World::pierLength(const Building& dock) const {
+  for (float d = 0; d <= 120.f; d += 2.f) {
+    const Vec2 p = dock.toWorld(0, dock.d * 0.5f + d);
+    if (biomeAt(p.x, p.y) == B_Sea && heightAt(p.x, p.y) < -1.f) return d;
+  }
+  return 0;
+}
+
 float World::surfaceAt(float wx, float wy) const {
   const float gx = wx / cell, gy = wy / cell;
   const int x = (int)std::floor(gx), y = (int)std::floor(gy);

@@ -1330,7 +1330,7 @@ struct Gen {
           if (w.biomeAt(pd.x, pd.y) == B_Town || w.biomeAt(pd.x, pd.y) == B_Beach) tryPlace(sid, pd, std::atan2(dir.y, dir.x), sp, w.biomeAt(pd.x, pd.y), 1e9f, false);
         }
         {
-          Spec sp{"ship", "ship", "Merchant Ship", 20.f, 8.f, 14.f, -1, BK_public, 0, false};
+          Spec sp{"ship", "ship", "Ship's Berth", 20.f, 8.f, 14.f, -1, BK_public, 0, false};
           sp.doorOffset = 0.f;
           Vec2 q{s.dock.x + dir.x * 16.f, s.dock.y + dir.y * 16.f};
           tryPlace(sid, q, std::atan2(dir.y, dir.x) + 1.5707963f, sp, B_Sea, 1e9f, false);

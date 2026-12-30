@@ -259,6 +259,7 @@ struct World {
   // the floor or the stairs inside a building, the ground outside. `floor` is the one they are on, here and below:
   // 0 on the ground floor and outdoors, 1 upstairs.
   float surfaceAt(float wx, float wy) const;
+  float pierLength(const Building& dock) const;  // from the edge of a dock to where a ship floats; 0 = no such water near
   float groundAt(float wx, float wy, int floor = 0) const;
   // For somebody at height y, who may be in a cave under the hill: the ground they stand on, or would fall to.
   // `cave` gets the cave when there is rock overhead, else -1.

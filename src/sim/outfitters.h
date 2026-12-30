@@ -31,7 +31,8 @@ struct ShopRules {
   float stockDays = 10;                // of trade that it likes to have on the shelves
   float mostWork = 2;                  // days of work given to one maker at a time
   int patience = 4;                    // days after which an order that nobody can fill is taken back
-  float wage = 3.5f, share = 0.12f;    // the keeper's day, and their part of what the till holds beyond its need
+  float wage = 3.5f, share = 0.02f;    // the keeper's day, and their part of what the till holds beyond its need
+  float guild = 0.1f;                  // and the part of it that goes to the chest of the adventurers' guild
   float over = 1.15f;                  // the shop asks at least so much of what a thing cost
   float bare = 0.5f;                   // what is found without any gear, of a usual day; the gear's trip-finds are added to it
   int lanternUntil = 20;               // o'clock, for those who have a light

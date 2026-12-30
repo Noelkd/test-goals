@@ -71,6 +71,27 @@ void Sim::stow(Agent& a, int res, float qty) {
   if (qty > 0) a.store.push_back({res, qty});
 }
 
+bool Sim::dealsIn(const Agent& a, int res) const {
+  const Occupation& oc = jobs.occ(a.occ);
+  return oc.imports && econ.def(res).import && std::any_of(oc.inputs.begin(), oc.inputs.end(), [&](const Recipe::Item& i) { return i.res == res && i.resold; });
+}
+
+double Sim::coinOnIsland() const {
+  double c = 0;
+  for (auto& a : agents)
+    c += a.coin;
+  for (auto& s : world.settlements) c += s.marketCoin + s.treasury;
+  for (auto& s : nobility.seats) c += s.coffer;
+  for (auto& b : planning.banks) c += b.coin;
+  for (double p : planning.purses) c += p;
+  for (auto& k : planning.works) c += k.purse;
+  for (auto& o : orders) c += o.fee + (o.picked ? 0.f : o.coin);
+  for (auto& d : livestock.drives) c += d.fee + (d.picked ? 0.f : d.coin);
+  for (PersonId p = 1; p <= families.count(); ++p) c += families.person(p).purse;
+  for (auto& r : debts.rounds) c += r.coin;
+  return c + outfitters.held();
+}
+
 float Sim::materialsCost(const Agent& a) const { return salaried(jobs.occ(a.occ)) ? 0.f : dayWorth(materialsOf(a), *this, a.settlement) * kMakerPrice; }
 
 float Sim::daysIn(const Agent& a, const Recipe::Item& i) {
@@ -185,7 +206,7 @@ std::string Sim::fetchText(const Agent& a) const {
   }
   const std::string ware = util::lower(econ.def(o->res).name);
   if (o->forShop && o->picked) return "carrying " + ware + (o->buyer == o->runner ? " back to the shop" : " to the adventurers' shop");
-  if (!o->picked) return "fetching " + ware + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string(" from the market"));
+  if (!o->picked) return "fetching " + ware + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string(o->ship ? " from the ship" : " from the market"));
   return "carrying " + ware + (o->buyer == o->runner ? std::string(" back to work") : " to " + agents[(size_t)o->buyer].name);
 }
 
@@ -207,7 +228,7 @@ void Sim::stockWorkshops() {
     if (salaried(oc)) continue;
     for (auto& i : inputsOf(a)) stow(a, i.res, i.qty * (1.f + 3.f * hashFloat((int)a.id, i.res, 8101)));
     for (auto& o : oc.outputs)
-      if (!econ.def(o.res).service && o.res != econ.livestock && !o.resold && econ.def(o.res).inSeason(month())) {
+      if (!econ.def(o.res).service && o.res != econ.livestock && o.res != econ.coinage && !o.resold && econ.def(o.res).inSeason(month())) {
         stow(a, o.res, o.qty * 2.f * hashFloat((int)a.id, o.res, 8102));
         for (int d = 1; d <= oc.soakDays; ++d) a.pits.push_back({o.res, o.qty * 0.8f, day() + d});
       }
@@ -256,7 +277,7 @@ void Sim::placeOrders(int32_t m) {
     if (oc.loot <= 0 && !pours && dayWorth(outputs, *this, sid) * kMarketPrice < dayWorth(inputs, *this, sid) * kMakerPrice) continue;
     float day = materialsCost(a);
     for (auto& i : inputs)
-      if (i.resold) day += i.qty * priceOf(sid, i.res) * kBulkPrice;
+      if (i.resold && !econ.def(i.res).import) day += i.qty * priceOf(sid, i.res) * kBulkPrice;
     if (a.coin < kFoodCoin + day) {  // the guild sees to it that nobody is idle for want of a few coins
       double& purse = planning.purses[(size_t)sid * (size_t)jobs.count() + a.job];
       const float gift = (float)std::min<double>(kFoodCoin + day - a.coin, purse);
@@ -276,9 +297,10 @@ void Sim::placeOrders(int32_t m) {
       return i.qty;
     };
     auto enough = [&](const Recipe::Item& i) { return i.side ? !sold || stored(a, i.res) >= perDay(i) * kSideLeft : daysIn(a, i) >= kReorderDays; };
-    for (auto& i : inputs) lacking += i.res != econ.livestock && !enough(i) && !coming(i);
+    auto elsewhere = [&](const Recipe::Item& i) { return i.res == econ.livestock || (i.resold && econ.def(i.res).import); };  // see placeDrives, and Harbour
+    for (auto& i : inputs) lacking += !elsewhere(i) && !enough(i) && !coming(i);
     for (auto& wanted : inputs) {
-      if (wanted.res == econ.livestock) continue;  // see placeDrives
+      if (elsewhere(wanted)) continue;
       if (enough(wanted) || coming(wanted)) continue;
       Recipe::Item i = wanted;  // or what does as well
       i.res = cheapest(*this, a, wanted, [&](int r) {
@@ -453,15 +475,24 @@ void Sim::paySlate(Agent& a, float coin) {
   world.settlements[a.settlement].marketCoin += pay;
 }
 
+// Whoever sells what came by ship has mostly the coin of others in the till: what it cost at the dock comes off the slate first.
+void Sim::takeFor(Agent& a, int res, float coin) {
+  const bool import = dealsIn(a, res);
+  const float cost = econ.ship.dockPrice / kMarketPrice;
+  a.coin += coin, a.earned += import ? coin * (1.f - cost) : coin;
+  paySlate(a, coin * (import ? cost : kSlateShare));
+}
+
 void Sim::pickUp(Order& o) {
   o.picked = true;
+  if (o.ship) return harbour.earn(o.coin);
   if (o.seller < 0) {
     world.settlements[(size_t)o.town].marketCoin += o.coin;
     return;
   }
   Agent& s = agents[(size_t)o.seller];
   dayMakerSales_ += o.coin;
-  if (s.person == o.sellerWas) s.coin += o.coin, s.earned += o.coin, paySlate(s, o.coin * kSlateShare);
+  if (s.person == o.sellerWas) takeFor(s, o.res, o.coin);
   else world.settlements[(size_t)o.town].treasury += o.coin;  // the seller is gone and the estate settled
 }
 
@@ -633,8 +664,7 @@ void Sim::sellToMarket() {
           stow(*a, res, -q);
           s.marketStock[r] += q, s.marketCoin -= coin;
         }
-        a->coin += coin, a->earned += coin;
-        paySlate(*a, coin * kSlateShare);
+        takeFor(*a, res, coin);
         dayMakerSales_ += coin;
       }
     }

@@ -54,6 +54,9 @@ More ways to write down what a trade uses and makes:
 * **Dealers**: a ware that stands in both `inputs` and `outputs` is `resold` (`Jobs`, `markResold`). They only sell what they
   bought, from makers and never from other dealers or the market, at 75 % of the price for the whole lot. It counts neither as made nor as
   wanted in the plan of the island, and an empty shelf of it does not stop them working. Hay dealers and gem merchants live like this, with `retail` for their time.
+* **What comes from abroad**: a resource with `import="true"` is brought by the spice ship (`<ship>` in `economy.xml`). A trade can only sell it as a dealer, with the ware in both `inputs` and `outputs`; the loader says so if not.
+  They buy at the dock when the ship is in, at `dock-price` of the market price. Use it only for what cannot grow or be dug on the island.
+* **New coin** (`coinage`) is the one ware that is not sold: moneyers strike as much of it as is missing on the island (`src/sim/harbour.cpp`).
 * `finds="gems:0.0015"`: the chance per day of coming upon a whole piece. The miners' gems are the island's only source.
 * `old-clothes="true"`: buys the old clothes of everybody who gets new ones, mends the `cast_offs` and sells the `rags`
   (`src/sim/clothes.cpp`). `ClothesRules` has the numbers. In `economy.xml`, `second="old_clothes"` names what people buy who cannot
@@ -154,7 +157,7 @@ Beggars are not `salaried`.
    `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
-   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the herds `cattle`, `sheep`, `goats` and `drover`, for the milk `milking` and `milkman`. Any place of work can be named by its id: `--at quarry`,
+   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the spice ship `ship`, for the herds `cattle`, `sheep`, `goats` and `drover`, for the milk `milking` and `milkman`. Any place of work can be named by its id: `--at quarry`,
    `--at in:brewers_workshop` for the inside, `--at patient` for a physician's visit.
 
 ## How the farms work

@@ -687,7 +687,7 @@ void Sim::vacate(int agent, int32_t day) {
   a.spell = Agent::Free;
   a.room = -1;
   a.chatUntil = 0;
-  a.coin = a.larder = 0;
+  a.coin = a.larder = 0, a.bought = -1;
   a.vacantSince = day;
   feuds.release(*this, agent);  // whoever dies a prisoner is missed at home, not where they were held
   if (Person& p = families.person(a.person); p.agent == agent) p.agent = -1;

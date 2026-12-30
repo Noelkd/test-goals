@@ -160,6 +160,7 @@ struct Occupation {
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
   bool uses(int res) const;    // as a material, some day or other
+  bool imports = false;        // deals in what comes over the sea
   bool begs = false;           // lives on what passers-by give (Debts)
   bool collects = false;       // sent after those who owe the bank (Debts)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift

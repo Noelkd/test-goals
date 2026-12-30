@@ -419,6 +419,23 @@ int main(int argc, char** argv) {
                   income / std::max(1, rustlers), r.raids, r.stolen, r.sold, r.caught, r.saved, r.frightened, r.fights, r.beaten, r.guardsBeaten, r.killed);
       std::printf("  %d requests by farmers, %d nights of guard for %.0f coins; %d open now; %d took up the sword for it\n", r.requests, r.nights, r.wages, (int)sim.rustlers.requests.size(), r.recruits);
     }
+    {
+      const Harbour& h = sim.harbour;
+      const Harbour::Tally& t = h.tally;
+      int dealers = 0, broke = 0, minters = 0, growers = 0;
+      double income = 0, slate = 0, struck = 0;
+      const int grower = sim.jobs.occIndex("pepper_grower");
+      for (auto& a : sim.agents) {
+        if (!a.alive) continue;
+        const Occupation& oc = sim.jobs.occ(a.occ);
+        if (oc.imports) ++dealers, broke += a.coin < 2.f, income += a.income, slate += a.slate;
+        if (sim.mints(oc)) ++minters, struck += a.income;
+        growers += a.occ == grower;
+      }
+      std::printf("Spice ship: %d visits, took %.0f coins, spent %.0f in the port and kept %.0f; %d dealers who earn %.1f a day, %d of them broke, %.0f coins on the slate\n", t.visits, t.takings, t.spent, t.kept, dealers,
+                  income / std::max(1, dealers), broke, slate);
+      std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, sim.coinOnIsland(), h.coinage, growers);
+    }
     std::printf("Wild food: %d trips by people short of coin, %.0f food units brought home\n", sim.foraging.outings, sim.foraging.fed);
     if (!noMyth) {
       const myth::Tally& t = realm.tally();

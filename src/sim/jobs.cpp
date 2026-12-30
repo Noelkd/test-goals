@@ -487,6 +487,13 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           o.makes.push_back(std::move(b));
         }
         markResold(o.inputs, o.outputs);
+        for (auto& i : o.outputs) {
+          if (!econ.def(i.res).import) continue;
+          o.imports = true;
+          if (i.resold) continue;
+          err = path + ": occupation " + o.id + " makes " + econ.def(i.res).id + ", which only comes by ship; put it into the inputs as well";
+          return false;
+        }
         o.hens = std::strtof(od->attr("hens", "0").c_str(), nullptr);
         o.onCall = std::atoi(od->attr("on-call", "0").c_str());
         if (o.onCall < 0 || o.onCall > 8) {

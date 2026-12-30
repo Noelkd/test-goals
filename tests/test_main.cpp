@@ -20,6 +20,7 @@
 #include "core/util.h"
 #include "core/xml.h"
 #include "myth/realm.h"
+#include "sim/belongings.h"
 #include "sim/crowd.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
@@ -3342,6 +3343,7 @@ TEST(every_ware_is_made_and_used) {
   for (int f : sim.econ.foods()) used[(size_t)f]++;
   used[(size_t)sim.econ.haulage]++;
   used[(size_t)sim.econ.retail]++;
+  used[(size_t)sim.econ.coinage]++;  // new coin is there to be spent
   for (int r = 0; r < R; ++r) {
     if (!made[(size_t)r] || !used[(size_t)r]) std::printf("    %s: made by %d trades, used %d ways\n", sim.econ.def(r).id.c_str(), made[(size_t)r], used[(size_t)r]);
     CHECK(made[(size_t)r] > 0);
@@ -4499,9 +4501,15 @@ TEST(no_belongings_without_a_warrant) {
   const int town = a->settlement;
   const PersonId who = a->person;
   CHECK(b.lend(sim, *a, Debts::Tool, 12));
+  auto penniless = [&] {  // husband or wife, who would pay for them, as well
+    a->coin = 0;
+    const PersonId with = sim.families.spouseOf(who);
+    for (Agent& s : sim.agents)
+      if (with && s.person == with) s.coin = 0;
+  };
   auto behind = [&] {
     b.debts[0].overdue = std::max(b.debts[0].overdue, b.debts[0].part), b.debts[0].nextVisit = 0;
-    a->coin = 0;
+    penniless();
     a->store.clear();
     Sim::stow(*a, sim.econ.index("bread"), 100);
   };
@@ -4514,7 +4522,7 @@ TEST(no_belongings_without_a_warrant) {
   for (int day = 0; day < 3; ++day) {
     for (int m = 0; m < Sim::kMinutesPerDay; ++m) {
       sim.world.settlements[(size_t)town].marketStock[vellum] = 0;
-      a->coin = 0;
+      penniless();
       if (Sim::stored(*a, sim.econ.index("bread")) < bread) Sim::stow(*a, sim.econ.index("bread"), bread - Sim::stored(*a, sim.econ.index("bread")));
       sim.advance(1);
       talked |= b.visitTo(who) != nullptr;
@@ -4533,7 +4541,7 @@ TEST(no_belongings_without_a_warrant) {
   bool carried = false;
   for (int m = 0; m < 3 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {
     sim.world.settlements[(size_t)town].marketStock[vellum] = 5;
-    a->coin = 0;
+    penniless();
     sim.advance(1);
     if (const Contracts::Contract* w = b.of(who) ? c.find(b.of(who)->warrant) : nullptr) carried |= w->papers[0].where == Contracts::Paper::Carried;
   }
@@ -7361,7 +7369,8 @@ TEST(herds_graze_and_follow) {
   }
   CHECK(d != nullptr);
   if (!d) return;
-  const int driver = d->driver, count = (int)d->beasts.size();
+  const int driver = d->driver, count = (int)d->beasts.size(), shop = d->to;
+  bool delivered = false;  // after that the drover goes about other business, without beasts
   sim.player.pos = {sim.agents[(size_t)driver].x + 5.f, sim.agents[(size_t)driver].y};
   crowd.reset(sim), herds.reset(sim, crowd);
   jumps = 0;
@@ -7370,7 +7379,8 @@ TEST(herds_graze_and_follow) {
   Vec2 last = crowd.bodyOf(driver)->pos;
   live(40, [&] {
     const Body* b = crowd.bodyOf(driver);
-    if (!b || b->building >= 0) return;
+    delivered |= b && b->building == shop;
+    if (!b || b->building >= 0 || delivered) return;
     way += dist(b->pos, last), last = b->pos;
     sim.player.pos = b->pos + Vec2{6.f, 0.f};
     int n = 0;
@@ -7578,7 +7588,7 @@ TEST(tavern_drinks_are_carried_paid_and_drunk) {
       const Taverns::House* h = t.houseOf(a);  // only what this house pours, and only while at work there
       wrong += !h || a.loc != LOC_work || a.locBuilding != h->building || std::find(h->drinks.begin(), h->drinks.end(), a.trayOf) == h->drinks.end() || a.tray > t.rules.tray;
     }
-    if (a.drink >= 0) ++drinking, wrong += a.loc != LOC_tavern || a.moving || a.drunk <= 0.f;
+    if (a.drink >= 0 && !(a.alcoholic && a.nips)) ++drinking, wrong += a.loc != LOC_tavern || a.moving || a.drunk <= 0.f;  // their flask goes with them
   }
   std::printf("    %ld mugs by twenty past eight, %d trays about, %d with a mug\n", t.mugs, trays, drinking);
   CHECK(trays > 0 && drinking > 10);
@@ -7600,7 +7610,7 @@ TEST(tavern_drinks_are_carried_paid_and_drunk) {
   CHECK(std::fabs(allCoin(sim) - coin) < 0.5);
   // when the house closes the full mugs go back into the barrel
   sim.advance(4 * 60);
-  for (const Agent& a : sim.agents) CHECK(a.tray == 0 && a.drink < 0 && a.asks < 0);
+  for (const Agent& a : sim.agents) CHECK(a.tray == 0 && (a.drink < 0 || (a.alcoholic && a.nips)) && a.asks < 0);
 }
 
 TEST(tavern_guests_leave_a_few_at_a_time) {
@@ -7914,6 +7924,227 @@ TEST(guards_frighten_rustlers_or_fight_them) {
   }
 }
 
+// ---------------------------------------------------------------- belongings
+static int thingsThere(const belongings::Inside& in, int kind = -1) {
+  return (int)std::count_if(in.things.begin(), in.things.end(), [&](const belongings::Thing& t) { return t.there && (kind < 0 || t.kind == kind); });
+}
+
+static bool sameSpot(const belongings::Thing& a, const belongings::Thing& b) {
+  return a.furniture == b.furniture && std::fabs(a.u - b.u) < 1e-4f && std::fabs(a.v - b.v) < 1e-4f && std::fabs(a.y - b.y) < 1e-4f;
+}
+
+// Whatever people own is somewhere to be seen in their home, once each, and inside a room.
+TEST(belongings_have_a_place_at_home) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  sim.advance(2 * 24 * 60);
+  std::vector<int> homes;
+  for (const Building& b : sim.world.buildings)
+    if (b.kind != BK_stall) homes.push_back(b.id);  // a guild hall, an inn and a manor are home to somebody too
+  CHECK(!homes.empty());
+  const std::vector<int>& wants = sim.econ.wants();
+  std::map<std::pair<int, int>, int> seen;  // owner and want
+  int unseen = 0, astray = 0, twice = 0, wrong = 0;
+  for (const Inside& in : lookInto(sim, homes)) {
+    const Building& b = sim.world.buildings[(size_t)in.building];
+    unseen += in.unseen;
+    for (const Thing& t : in.things) {
+      if (t.kind != Thing::Owned) continue;
+      twice += seen[{t.owner, t.want}]++ > 0;
+      const Agent& a = sim.agents[(size_t)t.owner];
+      const uint8_t wear = a.wear[(size_t)t.want];
+      wrong += t.res != wants[(size_t)t.want] || a.homeB != in.building || t.there != (wear > 0 && wear != Agent::kNoUse && a.bought != t.res);
+      if (t.at == Kept::Bed) continue;  // seen as covers
+      bool inside = false;
+      for (const Room& r : b.rooms) inside = inside || (r.floor == t.floor && t.u > r.u0 && t.u < r.u1 && t.v > r.v0 && t.v < r.v1);
+      astray += t.furniture < 0 || !inside || t.y < 0.f || t.y > 3.f;
+    }
+  }
+  int missing = 0;
+  for (const Agent& a : sim.agents)
+    for (size_t k = 0; a.alive && a.homeB >= 0 && k < wants.size(); ++k)
+      missing += a.wear[k] != Agent::kNoUse && keptAt(sim, wants[k]) != Kept::Nowhere && !seen.count({(int)a.id, (int)k});
+  CHECK_EQ(unseen, 0);
+  CHECK_EQ(astray, 0);
+  CHECK_EQ(twice, 0);
+  CHECK_EQ(wrong, 0);
+  CHECK_EQ(missing, 0);
+}
+
+// What is taken is gone from its place and from its owner, and nothing else in the house has moved to another shelf.
+TEST(belongings_taken_are_gone) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  int home = -1, k = -1;
+  Inside before;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.homeB < 0) continue;
+    before = lookInto(sim, {a.homeB})[0];
+    for (size_t i = 0; i < before.things.size() && k < 0; ++i)
+      if (before.things[i].there && before.things[i].kind == Thing::Owned && before.things[i].at == Kept::Chest) k = (int)i, home = a.homeB;
+    if (k >= 0) break;
+  }
+  CHECK(k >= 0);
+  if (k < 0) return;
+  const Thing cup = before.things[(size_t)k];
+  Agent& owner = sim.agents[(size_t)cup.owner];
+  const float wanted = sim.world.settlements[owner.settlement].demandToday[(size_t)cup.res];
+  const Ware got = take(sim, home, cup);
+  const int second = sim.econ.def(cup.res).second;
+  CHECK_EQ(got.res, second >= 0 && owner.secondHand ? second : (int)cup.res);
+  CHECK(got.qty > 0.f && got.qty <= 1.f);
+  CHECK_EQ((int)owner.wear[(size_t)cup.want], 0);
+  CHECK(sim.world.settlements[owner.settlement].demandToday[(size_t)cup.res] > wanted);  // and wants another
+  const Inside after = lookInto(sim, {home})[0];
+  CHECK(after.look != before.look);
+  CHECK_EQ(after.things.size(), before.things.size());
+  int gone = 0, elsewhere = 0;
+  for (size_t i = 0; i < after.things.size() && i < before.things.size(); ++i) {
+    gone += before.things[i].there && !after.things[i].there;
+    elsewhere += before.things[i].furniture != after.things[i].furniture || std::fabs(before.things[i].u - after.things[i].u) + std::fabs(before.things[i].v - after.things[i].v) > 1e-4f;
+  }
+  CHECK_EQ(gone, 1);
+  CHECK_EQ(elsewhere, 0);
+  CHECK(!after.things[(size_t)k].there);
+  CHECK_EQ(take(sim, home, cup).res, -1);  // not twice
+
+  // bought again, it is in their hands until they are home, and then back where it was
+  owner.wear[(size_t)cup.want] = 250, owner.bought = cup.res;
+  CHECK(!lookInto(sim, {home})[0].things[(size_t)k].there);
+  owner.bought = -1;
+  const Inside again = lookInto(sim, {home})[0];
+  CHECK(again.things[(size_t)k].there && sameSpot(again.things[(size_t)k], cup));
+  CHECK(again.look == before.look);
+
+  // the purse is only there while its owner is
+  owner.coin = 20.f, owner.loc = LOC_home, owner.moving = false;
+  auto purse = [&] {
+    const Inside in = lookInto(sim, {home})[0];
+    for (const Thing& t : in.things)
+      if (t.kind == Thing::Coin && t.owner == (int)owner.id) return t;
+    return Thing{};
+  };
+  const Thing coin = purse();
+  CHECK(coin.there);
+  owner.loc = LOC_market;
+  CHECK(!purse().there);
+  CHECK(take(sim, home, coin).qty == 0.f);
+  owner.loc = LOC_home;
+  CHECK(std::fabs(take(sim, home, coin).qty - 20.f) < 1e-3f);
+  CHECK(owner.coin == 0.f && !purse().there);
+}
+
+// Contracts lie in the chests of their owners and on the shelves of the town hall, just as many as there are.
+TEST(belongings_show_the_papers) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  std::vector<int> all;
+  for (const Building& b : sim.world.buildings)
+    if (b.kind != BK_stall) all.push_back(b.id);
+  auto here = [](const Inside& in, int kind) { return thingsThere(in, kind); };
+  int papers = 0, books = 0, wrong = 0, notInChest = 0, unseen = 0;
+  Thing one;
+  int where = -1;
+  for (const Inside& in : lookInto(sim, all)) {
+    papers += here(in, Thing::Paper), books += here(in, Thing::Book), unseen += in.unseen;
+    wrong += here(in, Thing::Paper) != (int)sim.contracts.lyingIn(in.building).size() || (here(in, Thing::Book) > 0) != (sim.contracts.bookLines(in.building) > 0);
+    for (const Thing& t : in.things)
+      if (t.kind == Thing::Paper && t.owner >= 0) {
+        if (t.at != Kept::Chest || sim.agents[(size_t)t.owner].homeB != in.building) ++notInChest;
+        else if (where < 0) one = t, where = in.building;
+      }
+  }
+  std::printf("    %d papers and %d books, %d not in a chest\n", papers, books, notInChest);
+  CHECK(papers > 20 && books > 0);
+  CHECK_EQ(wrong, 0);
+  CHECK_EQ(unseen, 0);
+  CHECK(notInChest < papers / 10);  // of people whose home has none
+  CHECK(where >= 0);
+  if (where < 0) return;
+  const int before = here(lookInto(sim, {where})[0], Thing::Paper);
+  CHECK(take(sim, where, one).qty == 1.f);
+  CHECK_EQ(here(lookInto(sim, {where})[0], Thing::Paper), before - 1);
+  CHECK(take(sim, where, one).qty == 0.f);
+}
+
+// Shelves in a shop and the counters of the market show what is in stock, piece by piece.
+TEST(belongings_show_the_stock) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  const int bread = sim.jobs.occ(sim.jobs.occIndex("baker")).outputs[0].res;
+  Agent* baker = nullptr;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "baker" && a.storeB >= 0 && !baker) baker = &a;
+  CHECK(baker != nullptr);
+  if (!baker) return;
+  const int shop = baker->storeB;
+  for (Agent& a : sim.agents)
+    if (a.storeB == shop) a.store.clear();
+  CHECK_EQ(thingsThere(lookInto(sim, {shop})[0], Thing::Store), 0);
+  Sim::stow(*baker, bread, 5.f);
+  Inside in = lookInto(sim, {shop})[0];
+  CHECK_EQ(thingsThere(in, Thing::Store), 5);
+  for (const Thing& t : in.things)
+    if (t.there && t.kind == Thing::Store) {
+      CHECK_EQ(take(sim, shop, t).res, bread);
+      break;
+    }
+  CHECK(std::fabs(Sim::stored(*baker, bread) - 4.f) < 1e-3f);
+  CHECK_EQ(thingsThere(lookInto(sim, {shop})[0], Thing::Store), 4);
+  Sim::stow(*baker, bread, 5000.f);  // as many as there is room for
+  in = lookInto(sim, {shop})[0];
+  CHECK_EQ(thingsThere(in), (int)in.things.size());
+  CHECK_EQ((int)in.level, 8);
+
+  int stall = -1;
+  for (const Settlement& s : sim.world.settlements)
+    for (int b : s.marketStalls)
+      if (stall < 0 && b >= 0 && sim.world.buildings[(size_t)b].stallRes >= 0) stall = b;
+  CHECK(stall >= 0);
+  if (stall < 0) return;
+  const Building& b = sim.world.buildings[(size_t)stall];
+  Settlement& town = sim.world.settlements[(size_t)b.settlement];
+  int selling = 0;
+  for (int o : town.marketStalls) selling += o >= 0 && sim.world.buildings[(size_t)o].stallRes == b.stallRes;
+  float& stock = town.marketStock[(size_t)b.stallRes];
+  stock = 0.f;
+  CHECK_EQ(thingsThere(lookInto(sim, {stall})[0]), 0);
+  stock = 3.f * (float)selling;
+  in = lookInto(sim, {stall})[0];
+  CHECK_EQ(thingsThere(in), 3);
+  CHECK_EQ(take(sim, stall, in.things[0]).res, (int)b.stallRes);
+  CHECK(std::fabs(stock - (3.f * (float)selling - 1.f)) < 1e-3f);
+  CHECK_EQ(thingsThere(lookInto(sim, {stall})[0]), selling == 1 ? 2 : 3 - (1.f / (float)selling > 0.5f));
+}
+
+// What was bought is carried home and then lies there.
+TEST(belongings_are_carried_home) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  std::set<uint32_t> carrying;
+  int carried = 0, home = 0, stale = 0;
+  for (int m = 0; m < 2 * 24 * 60; ++m) {
+    sim.advance(1);
+    for (const Agent& a : sim.agents) {
+      const bool has = a.alive && a.bought >= 0;
+      if (has) {
+        carried += carrying.insert(a.id).second;
+        stale += sim.econ.def(a.bought).service;
+      } else if (carrying.erase(a.id)) {
+        home += a.loc == LOC_home;
+      }
+    }
+  }
+  std::printf("    %d things carried, %d brought home, %d still on the way\n", carried, home, (int)carrying.size());
+  CHECK(carried > 50);
+  CHECK(home > carried * 4 / 5);
+  CHECK_EQ(stale, 0);
+}
+
 // ============================================================ alcoholics
 
 // The share in drunk.xml is what the island gets, always the same people, and all of them grown.
@@ -8022,6 +8253,179 @@ TEST(alcoholics_drink_before_at_and_after_work) {
   CHECK(std::fabs(Sim::stored(keeper, ale) - (5.f - 3.f * mug)) < 1e-3f);
   CHECK(g->coin < price && g->coin >= 0.f);
   CHECK(g->coin + keeper.coin <= had + 1e-3f);  // less what the keeper owed the stalls
+}
+
+// ---- The spice ship, the mint and the pepper growers -------------------------------------------------------------
+
+static bool smallPort(Sim& sim, uint32_t seed = 777) {
+  WorldParams p = testParams(seed);
+  p.cityPopulation = 420, p.townPopulationMin = 120, p.townPopulationMax = 160;
+  std::string err;
+  return sim.loadAssets(gAssets, err) && sim.createWorld(p, &err);
+}
+
+static double spices(const Sim& sim) {  // on shelves, in stores, on the way from the dock and in the hold
+  const int r = sim.econ.index("spices");
+  double n = 0;
+  for (auto& s : sim.world.settlements) n += s.marketStock[(size_t)r];
+  for (auto& a : sim.agents) n += Sim::stored(a, r);
+  for (auto& o : sim.orders) n += o.res == r ? o.qty : 0.f;
+  for (auto& l : sim.harbour.loads) n += l.res == r ? l.qty : 0.f;
+  for (auto& h : sim.harbour.hold) n += h.res == r ? h.left : 0.f;
+  return n;
+}
+
+TEST(the_spice_ship_comes_and_goes) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  Harbour& h = sim.harbour;
+  CHECK(h.town >= 0 && h.dock >= 0 && h.run > 200.f);
+  CHECK(sim.world.pierLength(sim.world.buildings[(size_t)h.dock]) > 0.f);
+  CHECK_EQ((int)h.stage, (int)Harbour::Away);
+  CHECK(!h.where((float)sim.minute()).here);
+  for (auto& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.index("spices")] = 0.f;  // so that she is badly wanted
+  const double coin = allCoin(sim);
+  auto until = [&](auto done, int minutes) {
+    for (int k = 0; k < minutes && !done(); k += 5) sim.advance(5);
+    return done();
+  };
+  CHECK(until([&] { return h.stage == Harbour::Arriving; }, 12 * Sim::kMinutesPerDay));
+  CHECK(!sim.roughSea(sim.day()));
+  const double before = spices(sim);
+  const Harbour::Place far = h.where((float)sim.minute());
+  CHECK(far.here && far.sailing && dist(far.pos, h.berth) > 100.f);
+  CHECK(until([&] { return h.stage == Harbour::Moored; }, 200));
+  CHECK(dist(h.where((float)sim.minute()).pos, h.berth) < 1.f && !h.where((float)sim.minute()).sailing);
+  CHECK(!h.hold.empty() && !h.wants.empty());
+  double cargo = 0;
+  for (auto& x : h.hold) {
+    CHECK(sim.econ.def(x.res).import && x.brought > 0.f && x.price > 0.f);
+    CHECK(x.price < sim.econ.def(x.res).price * 4.f);
+    if (x.res == sim.econ.index("spices")) cargo = x.brought;
+  }
+  CHECK(cargo > 5.0);
+  bool walked = false;  // a dealer of the port fetches what they bought
+  until([&] {
+    for (auto& o : sim.orders) walked |= o.ship;
+    return sim.hour() >= 17;
+  }, 700);
+  CHECK(walked && !h.open(sim));
+  CHECK(spices(sim) > before + 0.5 * cargo);
+  CHECK(h.takings > 0 && h.purse > 0);
+  // coin only changes hands: what is missing on the island is aboard, or was struck at the mint
+  auto off = [&] { return allCoin(sim) + h.purse + h.tally.kept - h.tally.minted - coin; };
+  CHECK(std::fabs(off()) < 0.002 * coin);
+  CHECK(until([&] { return h.stage == Harbour::Leaving; }, 12 * Sim::kMinutesPerDay));
+  std::printf("    %.0f spices, took %.0f coins, spent %.0f and kept %.0f; coin off by %.2f of %.0f\n", cargo, h.tally.takings, h.tally.spent, h.tally.kept, off(), coin);
+  CHECK(h.purse < 0.15 * h.tally.takings);
+  CHECK(std::fabs(h.tally.takings - h.tally.spent - h.tally.kept - h.purse) < 0.01 * h.tally.takings + 0.1);
+  CHECK(h.tally.kept < 0.06 * h.tally.takings);
+  CHECK(std::fabs(off()) < 0.002 * coin);
+  CHECK(until([&] { return h.stage == Harbour::Away; }, 400));
+  CHECK(h.dueDay > sim.day() + 1 && h.dueDay <= sim.day() + sim.econ.ship.every);
+}
+
+TEST(only_the_ship_brings_imports) {
+  Sim sim(1);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK_EQ((int)sim.econ.imports.size(), 3);
+  for (int r : sim.econ.imports) {
+    int dealers = 0;
+    for (auto& o : sim.jobs.occs)
+      for (auto& i : o.outputs)
+        if (i.res == r) {
+          CHECK(i.resold && o.imports);
+          ++dealers;
+        }
+    CHECK(dealers > 0);
+  }
+  // the island grows and grinds its own pepper, and strikes its coin from silver
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  CHECK(!sim.econ.def(sim.econ.index("peppers")).import && !sim.econ.def(sim.econ.index("red_pepper")).import);
+  CHECK(trade("pepperer").uses(sim.econ.index("peppers")) && trade("cook").uses(sim.econ.index("red_pepper")));
+  CHECK(trade("moneyer").uses(sim.econ.index("precious")));
+  int sows = 0, picks = 0;
+  for (auto& t : trade("pepper_grower").tasks) sows += t.id == "sow", picks += t.id == "pick";
+  CHECK(sows == 1 && picks == 1);
+
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("test_goals_ship_" + std::to_string((long long)(util::nowSeconds() * 1e6)));
+  fs::copy(gAssets, dir, fs::copy_options::recursive);
+  auto fails = [&](const char* file, const char* from, const char* to, const char* why) {
+    const std::string path = (dir / file).string();
+    std::string orig;
+    CHECK(util::readTextFile(path, orig));
+    std::string t = orig;
+    const size_t at = t.find(from);
+    CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    CHECK(util::writeTextFile(path, t.replace(at, std::strlen(from), to)));
+    Sim other(1);
+    std::string e;
+    CHECK(!other.loadAssets(dir.string(), e));
+    if (e.find(why) == std::string::npos) std::printf("    got: %s\n", e.c_str());
+    CHECK(e.find(why) != std::string::npos);
+    CHECK(util::writeTextFile(path, orig));
+  };
+  fails("economy/economy.xml", "<ship every=\"7\"", "<ship every=\"1\"", "<ship>");
+  fails("economy/economy.xml", "stores=\"ale:14", "stores=\"moonbeams:14", "moonbeams");
+  fails("jobs/05_farm.xml", "outputs=\"vegetables:1.6,peppers:0.5\"", "outputs=\"spices:1\"", "only comes by ship");
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST(the_mint_strikes_what_is_missing) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  Harbour& h = sim.harbour;
+  CHECK(std::fabs(h.coinage - sim.coinOnIsland()) < 1.0);
+  const int moneyer = sim.jobs.occIndex("moneyer"), silver = sim.econ.index("precious");
+  int n = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && a.homeB >= 0 && a.occ == sim.jobs.occIndex("laborer") && n < 2) n += sim.changeTrade(a, moneyer);
+  CHECK(n > 0);
+  auto feed = [&] {
+    for (auto& a : sim.agents)
+      if (a.occ == moneyer) Sim::stow(a, silver, std::max(0.f, 8.f - Sim::stored(a, silver)));
+  };
+  // nothing is missing: nothing is struck
+  h.coinage = sim.coinOnIsland() - 5000.0, h.night(sim);
+  CHECK_EQ(h.quota, 0.f);
+  feed(), sim.advance(Sim::kMinutesPerDay);
+  CHECK(h.tally.minted < 1.0);
+  // coin is gone from the island: within days much of it is back, and never more than was missing
+  h.coinage = sim.coinOnIsland() + 300.0, h.night(sim);
+  CHECK(h.quota > 0.f);
+  const double start = h.tally.minted;
+  for (int d = 0; d < 6; ++d) feed(), sim.advance(Sim::kMinutesPerDay);
+  std::printf("    %d moneyers struck %.0f of 300 coins in six days\n", n, h.tally.minted - start);
+  CHECK(h.tally.minted - start > 40.0);
+  CHECK(h.tally.minted - start < 700.0);  // what the ship took meanwhile is missing too
+}
+
+TEST(coins_hold_steady_over_a_year) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  const double coin = sim.coinOnIsland();
+  double least = 1e30, most = 0;
+  for (int d = 0; d < Sim::kDaysPerYear; ++d) {
+    sim.advance(Sim::kMinutesPerDay);
+    const double now = sim.coinOnIsland();
+    least = std::min(least, now), most = std::max(most, now);
+  }
+  const Harbour::Tally& t = sim.harbour.tally;
+  std::printf("    %d visits; coin between %.1f%% and %.1f%% of the start; took %.0f, spent %.0f, struck %.0f\n", t.visits, 100 * least / coin, 100 * most / coin, t.takings, t.spent, t.minted);
+  CHECK(t.visits >= 12);
+  CHECK(t.takings > 0 && t.minted > 0);
+  CHECK(least > 0.94 * coin);
+  CHECK(most < 1.02 * coin);
+  // and the island is not left without what the ship brings
+  CHECK(spices(sim) > 0);
+  int broke = 0, dealers = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).imports) ++dealers, broke += a.coin < 1.f;
+  CHECK(dealers > 0 && broke * 2 <= dealers);
 }
 
 int main(int argc, char** argv) {

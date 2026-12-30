@@ -1,4 +1,4 @@
-// The fishers' boats, net racks and weirs in the game client. Where they are is in sim/fishing.h, their shapes are in
+// The fishers' boats, net racks and weirs in the game client, and the spice ship. Where they are is in sim/fishing.h and sim/harbour.h, their shapes are in
 // game/creature.cpp, and the crews are drawn by WorldRenderer::drawCrews.
 #include <algorithm>
 #include <cmath>
@@ -39,4 +39,16 @@ void App::drawFishing() {
       const Vec2 mid = ahead(v.bank, v.across, 12.f);
       draw.prop(CampProp::Weir, {v.bank.x, w.surfaceAt(mid.x, mid.y) + 0.10f, v.bank.y}, v.across);
     }
+  const Harbour& h = sim_.harbour;
+  if (const Harbour::Place at = h.where((float)(sim_.minute() - sim_.minute() % Sim::kMinutesPerDay) + minute); at.here)
+    draw.prop(at.sailing ? CampProp::ShipSailing : CampProp::Ship, {at.pos.x, 0.06f * std::sin(t * 0.7f), at.pos.y}, at.yaw, 1.f, 2500.f);
+  if (h.open(sim_) && h.dock >= 0) {  // what she has unloaded lies along one side of the dock, less as it is sold
+    const Building& b = w.buildings[(size_t)h.dock];
+    float brought = 0, left = 0;
+    for (auto& x : h.hold) brought += x.brought, left += x.left;
+    const float top = std::max(w.heightAt(b.x, b.y) + 1.0f, 0.9f);
+    const int piles = brought > 0 ? 1 + (int)(2.99f * left / brought) : 0;
+    for (int k = 0; k < piles; ++k)
+      if (const Vec2 q = b.toWorld((k == 0 ? -1.f : k == 1 ? 1.f : 1.9f) * 5.f, -b.d * 0.5f + 1.9f); true) draw.prop(CampProp::Cargo, {q.x, top, q.y}, b.rot + PI * 0.5f);
+  }
 }

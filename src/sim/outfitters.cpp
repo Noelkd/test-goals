@@ -507,5 +507,7 @@ void Outfitters::night(Sim& sim) {
     Agent& k = sim.agents[(size_t)shop.keeper];
     const float pay = (float)std::max(0.0, std::min(shop.till * 0.2, (double)rules.wage + (double)rules.share * std::max(0.0, shop.till - need)));
     shop.till -= pay, k.coin += pay, k.earned += pay;
+    const double rest = std::max(0.0, shop.till - need) * rules.guild;
+    shop.till -= rest, sim.planning.purses[(size_t)shop.town * (size_t)sim.jobs.count() + k.job] += rest;
   }
 }

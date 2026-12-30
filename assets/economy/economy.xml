@@ -9,6 +9,12 @@
   <tuning meal-food-units="0.45" larder-cap="6" buy-target="3" hunger-per-meal="55"
           post-pay="0.15" hunger-hours="24" thirst-hours="12" fatigue-hours="18" sleep-hours="8" relief-reserve="0.5"/>
 
+  <!-- Everything with import="true" comes with this ship and from nowhere else (src/sim/harbour.h). She brings what the island is
+       short of. every, first: days; dock-price: of the price in the market; profit, dues, repairs: of her takings. The rest she
+       spends on stores, by these shares of the coin. -->
+  <ship every="7" first="2" dock-price="0.68" profit="0.05" dues="0.05" repairs="0.03" crew="24"
+        stores="ale:14,beer:8,wine:4,bread:10,stockfish:8,meat:9,cheese:7,grain:10,vegetables:6,salt:3,candles:3,rope:3,planks:5,linen:5,tallow:3,hardware:3,barrels:5"/>
+
   <resource id="grain"      name="Grain"        category="food"     price="2.0"  nutrition="1.0" initial-share="0.50"/>
   <resource id="vegetables" name="Vegetables"   category="food"     price="2.4"  nutrition="1.0" initial-share="0.25"/>
   <resource id="fish"       name="Fish"         category="food"     price="3.8"  nutrition="1.2" initial-share="0.15"/>
@@ -49,8 +55,11 @@
   <resource id="tallow" name="Tallow" category="material" price="2" stock-per-capita="0.2836"/>
   <resource id="wax" name="Wax" category="material" price="5" stock-per-capita="0.05555"/>
   <resource id="salt" name="Salt" category="material" price="3" stock-per-capita="0.2722" life-days="90" want="0.6"/>
-  <resource id="dyestuff" name="Dyestuffs" category="material" price="5" stock-per-capita="0.02094" tool-days="20"/>
-  <resource id="spices" name="Spices" category="material" price="8" stock-per-capita="0.1111" life-days="120" want="0.4"/>
+  <resource id="dyestuff" name="Dyestuffs" category="material" price="5" stock-per-capita="0.02094" tool-days="20" import="true"/>
+  <resource id="spices" name="Spices" category="material" price="8" stock-per-capita="0.1111" life-days="120" want="0.4" import="true"/>
+  <!-- hot peppers: grown here, dried on strings, and ground by the pepperers for those who find real pepper too dear -->
+  <resource id="peppers" name="Hot Peppers" category="material" price="3" stock-per-capita="0.006"/>
+  <resource id="red_pepper" name="Ground Red Pepper" category="material" price="8" stock-per-capita="0.004" life-days="400" want="0.06"/>
   <resource id="hay" name="Hay" category="material" price="1" stock-per-capita="2.405" life-days="10" want="0.08"/>
   <resource id="osiers" name="Osiers" category="material" price="1" stock-per-capita="0.0735"/>
   <resource id="parchment" name="Parchment" category="material" price="4" stock-per-capita="0.08636"/>
@@ -64,7 +73,7 @@
   <resource id="tin" name="Tin" category="material" price="5" stock-per-capita="0.01724"/>
   <resource id="precious" name="Gold and Silver" category="material" price="25" stock-per-capita="0.006468"/>
   <resource id="gems" name="Gemstones" category="material" price="30" stock-per-capita="0.000686"/>
-  <resource id="silk" name="Raw Silk" category="material" price="15" stock-per-capita="0.00588"/>
+  <resource id="silk" name="Raw Silk" category="material" price="15" stock-per-capita="0.00588" import="true"/>
   <resource id="yarn" name="Yarn" category="material" price="4" stock-per-capita="0.07792"/>
   <resource id="linen_yarn" name="Linen Yarn" category="material" price="4" stock-per-capita="0.09031"/>
   <resource id="silk_thread" name="Silk Thread" category="material" price="20" stock-per-capita="0.00735"/>
@@ -182,7 +191,7 @@
   <resource id="repairs" name="Mending" category="service" price="2" stock-per-capita="0.01111" life-days="60" want="0.7"/>
   <resource id="farriery" name="Horse Shoeing" category="service" price="3" stock-per-capita="0.00127" life-days="60" want="0.08"/>
   <resource id="building" name="Building Work" category="service" price="25" stock-per-capita="0.0003995" life-days="2500" want="1"/>
-  <resource id="coinage" name="Coinage" category="service" price="5" stock-per-capita="0.0005"/>
+  <resource id="coinage" name="New Coin" category="material" price="1" stock-per-capita="0"/>
   <resource id="company" name="Brothel Visits" category="service" price="4" stock-per-capita="0.002791" life-days="40" want="0.12"/>
   <resource id="gambling" name="Games of Chance" category="service" price="1" stock-per-capita="0.006522" life-days="20" want="0.15"/>
   <resource id="contraband" name="Contraband" category="goods" price="7" stock-per-capita="0.01951" life-days="120" want="0.12"/>
