@@ -82,6 +82,7 @@ const Drive* Livestock::driveOf(const Agent& a) const {
 std::vector<int> Livestock::heads() const {
   std::vector<int> n(SK_COUNT, 0);
   for (auto& h : herds) n[h.kind] += (int)h.beasts.size();
+  for (auto& h : wild) n[h.kind] += (int)h.beasts.size();
   for (auto& d : drives) n[d.kind] += (int)d.beasts.size();
   return n;
 }
@@ -101,7 +102,7 @@ Beast Livestock::add(int32_t born, bool male, bool keep) {
 }
 
 void Livestock::found(Sim& sim) {
-  herds.clear(), drives.clear();
+  herds.clear(), wild.clear(), drives.clear();
   last_ = lastHerd_ = 0;
   if (sim.econ.livestock < 0) return;
   const int doy = sim.dayOfYear(), year0 = sim.day() - doy, Y = Sim::kDaysPerYear;
@@ -166,9 +167,61 @@ void Livestock::assign(Sim& sim) {
     if (a.alive && sim.jobs.occ(a.occ).herd != SK_none && !has[a.id] && farmer >= 0) sim.changeTrade(a, farmer);
 }
 
+// Open country, out of the way of people.
+static bool lonely(const World& w, Vec2 p) {
+  const float size = w.worldSizeMeters();
+  if (p.x < 100.f || p.y < 100.f || p.x > size - 100.f || p.y > size - 100.f) return false;
+  if (w.surfaceAt(p.x, p.y) < 1.5f || w.isWaterCell(w.toCell(p.x), w.toCell(p.y)) || w.blocked(p.x, p.y, 8.f) || w.buildingAt(p.x, p.y, 60.f) >= 0) return false;
+  for (const Settlement* s : w.places())
+    if (dist(s->center, p) < s->radius + 200.f) return false;
+  for (float a = 0.f; a < 6.f; a += 1.5708f)
+    if (std::fabs(w.surfaceAt(p.x + std::cos(a) * 15.f, p.y + std::sin(a) * 15.f) - w.surfaceAt(p.x, p.y)) > 6.f) return false;
+  return true;
+}
+
+// Beasts that nobody has looked after for some nights are off into open country, and those that are there already live as they can.
+void Livestock::goWild(Sim& sim) {
+  const int day = sim.day(), doy = sim.dayOfYear(), year = day / Sim::kDaysPerYear + 1;
+  for (Herd& h : wild) {
+    const StockDef& def = stock(h.kind);
+    std::vector<Beast> born;
+    if (doy < kBirthDays && (float)h.beasts.size() < 1.5f * (float)def.breeders)
+      for (const Beast& b : h.beasts)
+        if (!b.male && grown(b, day) && (int)(mix(b.id, year, 3) % kBirthDays) == doy && roll(b.id, year, 4) < 0.5f * def.young_) born.push_back(add(day, mix(b.id, year, 5) & 1, false));
+    h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return roll(b.id, day, 6) < 0.002f; }), h.beasts.end());
+    h.beasts.insert(h.beasts.end(), born.begin(), born.end());
+    const float a = 6.2832f * roll(h.id, day, 8);
+    if (const Vec2 to = h.roams + Vec2{std::cos(a), std::sin(a)} * (60.f + 140.f * roll(h.id, day, 9)); lonely(sim.world, to)) h.roams = to;
+  }
+  wild.erase(std::remove_if(wild.begin(), wild.end(), [](const Herd& h) { return h.beasts.empty(); }), wild.end());
+  for (size_t i = 0; i < herds.size();) {
+    Herd& h = herds[i];
+    h.alone = h.keeper < 0 ? h.alone + 1 : 0;
+    ++i;
+    if (h.alone < kGoesWild || h.farm < 0 || h.beasts.empty()) continue;
+    const Building& f = sim.world.buildings[(size_t)h.farm];
+    Vec2 to;
+    bool found = false;
+    for (float d = 350.f; d < 3000.f && !found; d += 150.f)
+      for (uint32_t k = 0; k < 12 && !found; ++k) {
+        const float a = 0.5236f * (float)k + 6.2832f * roll(h.id, 1, 10);
+        to = Vec2{f.x, f.y} + Vec2{std::cos(a), std::sin(a)} * d, found = lonely(sim.world, to);
+      }
+    if (!found) continue;
+    h.roams = to, h.farm = -1, h.due = h.milk = h.fresh = 0, h.milkers = 0;
+    const std::string text = util::fmt("Nobody looked after a herd of %s near %s, and they have gone wild.", stock(h.kind).many, sim.world.settlements[(size_t)h.town].name.c_str());
+    sim.logEvent(1, text);
+    sim.tidings.push_back(text);
+    if (sim.tidings.size() > 24) sim.tidings.erase(sim.tidings.begin());
+    wild.push_back(std::move(h));
+    herds.erase(herds.begin() + (std::ptrdiff_t)--i);
+  }
+}
+
 void Livestock::night(Sim& sim) {
   if (sim.econ.livestock < 0) return;
   assign(sim);
+  goWild(sim);
   const int day = sim.day(), doy = sim.dayOfYear(), year = day / Sim::kDaysPerYear + 1;
   const int wool = sim.econ.index("wool");
   for (Herd& h : herds) {
@@ -231,7 +284,10 @@ Vec2 Sim::placeOfHerd(const Herd& h, bool* yard) const {
   const bool out = k && k->alive && k->person == h.keeperWas && k->afield && !k->inYard;
   if (yard) *yard = !out;
   if (out) return world.cellCenter(world.toCell(k->pitch.x), world.toCell(k->pitch.y));
-  if (h.farm < 0) return {};
+  if (h.farm < 0) {
+    if (yard) *yard = h.roams.x <= 0.f;
+    return h.roams;
+  }
   const Building& b = world.buildings[(size_t)h.farm];
   // the sides of the house that have room; the herds of one farm take different ones, away from other kinds next door
   size_t before = 0;

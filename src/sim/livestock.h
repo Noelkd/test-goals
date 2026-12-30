@@ -2,7 +2,7 @@
 // The cattle, sheep and goats of the farms, every one of them, and the way they go to the butcher.
 //
 // Each herd has a keeper (an occupation with herd="..." in assets/jobs/05_farm.xml) and stands where the keeper works that
-// day. Young are born in spring and grown by the next. A keeper keeps the best females for breeding and sells the rest over
+// day. A herd that nobody has looked after for some nights goes wild. Young are born in spring and grown by the next. A keeper keeps the best females for breeding and sells the rest over
 // the year, evenly, as the corn is threshed. Cows and goats give milk every day, which dairymaids come for (sim/dairy.h);
 // sheep are shorn in June and July.
 //
@@ -51,6 +51,8 @@ struct Herd {
   float milk = 0;                  // that nobody has come for yet today
   float fresh = 0;                 // that they gave in all today,
   int milkers = 0;                 // from so many females
+  int alone = 0;                   // nights in a row without a keeper
+  Vec2 roams;                      // where it is, once it has gone wild
 };
 
 // Beasts on their way to the butcher. Whoever drives them pays on leaving the farm with the coin of the buyers.
@@ -86,14 +88,17 @@ class Livestock {
   const Herd* herdOf(const Sim& sim, const Agent& a) const;
   const Drive* driveOf(const Agent& a) const;
   std::vector<int> heads() const;                         // by kind, all over the island
+  static constexpr int kGoesWild = 4;  // nights without a keeper, and then the beasts are off
   int headsOf(int town, uint8_t kind) const;
 
   std::vector<Herd> herds;
+  std::vector<Herd> wild;             // nobody's any more: no farm, no keeper, nothing for the market. They have young, and wander
   std::vector<Drive> drives;
 
  private:
   Beast add(int32_t born, bool male, bool keep);
   void assign(Sim& sim);
+  void goWild(Sim& sim);
   uint32_t last_ = 0, lastHerd_ = 0;
 };
 
