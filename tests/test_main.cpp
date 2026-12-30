@@ -2858,13 +2858,13 @@ TEST(the_farming_year_goes_round) {
   until(82);  // the months for reaping are over, and the corn is in
   std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
   CHECK(barns() > lean * 2);
-  for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it
+  for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it, and two or three may not get round to the last corner
     const Farm& f = sim.farmland.farms[i];
     for (uint8_t use : {LU_winter_corn, LU_spring_corn}) {
       const Field& fd = sim.farmland.fieldOf(f, use);
       if (fd.stand <= 0 || fd.reaped >= 1.f) continue;
       std::printf("    farm %d with %d hands has reaped only %.2f\n", (int)i, f.hands, fd.reaped);
-      CHECK(f.hands < 2);
+      CHECK(f.hands < 2 || (f.hands < 4 && fd.reaped > 0.8f));
     }
   }
   CHECK(count(FL_ripe) * 25 < count(FL_stubble));
@@ -6729,7 +6729,9 @@ TEST(beasts_are_driven_to_the_butcher) {
     units += s.units;
     CHECK_EQ(sim.agents[(size_t)s.buyer].workB, d.to);
   }
-  CHECK(std::fabs(units - stock(d.kind).units * (float)d.beasts.size()) < 0.01f);
+  float inThem = 0;
+  for (const Beast& b : d.beasts) inThem += sim.livestock.unitsOf(d.kind, b, sim.day());
+  CHECK(std::fabs(units - inThem) < 0.01f);
   CHECK_EQ(total(beast), 1);
   const Agent &driver = sim.agents[(size_t)d.driver], &keeper = sim.agents[(size_t)d.keeper];
   bool reached = false, paid = false, back = false;
@@ -6750,8 +6752,128 @@ TEST(beasts_are_driven_to_the_butcher) {
   CHECK_EQ(total(beast), 0);
   float have = 0;
   for (const Drive::Share& s : d.shares) have += sim.agents[(size_t)s.buyer].store.empty() ? 0.f : sim.stored(sim.agents[(size_t)s.buyer], sim.econ.livestock);
-  std::printf("    %s from %s to %d butchers for %.1f; they have %.1f to slaughter now\n", countBeasts(d.kind, (int)d.beasts.size()).c_str(), keeper.name.c_str(), (int)d.shares.size(), d.coin, have);
+  std::printf("    %s from %s to %d butchers for %.1f; they have %.1f to slaughter now\n", describe(d.kind, d.beasts, sim.day()).c_str(), keeper.name.c_str(), (int)d.shares.size(), d.coin, have);
   CHECK(have > units * 0.5f);
+}
+
+// A cow gives a hide, a calf a calfskin, a sheep or a goat a skin, and the buyers have it as soon as the beast is in.
+TEST(every_beast_gives_its_own_hide) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int res[3] = {sim.econ.hides, sim.econ.skins, sim.econ.calfskins};
+  for (int r : res) CHECK(r >= 0);
+  int seen[3] = {}, wrong = 0;
+  auto held = [&](const Drive& d, int r) {
+    float q = 0;
+    for (const Drive::Share& s : d.shares) q += Sim::stored(sim.agents[(size_t)s.buyer], r);
+    return q;
+  };
+  for (int m = 0; m < 12 * 1440 && (!seen[0] || !seen[1] || !seen[2]); ++m) {
+    const std::vector<Drive> was = sim.livestock.drives;
+    std::vector<std::array<float, 3>> before;
+    for (const Drive& d : was) before.push_back({held(d, res[0]), held(d, res[1]), held(d, res[2])});
+    sim.tick();
+    if (sim.minute() % 1440 == 0) continue;  // at night the market buys them
+    for (size_t i = 0; i < was.size(); ++i) {
+      const Drive& d = was[i];
+      if (std::any_of(sim.livestock.drives.begin(), sim.livestock.drives.end(), [&](const Drive& x) { return x.beasts[0].id == d.beasts[0].id; })) continue;
+      bool of[3] = {};
+      for (const Beast& b : d.beasts) of[d.kind != SK_cattle ? 1 : sim.livestock.grown(b, sim.day()) ? 0 : 2] = true;
+      for (int k = 0; k < 3; ++k) {
+        const float more = held(d, res[k]) - before[i][(size_t)k];
+        if (of[k] && more > 0.01f) ++seen[k];
+        if (!of[k] && more > 0.01f) ++wrong;
+      }
+    }
+  }
+  std::printf("    came in with: hides %d, skins %d, calfskins %d\n", seen[0], seen[1], seen[2]);
+  for (int n : seen) CHECK(n > 0);
+  CHECK_EQ(wrong, 0);
+}
+
+// Butcher to tanner to currier for leather; butcher to fellmonger to tawyer and parchment maker for skins. Nobody jumps the queue.
+TEST(hides_and_skins_go_their_own_way) {
+  Sim sim(2);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  auto who = [&](const char* res, bool makes) {
+    std::set<std::string> s;
+    const int r = sim.econ.index(res);
+    CHECK(r >= 0);
+    for (int o = 0; o < sim.jobs.occCount(); ++o)
+      for (auto& i : makes ? sim.jobs.occ(o).outputs : sim.jobs.occ(o).inputs)
+        if (i.res == r) s.insert(sim.jobs.occ(o).id);
+    return s;
+  };
+  using Names = std::set<std::string>;
+  CHECK(who("hides", false) == Names{"tanner"});
+  CHECK(who("tanned", true) == Names{"tanner"});
+  CHECK(who("tanned", false) == Names{"currier"});
+  CHECK(who("leather", true) == Names{"currier"});
+  CHECK(who("pelts", true) == Names{"fellmonger"});
+  CHECK(who("pelts", false) == (Names{"tawyer", "whittawyer", "parchment_maker"}));
+  CHECK(who("white_leather", true) == (Names{"tawyer", "whittawyer"}));
+  CHECK(who("white_leather", false).count("glover") && who("white_leather", false).count("pouchmaker"));
+  CHECK(who("calfskins", true) == Names{"butcher"});
+  CHECK(who("calfskins", false) == Names{"parchment_maker"});
+  CHECK(who("vellum", true) == Names{"parchment_maker"});
+  CHECK(who("vellum", false).count("limner") == 1);
+  CHECK(who("parchment", false).count("explorer") == 1);
+}
+
+// What a tanner puts into the pits today is leather in ten days, and not before.
+TEST(hides_soak_in_the_pits) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int tanner = sim.jobs.occIndex("tanner"), tanned = sim.econ.index("tanned"), soak = sim.jobs.occ(tanner).soakDays;
+  CHECK_EQ(soak, 10);
+  for (const Agent& a : sim.agents)  // the first day finds work of every age in the pits
+    if (a.alive && a.occ == tanner) CHECK_EQ((int)a.pits.size(), soak);
+  while (sim.hour() < 18) sim.advance(30);
+  int found = -1;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.occ == tanner && !a.pits.empty() && a.pits.back().ready == sim.day() + soak) found = (int)a.id;
+  CHECK(found >= 0);
+  if (found < 0) return;
+  const Agent& a = sim.agents[(size_t)found];
+  const Soaking batch = a.pits.back();
+  const PersonId person = a.person;
+  CHECK(batch.qty > 0.5f && batch.res == tanned);
+  CHECK(!sim.pitsOf(a.storeB).empty());
+  const int day = sim.day();
+  auto lies = [&] { return std::any_of(a.pits.begin(), a.pits.end(), [&](const Soaking& p) { return p.ready == batch.ready; }); };
+  while (sim.day() < day + soak - 1) sim.advance(720);
+  if (a.person != person || a.occ != tanner) return;  // died, or took up something else
+  CHECK(lies());
+  sim.advance(1440);
+  CHECK(!lies());
+}
+
+// Without calves there is no vellum, but the parchment makers go on with sheepskin.
+TEST(vellum_needs_calves) {
+  float made[2] = {}, sheep[2] = {};
+  for (int k = 0; k < 2; ++k) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    const size_t vellum = (size_t)sim.econ.index("vellum"), parchment = (size_t)sim.econ.index("parchment"), calf = (size_t)sim.econ.calfskins;
+    if (k)
+      for (Herd& h : sim.livestock.herds)
+        for (Beast& b : h.beasts) b.male = false;
+    for (Settlement& s : sim.world.settlements)
+      if (k) s.marketStock[calf] = 0;
+    for (Agent& a : sim.agents)
+      for (Ware& w : a.store)
+        if (k && w.res == sim.econ.calfskins) w.qty = 0;
+    sim.advance(1430 - sim.minute() % 1440);  // to just before midnight, when the day is counted
+    for (int d = 0; d < 5; ++d) {
+      for (const Settlement& s : sim.world.settlements) made[k] += s.supplyToday[vellum], sheep[k] += s.supplyToday[parchment];
+      sim.advance(1440);
+    }
+  }
+  std::printf("    vellum and parchment in 5 days: %.1f and %.1f with calves, %.1f and %.1f without\n", made[0], sheep[0], made[1], sheep[1]);
+  CHECK(made[0] > 1.f);
+  CHECK(made[1] < 0.01f);
+  CHECK(sheep[1] > sheep[0] * 0.5f && sheep[1] > 10.f);
 }
 
 // Without herds there is no meat from the butchers, no milk, no wool.

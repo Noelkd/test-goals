@@ -1492,6 +1492,7 @@ void App::drawRoomPanel() {
   const float kidsH = kids.empty() ? 0.f : ui::wrapHeight(kids.c_str(), 302, 15) + 6.f;
   std::string goods = sim_.storeText(sim_.storeOf(bi), 6);
   if (!goods.empty()) goods = "In store: " + goods;
+  if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "In the pits: " : ".  In the pits: ") + pits;
   const float goodsH = goods.empty() ? 0.f : ui::wrapHeight(goods.c_str(), 302, 15) + 6.f;
   h += kidsH + goodsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon

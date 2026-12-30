@@ -34,6 +34,8 @@ struct Recipe {
     float qty = 0;
     std::vector<std::pair<int, float>> instead;  // of an input: other wares that do as well, and how much of them
     bool resold = false;                         // bought and sold again as it is, by a dealer: in the inputs and the outputs
+    bool side = false;   // belongs to Occupation::sideIn or sideOut; the quantity is an average, for whoever plans ahead
+    bool given = false;  // comes with the beasts the butcher buys, not from his work (sim/livestock.h)
   };
   std::vector<Item> inputs, outputs;
   float perDay = 1;  // output multiplier per 8-hour workday (inputs and outputs are both scaled by it)
@@ -134,6 +136,8 @@ struct Occupation {
   uint8_t herd = 255;          // the animals they keep: a StockKind (sim/livestock.h), 255 for none. The herd gives the outputs
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
+  std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it
+  int soakDays = 0;            // what they make lies in the pits for so long before it can be sold (Agent::pits)
   std::vector<Recipe::Item> finds;            // comes to light now and then, whole: the chance in a day
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, and what the farm has beside its corn

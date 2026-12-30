@@ -22,13 +22,13 @@
     <occupation id="piecer" name="Piecer" at="home" headcount="0.352" tool="needles" inputs="leather:0.857" outputs="repairs:7.5"/>
     <occupation id="galochemaker" name="Galochemaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3"/>
     <occupation id="pattenmaker" name="Pattenmaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3"/>
-    <occupation id="glover" name="Glover" at="home" headcount="0.589" tool="needles" inputs="leather:0.857" outputs="gloves:2.5"/>
+    <occupation id="glover" name="Glover" at="home" headcount="0.589" tool="needles" inputs="white_leather:0.857" outputs="gloves:2.5"/>
     <occupation id="girdler" name="Girdler" at="home" site="cordwainers_workshop" headcount="0.291" tool="tools" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
     <occupation id="braeler" name="Braeler" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
     <occupation id="breechgirdler" name="Breechgirdler" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
-    <occupation id="pouchmaker" name="Pouchmaker" at="home" headcount="0.291" tool="needles" inputs="leather:0.857" outputs="purses:3"/>
-    <occupation id="purser" name="Purser" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,laces:3" outputs="purses:3" aka="burser"/>
-    <occupation id="malemaker" name="Malemaker" at="home" headcount="0.291" tool="needles" inputs="leather:0.857" outputs="purses:3"/>
+    <occupation id="pouchmaker" name="Pouchmaker" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.857" outputs="purses:3"/>
+    <occupation id="purser" name="Purser" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.429,laces:3" outputs="purses:3" aka="burser"/>
+    <occupation id="malemaker" name="Malemaker" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.857" outputs="purses:3"/>
     <occupation id="bottlemaker" name="Bottlemaker" at="home" site="cordwainers_workshop" headcount="0.315" tool="knives" inputs="leather:0.857" outputs="bottles:3.75"/>
     <occupation id="sheather" name="Sheather" at="home" headcount="0.291" tool="knives" inputs="leather:0.857" outputs="sheaths:5"/>
     <occupation id="saddler" name="Saddler" at="home" site="cordwainers_workshop" headcount="0.291" tool="needles" inputs="leather:0.429,wood_frames:0.75" outputs="saddlery:0.536"/>
