@@ -14,14 +14,20 @@
 #include "game/foliage.h"
 #include "game/lamps.h"
 #include "game/lighting.h"
+#include "game/shade.h"
 #include "game/sprites.h"
 #include "raylib.h"
 #include "sim/crowd.h"
 #include "sim/sim.h"
+#include "world/sightline.h"
 
 // How far things are drawn, in metres.
 struct RenderTuning {
-  float treeRadius = 1750.f;     // where the fog has swallowed everything
+  // Far things are drawn while they are big enough on the screen, whatever its size and the angle of view.
+  float treePixels = 2.6f;       // a tree less high than this goes over into the canopy painted on the ground
+  float treeFar = 6500.f;        // and none are drawn beyond this
+  float landPixels = 0.7f;       // how far a coarser mesh of the ground may be off
+  float gridPixels = 5.f;        // and how wide its squares may be
   float grassRadius = 110.f;     // single plants: all up to 40 m, then thinning out
   float fieldRadius = 1750.f;    // meadows and crops as a whole, see FoliageRenderer::Card
   float buildingRadius = 1750.f;
@@ -32,7 +38,7 @@ struct RenderTuning {
   float bubbleRadius = 320.f;    // speech bubbles
   float terrainFar = 1750.f;
   float fogNear = 260.f;
-  float landFar = 14000.f;       // bare ground, houses and sea seen over or through the thin air above the haze
+  float landFar = 34000.f;       // ground, houses and sea seen over or through the thin air above the haze
 };
 // Things near and far are drawn one after the other, each with the whole depth buffer to themselves.
 constexpr float kNearSceneFar = 2600.f, kFarSceneNear = 2500.f;
@@ -48,7 +54,7 @@ class WorldRenderer {
   void setWorld(const World& w);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
   void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
-  void drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
+  void drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
 
   Vector3 lightAt(const Vector3& p) const { return lamps_.lightAt(light_, p, inCave_ || (world_ && world_->insideOf(p.x, p.z) >= 0)); }  // after drawWorld
   static void skyColors(float dayFactor, float hour, Color* top, Color* horizon);
@@ -80,11 +86,14 @@ class WorldRenderer {
   std::vector<wild::Perch> perches;  // tops of the trees and bushes around the camera, from the last drawWorld
 
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;
+  int woodsDrawn = 0, squaresSeen = 0;
   RenderTuning tune;
 
  private:
+  static constexpr int kLandLevels = 4;  // each with half the points of the one before along a side
   struct Chunk {
-    Mesh mesh{};
+    Mesh mesh[kLandLevels]{};
+    float off[kLandLevels] = {};         // how far the ground of a level is from the true one, metres
     float cx = 0, cz = 0, radius = 0, top = 0;
   };
   // How somebody on screen has been moving, to carry their pose from frame to frame.
@@ -105,6 +114,7 @@ class WorldRenderer {
   bool buildSpriteMesh();
   struct ZoneMesh {
     Mesh wall{}, roof{};
+    Mesh block{};         // the same houses as plain blocks, for the far land
     float cx = 0, cz = 0, radius = 0;
     int count = 0;
     bool earth = false;  // of a street: trodden, not paved
@@ -129,7 +139,7 @@ class WorldRenderer {
   std::vector<Chunk> chunks_;
   std::vector<uint8_t> mapRgb_;
   int mapSize_ = 0;
-  Texture2D mapTex_{}, groundTex_{}, splatTex_{}, detailTex_{};
+  Texture2D mapTex_{}, groundTex_{}, splatTex_{}, detailTex_{}, canopyTex_{};
   Mesh waterMesh_{};
   LitShader mouthShader_;           // the terrain, with the mouths of caves cut out
   CaveRenderer caves_;
@@ -155,6 +165,17 @@ class WorldRenderer {
   void plantTufts(Patch& out, int px, int py) const;
   std::unordered_map<int64_t, FoliageRenderer::Field> fields_;  // the same ground from afar, by square
   FoliageRenderer::Field sowField(int px, int py) const;
+  // What is in sight, and how big a metre is on the screen a metre away.
+  Sightline sight_;
+  LandShade shade_;
+  float pixels_ = 1000;
+  // The woods beyond the single trees: squares of kGrove x kGrove patches, sown when they come into sight.
+  static constexpr int kGrove = 2;
+  std::unordered_map<int64_t, FoliageRenderer::Field> groves_;
+  size_t groveHouses_ = 0;      // buildings that stood when they were sown
+  std::vector<int64_t> growGroves(const Vector3& cam, float reach, ThreadPool& pool);  // the ones in sight, all around
+  void clearGroves();
+  static Planted gardenTree(const World& w, const Vec2& at);
   std::vector<uint8_t> looks_;  // of the fields, as they are drawn (FieldLook per cell)
   int looksVersion_ = -1;
   void growFields(const Vector3& cam);

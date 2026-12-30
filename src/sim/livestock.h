@@ -7,8 +7,9 @@
 // sheep are shorn in June and July.
 //
 // Butchers buy whole animals. Those who share a shambles share a beast, and a drover walks it in from the farm (Drive).
-// In the butcher's store it is so many units of the resource "livestock", which his work turns into meat, hides, tallow and
-// horn. The animals one sees around the player are in wild/herds.h.
+// In the butcher's store it is so many units of the resource "livestock", which his work turns into meat, tallow and horn.
+// The hide comes off as soon as the beast is in: a cattle hide, the skin of a sheep or a goat, or that of a calf. Some bull
+// calves are sold young, as veal, because vellum is made of their skins. The animals one sees around the player are in wild/herds.h.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -78,6 +79,9 @@ class Livestock {
   bool grown(const Beast& b, int day) const { return ageOf(b, day) >= kGrown; }
   int forSale(const Herd& h, int day) const;              // grown and not kept for breeding
   static int daysToSpread(int dayOfYear);                 // until the next young are grown
+  static int vealAge(const Herd& h, const Beast& b);      // days at which a calf goes to the butcher; 0 for one that is reared
+  bool veal(const Herd& h, const Beast& b, int day) const;  // is one of those, and old enough
+  float unitsOf(uint8_t kind, const Beast& b, int day) const;  // of livestock in it
   const Herd* herdOf(const Sim& sim, const Agent& a) const;
   const Drive* driveOf(const Agent& a) const;
   std::vector<int> heads() const;                         // by kind, all over the island
@@ -93,3 +97,4 @@ class Livestock {
 };
 
 std::string countBeasts(uint8_t kind, int n);  // "a cow", "3 sheep"
+std::string describe(uint8_t kind, const std::vector<Beast>& beasts, int day);  // "2 cattle and a calf"

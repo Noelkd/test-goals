@@ -45,6 +45,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 - Children who play in the street before their homes by day and go in to eat and sleep
 - Lamplighters who walk their rounds, lighting the street lanterns at dusk and putting them out at dawn; a night watch with lanterns; rooms lit by the candles, hearths and forges in them; windows that go dark as people go to bed
 - Ambient sound and the sounds of fighting, all computed in code: sea, rivers, wind and woods, a cricket on warm nights, birds from where they sit or fly, the murmur of the square, smiths and carpenters at work, temple bells, hearths, and steel, wood and flesh when blows land. Sounds come from where they are made. The volume is in the `Esc` menu
+- From the mountains you see the whole island: every wood tree by tree for kilometres, the towns with their lights at night, cloud shadows, and the shade of the peaks in the evening
 - WASD + mouse, first / third person toggle, day/night, map overlay
 - Multithreaded simulation and world generation
 
@@ -54,7 +55,7 @@ One city, five towns, forests, farms and rivers — about the size of Greater Ma
 
 Fighting: push the mouse left, right, up (overhead) or down (thrust); hold the left button to draw back and release to strike; hold the right button to block that side. The arrow over an enemy's head shows the side to block. Everyone has a cudgel, which knocks people out; buy knives or weapons at the market for a blade, and armour to take less harm. `test_goals --fight` starts face to face with an outlaw, and `test_goals --wild wolf` near an animal (deer, hare, fox, boar, wolf or bear). `test_goals --myth goblin` starts near one of the other peoples (goblin, orc, dwarf, werewolf, vampire, unicorn or treant).
 
-To see the land: `test_goals --at hills` (or `plain`, `farm`, `cattle`, `sheep`, `goats`, `drover`, `milking`, `milkman`, `boats`, `beach`, `weir`, `show`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, `built` for a building that was finished, or a place of work such as `building_site`, `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), `--days 20` lets some days pass first, and `--shot view.png` takes a picture and exits.
+To see the land: `test_goals --at lookout` starts on a mountain with a wide view (`lookout:2`, `lookout:3` ... for others). `--spin` with it turns round once and prints how fast your graphics card draws it. `test_goals --at hills` (or `plain`, `farm`, `cattle`, `sheep`, `goats`, `drover`, `milking`, `milkman`, `boats`, `beach`, `weir`, `show`, `mountain`, `summit`, `gorge`, `cave`, `chamber`, `built` for a building that was finished, or a place of work such as `building_site`, `quarry`, `mine` or `in:brewers_workshop`) starts there. `--hour 18` sets the time of day, `--day 53` the day of the year (0 to 119, from the first of March), `--days 20` lets some days pass first, and `--shot view.png` takes a picture and exits.
 
 ## Build
 

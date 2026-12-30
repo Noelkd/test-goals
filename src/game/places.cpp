@@ -9,7 +9,46 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+namespace {
+struct Lookout { Vec2 pos; float yaw = 0, worth = 0; };
+
+// Where one sees the most of the island from high up: one place to a mountain, the best first.
+std::vector<Lookout> lookouts(const World& w) {
+  static const float kWorth[B_COUNT] = {0.5f, 0.8f, 0.8f, 1.f, 1.2f, 1.f, 2.f, 5.f, 0.9f, 1.f};
+  constexpr int kWays = 32;
+  std::vector<Lookout> out;
+  for (const Vec2& peak : w.peaks) {
+    if (w.heightAt(peak.x, peak.y) < 300.f) continue;
+    Lookout best;
+    for (int k = 0; k < 90; ++k) {
+      const float a = (float)k * 2.399963f, r = 45.f * std::sqrt((float)k);
+      const Vec2 p{peak.x + std::cos(a) * r, peak.y + std::sin(a) * r};
+      const float eye = w.surfaceAt(p.x, p.y) + 1.7f;
+      float seen[kWays] = {};
+      for (int i = 0; i < kWays; ++i) {
+        const float b = (float)i * 2.f * PI / (float)kWays, cx = std::cos(b), cz = std::sin(b);
+        float horizon = -1e9f;
+        for (float d = 20.f; d < 12000.f; d *= 1.07f) {
+          const float x = p.x + cx * d, z = p.y + cz * d, h = std::max(0.f, w.heightAt(x, z)), up = (h - eye) / d;
+          if (up < horizon) continue;
+          horizon = up;
+          if (d > 400.f) seen[i] += kWorth[w.biomeAt(x, z)] * (d < 6000.f ? 1.f : 0.5f);
+        }
+      }
+      for (int i = 0; i < kWays; ++i) {
+        float sum = 0;
+        for (int j = -3; j <= 3; ++j) sum += seen[(i + j + kWays) % kWays];
+        if (sum > best.worth) best = {p, (float)i * 2.f * PI / (float)kWays, sum};
+      }
+    }
+    if (std::none_of(out.begin(), out.end(), [&](const Lookout& l) { return dist(l.pos, best.pos) < 1500.f; })) out.push_back(best);
+  }
+  std::sort(out.begin(), out.end(), [](const Lookout& a, const Lookout& b) { return a.worth > b.worth; });
+  return out;
+}
+}  // namespace
+
+// --at lookout|lookout:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -26,6 +65,14 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (std::sscanf(what.c_str(), "%f,%f,%f,%f", &x, &z, &yaw, &pitch) >= 2) {
     pl.pos = {x, z}, pl.yaw = yaw, pl.pitch = pitch;
     if (skipTime && opt_.hour > 5) sim_.setHour(5), sim_.advance((opt_.hour - 5) * 60);  // the morning is lived through, so people are where they work
+  } else if (what.rfind("lookout", 0) == 0 && !w.peaks.empty()) {
+    const std::vector<Lookout> all = lookouts(w);
+    const size_t n = what.size() > 8 ? (size_t)std::max(0, std::atoi(what.c_str() + 8) - 1) : 0;
+    found = !all.empty();
+    if (found) {
+      const Lookout& l = all[std::min(n, all.size() - 1)];
+      pl.pos = l.pos, pl.yaw = l.yaw, pl.pitch = -0.14f, pl.thirdPerson = false;
+    }
   } else if ((what == "mountain" || what == "summit") && !w.peaks.empty()) {
     std::vector<Vec2> high;
     for (const Vec2& q : w.peaks)
@@ -411,7 +458,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     return;
   }
   static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
-  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0)) {
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("lookout", 0) == 0)) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

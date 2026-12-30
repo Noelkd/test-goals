@@ -15,6 +15,7 @@ enum Plant { PL_oak = 0, PL_pine, PL_birch, PL_dead, PL_bush, PL_rock, PL_grass,
 
 class FoliageRenderer {
  public:
+  static constexpr int kVariants = 3;
   bool init(std::string* err);
   void unload();
 
@@ -39,8 +40,16 @@ class FoliageRenderer {
   static void clear(Field& f);
   void drawFields(const SceneLight& s, const std::vector<const Field*>& fields, float reach);
 
+  // Woods seen from afar: a tree is one picture that faces the camera, taken from three heights at start-up. They are
+  // sown once for a square of ground like the cards of a field, and take over from add() at kFlat. Each is drawn as
+  // long as it is big enough on the screen: up to `perMetre` metres away for each metre of its height.
+  static constexpr float kFlat = 420.f, kFlatBlend = 60.f;
+  static Card treeCard(Plant p, const Vector3& at, float height, float tint, uint32_t variant) {  // `at` from the field's origin
+    return {at.x, at.y, at.z, height, (float)(variant % 997) / 997.f, 0, tint, (float)(p * kVariants + (int)(variant % kVariants))};
+  }
+  void drawWoods(const SceneLight& s, const std::vector<const Field*>& woods, float perMetre);
+
  private:
-  static constexpr int kVariants = 3;
   static constexpr float kNear = 200.f, kBlend = 25.f;  // full detail within this distance, then a dissolve into the simple shape
   struct Instance { float x, y, z, scale, c, s, tint, sway; };
   struct Shape {
@@ -51,8 +60,9 @@ class FoliageRenderer {
   };
   void drawAll(int parts, bool shadow);
   std::vector<Shape> shapes_;     // [plant * kVariants + variant] near, then the same again for far
-  Texture2D tex_{};
-  LitShader lit_, depth_, field_;
-  int fieldAt_ = -1, fieldReach_ = -1;
+  bool paintPictures(std::string* err);
+  Texture2D tex_{}, pictures_{};
+  LitShader lit_, depth_, field_, wood_;
+  int fieldAt_ = -1, fieldReach_ = -1, woodAt_ = -1, woodPer_ = -1;
   Vector3 cam_{};
 };

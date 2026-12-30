@@ -16,7 +16,7 @@
     <structure id="butchers_hall" name="Butchers' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="butcher" name="Butcher" at="market" site="butchers_workshop" headcount="18" tool="knives" inputs="livestock:0.7" outputs="meat:2.8,hides:0.5,tallow:1,horn:0.42"/>
+    <occupation id="butcher" name="Butcher" at="market" site="butchers_workshop" headcount="18" tool="knives" inputs="livestock:0.7" outputs="meat:2.8,hides:0.18,skins:0.18,calfskins:0.01,tallow:1,horn:0.42"/>
     <occupation id="drover" name="Drover" at="road" headcount="5" outputs="haulage:2"/>
     <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="hens:1.88" outputs="poultry:1.88,feathers:3.75"/>
     <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="9.5" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
@@ -25,7 +25,7 @@
       <task id="round" name="taking milk round to the houses" hours="8-18" tool="cauldron"/>
     </occupation>
     <occupation id="feathermonger" name="Feathermonger" at="market" headcount="0.291" tool="sacks" inputs="poultry:1.5" outputs="feathers:7.5"/>
-    <occupation id="hunter" name="Hunter" at="forest" headcount="0.929" tool="bows" inputs="arrows:6" outputs="furs:0.625,hides:2.5"/>
+    <occupation id="hunter" name="Hunter" at="forest" headcount="0.929" tool="bows" inputs="arrows:6" outputs="furs:0.625,skins:3.5"/>
   </occupations>
   <board>
     <posting id="butchers_supplies" title="Knives and Shears wanted" item="knives" qty="2" reward-coin="17" reward-standing="5"

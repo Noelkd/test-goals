@@ -41,6 +41,9 @@ On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work o
 are paid by the hour from the town's chest: the guild's `wage` times `post-pay` in `assets/economy/economy.xml`. All others are
 makers and have only what they sell, so the `outputs` of a new trade must be worth more than its `inputs`, and somebody must
 want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
+`soak-days="10"` keeps what is made in the pits for ten days before it can be sold (tanners). A `<side inputs="calfskins:1,lime:1.5" outputs="vellum:2.5" share="0.07"/>`
+inside an `<occupation>` is finer work done instead of the usual on days when there are materials for it; nobody is idle for want of them. Use it rather than a new trade
+for something the island needs little of: the only one of a craft soon runs out of coin.
 `test_goals_sim --market` ends with a table of what the people of each guild sell a day, how many are broke, and how many are
 idle for want of materials.
 
