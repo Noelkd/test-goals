@@ -17,8 +17,8 @@
     <structure id="grand_lodge" name="Grand Lodge" sprite="lodge" width="16" depth="11" height="10" capacity="4" cost-coin="230" cost-wood="24" cost-planks="12" cost-maps="4" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="explorer" name="Explorer" at="home" headcount="9.311" tool="tools" inputs="parchment:0.4" outputs="maps:1.12">
-      <task id="survey" name="charting the country round about" at="wilds" tool="staff" often="4"/>
+    <occupation id="explorer" name="Explorer" at="home" headcount="9.311" tool="tools" inputs="parchment:0.4" outputs="maps:1.12" kit="food_pack,waterskin,backpack,lanterns,rope,tinderbox">
+      <task id="survey" name="charting the country round about" at="wilds" tool="staff" often="4" trip="true"/>
       <task id="shore" name="sounding the shore" at="water" tool="line"/>
       <task id="draw" name="drawing maps" site="map_room" at="home" tool="quills" often="2"/>
     </occupation>

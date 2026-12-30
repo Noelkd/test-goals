@@ -65,6 +65,7 @@ struct Drive {
   float coin = 0, fee = 0;
   int from = -1, to = -1;          // buildings
   bool picked = false;
+  bool stolen = false;             // by rustlers (sim/rustlers.h): no coin for the keeper, and the fee is what the butcher pays them
   int32_t placed = 0, waitUntil = 0;
 };
 

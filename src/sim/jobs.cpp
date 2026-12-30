@@ -137,6 +137,8 @@ bool Occupation::uses(int res) const {
     return false;
   };
   if (in(inputs)) return true;
+  for (auto& b : makes)
+    if (in(b.inputs)) return true;
   for (auto& t : tasks)
     if (in(t.inputs)) return true;
   return false;
@@ -218,6 +220,7 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   t.days = std::strtof(n.attr("days", "0").c_str(), nullptr);
   t.yield = std::strtof(n.attr("yield", "0").c_str(), nullptr);
   t.rush = n.attr("rush") == "true";
+  t.trip = n.attr("trip") == "true";
   t.siteSpec = n.attr("site");
   t.moves = n.hasAttr("site") || n.hasAttr("at");
   t.place.at = o.at;
@@ -420,6 +423,17 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         }
         static const char* kDairy[] = {"", "milks", "delivers"};
         if (!pick("dairy", "", kDairy, 3, o.dairy)) return false;
+        o.shop = od->attr("shop") == "true";
+        o.rustles = od->attr("rustles") == "true";
+        for (auto& part : util::split(od->attr("kit"), ',')) {
+          const std::string id = util::trim(part);
+          if (id.empty()) continue;
+          o.kit.push_back(econ.gearIndex(econ.index(id)));
+          if (o.kit.back() < 0) {
+            err = path + ": occupation " + o.id + " packs '" + id + "', which is not a resource with trip-days";
+            return false;
+          }
+        }
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {
@@ -460,6 +474,18 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           average(o.sideIn, o.inputs), average(o.sideOut, o.outputs);
         }
         if (!parseItems("occupation " + o.id, od->attr("finds"), o.finds)) return false;
+        for (auto* md : od->childrenOf("makes")) {
+          Occupation::Bespoke b;
+          b.res = econ.index(md->attr("item"));
+          b.days = std::strtof(md->attr("days", "0").c_str(), nullptr);
+          const std::string what = "what " + o.id + " makes to order ('" + md->attr("item") + "')";
+          if (!parseItems(what, md->attr("inputs"), b.inputs)) return false;
+          if (b.res < 0 || !(b.days > 0) || b.inputs.empty()) {
+            err = path + ": " + what + " needs a known item, days above 0 and inputs";
+            return false;
+          }
+          o.makes.push_back(std::move(b));
+        }
         markResold(o.inputs, o.outputs);
         o.hens = std::strtof(od->attr("hens", "0").c_str(), nullptr);
         o.onCall = std::atoi(od->attr("on-call", "0").c_str());
@@ -616,6 +642,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
   if (!findSites(err)) return false;
   for (auto& o : occs) {
     JobDef& j = jobs[(size_t)o.guild];
+    if (o.shop) continue;  // the shop is only a room in the hall
     j.worksInHall |= o.at == AT_hall;
     for (int k : o.sites) j.worksInHall |= sites[(size_t)k].guild == o.guild && j.structures[(size_t)sites[(size_t)k].structure].guildHall;
   }

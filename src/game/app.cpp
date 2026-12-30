@@ -1171,7 +1171,10 @@ void App::drawAgentCard(ScreenSize screen) {
   }
   const std::string debt = sim_.debts.debtText(*a);
   const std::string grudge = sim_.grudges.text(sim_, a->person);
-  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f);
+  std::string kit = sim_.outfitters.kitText(sim_, *a);
+  if (!kit.empty()) kit = "In the pack: " + kit;
+  const float kitH = kit.empty() ? 0.f : ui::wrapHeight(kit.c_str(), 412, 15) + 4.f;
+  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + kitH;
   float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
@@ -1188,10 +1191,11 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
   ui::label(debt.c_str(), r.x + 14, by, 15, ui::th.warn);
   ui::label(grudge.c_str(), r.x + 14, debt.empty() ? by : by + 20, 15, ui::th.warn);
+  if (!kit.empty()) ui::wrapText(kit.c_str(), {r.x + 14, by + more - kitH, 412, kitH}, 15, ui::th.dim);
   by += more;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
-  std::string how = a->fetching ? "Out " + sim_.workText(*a) : sim_.taskOf(*a) ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
+  std::string how = a->fetching ? "Out " + sim_.workText(*a) : sim_.taskOf(*a) || a->bespoke > 0.f ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
   if (jd.closed) how = sim_.feuds.prisoner(*a) ? "Held here for a ransom" : "Works at the manor";
   if (oc.tool >= 0 && !a->fetching) {
     std::string tn = sim_.econ.def(oc.tool).name;

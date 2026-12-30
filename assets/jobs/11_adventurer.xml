@@ -17,10 +17,15 @@
     <structure id="hall_of_heroes" name="Hall of Heroes" sprite="adventurers_hall" width="16" depth="11" height="12" capacity="3" cost-coin="260" cost-wood="20" cost-planks="16" cost-trinkets="0" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="adventurer" name="Adventurer" at="road" headcount="11.639" tool="weapons" outputs="trinkets:1">
-      <task id="wilds" name="looking for old graves and lost treasure" at="wilds" tool="staff" often="3"/>
-      <task id="escort" name="walking the road with travellers" at="road" tool="staff" often="2"/>
-      <task id="practice" name="practising with the sword" site="training_yard,drill_yard" at="road" tool="weapons" often="2"/>
+    <occupation id="adventurer" name="Adventurer" at="road" headcount="11.639" tool="weapons" outputs="trinkets:1"
+                kit="food_pack,waterskin,backpack,lanterns,spade,rope,climbing_hooks,tinderbox,camp_roll,tents,cauldron">
+      <task id="wilds" name="looking for old graves and lost treasure" at="wilds" tool="staff" often="4" trip="true" outputs="trinkets:1.8"/>
+      <task id="escort" name="walking the road with travellers" at="road" tool="staff" often="2" outputs="haulage:2.5"/>
+      <task id="practice" name="practising with the sword" site="training_yard,drill_yard" at="road" tool="weapons" often="2" outputs=""/>
+    </occupation>
+    <!-- one shop on the island, at the hall in the city, for the guild and for everybody else -->
+    <occupation id="outfitter" name="Outfitter" at="hall" headcount="0" per-city="1" shop="true" outputs="retail:4.5">
+      <task id="counter" name="selling gear to those who go out into the wilds" hours="8-19" outputs=""/>
     </occupation>
   </occupations>
   <board>

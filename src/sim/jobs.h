@@ -120,6 +120,7 @@ struct Task {
   bool moves = false;         // done at `place` instead of where the trade usually works
   WorkPlace place;
   std::string siteSpec;       // as written, until Jobs::load has read every guild
+  bool trip = false;          // a day out in the wilds: what they carry in their pack counts, and wears (sim/outfitters.h)
   bool always() const { return (step == LS_none || step == LS_stack) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
   bool gathers() const { return name.find("{plant}") != std::string::npos; }  // picks what grows wild
 };
@@ -138,6 +139,17 @@ struct Occupation {
   uint8_t tavern = TR_none;    // on the staff of a tavern (sim/taverns.h)
   uint8_t herd = 255;          // the animals they keep: a StockKind (sim/livestock.h), 255 for none. The herd gives the outputs
   uint8_t dairy = 0;           // DairyWork (sim/dairy.h): milks the herds, or takes milk round to the houses
+  bool shop = false;           // keeps the adventurers' shop (sim/outfitters.h)
+  bool rustles = false;        // drives off other people's beasts at night (sim/rustlers.h)
+  std::vector<int> kit;        // gear they pack for a day out, what matters most first: index into Economy::gear()
+  // Something they make when it is ordered and not otherwise.
+  struct Bespoke { int res = -1; float days = 0; std::vector<Recipe::Item> inputs; };  // for one of them
+  std::vector<Bespoke> makes;
+  const Bespoke* bespoke(int res) const {
+    for (auto& b : makes)
+      if (b.res == res) return &b;
+    return nullptr;
+  }
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it

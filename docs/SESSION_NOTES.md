@@ -349,6 +349,23 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Crowd shows a quarrel between two bodies within 5 m (`Body::quarrel`: red bubbles, `FigureAct::Scold`). `test_goals --play --at quarrel` finds one.
   `test_goals_sim` prints the tally; `--no-grudges` runs without, which gives the same island as before they existed.
 
+### 5g-4. Gear, the adventurers' shop, and rustlers
+
+`src/sim/outfitters.{h,cpp}` (`Sim::outfitters`). **Gear** is every resource with `trip-days` in `economy.xml` (`trip-finds`: what it adds to a day's finds). `sold="shop"` keeps it out of the trade between towns: only the shop has it made. An occupation with `kit="..."` carries it (`Agent::kit`, 250 = new, 0 = none, 1 = the market of another town knows that it is wanted), and it wears on every task with `trip="true"`.
+
+- One shop, in the Adventurers' Hall of the city. An occupation with `shop="true"` keeps it (never taken up or left through `changeTrades`; `Outfitters::assign` finds the next one). Shelves and till belong to the guild. `Outfitters::target` is the average asked for in a day times `stockDays`, so nothing has a fixed amount.
+- `<makes item days inputs>` in a trade means that it makes the thing **only to order**. The shop pays for materials ahead (`Commission::ahead`), the maker sends for what is not in their store with the usual orders, `Agent::bespoke` is the work left on it and comes before their other work, and the rest is paid when it is fetched. Lanterns, rope, tents and pots are bought from makers who have them, else from the market.
+- `Order::forShop`: the goods land on the shop's shelves, not in the keeper's store.
+- People in the city walk to the shop (`Visit`, `Agent::fetching`, `LOC_errand`). The other towns are sent what they ask for, for sale in their market.
+
+`src/sim/rustlers.{h,cpp}` (`Sim::rustlers`). An occupation with `rustles="true"` earns nothing by working. At 20:20 and 21:20 the poorer ones set out in gangs, for a crooked butcher who can use the beasts and a herd that is near and, as far as they know, unguarded. The beasts leave the herd and become a `Drive` with `stolen`, so they are never copied and nothing appears from nowhere; `Drive::fee` is what the butcher pays, about half the price.
+
+- The watch does **nothing** unless a watchman on shift is within `sees` metres with a clear line. Then the beasts go back, the coin goes back, and the gang is fined and lies low.
+- Otherwise there is a `Request`: the farmer walks to the hall in the morning, and from dusk on pays a sellsword (`Guard`) a night at a time. The offer rises with every evening on which nobody comes; after two, one of the poorest of the town takes up the sword (`recruit`).
+- A gang that meets a guard slinks off or fights for three minutes; the losers run, and may be hurt or killed.
+
+Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_more_and_wears_out`, `rustlers_drive_off_real_beasts_and_farmers_hire_guards`, `the_watch_stops_only_rustlers_it_sees`, `guards_frighten_rustlers_or_fight_them`. `test_goals_sim --days 30 --market` prints both tallies.
+
 ### 5h. Villages and empty plots
 
 * `World::villages` holds the villages (`Settlement` with `town` = the town it belongs to). They are **not** in `World::settlements`,

@@ -52,7 +52,7 @@ class Herds {
     std::vector<Beast> beasts;
     Vec2 pasture;              // where they graze until the drover comes
     float spread = 6;
-    bool collected = false;
+    bool collected = false, stolen = false;
     std::vector<Vec2> steps;   // where the drover walked, the last at the end
   };
   void parties(const Sim& sim, const Crowd& crowd);

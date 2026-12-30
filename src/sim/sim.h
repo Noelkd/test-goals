@@ -31,8 +31,10 @@
 #include "sim/needs.h"
 #include "sim/feud.h"
 #include "sim/nobility.h"
+#include "sim/outfitters.h"
 #include "sim/pets.h"
 #include "sim/planning.h"
+#include "sim/rustlers.h"
 #include "sim/shows.h"
 #include "sim/taverns.h"
 #include "world/world.h"
@@ -156,6 +158,8 @@ struct Agent {
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
   static constexpr uint8_t kNoUse = 255;
+  std::vector<uint8_t> kit;   // per Economy::gear(): what they own for days out in the wilds, 0 none .. 250 new (sim/outfitters.h)
+  float bespoke = 0;          // days of work left on something they make to order; it comes before their usual wares
   int32_t foraged = -1;     // day they last went to look for food in the wild (sim/foraging.h)
   int32_t lastShopDay = -1;
   int32_t tradeSince = -1000;  // day the current trade was taken up
@@ -164,7 +168,7 @@ struct Agent {
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy) or for wild food (Foraging); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   bool shortOf = false;     // no work for want of materials
@@ -442,17 +446,23 @@ class Sim {
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
   Dairy dairy;                       // dairymaids, milkmen and their rounds
+  Outfitters outfitters;             // the adventurers' shop, and what they carry
+  Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
   std::vector<Agent> agents;
   util::Log log;
 
+  void sendOff(Agent& a, int building) { startMove(a, LOC_errand, building); }  // on an errand; building -1: to Agent::errandAt
+  void eatOutside(Agent& a);             // a meal from the larder or the food pack, wherever they are
   void feedChildren();                   // part of familyNight
 
  private:
   friend class Dairy;
   friend class Debts;
+  friend class Outfitters;
+  friend class Rustlers;
   friend class Foraging;
   friend class Feuds;
   friend class Planning;
@@ -553,6 +563,7 @@ class Sim {
   void settleOrders();                  // whatever is still under way arrives
   void haggle(const Agent& a, const Agent& b, int32_t until);  // a word at the counter, if both are there
   void pickUp(Order& o);
+  bool sendFor(Agent& a, const Recipe::Item& wanted, float days);
   void paySlate(Agent& a, float coin);  // of what they owe the stallkeepers for materials
   void deliver(Order& o);
   void sellUp(Agent& a);

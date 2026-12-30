@@ -31,7 +31,7 @@ class Grudges {
  public:
   enum Over : uint8_t { Words = 0, Coin, Craft, Drink };
   // What people ask of each other in person.
-  enum Ask : uint8_t { Goods = 0, Carrying, Beasts, Building, Alms, Marriage, Talking, ASK_COUNT };
+  enum Ask : uint8_t { Goods = 0, Carrying, Beasts, Building, Alms, Marriage, Talking, Guarding, ASK_COUNT };
   struct Grudge {
     PersonId who = kNoPerson, against = kNoPerson;
     uint8_t over = Words;

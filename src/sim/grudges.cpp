@@ -18,7 +18,7 @@ const char* Grudges::overText(uint8_t over) {
 }
 
 const char* Grudges::askName(uint8_t ask) {
-  static const char* const kAsk[ASK_COUNT] = {"goods", "carrying", "beasts", "building", "alms", "marriage", "a talk"};
+  static const char* const kAsk[ASK_COUNT] = {"goods", "carrying", "beasts", "building", "alms", "marriage", "a talk", "guarding"};
   return ask < ASK_COUNT ? kAsk[ask] : "?";
 }
 

@@ -2568,7 +2568,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       p.distance = std::sqrt(d2);
       p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);
       if (!p.visible && d2 > 40.f * 40.f) continue;
-      const bool carriesLight = light.night > 0.4f && a.patrolDuty && sim.onShift(a);  // which may shine where they are not seen
+      const bool guard = light.night > 0.4f && a.fetching && sim.rustlers.guardOf(a) && Outfitters::carries(a, Outfitters::gearOf(sim, "lanterns"));  // a sellsword by a herd
+      const bool carriesLight = guard || (light.night > 0.4f && a.patrolDuty && sim.onShift(a));  // which may shine where they are not seen
       if (!carriesLight && !fighting.count(body.agent)) {
         const Doorway::P3 middle{px, ground + 1.f, pz};
         if (!throughDoors(body.building, middle, 2.5f, {cast.x, cast.y, cast.z})) continue;
@@ -2578,7 +2579,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       p.indoors = indoors;
       if (p.distance > FigureRenderer::kPlain && !fighting.count(body.agent)) {
         p.yaw = body.yaw;
-        p.lantern = light.night > 0.4f && a.patrolDuty && sim.onShift(a) && sim.jobs.occ(a.occ).shift != SHIFT_lamps;
+        p.lantern = carriesLight && sim.jobs.occ(a.occ).shift != SHIFT_lamps;
         figures_.addPlain(p, body.walking ? timeSec * 6.f + (float)(a.id % 63) * 0.1f : 0.f);
         if (p.lantern) lamps_.carry({px, ground + 0.75f, pz});
         ++npcsDrawn;
@@ -2621,6 +2622,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (a.loc == LOC_work) m.act = FigureAct::Stand;
         if (const Foraging::Trip* t = a.fetching ? sim.foraging.of(a) : nullptr; t && t->until && body.arrived && !body.walking) m.act = FigureAct::Reap;  // bent over the plants
         if (a.fetching && sim.dairy.roundOf(body.agent) && !body.walking) m.act = FigureAct::Stand;
+        if (body.arrived && sim.rustlers.fighting(a)) m.act = FigureAct::Drill;
+        else if (guard) p.lantern = p.toolInHand = true, m.carry = 0;
         if (a.fetching && body.arrived && !body.walking && !indoors && sim.dairy.milkingNow(body.agent)) m.act = FigureAct::Milk;
       }
       const bool begs = sim.jobs.occ(a.occ).begs && a.loc == LOC_work && body.arrived && !body.walking && !indoors;

@@ -136,7 +136,8 @@ void Herds::parties(const Sim& sim, const Crowd& crowd) {
       if (h.beast == p.id && where_.count(h.herd)) p.pasture = where_[h.herd].first, p.spread = where_[h.herd].second;
     const Agent& a = sim.agents[(size_t)d.driver];
     // one who comes into sight now is on the way back already, unless the farm is where they are
-    p.collected = b && dist(b->pos, {a.x, a.y}) < 40.f;
+    p.stolen = d.stolen;
+    p.collected = d.stolen || (b && dist(b->pos, {a.x, a.y}) < 40.f);  // rustlers are in the pasture already
     parties_.push_back(std::move(p));
   }
   for (size_t i = 0; i < parties_.size();) {
@@ -155,6 +156,9 @@ void Herds::parties(const Sim& sim, const Crowd& crowd) {
         if (s.size() > (size_t)(kLongTrail / 0.5f)) s.erase(s.begin(), s.begin() + 20);
       }
     }
+    if (p.stolen)  // the watch may have sent them back to the farm
+      for (const Herd& h : sim.livestock.herds)
+        if (std::any_of(h.beasts.begin(), h.beasts.end(), [&](const Beast& x) { return x.id == p.id; })) done = true;
     if (done) {
       parties_.erase(parties_.begin() + (std::ptrdiff_t)i);
       minute_ = -1;  // look again at who is here

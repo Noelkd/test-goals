@@ -28,6 +28,9 @@ struct ResourceDef {
   float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
   float mug = 0;            // a drink sold in taverns: units in a mug (0 = not poured there)
   float strength = 0;       // and what one does to the head, see Agent::drunk
+  // gear for a day out in the wilds (sim/outfitters.h): days out before it is worn, and how much more is found with it
+  float tripDays = 0, tripFinds = 0;
+  bool shopOnly = false;    // sold="shop": over the counter of the adventurers' shop, which has it made to order; no maker brings it to the market
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
   std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"
@@ -60,6 +63,12 @@ class Economy {
   float reliefReserve = 0.5f;  // coins an agent keeps before buying food
 
   const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life
+  const std::vector<int>& gear() const { return gear_; }    // what adventurers pack; Agent::kit is in this order
+  int gearIndex(int res) const {
+    for (size_t i = 0; i < gear_.size(); ++i)
+      if (gear_[i] == res) return (int)i;
+    return -1;
+  }
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
@@ -69,6 +78,6 @@ class Economy {
  private:
   std::vector<ResourceDef> res_;
   std::vector<int> foods_;
-  std::vector<int> wants_;
+  std::vector<int> wants_, gear_;
   std::unordered_map<std::string, int> idx_;
 };

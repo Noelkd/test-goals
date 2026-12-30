@@ -1278,6 +1278,8 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "explorer") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(76, 116, 100), o.hatCol = rgb(98, 82, 56);
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
     if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
+    if (l.id == "outfitter") o.body = 0, o.sword = o.pauldrons = o.cape = false, o.apron = true, tool.clear(), o.cloth = rgb(112, 92, 70), o.trim = rgb(96, 70, 50);
+    if (l.id == "cattle_rustler") o.body = 0, o.hat = H_hood, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(66, 60, 56), o.hatCol = rgb(50, 46, 44);
     if (l.id == "beggar") o.body = 0, o.hat = H_hood, o.boots = o.apron = false, tool.clear(), o.cloth = rgb(98, 86, 70), o.legs = rgb(82, 72, 60), o.hatCol = rgb(84, 74, 62), o.trim = rgb(70, 60, 50);
     o.tool = toolIndex(tool);
     o.work = l.guild == "nobility" && tool.empty() ? (l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk) : toolUse(tool);

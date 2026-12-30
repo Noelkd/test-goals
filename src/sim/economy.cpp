@@ -17,6 +17,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   res_.clear();
   foods_.clear();
   wants_.clear();
+  gear_.clear();
   idx_.clear();
   for (auto* r : root.childrenOf("resource")) {
     ResourceDef d;
@@ -39,6 +40,9 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.larder = std::strtof(r->attr("larder", "0").c_str(), nullptr);
     d.mug = std::strtof(r->attr("mug", "0").c_str(), nullptr);
     d.strength = std::strtof(r->attr("strength", "0").c_str(), nullptr);
+    d.tripDays = std::strtof(r->attr("trip-days", "0").c_str(), nullptr);
+    d.tripFinds = std::strtof(r->attr("trip-finds", "0").c_str(), nullptr);
+    d.shopOnly = r->attr("sold") == "shop";
     d.grows = r->attr("grows");
     for (auto& part : util::split(r->attr("plants"), ',')) {
       const auto kv = util::split(util::trim(part), ':');
@@ -71,6 +75,8 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     err = path + ": no resources";
     return false;
   }
+  for (int i = 0; i < (int)res_.size(); ++i)
+    if (res_[(size_t)i].tripDays > 0) gear_.push_back(i);
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[i].food)
       foods_.push_back(i);

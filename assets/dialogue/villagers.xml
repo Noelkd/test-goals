@@ -117,6 +117,15 @@
     <line if="beggar" priority="3">Work? You are looking at it. I hold out my hand and the square walks by.</line>
     <line if="fallen" priority="4">I was {was}, with a roof and a door of my own. Then I borrowed from the bank.</line>
     <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>
+    <line if="guarding" priority="4">Stay where I can see your hands. I am {doing}, and I am paid until dawn.</line>
+    <line if="guarding" priority="4">I am {doing}. A cold night's work, but somebody has to, and the watch never comes out this far.</line>
+    <line if="rustling" priority="4">You saw nobody. I was never here, and neither were they.</line>
+    <line if="rustling" priority="4">Keep your voice down and walk on. This is no business of yours.</line>
+    <line if="robbed" priority="2">Rustlers came for my beasts by night. The watch saw nothing, so it does nothing. Now I pay a sellsword.</line>
+    <line if="robbed" priority="2">I have put up a notice in the Adventurers' Hall. Whoever comes for my beasts again will meet somebody with a sword.</line>
+    <line if="outfitter on_shift" priority="3">Rope, packs, spades, lanterns: what you do not take with you, you will miss out there. Most of it is made to order.</line>
+    <line if="outfitter" priority="2">I keep the shop at the Adventurers' Hall. When a shelf runs empty I send to whoever makes the thing.</line>
+    <line if="bespoke" priority="2">I am {doing}. They pay for the iron and the leather ahead, which is more than most do.</line>
     <line if="fetching" priority="3">I cannot stand about. I am {doing}.</line>
     <line if="foraging" priority="3">I am {doing}. The hedges ask no coin, and I have none.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>

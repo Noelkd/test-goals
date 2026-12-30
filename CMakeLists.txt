@@ -29,6 +29,8 @@ add_library(goalsim STATIC
   src/sim/grudges.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
+  src/sim/outfitters.cpp
+  src/sim/rustlers.cpp
   src/sim/workspots.cpp
   src/sim/shows.cpp
   src/sim/taverns.cpp

@@ -409,6 +409,8 @@ std::string Sim::workText(const Agent& a) const {
   if (onCall(a, hour())) return "on call, and free until somebody needs them";
   if (jobs.occ(a.occ).begs) return "begging for a coin";
   if (a.hallDay) return "seeing to the guild's business at the hall";
+  if (a.bespoke > 0.f && !taskOf(a))
+    if (const std::string s = outfitters.makingText(*this, a); !s.empty()) return "making " + s;
   if (const Task* t = taskOf(a)) {
     std::string s = t->name;
     if (const size_t at = s.find("{plant}"); at != std::string::npos && !t->outputs.empty()) s.replace(at, 7, plantPicked(a, t->outputs[0].res));

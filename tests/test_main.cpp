@@ -2988,7 +2988,7 @@ TEST(raw_materials_come_from_somewhere) {
   for (auto& o : sim.jobs.occs) {
     for (auto& i : o.outputs)
       if (i.res == gems) CHECK(i.resold);
-    if (!o.finds.empty()) CHECK(o.id.find("_miner") != std::string::npos);
+    if (!o.finds.empty()) CHECK(o.id.find("_miner") != std::string::npos || o.id == "quarryman");  // gems, and flint
   }
   CHECK(trade("collier").uses(wood) && trade("poulterer").uses(hens));
   WorldParams p = testParams(22);
@@ -3330,6 +3330,8 @@ TEST(every_ware_is_made_and_used) {
   std::vector<int> made((size_t)R, 0), used((size_t)R, 0);
   for (auto& o : sim.jobs.occs) {
     for (int r : o.wares) made[(size_t)r]++;
+    for (auto& b : o.makes) made[(size_t)b.res]++;  // to order
+    for (int g : o.kit) used[(size_t)sim.econ.gear()[(size_t)g]]++;
     for (int r = 0; r < R; ++r) used[(size_t)r] += o.uses(r);
     if (o.tool >= 0) used[(size_t)o.tool]++;
   }
@@ -4040,7 +4042,7 @@ TEST(work_is_done_where_it_belongs) {
     const Occupation& o = sim.jobs.occ(a.occ);
     const Building* b = a.workB >= 0 ? &w.buildings[(size_t)a.workB] : nullptr;
     if (a.hallDay) ++duty, ++senior[{a.settlement, a.job}];
-    else if (b && b->kind == BK_guildhall && b->structureId != "manor" && !sim.jobs.at(a.job).worksInHall) ++inHalls;
+    else if (b && b->kind == BK_guildhall && b->structureId != "manor" && !sim.jobs.at(a.job).worksInHall && !o.shop) ++inHalls;  // the adventurers' shop is in theirs
     if (o.id == "brewer" && !a.hallDay) {
       ++brewers;
       CHECK(b && (b->structureId.rfind("brewers_workshop", 0) == 0 || (a.workB == a.homeB && a.workAt == AT_home)));
@@ -4610,7 +4612,8 @@ static double allCoin(const Sim& sim) {
   for (auto& p : sim.families.all()) sum += p.purse;
   for (auto& o : sim.orders) sum += (o.picked ? 0.0 : (double)o.coin) + o.fee;
   for (auto& r : sim.debts.rounds) sum += r.coin;
-  return sum;
+  for (auto& d : sim.livestock.drives) sum += d.stolen ? d.fee : 0.f;
+  return sum + sim.outfitters.held();
 }
 
 TEST(towns_plan_and_build) {
@@ -7301,6 +7304,284 @@ TEST(tavern_guests_leave_a_few_at_a_time) {
   CHECK(sober > 10 && drunk > 3);
   CHECK(drunkSum / drunk > soberSum / sober + 15.0);
   CHECK_EQ(midnight, 0);
+}
+
+// ============================================================ the adventurers' shop, and rustlers
+
+TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Outfitters& o = sim.outfitters;
+  CHECK(o.shop.building >= 0 && o.shop.keeper >= 0);
+  if (o.shop.building < 0 || o.shop.keeper < 0) return;
+  const Settlement& city = sim.world.settlements[(size_t)o.shop.town];
+  CHECK(city.isCity);
+  CHECK_EQ(o.shop.building, city.guildHall[(size_t)sim.jobs.index("adventurer")]);
+  const std::vector<int>& gear = sim.econ.gear();
+  CHECK(gear.size() >= 11);
+  // every piece has a maker, and every maker's materials are found, grown or made on the island
+  std::set<int> made;
+  for (int k = 0; k < sim.jobs.occCount(); ++k) {
+    const Occupation& oc = sim.jobs.occ(k);
+    for (auto& i : oc.outputs) made.insert(i.res);
+    for (auto& i : oc.finds) made.insert(i.res);
+    for (const Task& t : oc.tasks)
+      for (auto& i : t.outputs) made.insert(i.res);
+  }
+  for (int g : gear) {
+    bool maker = made.count(g) > 0;
+    for (int k = 0; k < sim.jobs.occCount(); ++k)
+      if (const Occupation::Bespoke* b = sim.jobs.occ(k).bespoke(g)) {
+        maker = true;
+        CHECK(!b->inputs.empty());
+        for (auto& i : b->inputs) {
+          if (!made.count(i.res)) std::printf("    nobody makes %s, for %s\n", sim.econ.def(i.res).id.c_str(), sim.econ.def(g).id.c_str());
+          CHECK(made.count(i.res) > 0);
+        }
+      }
+    if (!maker) std::printf("    nobody makes %s\n", sim.econ.def(g).id.c_str());
+    CHECK(maker);
+  }
+  // bare shelves are filled again, by people with the materials
+  for (auto& s : o.shop.shelves) s.have = 0;
+  o.shop.till = 2000;
+  const int spade = Outfitters::gearOf(sim, "spade");
+  bool worked = false, open = false, bought = false;
+  int late = 0;
+  for (int m = 0; m < 4 * 1440; ++m) {
+    sim.tick();
+    open |= o.open(sim);
+    for (auto& c : o.commissions) worked |= c.stage == Outfitters::Commission::Making && sim.agents[(size_t)c.maker].bespoke > 0.f;
+    for (auto& v : o.visits) bought |= v.until > 0, late += sim.minute() - v.began > 250;
+    for (auto& s : o.shop.shelves) CHECK(s.have >= 0.f);
+  }
+  std::printf("    %d visits, %d sold, %d sent out, %d orders, %d made, %d given up, till %.0f\n", o.tally.visits, o.tally.sold, o.tally.shipped, o.tally.ordered, o.tally.made, o.tally.givenUp, o.shop.till);
+  CHECK(worked && open && bought);
+  CHECK_EQ(late, 0);
+  CHECK(o.tally.made > 5 && o.tally.sold > 5);
+  CHECK(o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f);
+  CHECK(o.shop.till >= 0);
+  // the clock stands still at half past nine: orders and payments change hands, and no coin is lost
+  sim.setHour(9);
+  sim.advance(29);
+  const double before = allCoin(sim);
+  while (sim.minute() % 60 != 30) sim.tick();
+  const double after = allCoin(sim);
+  for (int k = 0; k < 20; ++k) o.minute(sim);
+  CHECK(std::fabs(allCoin(sim) - after) < 0.1);
+  CHECK(std::fabs(after - before) < 5.0);
+  o.night(sim);
+  CHECK(std::fabs(allCoin(sim) - after) < 0.5);
+  // a new keeper when the old one is gone
+  const int was = o.shop.keeper;
+  sim.killAgent(sim.agents[(size_t)was]);
+  o.night(sim);
+  CHECK(o.shop.keeper >= 0 && (o.shop.keeper != was || sim.agents[(size_t)was].alive));
+}
+
+TEST(good_gear_finds_more_and_wears_out) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Outfitters& o = sim.outfitters;
+  const size_t n = sim.econ.gear().size();
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (!a && sim.jobs.occ(x.occ).id == "adventurer") a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  a->kit.assign(n, 0);
+  const float bare = o.tripFactor(sim, *a);
+  a->kit.assign(n, 250);
+  const float full = o.tripFactor(sim, *a);
+  std::printf("    without gear %.2f of a usual day, with all of it %.2f: %s\n", bare, full, o.kitText(sim, *a).c_str());
+  CHECK(bare > 0.f && full > 1.8f * bare);
+  int meals = 0;
+  while (meals < 20 && o.eatsFromPack(sim, *a)) ++meals;
+  CHECK_EQ(meals, 5);
+  const int rope = Outfitters::gearOf(sim, "rope");
+  int days = 0;
+  for (; days < 1000 && Outfitters::carries(*a, rope); ++days) Outfitters::use(*a, rope, 250.f / sim.econ.def(sim.econ.gear()[(size_t)rope]).tripDays);
+  CHECK(days > 40 && days < 80);
+  Agent bald;  // somebody without a pack at all
+  CHECK(!Outfitters::carries(bald, rope));
+}
+
+namespace {
+// Rustlers on their way to a herd, put down beside it at nine in the evening.
+struct RaidScene {
+  Sim sim{4};
+  Rustlers& r = sim.rustlers;
+  bool start() {
+    if (!makeTestWorld(sim)) return false;
+    for (Agent& a : sim.agents)
+      if (sim.jobs.occ(a.occ).rustles) a.coin = 0.f, a.health = 100.f;
+    for (int night = 0; night < 5 && r.raids.empty(); ++night) {
+      sim.setHour(20);
+      sim.advance(21);
+    }
+    if (r.raids.empty()) return false;
+    r.raids.resize(1);
+    sim.setHour(21);
+    if (r.raids.empty()) return false;
+    for (Agent& a : sim.agents)  // the watch is elsewhere
+      if (sim.jobs.at(a.job).id == "police") a.moving = false, a.x = a.y = 5.f;
+    for (auto& m : r.raids[0].gang) put(sim.agents[(size_t)m.agent], r.raids[0].at);
+    return true;
+  }
+  void put(Agent& a, Vec2 at) { a.moving = false, a.path.clear(), a.pathIdx = 0, a.loc = LOC_errand, a.locBuilding = -1, a.room = -1, a.x = at.x, a.y = at.y; }
+  const Herd* herd(uint32_t id) const {
+    for (const Herd& h : sim.livestock.herds)
+      if (h.id == id) return &h;
+    return nullptr;
+  }
+  int beasts() const {
+    int n = 0;
+    for (const Herd& h : sim.livestock.herds) n += (int)h.beasts.size();
+    for (const Drive& d : sim.livestock.drives) n += (int)d.beasts.size();
+    return n;
+  }
+  bool gather() {  // the clock stands still
+    r.minute(sim);
+    if (r.raids.empty() || r.raids[0].stage != Rustlers::Raid::Gathering) return false;
+    r.raids[0].until = sim.minute();
+    r.minute(sim);
+    return !r.raids.empty() && r.raids[0].stage == Rustlers::Raid::Driving;
+  }
+};
+}  // namespace
+
+TEST(rustlers_drive_off_real_beasts_and_farmers_hire_guards) {
+  RaidScene s;
+  CHECK(s.start());
+  if (s.r.raids.empty()) return;
+  Sim& sim = s.sim;
+  const uint32_t id = s.r.raids[0].herd;
+  const size_t had = s.herd(id)->beasts.size();
+  const int all = s.beasts();
+  const double coin = allCoin(sim);
+  CHECK(s.gather());
+  if (s.r.raids.empty()) return;
+  const Drive* d = nullptr;
+  for (const Drive& x : sim.livestock.drives)
+    if (x.stolen) d = &x;
+  CHECK(d != nullptr);
+  if (!d) return;
+  CHECK_EQ(s.herd(id)->beasts.size() + d->beasts.size(), had);  // out of this herd, and from nowhere else
+  CHECK_EQ(s.beasts(), all);
+  CHECK(std::fabs(allCoin(sim) - coin) < 0.1);
+  CHECK(Rustlers::crooked(sim, sim.agents[(size_t)d->shares[0].buyer]));
+  CHECK(d->fee > 0.f && d->fee < 0.8f * d->shares[0].units * sim.priceOf(d->town, sim.econ.livestock));
+  CHECK(sim.workText(sim.agents[(size_t)d->driver]).find("not theirs") != std::string::npos);
+  const int gone = (int)d->beasts.size(), town = d->town;
+  // nobody saw it: the beasts reach the shop, and the farmer goes to the hall in the morning
+  CHECK(s.r.requestOf(id) && !s.r.requestOf(id)->posted);
+  for (int m = 0; m < 240 && !s.r.raids.empty(); ++m) sim.tick();
+  CHECK_EQ(s.r.tally.caught, 0);
+  CHECK(s.r.tally.sold > 0);
+  const int keeper = s.herd(id)->keeper;
+  for (int m = 0; m < 1200 && s.r.requestOf(id) && !s.r.requestOf(id)->posted; ++m) sim.tick();
+  CHECK(s.r.requestOf(id) && s.r.requestOf(id)->posted);
+  if (!s.r.requestOf(id)) return;
+  CHECK_EQ(s.r.requestOf(id)->beasts, gone);
+  CHECK(s.r.robbed(keeper));
+  // a sellsword takes it, for coin of the farmer
+  sim.setHour(18);
+  Agent& farmer = sim.agents[(size_t)s.herd(id)->keeper];
+  farmer.coin = 60.f;
+  sim.advance(59);
+  int free = 0;
+  for (Agent& a : sim.agents)
+    if (a.settlement == town && sim.jobs.occ(a.occ).id == "adventurer") a.health = 100.f, a.fatigue = 10.f, ++free;
+  CHECK(free > 0);
+  while (sim.minute() % 60) sim.tick();
+  for (int m = 0; m < 110 && !s.r.guarded(id); ++m) sim.tick();
+  CHECK(s.r.guarded(id));
+  if (!s.r.guarded(id)) return;
+  const Rustlers::Guard* g = nullptr;
+  for (auto& x : s.r.guards)
+    if (x.herd == id) g = &x;
+  const Agent& sword = sim.agents[(size_t)g->who.agent];
+  CHECK_EQ(sword.job, sim.jobs.index("adventurer"));
+  CHECK(g->pay >= 1.f && s.r.tally.wages >= g->pay);
+  CHECK(sim.workText(sword).find("guard") != std::string::npos);
+  bool stood = false;
+  for (int m = 0; m < 200; ++m) sim.tick(), stood |= s.r.onWatch(sword);
+  CHECK(stood);
+  while (sim.hour() != 6) sim.advance(20);
+  CHECK(!s.r.guardOf(sword));  // home at dawn
+  std::printf("    %d of %zu beasts taken for %.0f coins; %s stood guard for %.1f\n", gone, had, s.r.tally.sold, sword.name.c_str(), s.r.tally.wages);
+}
+
+TEST(the_watch_stops_only_rustlers_it_sees) {
+  RaidScene s;
+  CHECK(s.start());
+  if (s.r.raids.empty()) return;
+  Sim& sim = s.sim;
+  const Rustlers::Raid raid = s.r.raids[0];
+  const size_t had = s.herd(raid.herd)->beasts.size();
+  const int all = s.beasts();
+  Agent* watch = nullptr;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.settlement == raid.town && sim.jobs.at(a.job).id == "police" && sim.onShift(a) && !a.fetching && !a.inCombat && !a.spell) watch = &a;
+  CHECK(watch != nullptr);
+  CHECK(s.gather());  // nobody of the watch is near
+  if (!watch || s.r.raids.empty()) return;
+  CHECK(s.herd(raid.herd)->beasts.size() < had);
+  s.r.minute(sim);
+  CHECK_EQ(s.r.tally.caught, 0);
+  const Agent& lead = sim.agents[(size_t)raid.gang[0].agent];
+  const Vec2 at{lead.x, lead.y};
+  watch->moving = false, watch->room = -1, watch->x = at.x + 2.f, watch->y = at.y;
+  const double coin = allCoin(sim);
+  s.r.minute(sim);
+  CHECK_EQ(s.r.tally.caught, 1);
+  CHECK(s.r.raids.empty());
+  CHECK_EQ(s.herd(raid.herd)->beasts.size(), had);
+  CHECK_EQ(s.beasts(), all);
+  CHECK(std::fabs(allCoin(sim) - coin) < 0.1);
+  CHECK(!s.r.requestOf(raid.herd));
+  CHECK(!lead.fetching);
+}
+
+TEST(guards_frighten_rustlers_or_fight_them) {
+  int kept = 0, lost = 0;
+  for (int bold = 0; bold < 2; ++bold) {
+    RaidScene s;
+    CHECK(s.start());
+    if (s.r.raids.empty()) return;
+    Sim& sim = s.sim;
+    s.r.rules.bold = bold ? 1.f : 0.f;
+    const Rustlers::Raid raid = s.r.raids[0];
+    const size_t had = s.herd(raid.herd)->beasts.size();
+    Agent* sword = nullptr;
+    for (Agent& a : sim.agents)
+      if (a.alive && a.settlement == raid.town && sim.jobs.occ(a.occ).id == "adventurer" && !a.fetching) sword = &a;
+    CHECK(sword != nullptr);
+    if (!sword) return;
+    sword->skill = bold ? 0.f : 100.f, sword->health = 100.f, sword->fetching = true;
+    s.put(*sword, raid.at);
+    Rustlers::Guard g;
+    g.who = {(int)sword->id, sword->person}, g.herd = raid.herd, g.town = raid.town, g.from = sim.minute(), g.until = sim.minute() + 400, g.turn = sim.minute() + 60, g.there = true;
+    s.r.guards.push_back(g);
+    if (bold)
+      for (auto& m : raid.gang) sim.agents[(size_t)m.agent].skill = 100.f;
+    s.r.minute(sim);
+    if (!bold) {
+      CHECK_EQ(s.r.tally.frightened, 1);
+      CHECK(s.r.raids.empty());
+      CHECK_EQ(s.herd(raid.herd)->beasts.size(), had);
+      CHECK(s.r.guarded(raid.herd));
+      continue;
+    }
+    CHECK_EQ(s.r.tally.fights, 1);
+    CHECK(s.r.fighting(*sword) && s.r.fighting(sim.agents[(size_t)raid.gang[0].agent]));
+    s.r.raids[0].until = sim.minute();
+    s.r.minute(sim);
+    kept = s.r.tally.beaten, lost = s.r.tally.guardsBeaten;
+    CHECK_EQ(kept + lost, 1);
+    CHECK_EQ(s.r.guarded(raid.herd), kept > 0);
+    CHECK_EQ(s.r.raids.empty(), kept > 0);
+  }
 }
 
 int main(int argc, char** argv) {

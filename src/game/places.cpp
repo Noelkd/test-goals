@@ -266,6 +266,57 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         if (h.kind == kind && !h.beasts.empty() && d < best) best = d, beside(at, wild::Herds::spreadOf(h, yard) * 0.8f + 1.f);
       }
     }
+  } else if (what == "shop") {
+    // at the counter of the adventurers' shop, with somebody buying
+    const int hall = sim_.outfitters.shop.building;
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 8) - 5) * 60));
+    }
+    auto customer = [&] { return std::any_of(sim_.outfitters.visits.begin(), sim_.outfitters.visits.end(), [](const Outfitters::Visit& v) { return v.until > 0; }); };
+    for (int wait = 0; wait < (skipTime ? 300 : 0) && !customer(); ++wait) sim_.advance(1);
+    found = hall >= 0;
+    if (found) {
+      const Building& b = w.buildings[(size_t)hall];
+      const Agent* k = sim_.outfitters.open(sim_) ? &sim_.agents[(size_t)sim_.outfitters.shop.keeper] : nullptr;
+      const Room& r = b.rooms[k && k->room >= 0 && k->room < (int)b.rooms.size() ? (size_t)k->room : 0];
+      const Vec2 at = k ? Vec2{k->x, k->y} : b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f);
+      float best = 1e9f;
+      for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
+        for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f)
+          if (const Vec2 q = b.toWorld(u, v); std::fabs(dist(q, at) - 5.f) < best && !w.onStairs(q.x, q.y) && !w.blocked(q.x, q.y, 0.35f, true, r.floor) && w.clearLine(q, at)) best = std::fabs(dist(q, at) - 5.f), pl.pos = q;
+      pl.y = floorLevel(b, r.floor), inside = true;
+      pl.yaw = facing(at), pl.pitch = -0.08f, pl.thirdPerson = false;
+      pl.settlement = b.settlement;
+    }
+  } else if (what == "guard" || what == "rustlers") {
+    // a sellsword by a herd at night, or rustlers with beasts that are not theirs
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.advance(((44 - sim_.hour()) % 24) * 60);  // at eight in the evening they set out
+    }
+    found = false;
+    for (int wait = 0; wait < (skipTime ? 4 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      Vec2 at;
+      if (what == "guard") {
+        for (const Rustlers::Guard& g : sim_.rustlers.guards)
+          if (g.there && !found && !sim_.agents[(size_t)g.who.agent].moving) at = {sim_.agents[(size_t)g.who.agent].x, sim_.agents[(size_t)g.who.agent].y}, found = true;
+      } else {
+        for (const Rustlers::Raid& r : sim_.rustlers.raids)
+          if (r.stage == Rustlers::Raid::Gathering && !found) at = r.at, found = true;
+      }
+      if (!found) continue;
+      float best = 1e9f;
+      for (int k = 0; k < 24; ++k) {
+        const float a = (float)k * PI / 12.f;
+        const Vec2 p{at.x + std::cos(a) * 6.f, at.y + std::sin(a) * 6.f};
+        const float worth = std::fabs(w.heightAt(p.x, p.y) - w.heightAt(at.x, at.y) - 0.5f) + (w.blocked(p.x, p.y, 0.6f) ? 100.f : 0.f) + (w.clearLine(p, at) ? 0.f : 10.f);
+        if (worth < best) best = worth, pl.pos = p;
+      }
+      pl.yaw = facing(at), pl.pitch = -0.08f, pl.thirdPerson = false;
+    }
   } else if (what == "milking" || what == "milkman") {
     // a dairymaid beside a cow or a goat, or a milkman at a door on his round
     if (skipTime) {
@@ -490,6 +541,8 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
+    else if (what == "guard") toast("Nobody guards a herd now. Try again after dark.", 1);
+    else if (what == "rustlers") toast("No rustlers are about now. Try again after dark.", 1);
     else if (what == "milking") toast("Nobody is milking now. Try again early in the morning.", 1);
     else if (what == "milkman") toast("No milkman is at a door now. Try again in the morning.", 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);

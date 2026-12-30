@@ -30,6 +30,10 @@ Held heldBy(const Sim& sim, const Agent& a, const Body& body) {
       if (!sim.dairy.milkingNow(body.agent) || body.walking) h.model = FigureRenderer::toolIndex("pail"), h.carry = 2;
       return h;
     }
+    if (sim.rustlers.fighting(a)) {
+      h.model = FigureRenderer::toolIndex("weapons"), h.carry = 1;
+      return h;
+    }
     const Order* o = sim.orderFetchedBy(a);
     const Debts::Round* r = o ? nullptr : sim.debts.roundOf(body.agent);  // or with somebody's belongings
     if (r ? r->goods.empty() : !o || !o->picked) return h;

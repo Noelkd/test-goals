@@ -34,9 +34,15 @@
     <occupation id="peller" name="Peller" at="home" headcount="0.291" tool="needles" inputs="silk_thread:0.3" outputs="embroidery:0.5"/>
     <occupation id="lacer" name="Lacer" at="home" headcount="0.291" tool="needles" inputs="linen_yarn:1.5" outputs="laces:15"/>
     <occupation id="pointmaker" name="Pointmaker" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.429,wire:0.5" outputs="laces:15"/>
-    <occupation id="quilter" name="Quilter" at="home" headcount="0.291" tool="needles" inputs="cloth:0.25,wool:1.5" outputs="bedding:0.833"/>
-    <occupation id="stuffer" name="Stuffer" at="home" headcount="0.291" tool="sacks" inputs="wool:1.5,linen:0.333" outputs="bedding:0.833"/>
-    <occupation id="mattress_maker" name="Mattress Maker" at="home" headcount="0.291" tool="needles" inputs="linen:0.333,feathers:1.5" outputs="bedding:0.833"/>
+    <occupation id="quilter" name="Quilter" at="home" headcount="0.291" tool="needles" inputs="cloth:0.25,wool:1.5" outputs="bedding:0.833">
+      <makes item="camp_roll" days="0.5" inputs="cloth:0.4,wool:1.5"/>
+    </occupation>
+    <occupation id="stuffer" name="Stuffer" at="home" headcount="0.291" tool="sacks" inputs="wool:1.5,linen:0.333" outputs="bedding:0.833">
+      <makes item="camp_roll" days="0.5" inputs="cloth:0.4,wool:1.5"/>
+    </occupation>
+    <occupation id="mattress_maker" name="Mattress Maker" at="home" headcount="0.291" tool="needles" inputs="linen:0.333,feathers:1.5" outputs="bedding:0.833">
+      <makes item="camp_roll" days="0.5" inputs="cloth:0.4,wool:1.5"/>
+    </occupation>
     <occupation id="bedmaker" name="Bedmaker" at="home" site="tailors_workshop" headcount="0.386" tool="tools" inputs="planks:0.5,rope:0.75" outputs="furniture:0.682"/>
     <occupation id="upholster" name="Upholster" at="home" site="tailors_workshop" headcount="0.386" tool="needles" inputs="cloth:0.25,planks:0.5" outputs="furniture:0.682"/>
     <occupation id="upholder" name="Upholder" at="market" headcount="1.239" outputs="retail:4.5"/>

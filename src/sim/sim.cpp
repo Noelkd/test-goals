@@ -313,6 +313,7 @@ bool Sim::applyReload(std::string* err) {
     if (a.job < jobs.count()) a.rank = std::min<uint8_t>(a.rank, (uint8_t)(jobs.at(a.job).guild.ranks.size() - 1));
   }
   if (!world.settlements.empty()) {  // trades may be done somewhere else now
+    outfitters.refit(*this);
     mapWorkplaces();
     for (auto& a : agents) {
       if (!a.alive || a.boat >= 0 || a.hallDay || a.afield || jobs.at(a.job).closed || feuds.prisoner(a)) continue;
@@ -581,6 +582,8 @@ void Sim::spawnAgents() {
   stockWorkshops();
   livestock.found(*this);
   dairy.found(*this);
+  outfitters.found(*this);
+  rustlers.found();
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -903,6 +906,7 @@ bool Sim::inShift(const Agent& a, int hour) const {
     case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 10);
     default: break;
   }
+  if (hour >= 17 && hour < outfitters.rules.lanternUntil && outfitters.staysLate(*this, a)) return true;
   const std::string& id = jobs.at(a.job).id;
   if (id == "explorer" || id == "adventurer") return hour >= 9 && hour < 17;
   return hour >= 8 && hour < 16;
@@ -1197,8 +1201,10 @@ void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
   const int sid = a.settlement;
   const int R = econ.count();
   const int base = sid * R;
-  if (a.larder >= econ.mealFoodUnits) {
-    a.larder -= econ.mealFoodUnits;
+  const Task* out = a.loc == LOC_work ? taskOf(a) : nullptr;
+  const bool packed = out && out->trip && outfitters.eatsFromPack(*this, a);
+  if (packed || a.larder >= econ.mealFoodUnits) {
+    if (!packed) a.larder -= econ.mealFoodUnits;
     a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
     a.mealsToday++;
     a.busyUntil = m + 12;
@@ -1356,6 +1362,18 @@ void Sim::wearOut(Agent& a) {
   }
 }
 
+void Sim::eatOutside(Agent& a) {
+  if (!outfitters.eatsFromPack(*this, a)) {
+    if (a.larder < econ.mealFoodUnits) return;
+    a.larder -= econ.mealFoodUnits;
+  }
+  a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
+  ++a.mealsToday, ++dayMeals_;
+  dayFoodCons_ += econ.mealFoodUnits;
+  a.activity = ACT_eat;
+}
+
+const std::vector<Recipe::Item> kNothing;
 constexpr float kShelfDays = 8.f, kBarnDays = 40.f;  // of work unsold, after which a maker, or a farmer, makes no more
 
 void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
@@ -1382,13 +1400,16 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     }
   }
   const Task* task = taskOf(a);
+  const bool toOrder = a.bespoke > 0.f;
+  if (task && task->trip) eff *= outfitters.tripFactor(*this, a);
   const float effort = eff / 480.f;  // tarring a boat takes as long whatever fish sells for
   // the finer work comes first, on the days when there is something to do it with
-  bool side = !oc.sideIn.empty() && !post;
+  bool side = !oc.sideIn.empty() && !post && !toOrder;
   for (auto& in : oc.sideIn) side &= stored(a, in.res) >= in.qty * effort;
-  const std::vector<Recipe::Item>& inputs = side ? oc.sideIn : inputsOf(a);
-  const std::vector<Recipe::Item>& outputs = side ? oc.sideOut : outputsOf(a);
-  if (!oc.outputs.empty()) {
+  const std::vector<Recipe::Item>& inputs = toOrder ? kNothing : side ? oc.sideIn : inputsOf(a);
+  const std::vector<Recipe::Item>& outputs = toOrder ? kNothing : side ? oc.sideOut : outputsOf(a);
+  if (toOrder) a.bespoke = std::max(0.f, a.bespoke - effort);
+  else if (!oc.outputs.empty()) {
     // Nobody fills a storeroom that is already overflowing. Only steady trades go on: land that is not tended is lost.
     bool glut = true, full = !post && !side;
     for (auto& out : task && task->step == LS_none && !outputs.empty() && !econ.def(outputs[0].res).plants.empty() ? outputs : oc.outputs) {  // foragers look at what they pick today
@@ -1442,9 +1463,9 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       td.foodProd[sid] -= (double)qty * flow * econ.def(res).foodValue();
     }
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
-    if (!waiting) a.offered += flow;
+    if (!waiting && !toOrder) a.offered += flow;
     for (auto& out : outputs) {
-      if (waiting || oc.herd != SK_none || oc.dairy) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h)
+      if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
       const float q = out.qty * flow;
@@ -1460,7 +1481,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       td.foodProd[sid] += (double)q * econ.def(out.res).foodValue();
     }
     for (auto& find : oc.finds)
-      if (a.rng.f() < find.qty * flow) stow(a, find.res, 1.f), td.supply[base + (size_t)find.res] += 1.f;
+      if (!toOrder && stored(a, find.res) < 5.f && a.rng.f() < find.qty * flow) stow(a, find.res, 1.f), td.supply[base + (size_t)find.res] += 1.f;
   }
   if (oc.loot > 0 && ok && town.marketCoin > town.population * 1.0) {
     // A thief's living comes out of the market's tills, and a well-kept town leaves less to take.
@@ -2366,6 +2387,8 @@ void Sim::tick() {
   runDrives(m);
   dairy.minute(*this);
   foraging.minute(*this);
+  outfitters.minute(*this);
+  rustlers.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
@@ -2389,6 +2412,8 @@ void Sim::finishDay() {
   debts.settleRounds(*this);
   dairy.settle(*this);
   foraging.settle(*this);
+  outfitters.settle(*this);
+  rustlers.settle(*this);
   familyNight(d);
   grudges.night(*this);
   shareLanterns();
@@ -2421,6 +2446,7 @@ void Sim::finishDay() {
   planning.night(*this);
   livestock.night(*this);
   dairy.night(*this);
+  outfitters.night(*this);
   liftPits();
   sellToMarket();
   debts.night(*this);
@@ -2542,7 +2568,7 @@ void Sim::tradeBetweenTowns() {
   std::vector<std::vector<float>> plan((size_t)econ.count());
   for (int r = 0; r < econ.count(); ++r) {
     const ResourceDef& rd = econ.def(r);
-    if (rd.service) continue;
+    if (rd.service || rd.shopOnly) continue;  // the shop sends its own (Outfitters::night)
     const size_t i = (size_t)r;
     double stock = 0, sum = 0;
     for (size_t k = 0; k < n; ++k) {
@@ -2679,6 +2705,7 @@ void Sim::changeTrades() {
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
+      if (cur.shop) continue;  // the guild pays them
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
@@ -2700,7 +2727,7 @@ void Sim::changeTrades() {
         if (o == a.occ || oc.begs || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
-        if (oc.herd != SK_none || oc.dairy) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
+        if (oc.herd != SK_none || oc.dairy || oc.shop) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first
@@ -2719,6 +2746,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   s.occCounts[(size_t)occ]++;
   const int oldTool = jobs.occ(a.occ).tool;
   sellUp(a);
+  a.bespoke = 0;
   a.occ = (uint16_t)occ;
   if (to.guild != a.job) {
     s.jobCounts[a.job]--;

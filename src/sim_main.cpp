@@ -373,6 +373,30 @@ int main(int argc, char** argv) {
       for (int k = 0; k < Grudges::ASK_COUNT; ++k) std::printf(" %s %d,", Grudges::askName((uint8_t)k), g.tally.refused[k]);
       std::printf(" and %d times nobody else had the materials\n", g.tally.without);
     }
+    {
+      const Outfitters& o = sim.outfitters;
+      const Outfitters::Tally& t = o.tally;
+      std::printf("Adventurers' shop: till %.0f, keeper %s earns %.1f a day; %d visits, %d sold there and %d sent to other towns for %.0f coins; %d orders to makers, %d things made, %d orders given up, makers were paid %.0f; %d trips\n",
+                  o.shop.till, o.shop.keeper >= 0 ? sim.agents[(size_t)o.shop.keeper].name.c_str() : "(nobody)", o.shop.keeper >= 0 ? sim.agents[(size_t)o.shop.keeper].income : 0.f, t.visits, t.sold, t.shipped,
+                  t.takings, t.ordered, t.made, t.givenUp, t.paid, t.trips);
+      for (size_t g = 0; g < o.shop.shelves.size(); ++g) {
+        const Outfitters::Shelf& s = o.shop.shelves[g];
+        int have = 0, want = 0;
+        for (auto& a : sim.agents) {
+          const auto& kit = sim.jobs.occ(a.occ).kit;
+          if (a.alive && std::find(kit.begin(), kit.end(), (int)g) != kit.end()) ++want, have += Outfitters::carries(a, (int)g);
+        }
+        std::printf("  %-16s %4.0f on the shelf (likes %d), %.2f asked for a day, %d sold, %d times not there, %d orders given up; %d of %d who go out have one\n", sim.econ.def(sim.econ.gear()[g]).name.c_str(), s.have, o.target(sim, (int)g), s.asked, s.sold, s.missed, s.unmade, have, want);
+      }
+      const Rustlers::Tally& r = sim.rustlers.tally;
+      int rustlers = 0;
+      double income = 0;
+      for (auto& a : sim.agents)
+        if (a.alive && sim.jobs.occ(a.occ).rustles) ++rustlers, income += a.income;
+      std::printf("Rustlers: %d who earn %.1f a day; %d raids, %d beasts stolen for %.0f coins; caught by the watch %d times, %d beasts saved; %d gangs frightened off, %d fights, %d won by the guards and %d lost, %d killed\n", rustlers,
+                  income / std::max(1, rustlers), r.raids, r.stolen, r.sold, r.caught, r.saved, r.frightened, r.fights, r.beaten, r.guardsBeaten, r.killed);
+      std::printf("  %d requests by farmers, %d nights of guard for %.0f coins; %d open now; %d took up the sword for it\n", r.requests, r.nights, r.wages, (int)sim.rustlers.requests.size(), r.recruits);
+    }
     std::printf("Wild food: %d trips by people short of coin, %.0f food units brought home\n", sim.foraging.outings, sim.foraging.fed);
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
