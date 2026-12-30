@@ -679,7 +679,11 @@ void App::enterGame() {
   else if (opt_.planning && !demo_) startAtTownHall();
   else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (!opt_.pet.empty() && !demo_) startAtPet(opt_.pet);
-  else if (!opt_.at.empty() && !demo_) startAtPlace(opt_.at);
+  else if (!opt_.at.empty() && !demo_) {
+    const bool point = opt_.at.rfind("item:", 0) == 0;
+    startAtPlace(point ? opt_.at.substr(5) : opt_.at);
+    if (point) pointAtItem();
+  }
   newsSeen_ = sim_.minute();
   lastBuildingCount_ = sim_.world.buildings.size();
   buildingsSeen_ = sim_.planning.revision;
@@ -974,6 +978,7 @@ void App::updateGame(float dt) {
     }
     if (IsKeyPressed(KEY_E)) interact();
     if (IsKeyPressed(KEY_F)) interactPlace();
+    if (IsKeyPressed(KEY_I)) setModal(Modal::Pack);
     if (IsKeyPressed(KEY_C))
       if (const int b = papersHere(); b >= 0) openPapers(b);
     if (IsKeyPressed(KEY_R)) {
@@ -996,6 +1001,7 @@ void App::updateGame(float dt) {
     if (modal_ != Modal::Talk && modal_ != Modal::Parley && modal_ != Modal::Pet) {  // a conversation has set the camera
       updatePlayer(dt);
       updateCombat(dt);
+      if (modal_ == Modal::None) updateItems();
     }
   } else if (modal_ == Modal::Board) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_B)) setModal(Modal::Guild);
@@ -1021,6 +1027,8 @@ void App::updateGame(float dt) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   } else if (modal_ == Modal::Court || modal_ == Modal::Planning) {
     if (IsKeyPressed(KEY_E)) closeModal();
+  } else if (modal_ == Modal::Pack) {
+    if (IsKeyPressed(KEY_I) || IsKeyPressed(KEY_E)) closeModal();
   } else if (modal_ == Modal::Papers) {
     if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_E)) closeModal();
   }
@@ -1072,6 +1080,7 @@ void App::drawGame() {
   renderer_.minuteOfDay = (float)(sim_.minute() % Sim::kMinutesPerDay) + std::min(simAccum_, 1.f);
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
+  if (modal_ == Modal::None) drawItemFrame();
   EndMode3D();
   renderer_.smooth.end();
 
@@ -1081,7 +1090,7 @@ void App::drawGame() {
     DrawRectangle(0, 0, (int)W, (int)H, {8, 12, 34, a});
   }
 
-  if (!opt_.shot.empty() && modal_ != Modal::Planning && modal_ != Modal::Papers) return;  // only the view
+  if (!opt_.shot.empty() && modal_ != Modal::Planning && modal_ != Modal::Papers && modal_ != Modal::Pack) return drawItemCard({W, H});  // only the view
   drawTalkMark();
   drawHud();
 
@@ -1099,6 +1108,7 @@ void App::drawGame() {
   if (modal_ == Modal::Court) drawCourtPanel({W, H});
   if (modal_ == Modal::Planning) drawPlanningPanel({W, H});
   if (modal_ == Modal::Papers) drawPapersPanel({W, H});
+  if (modal_ == Modal::Pack) drawPackPanel({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
@@ -1257,7 +1267,7 @@ void App::drawHud() {
                  sim_.nobility.seats.size() > (size_t)s.id && sim_.nobility.seats[(size_t)s.id].playerRules ? "  ·  under your rule" : lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
   }
   drawErrandLine();
-  if (modal_ == Modal::None) drawRoomPanel();
+  if (modal_ == Modal::None) drawRoomPanel(), drawItemCard({W, H});
   // crosshair in first person
   if (!pl.thirdPerson && modal_ == Modal::None && !showIntro_) {
     DrawCircle((int)(W * 0.5f), (int)(H * 0.5f), 2.5f, {255, 255, 255, 170});
@@ -1359,7 +1369,7 @@ void App::drawHud() {
       DrawRectangleRounded(r, 0.35f, 6, {18, 22, 32, 225});
       ui::labelIn(prompt.c_str(), r, 20, ui::th.accent, 1);
     } else {
-      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E talk / guild hall / market · R eat · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
+      ui::labelIn("WASD move · Shift sprint · Space jump · V view · E talk / guild hall / market · R eat · I pack · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
                   {220, 226, 240, 190}, 1);
     }
   }
@@ -1927,7 +1937,8 @@ void App::drawHelp(ScreenSize screen) {
       "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
       "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n"
-      "  C  read the papers in a house or hall: loan notes, warrants, marriage lines, and the books of the guilds and the temple.\n\n"
+      "  C  read the papers in a house or hall: loan notes, warrants, marriage lines, and the books of the guilds and the temple.\n"
+      "  Point at a thing on a shelf, a stall or in a chest: G take it (or steal it), B buy it, P put it back.  I what you carry.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
       "  Programs live in assets/agents/*.xml and include shared fragments from assets/common/. Edit any XML file, save, and the\n"

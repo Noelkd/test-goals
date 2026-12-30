@@ -153,6 +153,15 @@ bool Contracts::lose(uint32_t key) {
   return true;
 }
 
+bool Contracts::recover(uint32_t key) {
+  const Contract* had = find(key / 4);
+  if (!had || key % 4 >= had->papers.size() || had->papers[key % 4].line || had->papers[key % 4].where != Paper::Lost) return false;
+  tally.unproven -= !had->proven();
+  --tally.lost;
+  mine(key / 4)->papers[key % 4].where = Paper::Kept;
+  return true;
+}
+
 int Contracts::homeOf(const Sim& sim, uint8_t kind, int town, int guild) const {
   switch (rules.kinds[kind].at) {
     case ContractKind::TownHall: return sim.townHall(town);
