@@ -21,6 +21,7 @@ struct HouseDef {
 
 // assets/nobility/houses.xml
 struct NobleRules {
+  float taxLevel = 1;  // all rates, and what people put up with, relative to 1 to 8 coins in 100
   float taxMin = 0.01f, taxMax = 0.08f, taxFree = 15, houseShare = 0.10f, crownShare = 0.20f, upkeep = 9;
   float watchCost = 0.15f, feastCost = 4, alms = 5, riotBelow = 25;
   int feastEvery = 14;
@@ -28,6 +29,7 @@ struct NobleRules {
   float warCost = 4, warFund = 40, ransomLord = 10, ransomNoble = 4;  // coins per resident
   int battleEvery = 3, warDays = 24, truceDays = 45;
   std::vector<HouseDef> houses;
+  float taxStep() const { return 0.005f * taxLevel; }
   bool load(const std::string& assetsDir, std::string& err);
 };
 

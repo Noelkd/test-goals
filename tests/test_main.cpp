@@ -1566,6 +1566,56 @@ TEST(makers_live_from_sales_and_posts_from_wages) {
   CHECK(sim.history().back().makerSales > 0);
 }
 
+// Wages come out of what a town has: it never promises more, and an empty chest pays nobody.
+TEST(towns_pay_wages_from_what_they_have) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  double least = 1e30;
+  for (int d = 0; d < 6; ++d) {
+    if (d == 2)
+      for (auto& s : sim.world.settlements) s.treasury = 0.3 * s.treasury, s.treasuryWas = s.treasury;  // hard times
+    for (int m = 0; m < Sim::kMinutesPerDay; ++m) {
+      sim.tick();
+      for (auto& s : sim.world.settlements) least = std::min(least, s.treasury);
+    }
+  }
+  double part = 0;
+  for (auto& s : sim.world.settlements) {
+    CHECK(s.payPart >= 0.f && s.payPart <= 1.f);
+    part += s.payPart / (double)sim.world.settlements.size();
+  }
+  std::printf("    the emptiest chest held %.0f coins; %.0f%% of the wages are paid\n", least, 100 * part);
+  CHECK(least > -20.0);  // a meal for the poor or a sheet of parchment may still go on the slate
+  CHECK(part > 0.2 && part < 1.0);
+
+  Settlement& s = sim.world.settlements[0];
+  Agent* post = nullptr;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.settlement == 0 && sim.jobs.at(a.job).id == "police") post = &a;
+  CHECK(post != nullptr);
+  if (!post) return;
+  s.treasury = 0;
+  float had = post->coin;
+  sim.payWage(*post);
+  CHECK_EQ(post->coin, had);
+  CHECK_EQ(s.treasury, 0.0);
+  // half of what is due comes in, and there is just enough in the chest: half pay
+  s.incomeAvg = 100, s.treasury = s.treasuryWas = 100, s.wagesDue = 200, s.wagesPaid = 100;
+  sim.budget(s);
+  CHECK(std::fabs(s.payPart - 0.5f) < 1e-4f);
+  had = post->coin;
+  sim.payWage(*post);
+  CHECK(std::fabs((post->coin - had) - 0.5f * sim.fullWage(*post)) < 1e-4f);
+  CHECK(std::fabs((100 - s.treasury) - (post->coin - had)) < 1e-4);
+  // never more than there is, and never more than the full wage
+  s.incomeAvg = 100, s.treasury = s.treasuryWas = 20, s.wagesDue = 200, s.wagesPaid = 100;
+  sim.budget(s);
+  CHECK(std::fabs(s.payPart - 0.1f) < 1e-4f);
+  s.treasury = s.treasuryWas = 1e6, s.wagesDue = 200, s.wagesPaid = 100;
+  sim.budget(s);
+  CHECK_EQ(s.payPart, 1.f);
+}
+
 // How full a workshop looks follows what lies in its store.
 TEST(stores_fill_and_empty) {
   Sim sim(2);
@@ -2125,10 +2175,10 @@ TEST(taxes_move_coin_and_tempers) {
       nob.night(sim);
     }
   };
-  weeks(0.01f, 40);
+  weeks(0.01f * nob.rules.taxLevel, 40);
   CHECK(nob.seats[0].loyalty > 66.f);
   nob.news.clear();
-  weeks(0.08f, 60);
+  weeks(0.08f * nob.rules.taxLevel, 60);
   bool riot = false;
   for (auto& n : nob.news) riot |= n.seat == 0 && n.text.find("rioted") != std::string::npos;
   std::printf("    loyalty %.0f after a heavy tax\n", nob.seats[0].loyalty);
@@ -2311,11 +2361,12 @@ TEST(asking_a_lord) {
   CHECK_EQ((int)sim.player.coin, 500);
   CHECK(nob.seats[(size_t)seat].favour >= 99.f);
   nob.seats[(size_t)seat].loyalty = 30.f;
-  nob.seats[(size_t)seat].tax = 0.05f;
+  const float level = nob.rules.taxLevel;
+  nob.seats[(size_t)seat].tax = 0.05f * level;
   CHECK(choose(sim, c, TalkAct::AskTax));
-  CHECK(nob.seats[(size_t)seat].tax < 0.04f);
+  CHECK(nob.seats[(size_t)seat].tax < 0.04f * level);
   CHECK(choose(sim, c, TalkAct::AskTax));
-  CHECK(nob.seats[(size_t)seat].tax > 0.03f);
+  CHECK(nob.seats[(size_t)seat].tax > 0.03f * level);
   for (auto& s : c.log) CHECK(plainLine(s.text));
   CHECK(choose(sim, c, TalkAct::Back));
   CHECK(choose(sim, c, TalkAct::Farewell));
@@ -3530,6 +3581,29 @@ TEST(villagers_change_trades) {
     CHECK(guild == s.jobCounts);
   }
   for (auto& a : sim.agents) CHECK_EQ(sim.jobs.occ(a.occ).guild, (int)a.job);
+}
+
+// With full granaries and hands to spare farmers look for another living; with little in store they stay on the land.
+TEST(farmers_leave_only_while_food_is_safe) {
+  int left[2] = {};
+  for (int hungry = 0; hungry < 2; ++hungry) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    sim.skipToDay(70);  // the first of October
+    const int farmer = sim.jobs.occIndex("farmer");
+    auto farmers = [&] { return (int)std::count_if(sim.agents.begin(), sim.agents.end(), [&](const Agent& a) { return a.alive && a.occ == farmer; }); };
+    const int before = farmers();
+    for (int d = 0; d < 8; ++d) {
+      if (hungry)
+        for (auto& s : sim.world.settlements)
+          for (int f : sim.econ.foods()) s.marketStock[(size_t)f] *= std::min(1.f, 0.6f * sim.world.params.initialFoodDays / std::max(1.f, sim.foodDays(s.id)));
+      sim.advance(Sim::kMinutesPerDay);
+    }
+    left[hungry] = before - farmers();
+  }
+  std::printf("    %d farmers left the land with full granaries, %d with little in store\n", left[0], left[1]);
+  CHECK(left[0] > 20);
+  CHECK(left[0] > 2 * left[1]);
 }
 
 TEST(underworld) {

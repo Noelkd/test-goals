@@ -353,7 +353,10 @@ class Sim {
   static float daysIn(const Agent& a, const Recipe::Item& i);  // of work for which they have this material, or what does as well
   std::string plantPicked(const Agent& a, int res) const;      // "blackberries": which of the plants in season they are after
   bool salaried(const Occupation& o) const;       // paid by the town or the house; everybody else lives from what they sell
-  float postWage(const Agent& a) const;           // coin a minute for those
+  float fullWage(const Agent& a) const;           // coin a minute for those
+  float postWage(const Agent& a) const;           // and what the town can pay of it
+  void payWage(Agent& a);                         // for a minute of work outside the usual round; main thread only
+  void budget(Settlement& s) const;               // decides at night what part of the wages the town can pay tomorrow
   static float stored(const Agent& a, int res);
   static void stow(Agent& a, int res, float qty);  // puts into the store, or takes out of it
   std::vector<Ware> storeOf(int building) const;  // all that is kept there, the most first
@@ -510,6 +513,7 @@ class Sim {
     std::vector<double> marketCoin;    // per settlement
     std::vector<float> services;       // coin paid for services; laid out like stock
     std::vector<double> treasury;      // per settlement
+    std::vector<double> wagesDue, wagesPaid;
     std::vector<double> foodProd;      // food units produced
     std::vector<double> foodCons;      // food units consumed
     std::vector<double> coinSpent;     // coin spent by consumers at markets

@@ -428,8 +428,7 @@ void Debts::minute(Sim& sim) {
       continue;
     }
     if (!sim.onCall(c, sim.hour())) {  // on call they are paid anyway
-      const float wage = sim.postWage(c);
-      c.coin += wage, sim.world.settlements[c.settlement].treasury -= wage;
+      sim.payWage(c);
     }
     ++i;
     if (c.inCombat || c.spell || c.moving || (c.chatWith == 0 && c.chatUntil > m)) continue;  // or the player is talking to them
