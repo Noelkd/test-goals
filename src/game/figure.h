@@ -65,6 +65,7 @@ enum class FigureAct : uint8_t {
   Clap,
   Beg,     // on the knees, a hand held out
   Reach,   // hold something up high, to a lantern
+  Milk,    // on a low stool, both hands at the udder in turn
   Drink,   // a mug in the right hand, lifted to the lips every now and then
   Call,    // an arm up, to be served
 };

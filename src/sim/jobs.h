@@ -137,6 +137,7 @@ struct Occupation {
   uint8_t performs = PF_none;
   uint8_t tavern = TR_none;    // on the staff of a tavern (sim/taverns.h)
   uint8_t herd = 255;          // the animals they keep: a StockKind (sim/livestock.h), 255 for none. The herd gives the outputs
+  uint8_t dairy = 0;           // DairyWork (sim/dairy.h): milks the herds, or takes milk round to the houses
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it

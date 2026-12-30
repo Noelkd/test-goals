@@ -2620,6 +2620,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (p.toolInHand) p.tool = held.model, m.carry = held.carry;
         if (a.loc == LOC_work) m.act = FigureAct::Stand;
         if (const Foraging::Trip* t = a.fetching ? sim.foraging.of(a) : nullptr; t && t->until && body.arrived && !body.walking) m.act = FigureAct::Reap;  // bent over the plants
+        if (a.fetching && sim.dairy.roundOf(body.agent) && !body.walking) m.act = FigureAct::Stand;
+        if (a.fetching && body.arrived && !body.walking && !indoors && sim.dairy.milkingNow(body.agent)) m.act = FigureAct::Milk;
       }
       const bool begs = sim.jobs.occ(a.occ).begs && a.loc == LOC_work && body.arrived && !body.walking && !indoors;
       if (begs) m.act = FigureAct::Beg, p.toolInHand = false;
@@ -2663,6 +2665,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       else {
         const Vector3 grip = figures_.add(p);
         if (p.lantern) lamps_.carry({grip.x, grip.y - 0.22f, grip.z});
+        if (m.act == FigureAct::Milk && p.distance < 90.f) {
+          static const int kPail = FigureRenderer::toolIndex("milk pail"), kStool = FigureRenderer::toolIndex("stool");
+          const Vec2 h{px + std::cos(p.yaw) * 0.52f, pz + std::sin(p.yaw) * 0.52f}, back{px - std::cos(p.yaw) * 0.04f, pz - std::sin(p.yaw) * 0.04f};
+          figures_.addProp(kPail, {h.x, w.surfaceAt(h.x, h.y), h.y}, p);
+          figures_.addProp(kStool, {back.x, w.surfaceAt(back.x, back.y), back.y}, p);
+        }
         if (begs && p.distance < 90.f) {
           static const int kBowl = FigureRenderer::toolIndex("hat with coins");
           const Vec2 h{px + std::cos(p.yaw) * 0.75f, pz + std::sin(p.yaw) * 0.75f};

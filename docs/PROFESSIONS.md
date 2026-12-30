@@ -68,6 +68,7 @@ senior members on duty there (`Agent::hallDay`). Everybody else works where the 
 | `at` | where, when the town has none of these or they are full: `home`, `market`, `street`, `water`, `forest`, `gate`, `road`, `wilds`, `doors` (from door to door), `household` (in service in a big house), `churchyard`, `patients`, `stage` (on the square or at a crossing, with room for a crowd), ... |
 | `gear` | what they put up in their own house to work there: `still`, `oven`, `loom`, `vat` |
 | `later` | where the work goes on from eleven o'clock: physicians and surgeons stand on the square in the morning, then go to the sick (`later="patients"`, `Sim::changePlaces`) |
+| `dairy` | `milks` (goes out to the herds at dawn) or `delivers` (takes milk from house to house): `src/sim/dairy.cpp` says what they do, and the `outputs` only what a day of it is worth |
 | `performs` | `lute`, `pipe`, `drum`, `juggle` or `story`: draws a crowd at a `stage` or in a tavern, see below |
 
 A `<task>` can have `at` and `site` as well, for work that is somewhere else on some days. On the `<structure>`:
@@ -142,7 +143,7 @@ Beggars are not `salaried`.
    `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
-   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the herds `cattle`, `sheep`, `goats` and `drover`. Any place of work can be named by its id: `--at quarry`,
+   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the herds `cattle`, `sheep`, `goats` and `drover`, for the milk `milking` and `milkman`. Any place of work can be named by its id: `--at quarry`,
    `--at in:brewers_workshop` for the inside, `--at patient` for a physician's visit.
 
 ## How the farms work
