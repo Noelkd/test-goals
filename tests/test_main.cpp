@@ -4991,7 +4991,7 @@ static double allCoin(const Sim& sim) {
   for (auto& p : sim.families.all()) sum += p.purse;
   for (auto& o : sim.orders) sum += (o.picked ? 0.0 : (double)o.coin) + o.fee;
   for (auto& r : sim.debts.rounds) sum += r.coin;
-  for (auto& d : sim.livestock.drives) sum += d.stolen ? d.fee : 0.f;
+  for (auto& d : sim.livestock.drives) sum += d.fee + (d.picked ? 0.f : d.coin);  // as in Sim::coinOnIsland
   return sum + sim.outfitters.held();
 }
 
