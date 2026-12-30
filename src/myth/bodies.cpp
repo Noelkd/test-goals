@@ -407,10 +407,9 @@ void Realm::swing(Scene& s, Being& b, float t0, float t1) {
 
 bool Realm::struck(Sim& sim, Skirmish& fight, Fighter& me, float t0, float t1, float within, std::vector<Event>& out) {
   Being* hit = nullptr;
-  const bool fighting = fight.threats() > 0;
   for (Being& b : beings_) {
     if (!b.near || !b.alive() || !b.present) continue;
-    if (fighting && b.target != kPlayer && !hostile(sim, b)) continue;  // nobody is hit by accident
+    if (b.target != kPlayer && !hostile(sim, b) && fight.byAccident(b.f.pos)) continue;
     const Vec2 off = me.pos - b.f.pos;
     const float d = len(off), girth = breed(b.race).girth;
     if (d > 6.f) continue;
