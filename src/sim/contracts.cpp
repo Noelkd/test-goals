@@ -10,7 +10,7 @@
 #include "sim/sim.h"
 
 namespace {
-const char* const kIds[Contracts::KIND_COUNT] = {"loan", "warrant", "marriage", "membership", "birth", "death", "lease", "title"};
+const char* const kIds[Contracts::KIND_COUNT] = {"loan", "warrant", "marriage", "membership", "birth", "death", "lease", "title", "indenture"};
 constexpr int kFirstCall = 8, kLastCall = 14;  // o'clock, between which people set off to sign something
 constexpr int kEvery = 5;                      // minutes between two looks at who could go
 constexpr int kLongest = 300;                  // minutes a visit may take before everybody goes back to work
@@ -207,7 +207,7 @@ int Contracts::landlords(const Sim& sim, int town) const {
 Contracts::Contract Contracts::drawnUp(const Visit& v) {
   Contract c;
   c.kind = v.kind, c.town = v.town, c.guild = v.guild, c.a = v.a, c.b = v.b, c.purpose = v.purpose, c.when = v.when;
-  if (v.kind == Lease || v.kind == Title) c.about = v.about, c.sum = v.sum;
+  if (v.kind == Lease || v.kind == Title || v.kind == Indenture) c.about = v.about, c.sum = v.sum;
   return c;
 }
 
@@ -351,6 +351,16 @@ void Contracts::askLease(Sim& sim, PersonId tenant, int town, int building, floa
   visits.push_back(v);
 }
 
+void Contracts::askIndenture(Sim& sim, PersonId youth, PersonId master, int town, int occ, int days, float fee) {
+  Visit v;
+  v.kind = Indenture, v.town = town, v.a = youth, v.b = master, v.about = (uint32_t)occ, v.sum = fee, v.when = days;
+  v.asked = v.notBefore = sim.minute();
+  v.coming = {youth}, v.needed = 1;
+  visits.push_back(v);
+}
+
+bool Contracts::free(const Sim& sim, const Agent& a) const { return canCome(sim, a); }
+
 void Contracts::askTitle(Sim& sim, PersonId holder, int town, int building, bool freehold) {
   Visit v;
   v.kind = Title, v.purpose = freehold, v.town = town, v.a = holder, v.about = (uint32_t)building;
@@ -470,6 +480,10 @@ bool Contracts::pointless(const Sim& sim, const Visit& v) const {
     case Title: {
       const Planning::Works* k = sim.planning.ownerOf((int)v.about);
       return !k || k->person != v.a;
+    }
+    case Indenture: {
+      const Apprentices::Training* t = sim.apprentices.of(v.a);
+      return !t || t->paper || t->occ != (int)v.about;
     }
     default: return p.agent < 0 || sim.agents[(size_t)p.agent].job != v.guild || p.town != v.town;
   }
@@ -928,6 +942,7 @@ std::string Contracts::visitText(const Sim& sim, const Agent& a) const {
     return (v->stage == Visit::Writing ? "registering " : a.moving ? "going to the court to register " : "waiting to register ") + what;
   } else if (v->kind == Lease) what = v->writerWas == a.person ? "a lease for " + sim.families.person(v->a).name() : "the lease of their home";
   else if (v->kind == Title) what = v->writerWas == a.person ? "the title deed of " + sim.families.person(v->a).name() : "a title deed";
+  else if (v->kind == Indenture) what = v->writerWas == a.person || v->coming.empty() || v->coming[0] != a.person ? "the apprenticeship of " + sim.families.person(v->a).name() : "an apprenticeship";
   else what = "a place in the guild";
   if (v->writerWas == a.person) return "writing out " + what;
   const std::string where = v->office >= 0 ? util::lower(sim.world.buildings[(size_t)v->office].name) : "office";
@@ -991,6 +1006,10 @@ std::string Contracts::text(const Sim& sim, const Contract& c) const {
                           util::fmt("%.2g coins a day.", b.kind == BK_home ? sim.nobility.rules.leases.tithe : sim.nobility.rules.leases.titheShop);
       break;
     }
+    case Indenture:
+      s = who + " is bound to " + f.person(c.b).name() + ", " + util::lower(sim.jobs.occ((int)c.about).name) + util::fmt(", for %d days, to live in the house of the master and to learn the trade.", c.when) +
+          " The master gives bed and food, and hides nothing of the craft. " + town + util::fmt(" pays %.0f coins, half when they set off and half at the end. Back home, %s owes the town %d days of work.", c.sum, f.person(c.a).first.c_str(), sim.apprentices.rules.bound);
+      break;
     default: s = who + " is a member of the " + sim.jobs.at(c.guild).guildName + " of " + town + "."; break;
   }
   if (c.told) {
@@ -1032,7 +1051,7 @@ std::string Contracts::whereText(const Sim& sim, const Contract& c) const {
 
 std::string Contracts::papersText(PersonId who) const {
   std::string s;
-  for (uint8_t k : {(uint8_t)Loan, (uint8_t)Lease, (uint8_t)Title, (uint8_t)Marriage, (uint8_t)Birth}) {
+  for (uint8_t k : {(uint8_t)Loan, (uint8_t)Lease, (uint8_t)Title, (uint8_t)Indenture, (uint8_t)Marriage, (uint8_t)Birth}) {
     const Contract* c = of(k, who);
     if (!c) continue;
     for (const Paper& p : c->papers)

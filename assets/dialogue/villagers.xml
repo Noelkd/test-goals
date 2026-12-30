@@ -9,7 +9,7 @@
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
-                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one)
+                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one) | apprenticed (away from home to learn a trade) gathering (of the village) helping_build (a house, for a neighbour)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays) |
                  alcoholic (see agents/drunk.xml) | in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
@@ -125,6 +125,10 @@
     <line if="collector !collecting" priority="1">I collect for the bank. When somebody misses a payment I get the name, and I go and find them.</line>
     <line if="collector !collecting" priority="1">First I ask for coin, and anybody may ask. To go in and take things I need a warrant, on vellum, with two names under it.</line>
     <line if="collector !collecting" priority="1">The second time I bring a warrant and a sack for their belongings. I do not like the fourth time.</line>
+    <line if="apprenticed" priority="4">I am {doing}. The town pays for it, and I owe them my work when I come home.</line>
+    <line if="apprenticed" priority="4">The bed is hard and the days are long, but nobody at home can do what I shall be able to do.</line>
+    <line if="gathering" priority="4">Hush. The elders have something to say, and then so have the rest of us.</line>
+    <line if="helping_build" priority="4">I am {doing}. They would do the same for me.</line>
     <line if="signing" priority="3">I am {doing}. These days nothing counts unless it is written down.</line>
     <line if="beggar" priority="3">Work? You are looking at it. I hold out my hand and the square walks by.</line>
     <line if="fallen" priority="4">I was {was}, with a roof and a door of my own. Then I borrowed from the bank.</line>

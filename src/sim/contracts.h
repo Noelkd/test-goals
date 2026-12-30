@@ -47,7 +47,7 @@ struct ContractRules {
 
 class Contracts {
  public:
-  enum Kind : uint8_t { Loan = 0, Warrant, Marriage, Membership, Birth, Death, Lease, Title, KIND_COUNT };
+  enum Kind : uint8_t { Loan = 0, Warrant, Marriage, Membership, Birth, Death, Lease, Title, Indenture, KIND_COUNT };
   // A copy, or the line in the book.
   struct Paper {
     enum Where : uint8_t { Kept = 0, Carried, Lost };
@@ -60,11 +60,11 @@ class Contracts {
     uint32_t id = 0;
     uint8_t kind = Loan, purpose = 0;  // purpose: Debts::Purpose, or the DeathCause; of a title: 1 with the land, 0 for a tithe
     int town = 0, guild = -1;
-    PersonId a = kNoPerson, b = kNoPerson;  // borrower, debtor, husband, new member, the child or the dead; and the wife
+    PersonId a = kNoPerson, b = kNoPerson;  // borrower, debtor, husband, new member, the child or the dead, the apprentice; and the wife, or the master
     float sum = 0;
-    uint32_t about = 0;            // a warrant: the loan note it rests on; a lease or a title: the building
+    uint32_t about = 0;            // a warrant: the loan note it rests on; a lease or a title: the building; an indenture: the trade
     int made = 0, ended = -1;      // days; made < 0: from before the story begins
-    int when = 0;                  // a birth or a death: the day it happened; before 0: in the days before the story. A lease: the day it runs out
+    int when = 0;                  // a birth or a death: the day it happened; before 0: in the days before the story. A lease: the day it runs out. An indenture: how many days it takes
     PersonId writer = kNoPerson, second = kNoPerson;
     PersonId told = kNoPerson;     // who came to have it registered
     PersonId notary = kNoPerson;   // whose seal is on it
@@ -115,6 +115,7 @@ class Contracts {
   void askLoan(Sim& sim, const Agent& a, uint8_t purpose, float sum);
   void askWarrant(Sim& sim, PersonId debtor, int town, uint32_t note, float sum);
   void askLease(Sim& sim, PersonId tenant, int town, int building, float rent, int until);
+  void askIndenture(Sim& sim, PersonId youth, PersonId master, int town, int occ, int days, float fee);
   void askTitle(Sim& sim, PersonId holder, int town, int building, bool freehold);
   uint32_t foundLease(Sim& sim, PersonId tenant, int town, int building, float rent, int until);  // from before the story begins
   void passOn(uint32_t id, PersonId to);  // somebody else of the household is named in it now
@@ -150,6 +151,7 @@ class Contracts {
   float waitDays(int town, uint8_t kind) const;
   float oldest(int town, uint8_t kind, int32_t minute) const;
 
+  bool free(const Sim& sim, const Agent& a) const;     // can leave what they are doing, and set off now
   const Visit* visitOf(PersonId who) const;            // one that they are out for, or sitting in as the writer
   std::string visitText(const Sim& sim, const Agent& a) const;  // "going to the town hall to sign for a loan"
   std::string title(const Sim& sim, const Contract& c) const;   // "Loan note of Tom Reed"

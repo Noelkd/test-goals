@@ -31,5 +31,6 @@
   <contract id="death" name="Death record" on="parchment" sheet="0.05" copies="0" book="true" at="courthouse" by="court_officer,clerk" fee="0.5" free-below="5" minutes="15" absent="true"/>
   <contract id="lease" name="Lease" on="parchment" sheet="0.5" copies="2" at="courthouse" by="notary" fee="2" free-below="10" minutes="20" absent="true"/>
   <contract id="title" name="Title deed" on="parchment" sheet="1" copies="1" book="true" at="courthouse" by="notary" fee="5" free-below="15" minutes="30" absent="true"/>
+  <contract id="indenture" name="Indenture" on="parchment" sheet="0.25" copies="2" at="town_hall" by="royal_official,clerk" fee="1" free-below="10" guests="1" minutes="20" absent="true"/>
   <sales keep="14" lines="400"/>
 </contracts>

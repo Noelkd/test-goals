@@ -1219,7 +1219,7 @@ void App::drawAgentCard(ScreenSize screen) {
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   std::string pets;
   for (const Pet* p : sim_.pets.of(a->person)) pets += (pets.empty() ? "  ·  has " : ", ") + p->name + " the " + petKindName(p->kind);
-  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.livesIn(*a).name.c_str(), pets.c_str());
+  ui::labelf(r.x + 14, r.y + 56, 15, ui::th.dim, "%s, %s%s", jd.guildName.c_str(), sim_.livesIn(*a).name.c_str(), ((sim_.elders.isElder(a->person) ? "  ·  village elder" : "") + pets).c_str());
   // needs bars (two columns)
   float bx = r.x + 14, by = r.y + (trade.empty() ? 126.f : 146.f);
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
@@ -1272,6 +1272,13 @@ void App::drawHud() {
     else
       ui::labelf(20, 90, 16, ui::th.dim, "%s%s", s.isCity ? "City" : (s.isPort ? "Port town" : "Town"),
                  sim_.nobility.seats.size() > (size_t)s.id && sim_.nobility.seats[(size_t)s.id].playerRules ? "  ·  under your rule" : lord >= 0 ? ("  ·  under " + sim_.nobility.styled(sim_, sim_.agents[(size_t)lord])).c_str() : "");
+    if (here.town >= 0) {  // who speaks for them, and what they decided last
+      static std::string told;
+      static int32_t at = -1;
+      static int whose = -1;
+      if (at != sim_.minute() / 10 || whose != here.id) at = sim_.minute() / 10, whose = here.id, told = sim_.elders.villageText(sim_, here.id);
+      ui::wrapText(told.c_str(), {20, sim_.player.errand.kind == Errand::None ? 112.f : 162.f, 420, 80}, 15, ui::th.dim);
+    }
   }
   drawErrandLine();
   if (modal_ == Modal::None) drawRoomPanel(), drawItemCard({W, H});

@@ -53,6 +53,7 @@ class Planning {
     std::vector<Item> materials;
     double price = 0, purse = 0;           // agreed, and what is left of it
     int hands = 0;                         // builders at work there just now
+    bool family = false;                   // a home in a village that the neighbours build, for the family that lives in it (sim/elders.h)
     float progress() const { return need > 0 ? std::min(1.f, done / need) : 1.f; }
   };
   struct Loan {
@@ -92,6 +93,11 @@ class Planning {
   double priceOf(const Sim& sim, int town, int guild, const std::string& structure) const;
   // The player asks for a building in a town and gets the lot at once. With `loan` the bank pays all but ownPart.
   Reply playerAsks(Sim& sim, int town, int guild, const std::string& structure, bool loan, std::string* msg);
+  // A plot in a village for a family of it, given by the elders. No builders are paid: the neighbours do the work.
+  Reply eldersAsk(Sim& sim, int town, int village, PersonId who);
+  double priceAmongNeighbours(const Sim& sim, int town) const;  // the materials, with a little to spare, and the plot
+  const Works* raising(int village) const;  // what is built like that there now, or nullptr
+  float lendAHand(int building, float days);  // some work on it, as far as the materials reach; how much it came to
   void townAsks(Sim& sim, int town, int guild, const std::string& structure);  // unless it has asked already
   const Loan* playerLoan(int town) const;
   bool playerRepays(Sim& sim, int town);   // all that is left

@@ -5074,7 +5074,7 @@ static double allCoin(const Sim& sim) {
   for (auto& o : sim.orders) sum += (o.picked ? 0.0 : (double)o.coin) + o.fee;
   for (auto& r : sim.debts.rounds) sum += r.coin;
   for (auto& d : sim.livestock.drives) sum += d.fee + (d.picked ? 0.f : d.coin);  // as in Sim::coinOnIsland
-  return sum + sim.outfitters.held() + sim.gold.held();
+  return sum + sim.outfitters.held() + sim.gold.held() + sim.elders.held();
 }
 
 TEST(towns_plan_and_build) {
@@ -9908,6 +9908,183 @@ TEST(items_the_player_carries) {
   CHECK(n > 10 && n < 100);
   CHECK(sim.playerLoad() <= sim.playerStrength());
   CHECK(sim.playerLoad() + sim.econ.def(bread).weight > sim.playerStrength());
+}
+
+// ============================================================ leases, elders, apprentices
+
+static void nextDay(Sim& sim) { sim.skipToDay((sim.dayOfYear() + 1) % Sim::kDaysPerYear); }
+
+TEST(town_homes_are_let) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const LeaseRules r = sim.nobility.rules.leases;
+  Leases& ls = sim.leases;
+  int homes = 0, let = 0;
+  for (auto& b : sim.world.buildings) {
+    if (b.kind != BK_home) continue;
+    const auto& in = sim.families.atHome(b.id);
+    if (std::none_of(in.begin(), in.end(), [&](PersonId id) { return sim.families.person(id).agent >= 0; })) continue;
+    if (b.village >= 0) CHECK(!ls.at(b.id));  // theirs, and free
+    else if (ls.letHere(sim, b.id)) ++homes, let += ls.at(b.id) != nullptr;
+  }
+  CHECK(homes > 50 && let == homes);
+  for (auto& l : ls.leases) {
+    const Contracts::Contract* c = sim.contracts.find(l.paper);
+    CHECK(c && c->kind == Contracts::Lease && c->a == l.tenant && (int)c->about == l.building && c->papers.size() == 2);
+    CHECK_EQ(sim.families.person(l.tenant).home, l.building);
+    CHECK(l.rent > 0 && l.until > sim.day() && l.until <= sim.day() + r.days);
+  }
+  // what is paid goes to the landlord and the town, and nothing is lost on the way
+  for (auto& a : sim.agents) a.coin = std::max(a.coin, 20.f);
+  for (auto& l : ls.leases) l.until = sim.day() + 50;
+  for (int n = 0; n < r.every; ++n) {
+    const double before = allCoin(sim);
+    double kept = 0;
+    ls.night(sim);
+    for (auto& s : sim.world.settlements) kept += ls.rents(s.id);
+    CHECK(std::fabs(allCoin(sim) + kept - before) < 0.5);
+    nextDay(sim);
+  }
+  CHECK(ls.tally.paid > 50 && std::fabs(ls.tally.tax - r.tax * ls.tally.paid) < 0.01);
+  // who has always paid may stay, for a little more; who is far behind has ten days, and then has to go
+  Leases::Lease &good = ls.leases[0], &bad = ls.leases[1];
+  const int stays = good.building, goes = bad.building;
+  const float rent = good.rent;
+  const PersonId tenant = bad.tenant;
+  good.until = bad.until = sim.day();
+  good.owed = 0, good.late = false, bad.owed = 1000;
+  for (PersonId id : sim.families.atHome(goes))
+    if (const int a = sim.families.person(id).agent; a >= 0) sim.agents[(size_t)a].coin = 1;
+  ls.night(sim);
+  CHECK(ls.at(stays) && ls.at(stays)->rent > rent && ls.at(stays)->until == sim.day() + r.days && !ls.at(stays)->paper);
+  CHECK(sim.contracts.asked(Contracts::Lease, ls.at(stays)->tenant));
+  CHECK(ls.at(goes) && ls.at(goes)->out == sim.day() + r.notice);
+  for (int n = 0; n < r.notice; ++n) {
+    CHECK_EQ(sim.families.person(tenant).home, goes);
+    nextDay(sim), ls.night(sim);
+  }
+  CHECK_EQ(ls.tally.putOut, 1);
+  CHECK(sim.families.person(tenant).home != goes && sim.families.person(tenant).home >= 0);
+}
+
+TEST(no_rent_no_leases) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  sim.nobility.rules.leases.rent = 0, sim.nobility.rules.leases.tithe = 0, sim.nobility.rules.leases.titheShop = 0;
+  CHECK(sim.createWorld(testParams(777), &err));
+  CHECK(sim.leases.leases.empty());
+  sim.leases.night(sim);
+  CHECK(sim.leases.leases.empty() && sim.leases.tally.paid == 0 && sim.contracts.visits.empty());
+}
+
+TEST(elders_call_and_neighbours_build) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Elders& e = sim.elders;
+  VillageRules& r = sim.apprentices.rules;
+  CHECK(!e.councils.empty());
+  int v = -1;
+  size_t most = 0;
+  for (size_t i = 0; i < e.councils.size(); ++i) {
+    int people = 0;
+    for (auto& a : sim.agents) people += a.alive && sim.villageOf(a) == (int)i;
+    std::printf("    village %d: %d people, %d elders, homes %.0f%% full\n", (int)i, people, (int)e.councils[i].elders.size(), e.fullness(sim, (int)i) * 100);
+    if ((size_t)people > most) most = (size_t)people, v = (int)i;
+    for (PersonId id : e.councils[i].elders) CHECK(sim.families.person(id).home >= 0 && sim.world.buildings[(size_t)sim.families.person(id).home].village == (int)i && e.isElder(id));
+  }
+  if (v < 0) return;
+  const int town = sim.world.villages[(size_t)v].town;
+  Elders::Council& c = e.councils[(size_t)v];
+  CHECK((int)c.elders.size() == r.elders);
+  const PersonId gone = c.elders.back();
+  c.elders.pop_back();  // a place to fill
+  r.full = 0.1f, r.trades.clear();
+  for (auto& o : e.councils) o.last = sim.day();
+  c.last = -100;
+  for (auto& a : sim.agents)
+    if (sim.villageOf(a) == v) a.coin = 150, a.hunger = 10;
+  sim.setHour(r.hour - 1);
+  CHECK(waitFor(sim, 100, [&] { return !c.now.empty(); }));
+  if (c.now.empty()) return;
+  const std::vector<int> who = c.now[0].who;
+  const double before = allCoin(sim);
+  CHECK(waitFor(sim, 70, [&] { return c.now.empty() || c.now[0].decided; }) && !c.now.empty());
+  int stand = 0;
+  for (int i : who) stand += sim.agents[(size_t)i].activity == ACT_listen && e.meetingOf(sim.agents[(size_t)i]);
+  std::printf("    %d of %d came to listen; %s\n", stand, (int)who.size(), e.villageText(sim, v).c_str());
+  CHECK(stand >= 5);
+  CHECK((int)c.elders.size() == r.elders);
+  const Planning::Works* k = sim.planning.raising(v);
+  CHECK(k != nullptr);
+  if (!k) return;
+  const PersonId family = k->person;
+  const int site = k->building;
+  CHECK(k->family && k->village == v && k->town == town && c.chest > 0 && gone);
+  CHECK_EQ(sim.world.buildings[(size_t)site].village, v);
+  CHECK(sim.planning.sitesIn(town) == (int)std::count_if(sim.planning.works.begin(), sim.planning.works.end(), [&](const Planning::Works& w) { return w.town == town && w.stage == Planning::Building_ && !w.family; }));
+  CHECK(waitFor(sim, 40, [&] { return c.now.empty(); }));
+  for (int i : who) CHECK(!e.meetingOf(sim.agents[(size_t)i]));  // and home again
+  (void)before;
+  // the neighbours come after work
+  const float done = k->done;
+  CHECK(waitFor(sim, 1440, [&] { const Planning::Works* q = sim.planning.raising(v); return q && q->done > done + 0.05f; }));
+  int at = 0;
+  for (auto& h : e.helpers) at += h.building == site;
+  CHECK(at > 0 && at <= r.helpers);
+  sim.setHour(23), sim.advance(1);
+  CHECK(e.helpers.empty());
+  // and when it stands it is theirs, for no rent
+  finishWorks(sim);
+  CHECK_EQ(sim.families.person(family).home, site);
+  CHECK(sim.planning.ownerOf(site) && sim.planning.ownerOf(site)->person == family);
+  CHECK(sim.contracts.asked(Contracts::Title, family));
+  CHECK(!sim.leases.at(site));
+}
+
+TEST(apprentices_go_and_come_back) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Apprentices& ap = sim.apprentices;
+  const int occ = sim.jobs.occIndex("tailor");
+  CHECK(occ >= 0 && !ap.rules.trades.empty());
+  ap.rules.trades.resize(1);  // only this one, for one village, and quickly learnt
+  ap.rules.trades[0] = {occ, 0, 0, false, 1};
+  for (auto& s : sim.world.settlements) s.treasury = std::max(s.treasury, 5000.0);
+  int v = -1;
+  for (size_t i = 0; i < sim.world.villages.size() && v < 0; ++i)
+    if (PersonId who = kNoPerson; ap.choose(sim, sim.world.villages[i].town, (int)i, occ, &who)) v = (int)i;
+  CHECK(v >= 0);
+  if (v < 0) return;
+  const Apprentices::Training t = ap.all[0];
+  const Agent& a = sim.agents[(size_t)t.agent];
+  const float age = sim.families.age(t.who);
+  CHECK(age >= ap.rules.youngest && age <= ap.rules.oldest && a.settlement == t.town && sim.villageOf(a) == v && !sim.families.spouseOf(t.who));
+  CHECK(sim.agents[(size_t)sim.families.person(t.master).agent].occ == occ);
+  CHECK(!ap.choose(sim, t.town, v, a.occ, nullptr) || ap.all.size() == 2);
+  ap.all.resize(1);
+  CHECK(sim.contracts.asked(Contracts::Indenture, t.who));
+  auto now = [&] { return ap.of(t.who); };
+  CHECK(waitFor(sim, 4 * 1440, [&] { return !now() || now()->stage != Apprentices::Training::Signing; }));
+  CHECK(now() != nullptr);
+  if (!now()) return;
+  const uint32_t paper = now()->paper;
+  const Contracts::Contract* c = sim.contracts.find(paper);
+  CHECK(c && c->a == t.who && c->b == t.master && c->papers.size() == 2);
+  if (c) std::printf("    %s\n", sim.contracts.text(sim, *c).c_str());
+  CHECK(ap.away(a) && a.fetching);
+  CHECK(waitFor(sim, 1440, [&] { return !now() || now()->stage == Apprentices::Training::Learning; }) && now());
+  if (!now()) return;
+  const int house = sim.agents[(size_t)sim.families.person(now()->master).agent].homeB;
+  CHECK(waitFor(sim, 1440, [&] { return a.activity == ACT_sleep; }));
+  CHECK(a.locBuilding == house && a.homeB != house && a.lodgesB == house);
+  CHECK(waitFor(sim, 3 * 1440, [&] { return !now(); }));
+  CHECK_EQ((int)a.occ, occ);
+  CHECK(a.skill >= ap.rules.learned && a.toolWear < 0.1f && !a.fetching && sim.villageOf(a) == v && a.lodgesB < 0);
+  CHECK(a.loc != LOC_errand && ap.bound(t.who, sim.day()) && !ap.away(a));
+  CHECK(!sim.contracts.of(Contracts::Indenture, t.who));
+  CHECK(ap.tally.home == 1 && ap.tally.fees > 0);
+  CHECK(a.hunger < 90.f && a.health > 80.f);
 }
 
 int main(int argc, char** argv) {

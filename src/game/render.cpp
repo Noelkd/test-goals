@@ -3242,6 +3242,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
             m.act = a.workAt == AT_patients ? FigureAct::Reach : (a.id & 1 ? FigureAct::Fine : FigureAct::Talk);
             p.toolInHand = false;
           }
+          if (a.fetching && sim.elders.helping(a)) m.act = FigureAct::Hammer, p.tool = FigureRenderer::toolIndex("tools"), p.toolInHand = true;
           break;
         default: break;
       }

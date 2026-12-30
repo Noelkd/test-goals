@@ -36,6 +36,8 @@
 #include "sim/grudges.h"
 #include "sim/harbour.h"
 #include "sim/leases.h"
+#include "sim/apprentices.h"
+#include "sim/elders.h"
 #include "sim/livestock.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -198,6 +200,7 @@ struct Agent {
   int storeB = -1;          // the building it is kept in
   bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers), or in the mountains for some days (Expeditions), or for gold (Goldfields); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
+  int32_t lodgesB = -1;     // an apprentice: the master's house
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
   uint32_t deskWith = 0;    // at the desk of this agent
@@ -496,6 +499,8 @@ class Sim {
   Sales sales;                       // and what everybody has sold
   Contracts contracts;               // what is written down: loans, warrants, marriages, guild books
   Leases leases;                     // who a home belongs to, and the rent
+  Apprentices apprentices;           // young people sent off to learn what their village or town lacks
+  Elders elders;                     // of the villages, who call their neighbours together
   Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
@@ -527,6 +532,8 @@ class Sim {
   friend class Dairy;
   friend class Debts;
   friend class Leases;
+  friend class Apprentices;
+  friend class Elders;
   friend class Outfitters;
   friend class Rustlers;
   friend class Expeditions;
@@ -699,6 +706,7 @@ class Sim {
   void admitVisitors(int32_t m);         // answers those who asked, in one thread
   uint8_t outing(const Agent& a, int hour) const;  // where they spend this part of their free time: a Loc
   float squareRadius(const Settlement& s) const;   // of the open space inside the ring of stalls
+  bool roadTo(int from, int destSettlement, std::vector<Vec2>& out) const;
   bool startTravel(Agent& a, int destSettlement);
   void advanceMovement(Agent& a, int32_t m);
   void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);

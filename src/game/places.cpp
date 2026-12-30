@@ -848,6 +848,49 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         pl.yaw = facing(mid), pl.pitch = -0.12f, inside = true;
       }
     }
+  } else if (what == "gathering" || what == "neighbours") {
+    // a village that has come together to hear its elders, or neighbours at work on a house
+    const VillageRules& r = sim_.apprentices.rules;
+    const bool builds = what == "neighbours";
+    if (skipTime) sim_.setHour(builds ? r.helpFrom : r.hour), sim_.advance(1);
+    Vec2 at, from;
+    found = false;
+    float best = 1e30f;
+    for (int wait = 0; wait < (skipTime ? 3 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      if (!builds) {
+        for (const Elders::Council& c : sim_.elders.councils)
+          for (const Elders::Meeting& m : c.now)
+            if (sim_.minute() >= m.from + 5 && dist2(m.at, home) < best)
+              best = dist2(m.at, home), at = m.at, from = m.at + Vec2{std::cos(m.yaw + 0.3f), std::sin(m.yaw + 0.3f)} * 9.5f, pl.settlement = w.villages[(size_t)(&c - sim_.elders.councils.data())].town, found = true;
+        continue;
+      }
+      for (const Planning::Works& k : sim_.planning.works) {
+        int n = 0;
+        for (const Elders::Helper& h : sim_.elders.helpers) n += h.building == k.building && !sim_.agents[(size_t)h.agent].moving;
+        const Building* b = n >= 4 && k.stage == Planning::Building_ ? &w.buildings[(size_t)k.building] : nullptr;
+        if (b && dist2({b->x, b->y}, home) < best) best = dist2({b->x, b->y}, home), at = {b->x, b->y}, from = b->toWorld(4.f, b->d * 0.5f + 8.f), pl.settlement = k.town, found = true;
+      }
+    }
+    if (found) pl.pos = from, pl.yaw = facing(at), pl.pitch = -0.1f, pl.thirdPerson = false;
+  } else if (what == "apprentice") {
+    // beside one who learns a trade, at work in the master's house
+    if (skipTime) sim_.setHour(9), sim_.advance(1);
+    found = false;
+    for (int wait = 0; wait < (skipTime ? 9 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      for (const Apprentices::Training& t : sim_.apprentices.all) {
+        const Agent &a = sim_.agents[(size_t)t.agent], &m = sim_.agents[(size_t)std::max(0, sim_.families.person(t.master).agent)];
+        if (found || t.stage != Apprentices::Training::Learning || a.moving || a.room < 0 || a.locBuilding < 0 || sim_.floorOf(a) || sim_.hour() < 8 || sim_.hour() > 15 || m.locBuilding != a.locBuilding || m.room != a.room) continue;
+        const Building& b = w.buildings[(size_t)a.locBuilding];
+        const Room& r = b.rooms[(size_t)a.room];
+        Vec2 to;
+        float far = 0;
+        for (const Vec2 l : {Vec2{r.u0 + 0.6f, r.v0 + 0.6f}, Vec2{r.u1 - 0.6f, r.v0 + 0.6f}, Vec2{r.u0 + 0.6f, r.v1 - 0.6f}, Vec2{r.u1 - 0.6f, r.v1 - 0.6f}})
+          if (const float d = dist(b.toWorld(l.x, l.y), {a.x, a.y}); d > far) far = d, to = b.toWorld(l.x, l.y);
+        pl.pos = to, pl.yaw = facing({a.x, a.y}), pl.pitch = -0.12f, pl.y = b.floorY, pl.thirdPerson = false, pl.settlement = b.settlement, found = inside = true;
+      }
+    }
   } else if (what.rfind("papers", 0) == 0) {
     // reading what lies in the bank's chest in the town hall; papers:home a home, papers:temple the temple
     if (skipTime) sim_.advance(std::max(1, opt_.days > 0 ? 1 : 12 * Sim::kMinutesPerDay));
@@ -865,6 +908,12 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       for (const Building& at : w.buildings)
         if (const Sales::Book* k = what == "papers:guild" ? sim_.sales.ofGuild(at.id) : sim_.sales.of(at.id); k && at.settlement == pl.settlement && at.kind != BK_stall && k->lines.size() > most) most = k->lines.size(), b = at.id;
     }
+    const uint8_t deed = what == "papers:lease" ? Contracts::Lease : what == "papers:title" ? Contracts::Title : what == "papers:indenture" ? Contracts::Indenture : Contracts::KIND_COUNT;
+    if (deed != Contracts::KIND_COUNT)
+      for (const Building& at : w.buildings)
+        if (at.kind == BK_home && (deed != Contracts::Lease || at.settlement == pl.settlement) && !at.rooms.empty())
+          for (const Contracts::Lying& l : sim_.contracts.lyingIn(at.id))
+            if (sim_.contracts.find(l.contract)->kind == deed && !sim_.contracts.find(l.contract)->over() && sim_.contracts.find(l.contract)->made >= 0) b = at.id;
     if (what == "papers:home")
       for (const Debts::Debt& d : sim_.debts.debts)
         if (sim_.contracts.of(Contracts::Marriage, d.who)) b = sim_.families.person(d.who).home;
@@ -877,7 +926,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       if (what == "papers:deaths") paperTab_ = Contracts::Death;
       if (what == "papers:sales" || what == "papers:guild") salesBook_ = what == "papers:guild" ? 2 : 1;
       for (const Contracts::Lying& l : sim_.contracts.lyingIn(b))
-        if (const Contracts::Contract* c = sim_.contracts.find(l.contract); what == "papers:notary" ? c->notary != kNoPerson : c->kind == Contracts::Warrant || (!paper_ && c->kind == Contracts::Loan)) paper_ = c->id;
+        if (const Contracts::Contract* c = sim_.contracts.find(l.contract); what == "papers:notary" ? c->notary != kNoPerson : deed != Contracts::KIND_COUNT ? c->kind == deed : c->kind == Contracts::Warrant || (!paper_ && c->kind == Contracts::Loan)) paper_ = c->id;
     }
   } else if (what == "tavern") {
     // in a full taproom, with a tray of drinks on its way between the tables
@@ -1101,6 +1150,9 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
     else if (what == "signing" || what == "wedding" || what == "birth" || what == "notary") toast("Nobody is at the writer's desk now. Try again in the morning.", 1);
+    else if (what == "gathering") toast("No village has come together now. Try again at six in the evening.", 1);
+    else if (what == "neighbours") toast("Nobody builds a house for a neighbour now. Try again in the late afternoon.", 1);
+    else if (what == "apprentice") toast("No apprentice is at work now. Try again in the morning.", 1);
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drinker") toast("Nobody has a flask at their lips out of doors now. Try again in a while.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
