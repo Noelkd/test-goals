@@ -489,6 +489,18 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
   pieces that come and go.
 
+### 5z. Written contracts (`sim/contracts.*`)
+
+* `Sim::contracts` is the only place that knows which documents exist and where each copy lies. Ask with `of(kind, person)`,
+  `find(id)`, `lyingIn(building)` and `bookLines(building)`.
+* A new kind: an entry in `assets/economy/contracts.xml` (paper, copies, place, writers, fee, time), one in
+  `Contracts::Kind` and `kIds`, a case in `text()`, `pointless()` and, when signing it brings something about, `sign()`.
+  Whoever needs it pushes a `Visit`; walking there, waiting, writing, fees, copies, loss and throwing away are shared.
+* `Visit` uses `Agent::fetching` and `LOC_errand` like orders and debt rounds; `deskUntil`/`deskWith`/`deskSeat` put
+  the people round the writer's desk (`Sim::seatAt`). Everybody is let go at midnight (`settle`).
+* `waitDays(town, kind)` and `oldest()` say how a town keeps up: the sign for the rule by which the number of writers will
+  settle on what a town needs.
+
 ### 6a. Lamps, candles and fires
 
 * `Settlement::lanterns` are placed by `town::placeLanterns` (after `buildSpatialIndex`), in the order of a walk past
