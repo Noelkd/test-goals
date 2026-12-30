@@ -107,6 +107,9 @@ class Thefts {
   // Somebody has been struck down: if they were a thief on the run, what they took goes back.
   void struckDown(Sim& sim, int agent);
 
+  // The player is beaten: everything stolen they still carry goes back. How many things that were.
+  int recover(Sim& sim);
+
   bool crying(int agent, int32_t minute) const;        // stands there calling for the watch
   bool called(const Agent& a) const { return callOf(a) != nullptr; }  // a watchman on the way to a theft
   bool byPlayer(const Agent& guard) const;             // and it was the player's

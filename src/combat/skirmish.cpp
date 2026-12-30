@@ -671,9 +671,10 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
     const double fine = std::min(pl.coin, (double)pl.bounty);
     pl.coin -= fine;
     pl.bounty = 0;
+    const bool stolen = sim.thefts.recover(sim) > 0;
     sim.world.settlements[(size_t)pl.settlement].treasury += fine;
     wake = sim.world.findGuildHall(pl.settlement, sim.jobs.index("police"));
-    say(Event::Bad, util::fmt("The watch overpowers you. You wake outside the watch house, %d coins poorer, your fine paid.", (int)fine));
+    say(Event::Bad, util::fmt("The watch overpowers you. You wake outside the watch house, %d coins poorer, your fine paid.%s", (int)fine, stolen ? " What you stole has gone back." : ""));
   } else if (!tale.empty()) {
     wake = sim.world.findPublic(pl.settlement, "healer");
     say(Event::Bad, tale + " Someone has carried you to the healer in " + s.name + ".");
@@ -685,7 +686,7 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
     say(Event::Bad, util::fmt("You are mauled and left for dead. A woodcutter has carried you to the healer in %s, who asks %d coins.", s.name.c_str(), (int)fee));
   } else if (by == SIDE_folk) {  // honest people: they want justice, not the purse
     wake = sim.world.findPublic(pl.settlement, "healer");
-    say(Event::Bad, "They beat you senseless, and somebody has carried you to the healer in " + s.name + ". Nobody has touched your purse.");
+    say(Event::Bad, "They beat you senseless, and somebody has carried you to the healer in " + s.name + ". " + (sim.thefts.recover(sim) ? "What you stole is gone, your purse is not." : "Nobody has touched your purse."));
   } else {
     const double lost = std::floor(pl.coin * 0.5);
     pl.coin -= lost;

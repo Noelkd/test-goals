@@ -92,7 +92,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -680,9 +680,10 @@ void App::enterGame() {
   else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (!opt_.pet.empty() && !demo_) startAtPet(opt_.pet);
   else if (!opt_.at.empty() && !demo_) {
-    const bool point = opt_.at.rfind("item:", 0) == 0;
-    startAtPlace(point ? opt_.at.substr(5) : opt_.at);
+    const bool point = opt_.at.rfind("item:", 0) == 0, theft = opt_.at == "theft" || opt_.at == "theft:again";
+    startAtPlace(theft ? "stall" : point ? opt_.at.substr(5) : opt_.at);
     if (point) pointAtItem();
+    if (theft) startAtTheft(opt_.at == "theft:again");
   }
   newsSeen_ = sim_.minute();
   lastBuildingCount_ = sim_.world.buildings.size();

@@ -5521,31 +5521,81 @@ TEST(a_witness_calls_the_watch_and_bears_a_grudge) {
 
 TEST(a_witness_with_a_grudge_attacks) {
   using namespace combat;
+  for (const uint32_t seed : {777u, 15u, 4242u}) {
+    TheftScene s;
+    CHECK(s.start(seed));
+    if (s.stall < 0) return;
+    Sim& sim = s.sim;
+    const int who = s.someone("farm");
+    CHECK(who >= 0);
+    if (who < 0) return;
+    s.put(who, {s.at.x + 5.f, s.at.y}, 3.14159f);
+    sim.grudges.bear(sim.personOf(who), sim.player.person, Grudges::Coin, sim.day(), 9);  // over something else
+    const Thefts::Seen seen = s.steal();
+    CHECK_EQ(seen.witnesses, 1);
+    CHECK_EQ(seen.attackers, 1);
+    CHECK(!sim.thefts.crying(who, sim.minute()));
+    s.play(10);
+    const Combatant* c = s.sk.find(who);
+    CHECK(c != nullptr);
+    if (!c) return;
+    CHECK(c->target == kPlayer && !c->fleeing);
+    CHECK(c->f.weapon != WP_fists);
+    // and they mean it: whoever stands still is beaten, but not robbed
+    sim.player.coin = 100;
+    bool beaten = false;
+    for (int i = 0; i < 90 * 30 && !beaten; ++i) beaten = s.play(1).find("beat you senseless") != std::string::npos;
+    CHECK(beaten);
+    CHECK_EQ(sim.player.coin, 100.0);
+  }
+}
+
+// In somebody's house: whoever is at home sees it, the watchman who was called comes in, and what was stolen goes back.
+TEST(a_burglar_is_seen_and_caught_indoors) {
+  using namespace combat;
   TheftScene s;
   CHECK(s.start(777));
   if (s.stall < 0) return;
   Sim& sim = s.sim;
-  const int who = s.someone("farm");
-  CHECK(who >= 0);
-  if (who < 0) return;
-  s.put(who, {s.at.x + 5.f, s.at.y}, 3.14159f);
-  sim.grudges.bear(sim.personOf(who), sim.player.person, Grudges::Coin, sim.day(), 9);  // over something else
-  const Thefts::Seen seen = s.steal();
-  CHECK_EQ(seen.witnesses, 1);
-  CHECK_EQ(seen.attackers, 1);
-  CHECK(!sim.thefts.crying(who, sim.minute()));
-  s.play(10);
-  const Combatant* c = s.sk.find(who);
-  CHECK(c != nullptr);
-  if (!c) return;
-  CHECK(c->target == kPlayer && !c->fleeing);
-  CHECK(c->f.weapon != WP_fists);
-  // and they mean it: whoever stands still is beaten, but not robbed
+  const int guard = s.someone("police", true), who = s.someone("farm");
+  int home = -1;
+  belongings::Thing thing;
+  for (const Building& b : sim.world.buildings) {
+    if (home >= 0 || b.kind != BK_home || b.settlement != sim.player.settlement || b.village >= 0 || b.rooms.empty()) continue;
+    for (const std::vector<belongings::Inside> in = belongings::lookInto(sim, {b.id}); const belongings::Thing& t : in[0].things)
+      if (home < 0 && t.there && t.kind == belongings::Thing::Owned && t.floor == 0 && !belongings::mayTake(sim, sim.player.person, b.id, t)) home = b.id, thing = t;
+  }
+  CHECK(home >= 0 && guard >= 0 && who >= 0);
+  if (home < 0 || guard < 0 || who < 0) return;
+  const Building& b = sim.world.buildings[(size_t)home];
+  for (Agent& a : sim.agents)
+    if (dist({a.x, a.y}, {b.x, b.y}) < 60.f) s.put((int)a.id, {b.x + 900.f, b.y + 900.f});
+  sim.player.pos = sim.world.roomSpot(b, 0, 1), sim.player.floor = 0;
+  Vec2 stand = sim.player.pos;
+  for (uint32_t k = 2; k < 40 && dist(stand, sim.player.pos) < 1.f; ++k) stand = sim.world.roomSpot(b, 0, k);
+  s.put(who, stand, std::atan2(sim.player.pos.y - stand.y, sim.player.pos.x - stand.x));
+  Agent& w = sim.agents[(size_t)who];
+  w.locBuilding = home, w.room = 0, w.loc = LOC_errand;
+  s.put(guard, {b.doorX + std::cos(b.rot + 1.5708f) * 3.f, b.doorY + std::sin(b.rot + 1.5708f) * 3.f});
+  s.crowd.reset(sim);
+  std::string msg;
+  CHECK(sim.playerTake(home, thing, &msg));
+  CHECK(!sim.player.taken.empty() && sim.player.taken.back().stolen);
+  if (sim.player.taken.empty()) return;
+  const Thefts::Seen seen = sim.thefts.byPlayer(sim, s.crowd, home, thing, sim.player.taken.back().ware);
+  CHECK(seen.witnesses >= 1 && seen.watch);
+  bool came = false, caught = false;
   sim.player.coin = 100;
-  bool beaten = false;
-  for (int i = 0; i < 90 * 30 && !beaten; ++i) beaten = s.play(1).find("beat you senseless") != std::string::npos;
-  CHECK(beaten);
-  CHECK_EQ(sim.player.coin, 100.0);
+  for (int i = 0; i < 150 * 30 && !caught; ++i) {
+    if (i % 30 == 29) sim.tick();
+    s.crowd.update(sim, 1.f / 30.f);
+    caught = s.play(1).find("watch house") != std::string::npos;
+    came = came || (s.sk.find(guard) && s.sk.find(guard)->target == kPlayer);
+  }
+  CHECK(came && caught);
+  CHECK(sim.player.taken.empty());
+  CHECK_EQ(sim.player.bounty, 0.f);
+  CHECK(sim.player.coin < 100);
 }
 
 TEST(villagers_steal_from_each_other) {

@@ -58,11 +58,14 @@ bool same(const belongings::Thing& a, const belongings::Thing& b) {
   return a.kind == b.kind && a.res == b.res && a.owner == b.owner && a.want == b.want && a.unit == b.unit && a.paper == b.paper;
 }
 
-float worthOf(const Sim& sim, int town, const Ware& w) {
-  return w.res < 0 ? w.qty : w.qty * sim.priceOf(town, w.res);
+float worthOf(const Sim& sim, const Thefts::Theft& t) {
+  return t.thing.kind == belongings::Thing::Coin ? t.ware.qty : belongings::worth(sim, t.town, t.ware);
 }
 
-std::string nameOf(const Sim& sim, const Ware& w) { return w.res < 0 ? std::string("coins") : util::lower(sim.econ.def(w.res).name); }
+std::string nameOf(const Sim& sim, const Thefts::Theft& t) {
+  const std::string name = belongings::nameOf(sim, t.thing);
+  return t.thing.kind == belongings::Thing::Paper ? name : util::lower(name);
+}
 }  // namespace
 
 void Thefts::found() {
@@ -155,9 +158,9 @@ Thefts::Seen Thefts::react(Sim& sim, Theft& t, const std::vector<Eye>& eyes) {
   Seen seen;
   const bool player = t.thief == kPlayer;
   const int32_t m = sim.minute();
-  const std::string ware = nameOf(sim, t.ware);
+  const std::string ware = nameOf(sim, t);
   seen.witnesses = t.witnesses = (int)eyes.size();
-  ++tally.thefts, tally.seen += !eyes.empty(), tally.witnesses += (int)eyes.size(), tally.worth += worthOf(sim, t.town, t.ware);
+  ++tally.thefts, tally.seen += !eyes.empty(), tally.witnesses += (int)eyes.size(), tally.worth += worthOf(sim, t);
   int shouts = 0, watchman = -1;
   std::string first, armed;
   for (const Eye& e : eyes) {
@@ -187,7 +190,7 @@ Thefts::Seen Thefts::react(Sim& sim, Theft& t, const std::vector<Eye>& eyes) {
   const auto others = [](int n) { return n < 2 ? std::string() : n == 2 ? std::string(" and somebody else") : util::fmt(" and %d others", n - 1); };
   if (watchman >= 0 || shouts) {
     if (player) {
-      t.bounty = std::min(rules.dearest, rules.fine + rules.perWorth * worthOf(sim, t.town, t.ware));
+      t.bounty = std::min(rules.dearest, rules.fine + rules.perWorth * worthOf(sim, t));
       sim.player.bounty += t.bounty;
     }
     if (watchman >= 0) seen.watch = true;
@@ -435,16 +438,23 @@ void Thefts::giveBack(Sim& sim, Theft& t) {
   if (t.over) return;
   t.over = true;
   if (t.thief != kPlayer) sim.agents[(size_t)t.thief].bought = -1;
-  if (t.ware.res < 0) {
-    if (t.thing.owner >= 0) sim.agents[(size_t)t.thing.owner].coin += t.ware.qty;
-    return;
+  // to its place again; if they have found another meanwhile, or are gone, it is sold at the market
+  if (!belongings::putBack(sim, t.building, t.thing, t.ware) && t.ware.res >= 0) sim.world.settlements[(size_t)t.town].marketStock[(size_t)t.ware.res] += t.ware.qty;
+}
+
+int Thefts::recover(Sim& sim) {
+  int n = 0;
+  std::vector<belongings::Taken>& has = sim.player.taken;
+  for (size_t i = 0; i < has.size();) {
+    if (!has[i].stolen) { ++i; continue; }
+    const belongings::Taken t = has[i];
+    has.erase(has.begin() + (std::ptrdiff_t)i);
+    ++n;
+    if (!belongings::putBack(sim, t.building, t.thing, t.ware) && t.ware.res >= 0)
+      sim.world.settlements[(size_t)sim.world.buildings[(size_t)t.building].settlement].marketStock[(size_t)t.ware.res] += t.ware.qty;
   }
-  // into their hands again; if they have found another meanwhile, or are gone, it is sold at the market
-  Agent* o = t.thing.owner >= 0 ? &sim.agents[(size_t)t.thing.owner] : nullptr;
-  if (o && o->alive && t.thing.kind == belongings::Thing::Owned && t.thing.want >= 0 && (size_t)t.thing.want < o->wear.size() && o->wear[(size_t)t.thing.want] == 0)
-    o->wear[(size_t)t.thing.want] = (uint8_t)std::clamp((int)std::lround(t.ware.qty * 250.f), 1, 250);
-  else if (o && o->alive && t.thing.kind == belongings::Thing::Store && o->storeB == t.building) Sim::stow(*o, t.ware.res, t.ware.qty);
-  else sim.world.settlements[(size_t)t.town].marketStock[(size_t)t.ware.res] += t.ware.qty;
+  for (Theft& t : thefts) t.over = t.over || t.thief == kPlayer;
+  return n;
 }
 
 void Thefts::arrest(Sim& sim, Theft& t, int guard) {
@@ -457,7 +467,7 @@ void Thefts::arrest(Sim& sim, Theft& t, int guard) {
   g.standing += 2.f;
   town.safety = std::min(100.f, town.safety + 0.2f);
   ++tally.caught;
-  tell(0, {g.x, g.y}, false, g.name + " of the watch has caught " + a.name + " with stolen " + nameOf(sim, t.ware) + ".");
+  tell(0, {g.x, g.y}, false, g.name + " of the watch has caught " + a.name + " with stolen " + nameOf(sim, t) + ".");
 }
 
 // ============================================================ blows
@@ -479,7 +489,7 @@ void Thefts::reckon(Sim& sim, const Attack& f) {
   if (hurt.fetching) return;  // whoever sent them would look for them in vain
   sim.killAgent(hurt);
   ++tally.killed;
-  sim.logEvent(1, hurt.name + " was killed in a fight over stolen " + nameOf(sim, t->ware) + ".");
+  sim.logEvent(1, hurt.name + " was killed in a fight over stolen " + nameOf(sim, *t) + ".");
 }
 
 void Thefts::struckDown(Sim& sim, int agent) {
@@ -517,7 +527,7 @@ void Thefts::minute(Sim& sim) {
     Settlement& town = sim.world.settlements[(size_t)t.town];
     town.marketStock[(size_t)t.ware.res] += t.ware.qty;
     if (!a.alive || a.person != t.who) continue;
-    const float pay = (float)std::clamp((double)(worthOf(sim, t.town, t.ware) * rules.fence), 0.0, std::max(0.0, town.marketCoin));
+    const float pay = (float)std::clamp((double)(worthOf(sim, t) * rules.fence), 0.0, std::max(0.0, town.marketCoin));
     town.marketCoin -= pay;
     a.coin += pay, a.earned += pay;
     if (a.bought == t.ware.res) a.bought = -1;
