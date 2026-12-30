@@ -594,6 +594,9 @@ Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold
 * `--at kitchen|chest|stall|shelf:PLACE|shopper|fetching` show things people own, make, sell and carry; `TEST_GOALS_TRACE=1` prints their triangles (`goods=`).
 * `--at overlook` (`overlook:2` ...) looks down on a town or village from a few kilometres off, and `--zoom 8` enlarges it: houses and streets
   keep the detail of their distance, so far and near can be compared.
+* No lines on the land from high up: rock is lit by the smooth normal and never by `faceNormal()`, which shows the triangles; its
+  two projections (`rock()` in the terrain shader) are blended; the maps of the ground have mipmaps and are read more softly from
+  250 m on; and the height of the snow line varies with patterns of 256 m to 2.8 km, as finer ones average out in the distance.
 * All of this costs by what is in sight, not by the size of the map. On a much bigger map `groundTex_`, `splatTex_` and
   `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
   pieces that come and go.

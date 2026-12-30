@@ -90,9 +90,20 @@ const char* kTerrainFS =
     "uniform int uMouths;\n"
     "uniform vec4 uMouthAt[4], uMouthDir[4];\n"
     "#endif\n"
+    // a rock face with the pattern running down it, seen along x or z; the slopes of the pattern come from outside, as this runs in a branch
+    "void rock(vec2 face, vec2 px, vec2 py, float close, out vec4 small, out vec4 rough, out float broad, out vec2 bump){\n"
+    "  const vec2 s1 = vec2(0.03125, 0.09375), s2 = vec2(0.015625, 0.046875), e = vec2(0.006, 0.0);\n"
+    "  vec2 f1 = face * s1, f2 = face * s2;\n"
+    "  small = textureGrad(detail0, face * 0.25, px * 0.25, py * 0.25);\n"
+    "  rough = textureGrad(detail0, f1, px * s1, py * s1);\n"
+    "  broad = textureGrad(detail0, f2, px * s2, py * s2).g;\n"
+    "  bump = vec2(0.0);\n"
+    "  if (close > 0.0) bump = (vec2(textureGrad(detail0, f1 + e, px * s1, py * s1).g, textureGrad(detail0, f1 + e.yx, px * s1, py * s1).g) - rough.g) * close;\n"
+    "  bump += vec2(textureGrad(detail0, f2 + e, px * s2, py * s2).g, textureGrad(detail0, f2 + e.yx, px * s2, py * s2).g) - broad;\n"
+    "}\n"
     "void main(){\n"
-    "  vec3 n = normalize(vNormal);\n"
-    "  vec2 w = vRel.xz + mod(uCam.xz, 512.0);\n"
+    "  vec3 n = normalize(vNormal), px = dFdx(vRel), py = dFdy(vRel);\n"
+    "  vec2 w = vRel.xz + mod(uCam.xz, 512.0), onMap = vRel.xz + uCam.xz;\n"
     "#ifdef MOUTHS\n"
     "  for (int i = 0; i < uMouths; ++i) {\n"  // the same vault as Cave::hollow
     "    vec3 d = vRel - uMouthAt[i].xyz;\n"
@@ -106,25 +117,29 @@ const char* kTerrainFS =
     // from afar the squares of the map get frayed edges
     "  vec4 vast = texture(detail0, w / 256.0);\n"
     "  vec2 at = vUv + (vec2(vast.r, vast.b) - 0.42) * 2.6 * smoothstep(200.0, 700.0, far) / vec2(textureSize(texture0, 0));\n"
-    "  vec4 k = texture(splat0, at), wood = texture(canopy0, at);\n"
+    // and one kind of ground goes over into the next more widely, or their borders look drawn with a pen
+    "  vec2 cells = vec2(textureSize(splat0, 0)), ax = dFdx(vUv) * cells, ay = dFdy(vUv) * cells;\n"
+    "  float soft = max(1.3 * smoothstep(250.0, 1500.0, far), 0.25 * log2(max(dot(ax, ax) * dot(ay, ay), 1e-12)));\n"
+    "  vec4 k = textureLod(splat0, at, soft), wood = textureLod(canopy0, at, soft * 0.5);\n"
     "  float stone = smoothstep(0.25, 0.75, k.g), steep = smoothstep(0.86 + 0.10 * stone, 0.70 + 0.16 * stone, n.y), crag = 0.0;\n"
     "  if (steep > 0.0) {\n"  // rock faces: the pattern runs down them instead of being stretched, with ledges and cracks
-    "    vec2 face = vec2(abs(n.x) > abs(n.z) ? w.y : w.x, vRel.y + mod(uCam.y, 64.0)), f1 = face * vec2(0.03125, 0.09375), f2 = face * vec2(0.015625, 0.046875), e = vec2(0.006, 0.0);\n"
-    "    vec4 rough = texture(detail0, f1), broad = texture(detail0, f2);\n"
-    "    vec2 bump = (vec2(texture(detail0, f1 + e).g, texture(detail0, f1 + e.yx).g) - rough.g) * smoothstep(500.0, 60.0, length(vRel));\n"
-    "    bump += vec2(texture(detail0, f2 + e).g, texture(detail0, f2 + e.yx).g) - broad.g;\n"
-    "    near = mix(near, texture(detail0, face * 0.25), steep), mid = mix(mid, rough, steep);\n"
-    "    vec3 side = normalize(vec3(-n.z, 0.0001, n.x));\n"
-    "    n = normalize(mix(n, faceNormal(), steep * 0.7) - (side * bump.x + vec3(0.0, bump.y, 0.0)) * steep * 1.9);\n"
-    "    crag = 0.70 + 0.65 * broad.g;\n"
+    "    vec4 small = vec4(0.0), rough = vec4(0.0), s, r;\n"
+    "    float broad = 0.0, b, y = vRel.y + mod(uCam.y, 64.0), close = smoothstep(500.0, 60.0, far), turn = smoothstep(-0.2, 0.2, abs(n.x) - abs(n.z));\n"
+    "    vec3 bump = vec3(0.0);\n"
+    "    vec2 g;\n"
+    "    if (turn > 0.0) rock(vec2(w.y, y), px.zy, py.zy, close, s, r, b, g), small += s * turn, rough += r * turn, broad += b * turn, bump += vec3(0.0, g.y, g.x) * turn;\n"
+    "    if (turn < 1.0) turn = 1.0 - turn, rock(vec2(w.x, y), px.xy, py.xy, close, s, r, b, g), small += s * turn, rough += r * turn, broad += b * turn, bump += vec3(g.x, g.y, 0.0) * turn;\n"
+    "    near = mix(near, small, steep), mid = mix(mid, rough, steep);\n"
+    "    n = normalize(n - bump * steep * 2.2);\n"  // not the normal of the flat face, or the triangles of the ground show
+    "    crag = 0.70 + 0.65 * broad;\n"
     "  }\n"
-    "  float river = 1.0 - clamp(dot(texture(splat0, vUv), vec4(1.0)) * 1.5, 0.0, 1.0);\n"  // a narrow river must not fray
+    "  float river = 1.0 - clamp(dot(textureLod(splat0, vUv, 0.0), vec4(1.0)) * 1.5, 0.0, 1.0);\n"  // a narrow river must not fray
     "  k.g += max(steep, smoothstep(0.90, 0.72, vNormal.y)) * 1.5;\n"  // steep ground is bare rock
-    "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(2.0));\n"  // the rougher material shows through first
+    "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(mix(2.0, 1.4, smoothstep(250.0, 1500.0, far))));\n"  // the rougher material shows through first
     "  k /= max(dot(k, vec4(1.0)), 0.0001);\n"
     "  float fine = mix(dot(k, near), 0.5, smoothstep(25.0, 140.0, length(vRel)));\n"
     "  float d = 0.16 + 0.98 * fine + 0.34 * dot(k, mid) + 0.32 * wide.r;\n"
-    "  vec3 base = texture(texture0, at).rgb * vec3(0.98, 0.87, 0.80);\n"
+    "  vec3 base = textureLod(texture0, at, soft).rgb * vec3(0.98, 0.87, 0.80);\n"
     "  base = mix(base, base * vec3(1.16, 1.02, 0.74), k.r * smoothstep(0.42, 0.72, wide.g) * 0.8);\n"  // drier grass in patches
     "  base = mix(base, vec3(0.45, 0.435, 0.42), k.g * (0.6 + 0.3 * stone));\n"
     "  if (steep > 0.0) base = mix(base, vec3(0.40, 0.385, 0.37) * crag, steep * 0.8);\n"
@@ -135,7 +150,13 @@ const char* kTerrainFS =
     "  base = mix(base * (1.0 - 0.16 * wood.a * smoothstep(120.0, 420.0, far)), wood.rgb * 0.80, shut);\n"
     "  d = mix(d, 0.42 + 0.75 * mid.a + 0.55 * wide.b, shut);\n"
     "  float level = vRel.y + uCam.y + (wide.r + wide.g - 0.9) * 110.0;\n"  // snow lies high up, where it is not too steep
-    "  float snow = smoothstep(400.0, 440.0, level) * smoothstep(0.66, 0.78, normalize(vNormal).y);\n"
+    // from afar that pattern is too fine to be seen, and the snow would end at one height all round: wider ones make it reach down in tongues
+    "  float afar = smoothstep(300.0, 1800.0, far), snow = 0.0;\n"
+    "  if (vRel.y + uCam.y > 180.0) {\n"
+    "    vec4 vale = textureGrad(detail0, onMap / 1024.0, px.xz / 1024.0, py.xz / 1024.0), dale = textureGrad(detail0, onMap.yx / 2816.0, px.zx / 2816.0, py.zx / 2816.0);\n"
+    "    level += (vale.r + vale.b - 0.84) * 100.0 + (dale.r + dale.b - 0.84) * 100.0 + (vast.r + vast.b - 0.84) * 50.0;\n"
+    "    snow = smoothstep(400.0 - 25.0 * afar, 440.0 + 25.0 * afar, level) * smoothstep(0.66, 0.78, normalize(vNormal).y);\n"
+    "  }\n"
     "  base = mix(base, vec3(0.70, 0.74, 0.82), snow);\n"
     "  d = mix(d, 0.78 + 0.25 * wide.r + 0.12 * near.b, snow);\n"
     "  float depth = -(vRel.y + uCam.y);\n"  // the sea bed fades into the deep
@@ -648,6 +669,7 @@ void WorldRenderer::refreshFarmland(const Farmland& land) {
   const bool all = looks_.empty();
   if (all) looks_.assign(land.looks().size(), FL_COUNT);
   std::vector<uint8_t> changed(looks_.size(), 0);
+  bool repainted = false;
   for (size_t i = 0; i < looks_.size(); ++i) {
     if (looks_[i] == land.looks()[i] || w.biome[i] != B_Farm) continue;
     looks_[i] = land.looks()[i];
@@ -656,7 +678,9 @@ void WorldRenderer::refreshFarmland(const Farmland& land) {
     uint8_t c[3];
     for (int q = 0; q < 3; ++q) c[q] = (uint8_t)((float)cropLook(looks_[i]).ground[q] * k);
     UpdateTextureRec(groundTex_, {(float)(i % (size_t)w.S), (float)(i / (size_t)w.S), 1, 1}, c);
+    repainted = true;
   }
+  if (repainted) GenTextureMipmaps(&groundTex_);
   auto touched = [&](Vec2 mid, float size) {
     const float h = size * 0.5f;
     for (int cy = std::max(0, w.toCell(mid.y - h)); cy <= std::min(w.S - 1, w.toCell(mid.y + h)); ++cy)
@@ -708,7 +732,8 @@ void WorldRenderer::buildMapTexture() {
   looks_.clear(), looksVersion_ = -1;  // refreshFarmland() colours the fields
   if (groundTex_.id) UnloadTexture(groundTex_);
   groundTex_ = LoadTextureFromImage(Image{rgb.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8});
-  SetTextureFilter(groundTex_, TEXTURE_FILTER_BILINEAR);
+  GenTextureMipmaps(&groundTex_);
+  SetTextureFilter(groundTex_, TEXTURE_FILTER_TRILINEAR);
   SetTextureWrap(groundTex_, TEXTURE_WRAP_CLAMP);
   // what the ground is made of: grass, rock, earth, leaf litter
   std::vector<uint8_t> mat((size_t)S * S * 4, 0);
@@ -719,7 +744,8 @@ void WorldRenderer::buildMapTexture() {
   }
   if (splatTex_.id) UnloadTexture(splatTex_);
   splatTex_ = LoadTextureFromImage(Image{mat.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
-  SetTextureFilter(splatTex_, TEXTURE_FILTER_BILINEAR);
+  GenTextureMipmaps(&splatTex_);
+  SetTextureFilter(splatTex_, TEXTURE_FILTER_TRILINEAR);
   SetTextureWrap(splatTex_, TEXTURE_WRAP_CLAMP);
   // the woods from above: the colours of their trees
   for (int y = 0; y < S; ++y)
@@ -733,7 +759,8 @@ void WorldRenderer::buildMapTexture() {
     }
   if (canopyTex_.id) UnloadTexture(canopyTex_);
   canopyTex_ = LoadTextureFromImage(Image{mat.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
-  SetTextureFilter(canopyTex_, TEXTURE_FILTER_BILINEAR);
+  GenTextureMipmaps(&canopyTex_);
+  SetTextureFilter(canopyTex_, TEXTURE_FILTER_TRILINEAR);
   SetTextureWrap(canopyTex_, TEXTURE_WRAP_CLAMP);
   paintMap(w, rgb);
   hillshade(rgb);
