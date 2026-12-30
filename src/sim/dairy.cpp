@@ -10,6 +10,7 @@ namespace {
 constexpr float kMakerPrice = 0.95f;     // what the milkman pays the maid, as between other makers
 constexpr float kSlateShare = 0.4f;
 constexpr float kFarmNear = 600.f;      // metres; twice as much milk is worth as much further to a milkman
+constexpr int kFarmKeeps = 4;             // farmers; a smaller farm sends nobody to the dairy
 constexpr float kFoodCoin = 3.f;         // never spent on milk
 constexpr int kMilkMinutes = 5;          // for each beast
 constexpr int kLastMilking = 12;         // o'clock, after which nobody sets out to milk
@@ -196,20 +197,33 @@ void Dairy::night(Sim& sim) {
   countHomes(sim);
   // ---- dairymaids
   std::vector<std::vector<Agent*>> maids((size_t)S), hands((size_t)S);
+  std::vector<int> onFarm(sim.world.buildings.size(), 0);  // farmers of each farm
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.occ == farmer && a.workB >= 0) ++onFarm[(size_t)a.workB];
+  bool harvest = false;
+  if (farmer >= 0)
+    for (auto& t : sim.jobs.occ(farmer).tasks) harvest |= t.rush && (t.months >> sim.month() & 1);
   for (Agent& a : sim.agents) {
     if (!a.alive || a.travelPhase != 0 || a.spell || a.fetching) continue;
     if (a.occ == maid) maids[a.settlement].push_back(&a);
-    else if (a.occ == farmer && maid >= 0 && sim.suits(sim.families.person(a.person), maid)) hands[a.settlement].push_back(&a);
+    else if (a.occ == farmer && maid >= 0 && (a.workB < 0 || onFarm[(size_t)a.workB] >= kFarmKeeps) && sim.suits(sim.families.person(a.person), maid)) hands[a.settlement].push_back(&a);
   }
   for (int t = 0; t < S && maid >= 0 && farmer >= 0; ++t) {
     const int want = maidsWanted(sim, t), have = (int)maids[(size_t)t].size();
+    if (harvest && have * 4 >= want * 3) continue;  // every hand is needed in the corn; the others milk a few more each
     std::vector<Agent*>& from = hands[(size_t)t];
     std::vector<char> herdHere(sim.world.buildings.size(), 0);
     for (const Herd& h : sim.livestock.herds)
       if (h.farm >= 0 && milkers(h) > 0) herdHere[(size_t)h.farm] = 1;
     auto worth = [&](const Agent& a) { return (a.workB >= 0 && herdHere[(size_t)a.workB] ? 0 : 100) + 10 * (int)a.rank + (int)(sim.families.age(a.person) / 10.f); };
     std::stable_sort(from.begin(), from.end(), [&](const Agent* a, const Agent* b) { return worth(*a) < worth(*b); });
-    for (int k = 0; k < std::min({want - have, 1 + want / 4, (int)from.size()}); ++k) sim.changeTrade(*from[(size_t)k], maid);
+    int more = std::min(want - have, 1 + want / 4);
+    for (size_t k = 0; k < from.size() && more > 0; ++k) {
+      const int farm = from[k]->workB;
+      if (farm >= 0 && onFarm[(size_t)farm] < kFarmKeeps) continue;  // it has sent somebody tonight
+      if (farm >= 0) --onFarm[(size_t)farm];
+      sim.changeTrade(*from[k], maid), --more;
+    }
     if (have > want + 2) sim.changeTrade(*maids[(size_t)t].back(), farmer);  // there is not milk enough for all of them
   }
   // ---- milkmen
