@@ -31,6 +31,7 @@ add_library(goalsim STATIC
   src/sim/foraging.cpp
   src/sim/workspots.cpp
   src/sim/shows.cpp
+  src/sim/taverns.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp
@@ -126,6 +127,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/lighting.cpp
     src/game/shade.cpp
     src/game/figure.cpp
+    src/game/held.cpp
     src/game/foliage.cpp
     src/game/beast.cpp
     src/game/creature.cpp

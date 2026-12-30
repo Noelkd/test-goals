@@ -544,7 +544,29 @@ void buildBody(Builder& B, const BodySpec& s) {
 
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
-                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins", "pail", "milk pail", "stool"};
+                                  "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins",
+                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool"};
+
+// A mug standing along +x with its foot at c; drink 0 ale (wood), 1 beer (pewter), 2 wine (a cup on a stem).
+void buildMug(Builder& B, Vector3 c, int drink, bool handle) {
+  const int R = FB_handR;
+  auto up = [&](float x, float y = 0.f, float z = 0.f) { return Vector3{c.x + x, c.y + y, c.z + z}; };
+  if (drink == 2) {
+    B.rod(up(0.f), up(0.008f), 0.032f, 0.030f, R, S_accent, T_plain, 9);
+    B.rod(up(0.008f), up(0.055f), 0.007f, 0.010f, R, S_accent, T_plain, 6);
+    B.rod(up(0.055f), up(0.125f), 0.020f, 0.038f, R, S_accent, T_plain, 10);
+    B.rod(up(0.124f), up(0.127f), 0.033f, 0.033f, R, S_red, T_plain, 10);
+    return;
+  }
+  const int slot = drink ? S_steel : S_wood, tile = drink ? T_plain : T_wood;
+  B.rod(up(0.f), up(0.125f), 0.045f, 0.040f, R, slot, tile, 10);
+  for (float x : {0.018f, 0.100f}) B.rod(up(x), up(x + 0.010f), 0.047f, 0.046f, R, drink ? S_accent : S_dark, T_plain, 10);
+  B.ball(up(0.126f), {0.014f, 0.038f, 0.038f}, R, S_paper, T_plain, 8);  // the head on it
+  if (!handle) return;
+  B.rod(up(0.022f, 0.038f), up(0.026f, 0.080f), 0.009f, 0.009f, R, slot, tile, 5);
+  B.rod(up(0.026f, 0.080f), up(0.096f, 0.080f), 0.009f, 0.009f, R, slot, tile, 5);
+  B.rod(up(0.096f, 0.080f), up(0.100f, 0.036f), 0.009f, 0.009f, R, slot, tile, 5);
+}
 
 void buildTool(Builder& B, const std::string& t) {
   const float hy = 0.80f, hz = 0.190f;
@@ -554,6 +576,18 @@ void buildTool(Builder& B, const std::string& t) {
   if (t == "tools") {  // hammer
     B.rod(at(-0.08f), at(0.27f), 0.012f, 0.013f, R, S_wood, T_wood);
     B.box(at(0.245f, -0.075f, -0.024f), at(0.295f, 0.060f, 0.024f), R, S_steel, T_plain);
+  } else if (t == "mug of ale" || t == "mug of beer" || t == "cup of wine") {
+    const int drink = t == "mug of ale" ? 0 : (t == "mug of beer" ? 1 : 2);
+    buildMug(B, drink == 2 ? at(-0.03f, 0.f) : at(-0.055f, -0.075f), drink, true);  // the fist is round the handle
+  } else if (t == "tray of ale" || t == "tray of beer" || t == "tray of wine") {
+    const int drink = t == "tray of ale" ? 0 : (t == "tray of beer" ? 1 : 2);
+    const Vector3 c = at(0.040f, -0.10f, -0.05f);  // on the palm, level when the forearm is
+    B.rod(c, {c.x + 0.012f, c.y, c.z}, 0.185f, 0.190f, FB_handR, S_wood, T_wood, 16);
+    B.rod({c.x + 0.012f, c.y, c.z}, {c.x + 0.016f, c.y, c.z}, 0.190f, 0.176f, FB_handR, S_dark, T_wood, 16);
+    for (int k = 0; k < 4; ++k) {
+      const float a = (float)k * PI * 0.5f + 0.6f;
+      buildMug(B, {c.x + 0.015f, c.y + 0.105f * std::cos(a), c.z + 0.105f * std::sin(a)}, drink, true);
+    }
   } else if (t == "axe") {
     B.rod(at(-0.12f), at(0.42f), 0.013f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.37f, 0.01f), at(0.36f, -0.13f), 0.030f, 0.075f, R, S_steel, T_plain, 6, 0.22f);
@@ -878,6 +912,7 @@ FigurePose poseFor(const FigureMotion& m) {
   auto carryPose = [&] {
     if (m.carry == 1) arm(false, 0.18f + 0.04f * std::sin(m.stride), 1.42f, 0.22f);
     else if (m.carry == 2) arm(false, 0.05f + 0.10f * std::sin(m.stride), 0.12f, 0.20f);
+    else if (m.carry == 4) arm(false, 0.22f, 1.35f, 0.03f, 0.05f);
     else if (m.carry == 3) arm(false, 0.50f, 1.35f, 0.02f, 0.45f), arm(true, 0.50f, 1.35f, 0.02f, 0.45f), j[FB_chest].swing = -0.06f;
   };
   switch (m.act) {
@@ -902,7 +937,7 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(true, 0.12f + 0.25f * (1.f - g), 0.45f + 0.7f * (1.f - g), 0.12f, 0.f);
       j[FB_head].swing = 0.05f * std::sin(t * 2.9f);
       j[FB_head].twist = 0.10f * std::sin(t * 0.8f);
-      if (m.carry == 1 || m.carry == 3) carryPose();
+      if (m.carry == 1 || m.carry >= 3) carryPose();
     } break;
     case FigureAct::Scold: {  // a finger in the other's face, a fist on the hip
       const float jab = ease(std::clamp(0.5f + 0.9f * std::sin(t * 6.5f), 0.f, 1.f));
@@ -997,6 +1032,16 @@ FigurePose poseFor(const FigureMotion& m) {
       arm(false, 0.80f, 1.25f, 0.02f + 0.03f * c, 0.42f - 0.30f * c), arm(true, 0.80f, 1.25f, 0.02f + 0.03f * c, 0.42f - 0.30f * c);
       j[FB_head].twist = 0.f;
     } break;
+    case FigureAct::Drink: {
+      const float c = std::fmod(t, 8.f), up = c < 0.9f ? ease(c / 0.9f) : (c < 2.6f ? 1.f : (c < 3.5f ? 1.f - ease((c - 2.6f) / 0.9f) : 0.f));
+      arm(false, 0.18f + 0.80f * up, 1.42f + 0.74f * up, 0.20f - 0.10f * up, 0.10f + 0.32f * up, -0.75f * up);
+      arm(true, 0.06f, 0.35f, 0.10f);
+      j[FB_head] = {-0.16f * up, 0.f, (1.f - up) * 0.30f * std::sin(t * 0.31f)};
+    } break;
+    case FigureAct::Call:
+      arm(false, 2.35f + 0.10f * std::sin(t * 6.f), 0.45f + 0.20f * std::sin(t * 6.f), 0.18f, 0.f, 0.f);
+      j[FB_head] = {-0.10f, 0.f, 0.20f * std::sin(t * 0.8f)};
+      break;
     case FigureAct::Beg: {
       const float s = std::sin(t * 0.7f);
       arm(false, 0.95f + 0.05f * s, 0.45f, 0.02f, 0.10f, 0.f), arm(true, 0.35f, 1.55f, 0.02f, 0.55f);
@@ -1059,6 +1104,12 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_footL].swing = 0.05f, j[FB_footR].swing = 0.35f;
     } break;
     default: carryPose(); break;
+  }
+  if (m.drunk > 0.f) {  // unsteady: the whole body goes round over the feet, the head after it
+    const float d = m.drunk;
+    j[FB_pelvis].side += 0.085f * d * std::sin(t * 1.15f), j[FB_pelvis].swing += 0.050f * d * std::sin(t * 0.83f + 1.f);
+    j[FB_chest].side -= 0.050f * d * std::sin(t * 1.15f - 0.6f);
+    j[FB_head].side += 0.140f * d * std::sin(t * 0.95f - 1.0f), j[FB_head].swing += 0.12f * d;
   }
   return p;
 }

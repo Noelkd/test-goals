@@ -71,7 +71,7 @@ void Sim::stow(Agent& a, int res, float qty) {
   if (qty > 0) a.store.push_back({res, qty});
 }
 
-float Sim::materialsCost(const Agent& a) const { return salaried(jobs.occ(a.occ)) ? 0.f : dayWorth(inputsOf(a), *this, a.settlement) * kMakerPrice; }
+float Sim::materialsCost(const Agent& a) const { return salaried(jobs.occ(a.occ)) ? 0.f : dayWorth(materialsOf(a), *this, a.settlement) * kMakerPrice; }
 
 float Sim::daysIn(const Agent& a, const Recipe::Item& i) {
   float d = stored(a, i.res) / i.qty;
@@ -133,7 +133,7 @@ std::vector<uint8_t> Sim::storeLevels() const {
   std::vector<int> keepers(world.buildings.size(), 0);
   for (auto& a : agents) {
     if (!a.alive || a.storeB < 0 || a.storeB >= (int)worth.size() || salaried(jobs.occ(a.occ))) continue;
-    bool keeps = !jobs.occ(a.occ).inputs.empty();
+    bool keeps = !materialsOf(a).empty();
     for (auto& o : jobs.occ(a.occ).outputs) keeps |= !econ.def(o.res).service;
     if (!keeps) continue;
     ++keepers[(size_t)a.storeB];
@@ -160,7 +160,7 @@ const Order* Sim::orderFetchedBy(const Agent& a) const {
 
 std::string Sim::lacks(const Agent& a) const {
   if (!a.shortOf) return {};
-  for (auto& i : inputsOf(a))
+  for (auto& i : materialsOf(a))
     if (!i.resold && !i.side && daysIn(a, i) < 0.05f) return util::lower(econ.def(i.res).name);
   return {};
 }
@@ -239,12 +239,13 @@ void Sim::placeOrders(int32_t m) {
   for (size_t k = 0; k < n; ++k) {
     Agent& a = agents[(start + k) % n];
     const Occupation& oc = jobs.occ(a.occ);
-    const std::vector<Recipe::Item>&inputs = inputsOf(a), &outputs = outputsOf(a);
+    const std::vector<Recipe::Item>&inputs = materialsOf(a), &outputs = outputsOf(a);
+    const bool pours = taverns.runs(a);  // and sells them by the mug
     if (!a.alive || a.spell || inputs.empty() || salaried(oc) || a.storeB < 0 || !inShift(a, h)) continue;
     const int sid = a.settlement;
     Settlement& s = world.settlements[(size_t)sid];
     // nobody buys materials only to lose coin on them
-    if (oc.loot <= 0 && dayWorth(outputs, *this, sid) * kMarketPrice < dayWorth(inputs, *this, sid) * kMakerPrice) continue;
+    if (oc.loot <= 0 && !pours && dayWorth(outputs, *this, sid) * kMarketPrice < dayWorth(inputs, *this, sid) * kMakerPrice) continue;
     float day = materialsCost(a);
     for (auto& i : inputs)
       if (i.resold) day += i.qty * priceOf(sid, i.res) * kBulkPrice;
@@ -400,7 +401,8 @@ void Sim::pickUp(Order& o) {
 
 void Sim::deliver(Order& o) {
   Agent& b = agents[(size_t)o.buyer];
-  const bool uses = jobs.occ(b.occ).uses(o.res);
+  const std::vector<Recipe::Item>& needs = materialsOf(b);
+  const bool uses = jobs.occ(b.occ).uses(o.res) || std::any_of(needs.begin(), needs.end(), [&](auto& i) { return i.res == o.res; });
   if (b.alive && b.person == o.buyerWas && uses) stow(b, o.res, o.qty);
   else world.settlements[(size_t)o.town].marketStock[(size_t)o.res] += o.qty;
   if (o.runner >= 0) {

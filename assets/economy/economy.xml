@@ -96,9 +96,10 @@
   <resource id="wafers" name="Wafers" category="goods" price="1.5" stock-per-capita="0.1818" life-days="30" want="0.3"/>
   <resource id="poultry" name="Poultry" category="goods" price="4" stock-per-capita="0.2498" life-days="30" want="0.4" larder="1"/>
   <resource id="stockfish" name="Salt Fish" category="goods" price="3" stock-per-capita="0.1818" life-days="30" want="0.3" larder="1"/>
-  <resource id="ale" name="Ale" category="goods" price="1.2" stock-per-capita="1.81" life-days="5" want="0.7"/>
-  <resource id="beer" name="Beer" category="goods" price="1.5" stock-per-capita="0.5455" life-days="8" want="0.3"/>
-  <resource id="wine" name="Wine" category="goods" price="6" stock-per-capita="0.1364" life-days="30" want="0.2"/>
+  <!-- life-days of these is what people drink at home; the rest of it goes over the counters of the taverns -->
+  <resource id="ale" name="Ale" category="goods" price="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14"/>
+  <resource id="beer" name="Beer" category="goods" price="1.5" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17"/>
+  <resource id="wine" name="Wine" category="goods" price="6" stock-per-capita="0.1364" life-days="55" want="0.2" mug="0.04" strength="20"/>
   <resource id="garments" name="Clothes" category="goods" price="25" stock-per-capita="0.1093" life-days="180" want="1"/>
   <resource id="old_clothes" name="Second-hand Clothes" category="goods" price="6" stock-per-capita="0.02767" life-days="250" want="0.35"/>
   <resource id="hats" name="Hats and Hoods" category="goods" price="7" stock-per-capita="0.04963" life-days="400" want="1"/>

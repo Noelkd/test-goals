@@ -224,6 +224,8 @@ void Sim::setWorkplace(Agent& a) {
     leaveSpot(a);
     return true;
   };
+  if (const Taverns::House* h = taverns.houseOf(a))
+    if (oc.tavern != TR_none && !elsewhere && join({h->building}, AT_tavern, true)) return;
   // Of several places of a kind, those in the village they live in, or in the town if they live there, come first.
   const int village = villageOf(a);
   std::vector<int> near;
