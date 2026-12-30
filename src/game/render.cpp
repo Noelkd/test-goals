@@ -101,7 +101,7 @@ const char* kTerrainFS =
     "    n = normalize(mix(n, faceNormal(), steep * 0.7) - (side * bump.x + vec3(0.0, bump.y, 0.0)) * steep * 1.9);\n"
     "    crag = 0.70 + 0.65 * broad.g;\n"
     "  }\n"
-    "  float river = 1.0 - clamp(dot(k, vec4(1.0)) * 1.5, 0.0, 1.0);\n"
+    "  float river = 1.0 - clamp(dot(texture(splat0, vUv), vec4(1.0)) * 1.5, 0.0, 1.0);\n"  // a narrow river must not fray
     "  k.g += max(steep, smoothstep(0.90, 0.72, vNormal.y)) * 1.5;\n"  // steep ground is bare rock
     "  k = pow(max(k * (0.55 + 0.9 * near), 0.0), vec4(2.0));\n"  // the rougher material shows through first
     "  k /= max(dot(k, vec4(1.0)), 0.0001);\n"
