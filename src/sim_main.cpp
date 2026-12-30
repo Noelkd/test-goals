@@ -366,6 +366,19 @@ int main(int argc, char** argv) {
       std::printf("Books of sales: %ld sales on %ld lines, %d of them still kept, for %.0f coins; %.0f new sheets, %d times none to be had\n", w.sales, w.lines, (int)sim.sales.linesKept(), w.coin, w.sheets, w.noSheet);
     }
     {
+      {
+        const Candles::Tally &c = sim.candles.all, &l = sim.candles.last;
+        long empty = 0, places = 0;
+        int stands = 0, homes = 0;
+        for (size_t b = 0; b < sim.candles.houses.size(); ++b) {
+          int left = 0;
+          for (auto& s : sim.candles.houses[b].sticks) ++places, empty += s.left <= 0.f, left += s.left > 0.f;
+          const Building& h = sim.world.buildings[b];
+          if (h.kind == BK_home || h.kind == BK_farmhouse) ++homes, stands += left == 0;
+        }
+        std::printf("Candles: %ld burnt and %ld put in, last day %ld and %ld; of %ld holders %ld are empty, %d of %d homes have none at all; rooms with people in them were dark %.1f%% of the time, last day %.1f%%; halls bought %ld bundles for %.0f coins\n", c.burnt, c.placed,
+                    l.burnt, l.placed, places, empty, stands, homes, 100.0 * (double)c.dark / std::max(1L, c.dark + c.lit), 100.0 * (double)l.dark / std::max(1L, l.dark + l.lit), c.bought, c.spent);
+      }
       const Dairy& y = sim.dairy;
       const Dairy::Tally &t = y.all, &l = y.yesterday;
       int men = 0, homes = 0, maids = 0, wanted = 0;

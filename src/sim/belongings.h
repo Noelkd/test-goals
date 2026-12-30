@@ -31,13 +31,15 @@ Kept keptAt(const Sim& sim, int res);
 bool standsOpen(const Building& b, const Furniture& f);  // a chest in a home or a bedroom, not one in an office
 
 struct Thing {
-  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale, Paper, Book };
+  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale, Paper, Book, Candle, Spare };  // Candle: in its holder; Spare: a bundle that a hall or a shop has put by
   uint8_t kind = Owned;
   bool there = false;      // false: its place is empty, for it is worn out, sold, taken or on its way home
   int16_t res = -1;        // Economy resource; -1 for coin, a contract or a book of them
   int32_t owner = -1;      // agent; -1 for what the workshop, the market or an office has
   int16_t want = -1;       // Owned: index into Economy::wants and Agent::wear
-  int16_t unit = 0;        // Store, OnSale: the nth of its kind that has a place here
+  int16_t unit = 0;        // Store, OnSale: the nth of its kind that has a place here; Candle: which of Candles::House::sticks
+  int8_t room = -1;        // Candle: some hang from the ceiling, on no furniture
+  float left = 1;          // Candle: 1 new .. 0 burnt down; of a bundle of candles, the part that is there
   uint32_t paper = 0;      // Paper: Contracts::Lying::key
   Kept at = Kept::Nowhere;
   int16_t furniture = -1;  // of Building::furniture, -1 for the counter of a stall

@@ -60,37 +60,6 @@ bool upstairsShown(const Building& b, const Vector3& cam) {
   return b.twoFloors() && dist({b.x, b.y}, {cam.x, cam.z}) < 0.5f * std::sqrt(b.w * b.w + b.d * b.d) + 9.f;
 }
 
-std::vector<RoomLamp> lampsInside(const Building& b) {
-  std::vector<RoomLamp> out;
-  const bool forge = b.spriteName == "forge" || b.spriteName == "grand_forge";
-  std::vector<int> candles(b.rooms.size(), 0);
-  auto wanted = [&](int r) {
-    const Room& m = b.rooms[(size_t)r];
-    return std::clamp((int)std::lround((m.u1 - m.u0) * (m.v1 - m.v0) / 22.f), 1, 6);
-  };
-  for (auto& f : b.furniture) {
-    const int r = f.room;
-    if (f.type == FU_hearth) out.push_back({forge ? LampKind::Forge : LampKind::Hearth, r, f.u, f.v, 0.62f});
-    if (f.type == FU_altar)
-      for (int side = -1; side <= 1; side += 2) out.push_back({LampKind::Candle, r, f.u + side * 0.7f, f.v, 1.47f, true}), ++candles[(size_t)r];
-    const float top = f.type == FU_table ? 0.79f : (f.type == FU_desk ? 0.80f : (f.type == FU_counter ? 1.01f : (f.type == FU_workbench ? 0.92f : 0.f)));
-    if (top <= 0.f || candles[(size_t)r] >= wanted(r)) continue;
-    ++candles[(size_t)r];
-    out.push_back({LampKind::Candle, r, f.u + 0.03f, f.v + (f.d > 0.55f ? -0.17f : 0.f), top + 0.20f});
-  }
-  // what the furniture has no room for hangs from the ceiling
-  for (int r = 0; r < (int)b.rooms.size(); ++r) {
-    const Room& m = b.rooms[(size_t)r];
-    const int n = m.type == RM_chamber || m.type == RM_cell ? (candles[(size_t)r] ? 0 : 1) : wanted(r) - candles[(size_t)r];
-    const bool alongU = m.u1 - m.u0 > m.v1 - m.v0;
-    for (int k = 0; k < n; ++k) {
-      const float t = ((float)k + 0.5f) / (float)n;
-      out.push_back({LampKind::Hanging, r, alongU ? Lerp(m.u0, m.u1, t) : (m.u0 + m.u1) * 0.5f, alongU ? (m.v0 + m.v1) * 0.5f : Lerp(m.v0, m.v1, t), std::min(ceilingHeight(b, m.floor) - 0.52f, 2.75f)});
-    }
-  }
-  return out;
-}
-
 bool Lamps::init(std::string* err) {
   if (!shader_.load(kFlameVS, kFlameFS)) {
     if (err) *err = "flame shader failed";
@@ -158,6 +127,18 @@ float Lamps::flicker(float seed, float depth) const {
   return 1.f + depth * (0.5f * std::sin(t * 9.1f) + 0.3f * std::sin(t * 14.7f + 1.3f) + 0.35f * std::sin(t * 3.7f + seed));
 }
 
+// A fire, or a candle that has not burnt down.
+bool Lamps::hasLight(const Sim& sim, int building, int floor) const {
+  const std::vector<Room>& rooms = world_->buildings[(size_t)building].rooms;
+  if (building >= (int)sim.candles.houses.size()) return true;
+  const Candles::House& h = sim.candles.houses[(size_t)building];
+  for (size_t r = 0; r < rooms.size(); ++r)
+    if (rooms[r].floor == floor && (h.hearths >> r & 1u)) return true;
+  for (const Candles::Stick& s : h.sticks)
+    if (s.left > 0.f && (size_t)s.room < rooms.size() && rooms[(size_t)s.room].floor == floor) return true;
+  return h.sticks.empty() && h.hearths == 0;
+}
+
 void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int camBuilding, int camFloor, const SceneLight& s, float dt) {
   const World& w = *world_;
   cam_ = cam, time_ = s.time, dark_ = s.night;
@@ -189,7 +170,8 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
   const float k = jumped ? 1.f : std::min(1.f, dt * 2.2f);
   for (size_t i = 0; i < lastUp_.size(); ++i) {
     const int linger = (int)(hash2((int)i, 0, 7303) % 50);  // not every house goes dark at the same stroke of the clock
-    lit_[i + 1] += ((minute_ - lastUp_[i] <= linger ? 1.f : 0.f) - lit_[i + 1]) * k;
+    const bool up = minute_ - lastUp_[i] <= linger;
+    lit_[i + 1] += ((up && hasLight(sim, (int)i / 2, (int)i % 2) ? 1.f : 0.f) - lit_[i + 1]) * k;
   }
   for (auto& t : w.settlements)
     for (size_t i = 0; i < t.lanterns.size(); ++i) {
@@ -238,19 +220,32 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
     if (d > 64.f) continue;  // no room further off is drawn
     int n = 0;
     const bool upstairs = upstairsShown(b, cam);
+    const Candles::House* house = bi < (int)sim.candles.houses.size() ? &sim.candles.houses[(size_t)bi] : nullptr;
+    std::vector<float>& flame = flame_[bi];
+    if (house && flame.size() != house->sticks.size()) flame.assign(house->sticks.size(), -1.f);
+    int nth = -1;
     for (const RoomLamp& r : lampsInside(b)) {
+      nth += r.candle();
       const Room& m = b.rooms[(size_t)r.room];
       if (m.floor > 0 && !upstairs) continue;
       const float on = lit_[(size_t)buildingTag(bi, m.floor)], y0 = floorLevel(b, m.floor);
       const Vec2 p = b.toWorld(r.u, r.v), mid = b.toWorld((m.u0 + m.u1) * 0.5f, (m.v0 + m.v1) * 0.5f);
       const float seed = hashFloat(bi, n++, 7302);
       const bool fire = r.kind == LampKind::Hearth || r.kind == LampKind::Forge;
-      // a fire is banked when nobody is up; candles are put out, and by day most are not needed
-      const float level = fire ? 0.16f + 0.84f * on : std::max(on, r.always ? 0.8f : 0.f) * (0.30f + 0.70f * dark_);
+      const Candles::Stick* stick = !fire && house && nth < (int)house->sticks.size() ? &house->sticks[(size_t)nth] : nullptr;
+      float burns = 0.f, top = 0.f;
+      if (stick) {
+        burns = stick->burning ? 1.f : 0.f;
+        float& f = flame[(size_t)nth];
+        f = jumped || f < 0.f ? burns : f + (burns - f) * std::min(1.f, dt * 3.f);
+        burns = f, top = kDish + kCandleTall * stepOfCandle(stick->left);  // the flame sinks with the candle
+      }
+      // a fire is banked when nobody is up
+      const float level = fire ? 0.16f + 0.84f * on : burns * (r.always ? 0.8f : 1.f) * (0.30f + 0.70f * dark_);
       const float f = level * flicker(seed * 40.f, fire ? 0.13f : 0.06f);
       if (level < 0.01f) continue;
       Lamp l;
-      l.pos = {p.x, y0 + r.y + (fire ? 0.25f : 0.05f), p.y};
+      l.pos = {p.x, y0 + r.y + (fire ? 0.25f : top + 0.09f), p.y};
       l.col = Vector3Scale(fire ? kFire : kCandle, f * (r.kind == LampKind::Forge ? 1.35f : 1.f));
       l.reach = r.always ? 12.f : (fire ? 10.f : 8.5f);
       l.building = bi;
@@ -268,8 +263,8 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
         }
         flames_.push_back({l.pos, Vector3Scale({0.62f, 0.28f, 0.08f}, 0.5f * f), 1.9f * big, 1.6f * big, 0.f, seed});
       } else {
-        const Vector3 at{p.x, y0 + r.y, p.y};
-        flames_.push_back({at, Vector3Scale({1, 1, 1}, std::min(1.f, std::max(on, r.always ? 1.f : 0.f) * 1.2f)), 0.055f, 0.12f, 1.f, seed * 90.f});
+        const Vector3 at{p.x, y0 + r.y + top + 0.058f, p.y};
+        flames_.push_back({at, Vector3Scale({1, 1, 1}, std::min(1.f, burns * 1.2f)), 0.055f, 0.12f, 1.f, seed * 90.f});
         flames_.push_back({at, Vector3Scale({0.75f, 0.45f, 0.17f}, 0.55f * f), 0.75f, 0.75f, 0.f, seed});
       }
     }

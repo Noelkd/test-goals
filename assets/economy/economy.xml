@@ -134,7 +134,9 @@
   <resource id="tableware" name="Pewter Tableware" category="goods" price="8" weight="1" stock-per-capita="0.01329" life-days="900" want="0.6"/>
   <resource id="cups" name="Cups and Bowls" category="goods" price="3" weight="0.5" stock-per-capita="0.04957" life-days="400" want="0.9"/>
   <resource id="bottles" name="Leather Bottles" category="goods" price="4" weight="0.4" stock-per-capita="0.01988" life-days="500" want="0.5"/>
-  <resource id="candles" name="Candles" category="goods" price="1" weight="0.4" stock-per-capita="1.212" life-days="15" want="0.8"/>
+  <!-- they burn down in their holders and are put in anew from the bundle (src/sim/candles.h). burn-hours: how long one lasts; bundle: how many
+       are sold together, for the price. life-days: about how long a bundle lasts each of a household; only burning uses them up -->
+  <resource id="candles" name="Candles" category="goods" price="1" weight="0.4" stock-per-capita="1.212" life-days="20" want="1" burn-hours="8" bundle="7"/>
   <resource id="lanterns" name="Lanterns" category="goods" price="6" weight="1.2" stock-per-capita="0.01249" life-days="800" want="0.5" tool-days="300" trip-days="120" trip-finds="0.15"/>
   <resource id="soap" name="Soap" category="goods" price="1.5" weight="0.3" stock-per-capita="0.4528" life-days="50" want="0.6"/>
   <resource id="jewellery" name="Jewellery" category="goods" price="60" weight="0.05" stock-per-capita="0.0007992" life-days="3000" want="0.12"/>

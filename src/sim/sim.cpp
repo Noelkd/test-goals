@@ -600,6 +600,7 @@ void Sim::spawnAgents() {
   stockWorkshops();
   livestock.found(*this);
   dairy.found(*this);
+  candles.found(*this);
   outfitters.found(*this);
   rustlers.found();
   thefts.found();
@@ -1125,6 +1126,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
     return pick({RM_office, RM_council, RM_hall}, a.deskWith);
   }
   if (a.pries >= 0 && a.loc == LOC_errand && a.pries < (int)b.rooms.size()) return a.pries;
+  if (a.tendUntil > minute_ && a.tendRoom >= 0 && a.tendRoom < (int)b.rooms.size()) return a.tendRoom;
   if (a.calledOn > minute_) return 0;  // at the door, with a debt collector
   if ((oc.performs != PF_none || oc.tavern != TR_none) && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
@@ -1428,7 +1430,7 @@ void Sim::wearOut(Agent& a) {
   auto newlyInSeason = [&](int res) { return firstOfMonth && econ.def(res).inSeason(now) && !econ.def(res).inSeason(last); };
   for (size_t k = 0; k < a.wear.size() && k < wants.size(); ++k) {
     if (a.wear[k] == 0 && newlyInSeason(wants[k])) s.demandToday[(size_t)wants[k]] += 1.f;  // everybody looks forward to the first berries
-    if (a.wear[k] == 0 || a.wear[k] == Agent::kNoUse) continue;
+    if (a.wear[k] == 0 || a.wear[k] == Agent::kNoUse || wants[k] == econ.candles) continue;  // candles only go by burning
     const float use = ease * 250.f / std::max(1.f, econ.def(wants[k]).lifeDays);
     int n = (int)use;
     if (a.rng.f() < use - (float)n) ++n;
@@ -2226,6 +2228,7 @@ void Sim::setHour(int h) {
   minute_ = (minute_ / kMinutesPerDay) * kMinutesPerDay + std::clamp(h, 0, 23) * 60;
   settleLanterns();
   settleBoats();
+  candles.settle(*this);
 }
 
 // The lamplighter goes from lantern to lantern, lighting them at dusk and putting them out at dawn. They keep
@@ -2495,6 +2498,7 @@ void Sim::tick() {
   runDrives(m);
   dairy.minute(*this);
   clothes.minute(*this);
+  candles.minute(*this);
   foraging.minute(*this);
   outfitters.minute(*this);
   rustlers.minute(*this);
@@ -2562,6 +2566,7 @@ void Sim::finishDay() {
   dairy.night(*this);
   outfitters.night(*this);
   clothes.night(*this);
+  candles.night(*this);
   liftPits();
   sales.retail(*this, retail_);
   std::fill(retail_.begin(), retail_.end(), 0.f);
@@ -3110,6 +3115,7 @@ bool Sim::playerBuyWare(int res, std::string* msg) {
 float Sim::playerLoad() const {
   float kg = 0.6f * (float)player.meals;
   for (int r = 0; r < (int)player.goods.size() && r < econ.count(); ++r) kg += econ.def(r).weight * (float)player.goods[(size_t)r];
+  if (econ.candles >= 0) kg += econ.def(econ.candles).weight * (float)player.candles / (float)Candles::bundle(*this);
   for (const belongings::Taken& t : player.taken) kg += belongings::weight(*this, t.ware, t.thing.kind);
   return kg;
 }
@@ -3152,6 +3158,35 @@ bool Sim::playerPutBack(size_t i, std::string* msg) {
   player.taken.erase(player.taken.begin() + (std::ptrdiff_t)i);
   if (msg) *msg = "You put the " + what + " back.";
   return true;
+}
+
+// A candle of one's own into an empty holder, in whoever's house: a single one, else out of a new bundle, else one taken elsewhere.
+bool Sim::playerHasCandle() const {
+  if (econ.candles < 0) return false;
+  return player.candles > 0 || ((size_t)econ.candles < player.goods.size() && player.goods[(size_t)econ.candles] > 0) ||
+         std::any_of(player.taken.begin(), player.taken.end(), [&](const belongings::Taken& t) { return t.ware.res == econ.candles; });
+}
+
+bool Sim::playerSetCandle(int building, int stick, std::string* msg) {
+  auto say = [&](const char* s) {
+    if (msg) *msg = s;
+  };
+  if (!playerHasCandle()) return say("You have no candle. The market sells them."), false;
+  const Candles::Stick* s = candles.stick(building, stick);
+  if (!s || s->left > 0.f) return say("There is one in it already."), false;
+  const int pack = Candles::bundle(*this);
+  if (player.candles <= 0 && (size_t)econ.candles < player.goods.size() && player.goods[(size_t)econ.candles] > 0) player.goods[(size_t)econ.candles] -= 1, player.candles += pack;
+  if (player.candles > 0) {
+    --player.candles;
+    candles.place(building, stick);
+  } else {
+    const auto t = std::find_if(player.taken.begin(), player.taken.end(), [&](const belongings::Taken& x) { return x.ware.res == econ.candles; });
+    const float left = t->ware.qty * (float)pack;
+    if (t->thing.kind != belongings::Thing::Candle && left > 1.01f) t->ware.qty -= 1.f / (float)pack;
+    else player.taken.erase(t);
+    candles.place(building, stick, left);
+  }
+  return say("You put a candle in the holder."), true;
 }
 
 int Sim::sellerOf(int building, const belongings::Thing& t) const {

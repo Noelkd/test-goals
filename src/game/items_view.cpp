@@ -10,6 +10,7 @@ constexpr float kReach = 2.3f;  // from the eyes, in metres
 
 const char* stateOf(const Sim& sim, const belongings::Thing& t, float c) {
   const ResourceDef& rd = sim.econ.def(t.res);
+  if (t.kind == belongings::Thing::Candle) return c > 0.92f ? "new" : c > 0.55f ? "partly burnt down" : c > 0.2f ? "well burnt down" : "a stub";
   if (rd.food || rd.larder > 0.f) return c > 0.8f ? "fresh" : c > 0.45f ? "partly eaten" : "nearly finished";
   return c > 0.8f ? "as good as new" : c > 0.55f ? "in good condition" : c > 0.3f ? "worn" : c > 0.12f ? "badly worn" : "falling apart";
 }
@@ -57,15 +58,17 @@ void App::updateItems() {
   aimAtItem();
   std::string msg;
   bool done = false;
-  if (aimed_ && IsKeyPressed(KEY_G)) {
+  if (aimed_ && item_.thing.there && IsKeyPressed(KEY_G)) {
     const size_t had = sim_.player.taken.size();
     done = sim_.playerTake(item_.building, item_.thing, &msg);
     if (sim_.player.taken.size() > had && sim_.player.taken.back().stolen) {
       const belongings::Taken& t = sim_.player.taken.back();
       if (!sim_.thefts.byPlayer(sim_, crowd_, t.building, t.thing, t.ware).witnesses) msg += " Nobody saw you.";
     }
-  } else if (aimed_ && IsKeyPressed(KEY_B)) {
+  } else if (aimed_ && item_.thing.there && IsKeyPressed(KEY_B)) {
     done = sim_.playerBuyThing(item_.building, item_.thing, &msg);
+  } else if (aimed_ && item_.thing.kind == belongings::Thing::Candle && !item_.thing.there && gap_ < 0 && IsKeyPressed(KEY_P)) {
+    done = sim_.playerSetCandle(item_.building, item_.thing.unit, &msg);
   } else if (gap_ >= 0 && IsKeyPressed(KEY_P)) {
     const belongings::Taken back = sim_.player.taken[(size_t)gap_];
     done = sim_.playerPutBack((size_t)gap_, &msg);
@@ -119,7 +122,11 @@ void App::drawItemCard(ScreenSize screen) {
   struct Line { std::string text; int size; Color color; };
   std::vector<Line> lines;
   const Player& pl = sim_.player;
-  if (aimed_) {
+  if (aimed_ && !item_.thing.there) {
+    lines.push_back({"Candle holder", 20, ui::th.accent});
+    lines.push_back({"The candle has burnt down", 16, ui::th.text});
+    if (gap_ < 0) lines.push_back({sim_.playerHasCandle() ? "[P] Put in a candle of yours" : "You have no candle to put in", 16, sim_.playerHasCandle() ? ui::th.accent2 : ui::th.dim});
+  } else if (aimed_) {
     using belongings::Thing;
     const Thing& t = item_.thing;
     const Building& b = sim_.world.buildings[(size_t)item_.building];
@@ -127,12 +134,22 @@ void App::drawItemCard(ScreenSize screen) {
     const bool mine = belongings::mayTake(sim_, pl.person, item_.building, t);
     const float c = belongings::condition(sim_, t);
     lines.push_back({belongings::nameOf(sim_, t), 20, ui::th.accent});
-    Ware w{t.res, t.kind == Thing::Owned ? c : 1.f};
+    const bool candles = t.res >= 0 && t.res == sim_.econ.candles;
+    const float each = 1.f / (float)Candles::bundle(sim_);
+    Ware w{t.res, t.kind == Thing::Candle ? c * each : t.kind == Thing::Owned || t.kind == Thing::Spare ? c : 1.f};
     if (t.kind == Thing::Coin) w.qty = std::max(0.f, sim_.agents[(size_t)t.owner].coin);
     std::string facts = kilos(belongings::weight(sim_, w, t.kind));
     if (t.kind == Thing::Coin) facts = util::fmt("%.0f coins  ·  ", w.qty) + facts;
-    else if (t.res >= 0) facts = "Worth " + coins(belongings::worth(sim_, b.settlement, w)) + "  ·  " + facts + "  ·  " + (t.kind == Thing::Owned ? stateOf(sim_, t, c) : sim_.econ.def(t.res).food || sim_.econ.def(t.res).larder > 0.f ? "fresh" : "new");
+    else if (t.res >= 0) facts = "Worth " + coins(belongings::worth(sim_, b.settlement, w)) + "  ·  " + facts + "  ·  " + (t.kind == Thing::Candle ? stateOf(sim_, t, c) : candles && c < 0.99f ? "begun" : candles ? "new" : t.kind == Thing::Owned ? stateOf(sim_, t, c) : sim_.econ.def(t.res).food || sim_.econ.def(t.res).larder > 0.f ? "fresh" : "new");
     lines.push_back({facts, 16, ui::th.text});
+    if (t.kind == Thing::Candle) {
+      const Candles::Stick* now = sim_.candles.stick(item_.building, t.unit);
+      const float h = c * sim_.econ.def(t.res).burnHours;
+      lines.push_back({(now && now->burning ? "Burning, for another " : "Not lit; enough for ") + (h < 0.95f ? util::fmt("%.0f minutes", std::max(1.f, h * 60.f)) : util::fmt("%.0f %s", h, h < 1.5f ? "hour" : "hours")), 16, ui::th.text});
+    } else if (candles && (t.kind == Thing::Owned || t.kind == Thing::Spare)) {
+      const int n = (int)std::lround(c / each);
+      lines.push_back({util::fmt("%d %s left of the bundle", n, n == 1 ? "candle" : "candles"), 16, ui::th.text});
+    }
     std::string whose = t.kind == Thing::OnSale ? "On sale at " + o.name : t.kind == Thing::Store ? (o.kind == belongings::Owner::Person ? "Made to sell by " + o.name : "Stock of " + o.name) : "Belongs to " + o.name;
     if (mine) whose = "Yours to take";
     if (o.kind != belongings::Owner::Nobody || mine) lines.push_back({whose, 15, ui::th.dim});
@@ -164,6 +181,7 @@ void App::drawPackPanel(ScreenSize screen) {
   for (int r = 0; r < (int)pl.goods.size() && r < sim_.econ.count(); ++r)
     if (const int n = pl.goods[(size_t)r]; n > 0)
       rows.push_back({sim_.econ.def(r).name, util::fmt("%d", n), kilos(sim_.econ.def(r).weight * (float)n), util::fmt("%.0f", sim_.priceOf(pl.settlement, r) * (float)n), "bought", false});
+  if (pl.candles > 0) rows.push_back({"Single candles", util::fmt("%d", pl.candles), kilos(sim_.econ.def(sim_.econ.candles).weight * (float)pl.candles / (float)Candles::bundle(sim_)), "", "[P] at an empty holder", false});
   if (pl.meals > 0) rows.push_back({"Meals", util::fmt("%d", pl.meals), kilos(0.6f * (float)pl.meals), "", "[R] to eat", false});
   for (const belongings::Taken& t : pl.taken) {
     const float v = t.thing.kind == belongings::Thing::Coin ? t.ware.qty : belongings::worth(sim_, pl.settlement, t.ware);

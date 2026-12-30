@@ -2125,15 +2125,18 @@ void addInterior(MB& m, const Building& b, bool upper) {
   }
   for (const RoomLamp& r : lampsInside(b)) {
     if (b.rooms[(size_t)r.room].floor != floor) continue;
+    if (!r.candle()) continue;
+    // the dish; the candle in it is a thing like others, see addThings
     const float y = y0 + r.y, u = r.u, v = r.v;
-    if (r.kind == LampKind::Candle) {
-      box(u - 0.05f, u + 0.05f, v - 0.05f, v + 0.05f, y - 0.20f, y - 0.18f, tFlat, Color{120, 96, 60, 255});
-      box(u - 0.018f, u + 0.018f, v - 0.018f, v + 0.018f, y - 0.18f, y - 0.05f, tFlat, Color{236, 222, 188, 255});
-    } else if (r.kind == LampKind::Hanging) {  // a dish on a chain
-      box(u - 0.008f, u + 0.008f, v - 0.008f, v + 0.008f, y - 0.06f, y1, tFlat, Color{58, 54, 56, 255}, false);
-      box(u - 0.13f, u + 0.13f, v - 0.13f, v + 0.13f, y - 0.10f, y - 0.07f, tFlat, Color{70, 62, 56, 255});
-      box(u - 0.025f, u + 0.025f, v - 0.025f, v + 0.025f, y - 0.07f, y - 0.05f, tFlat, Color{236, 222, 188, 255});
-    }
+    const Color dish = r.kind == LampKind::Hanging ? Color{70, 62, 56, 255} : Color{120, 96, 60, 255};
+    const float wide = r.kind == LampKind::Hanging ? 0.10f : 0.052f;
+    if (r.kind == LampKind::Hanging)  // on three chains
+      for (int q = 0; q < 3; ++q) {
+        const float a = 2.094f * (float)q, cu = u + 0.092f * std::cos(a), cv = v + 0.092f * std::sin(a);
+        box(cu - 0.005f, cu + 0.005f, cv - 0.005f, cv + 0.005f, y, y1, tFlat, Color{58, 54, 56, 255}, false);
+      }
+    box(u - wide, u + wide, v - wide, v + wide, y, y + kDish * 0.6f, tFlat, dish);
+    box(u - 0.024f, u + 0.024f, v - 0.024f, v + 0.024f, y + kDish * 0.6f, y + kDish, tFlat, shade(dish, 1.25f));
   }
   }
 }
@@ -2142,10 +2145,14 @@ std::string lookOf(const belongings::Thing& t, const std::vector<std::string>& w
   if (t.kind == belongings::Thing::Paper) return "roll";
   if (t.kind == belongings::Thing::Book) return "books";
   if (t.kind == belongings::Thing::Coin) return "coins " + std::to_string(t.unit);
-  return (size_t)t.res < wares.size() ? wares[(size_t)t.res] : std::string();
+  const std::string id = (size_t)t.res < wares.size() ? wares[(size_t)t.res] : std::string();
+  if (t.kind == belongings::Thing::Candle) return "candle " + std::to_string((int)(stepOfCandle(t.left) * (float)kCandleSteps + 0.5f));
+  if (t.left < 1.f) return id + " " + std::to_string((int)std::ceil(t.left * 7.f));  // a bundle of candles that is begun
+  return id;
 }
 
 float sizeOf(const Building& b, const belongings::Thing& t) {
+  if (t.kind == belongings::Thing::Candle) return 1.f;
   return b.kind == BK_stall ? 1.5f : (t.at == belongings::Kept::Chest || t.at == belongings::Kept::Floor || t.at == belongings::Kept::Table ? 1.2f : 1.f) * t.size;
 }
 
@@ -2205,8 +2212,9 @@ void addThings(MB& m, const Building& b, const belongings::Inside& in, bool uppe
   }
   std::unordered_map<int, std::vector<WarePart>> parts;  // of each kind that is here
   for (const belongings::Thing& t : in.things) {
-    if (!t.there || (t.furniture < 0 && b.kind != BK_stall) || (t.floor > 0 && !upper)) continue;
-    const int key = t.kind == belongings::Thing::Coin ? -1 - t.unit : t.kind == belongings::Thing::Paper ? -100 : t.kind == belongings::Thing::Book ? -101 : t.res;
+    if (!t.there || (t.furniture < 0 && b.kind != BK_stall && t.kind != belongings::Thing::Candle) || (t.floor > 0 && !upper)) continue;
+    const int key = t.kind == belongings::Thing::Coin ? -1 - t.unit : t.kind == belongings::Thing::Paper ? -100 : t.kind == belongings::Thing::Book ? -101
+                    : t.kind == belongings::Thing::Candle ? -200 - (int)(stepOfCandle(t.left) * (float)kCandleSteps + 0.5f) : t.left < 1.f ? -300 - (int)std::ceil(t.left * 7.f) : t.res;
     auto [it, fresh] = parts.try_emplace(key);
     if (fresh) it->second = warePartsOf(lookOf(t, wares));
     if (m.v.size() / 3 > 55000) flush();
@@ -2356,7 +2364,8 @@ bool WorldRenderer::itemAt(const Ray& ray, const Vector3& eye, float reach, int 
     if (building >= 0 ? in.building != building : !stall || dist({b.x, b.y}, {eye.x, eye.z}) > 8.f) continue;
     const float ground = stall ? stallFoot(*world_, b) : 0.f;
     for (const belongings::Thing& t : in.things) {
-      if (!t.there || t.at == belongings::Kept::Bed || (!stall && (t.furniture < 0 || (int)b.furniture[(size_t)t.furniture].room != room))) continue;
+      const bool candle = t.kind == belongings::Thing::Candle;  // one may point at an empty holder too
+      if ((!t.there && !candle) || t.at == belongings::Kept::Bed || (!stall && (candle ? t.room != room : t.furniture < 0 || (int)b.furniture[(size_t)t.furniture].room != room))) continue;
       const Vec2 foot = b.toWorld(t.u, t.v);
       const float y0 = (stall ? ground : floorLevel(b, t.floor)) + t.y, size = sizeOf(b, t);
       if (Vector3Distance({foot.x, y0, foot.y}, eye) > reach + (stall ? 0.6f : 0.f)) continue;  // over the counter
@@ -2366,8 +2375,9 @@ bool WorldRenderer::itemAt(const Ray& ray, const Vector3& eye, float reach, int 
         if (w.kind == WarePart::Rod) grow(w.a, {w.r0, w.r0, w.r0}), grow(w.b, {w.r1, w.r1, w.r1});
         else grow(w.a, w.b);
       }
+      if (candle) lo = Vector3Min(lo, {-0.05f, -kDish, -0.05f}), hi = Vector3Max(hi, {0.05f, 0.f, 0.05f});  // with its dish
       if (lo.x > hi.x) continue;
-      lo.y = std::max(lo.y, 0.f);
+      if (!candle) lo.y = std::max(lo.y, 0.f);
       // the ray as the thing sees it
       const float c = std::cos(t.turn), s = std::sin(t.turn);
       auto within = [&](const Vector3& p) {
@@ -3077,6 +3087,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       const bool cries = !body.walking && sim.thefts.crying(body.agent, sim.minute());  // for the watch
       const bool quarrel = cries || (body.chatWith >= 0 && body.quarrel);
       if (chatting || cries) m.act = quarrel ? FigureAct::Scold : FigureAct::Talk;
+      if (a.tendUntil > sim.minute() && body.arrived && !body.walking) m.act = FigureAct::Reach, p.toolInHand = false, m.carry = 0;  // puts in a new candle
       if (held.sips) {
         if (!chatting && a.activity != ACT_eat) m.act = FigureAct::Drink;
       } else if (a.asks >= 0 && body.arrived && !chatting && std::fmod(m.time, 9.f) < 3.5f) {

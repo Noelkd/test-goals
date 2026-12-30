@@ -45,6 +45,8 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.strength = std::strtof(r->attr("strength", "0").c_str(), nullptr);
     d.tripDays = std::strtof(r->attr("trip-days", "0").c_str(), nullptr);
     d.tripFinds = std::strtof(r->attr("trip-finds", "0").c_str(), nullptr);
+    d.burnHours = std::strtof(r->attr("burn-hours", "0").c_str(), nullptr);
+    d.bundle = std::clamp(std::atoi(r->attr("bundle", "1").c_str()), 1, 250);
     d.shopOnly = r->attr("sold") == "shop";
     d.rags = std::strtof(r->attr("rags", "0").c_str(), nullptr);
     d.grows = r->attr("grows");
@@ -104,6 +106,8 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     return false;
   }
   haulage = index("haulage"), coinage = index("coinage");
+  candles = index("candles");
+  if (candles >= 0 && res_[(size_t)candles].burnHours <= 0) candles = -1;
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[(size_t)i].import) imports.push_back(i);
   if (auto* s = root.child("ship")) {

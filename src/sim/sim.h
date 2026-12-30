@@ -18,6 +18,7 @@
 #include "sim/clothes.h"
 #include "sim/contracts.h"
 #include "sim/sales.h"
+#include "sim/candles.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
 #include "sim/dialogue.h"
@@ -196,6 +197,8 @@ struct Agent {
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
   uint32_t deskWith = 0;    // at the desk of this agent
+  int32_t tendUntil = 0;    // until this minute they are putting a new candle in its holder (sim/candles.h)
+  int8_t tendRoom = -1;     // in this room of locBuilding
   uint8_t deskSeat = 0;     // 0 the writer, then those who sign, and the witnesses
   bool shortOf = false;     // no work for want of materials
   float offered = 0;        // days of service offered today
@@ -261,6 +264,7 @@ struct Player {
   float hunger = 25.f;  // 0 fed .. 100 starving
   int meals = 0;        // bought meals carried in the satchel
   std::vector<int> goods;  // non-food wares carried, indexed by Economy resource (-1..)
+  int candles = 0;         // single ones, of a bundle they have opened
   std::vector<belongings::Taken> taken;  // things from where they lay, carried about
   // jobs board: one active posting at a time
   int activeJob = -1;
@@ -443,6 +447,8 @@ class Sim {
   bool playerBuy(int stallBuildingIdx, std::string* msg);  // buy one unit at a market stall
   // Things lying about (sim/belongings.h). Whoever takes what is not theirs steals it, see Taken::stolen.
   bool playerTake(int building, const belongings::Thing& t, std::string* msg);
+  bool playerSetCandle(int building, int stick, std::string* msg = nullptr);  // into an empty holder: Candles::House::sticks
+  bool playerHasCandle() const;
   bool playerPutBack(size_t taken, std::string* msg);     // where it lay
   bool playerBuyThing(int building, const belongings::Thing& t, std::string* msg);  // from a stall, or from a maker who is there
   int sellerOf(int building, const belongings::Thing& t) const;  // the agent who would sell it now, or -1
@@ -491,6 +497,7 @@ class Sim {
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
   Clothes clothes;                   // what becomes of worn-out clothes
+  Candles candles;                   // in every room, and who puts in new ones
   Dairy dairy;                       // dairymaids, milkmen and their rounds
   Outfitters outfitters;             // the adventurers' shop, and what they carry
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
@@ -508,6 +515,7 @@ class Sim {
   void feedChildren();                   // part of familyNight
 
  private:
+  friend class Candles;
   friend class Contracts;
   friend class Dairy;
   friend class Debts;
