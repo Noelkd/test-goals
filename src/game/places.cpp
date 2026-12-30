@@ -89,6 +89,7 @@ void App::pointAtItem() {
       if (b.kind == BK_stall && (bi < 0 || dist2({b.x, b.y}, pl.pos) < dist2({w.buildings[(size_t)bi].x, w.buildings[(size_t)bi].y}, pl.pos))) bi = b.id;
   if (bi < 0) return;
   const Building& b = w.buildings[(size_t)bi];
+  if (b.kind == BK_stall) pl.pos = b.toWorld(0.3f, -b.d * 0.5f + 2.1f), pl.y = w.groundAt(pl.pos.x, pl.pos.y);  // up to the counter
   const Vector3 eye{pl.pos.x, pl.y + 1.62f, pl.pos.y};
   float best = -1.f;
   Vector3 at{};
