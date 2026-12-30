@@ -47,6 +47,11 @@ bool camps(const Sim& sim, const Agent& a) {
   return std::find(kit.begin(), kit.end(), Outfitters::gearOf(sim, "tents")) != kit.end();
 }
 
+// Farmers of a town who have lost beasts to rustlers.
+size_t guardsWanted(const Sim& sim, int town) {
+  return (size_t)std::count_if(sim.rustlers.requests.begin(), sim.rustlers.requests.end(), [&](const Rustlers::Request& r) { return r.town == town; });
+}
+
 // The nearest point of the way: which leg (from way[leg] to the next), how far along it, and how far away.
 struct Spot { size_t leg = 0; float t = 0, off = 1e9f; };
 Spot nearest(const std::vector<Vec2>& way, Vec2 p) {
@@ -263,10 +268,9 @@ void Expeditions::muster(Sim& sim) {
   }
   for (size_t t = 0; t < ready.size(); ++t) {
     std::vector<Agent*>& all = ready[t];
-    // some stay for the farmers who look for a guard tonight: those of the lowest rank, as in Rustlers::hire
+    // some stay for the farmers who look for a guard, or soon will: those of the lowest rank, as in Rustlers::hire
     std::stable_sort(all.begin(), all.end(), [](const Agent* a, const Agent* b) { return a->rank > b->rank; });
-    const auto wanted = std::count_if(sim.rustlers.requests.begin(), sim.rustlers.requests.end(), [&](const Rustlers::Request& r) { return r.town == (int)t && r.posted; });
-    all.resize(all.size() - std::min(all.size(), (size_t)wanted));
+    all.resize(all.size() - std::min(all.size(), guardsWanted(sim, (int)t)));
     while (!all.empty()) {
       std::vector<Agent*> who{all[0]};
       all.erase(all.begin());
@@ -628,7 +632,10 @@ void Expeditions::step(Sim& sim, Party& p, bool& over) {
     case Party::Morning:
       for (size_t i = 0; i < p.who.size(); ++i) rests(i, m - p.since < 10 ? Sits : Eats);
       if (m - p.since == 12) meal();
-      if (m - p.since > 12 + kMeal) p.lit = false, enter(sim, p, Party::Outing);
+      if (m - p.since > 12 + kMeal) {
+        if (guardsWanted(sim, p.town)) p.homeOn = std::min(p.homeOn, sim.day());  // word has come that there is work at home
+        p.lit = false, enter(sim, p, Party::Outing);
+      }
       return;
     case Party::Packing:
       for (size_t i = 0; i < p.who.size(); ++i)

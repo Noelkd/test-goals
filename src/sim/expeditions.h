@@ -28,7 +28,7 @@ struct ExpeditionRules {
   float furthest = 9500;               // on foot from the gate
   int rest = 2;                        // days at home between two of them
   float climb = 1.3f;                  // metres along the rock in a minute: up, and down on the rope
-  float finds = 1.25f;                 // as against a usual day: few have looked in such places
+  float finds = 2.4f;                  // as against a usual day, for the hours that are left after the walk and the camp: few have looked in such places
   int tent = 25, pit = 20, wood = 25, pack = 15;  // minutes of work for one
   int cold = 5;                        // days after which a pit is grown over
 };

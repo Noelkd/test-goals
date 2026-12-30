@@ -3898,7 +3898,8 @@ TEST(villagers_use_their_rooms) {
     inBed = atWork = 0;
     for (auto& a : sim.agents) {
       if (!a.alive || a.room < 0) {
-        CHECK(!a.lying);
+        const Expeditions::Member* out = sim.expeditions.memberOf(a);  // only in a camp does one sleep out of doors
+        CHECK(!a.lying || (out && out->deed == Expeditions::Sleeps));
         continue;
       }
       const Building& b = w.buildings[(size_t)a.locBuilding];
