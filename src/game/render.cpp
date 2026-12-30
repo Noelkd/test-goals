@@ -42,6 +42,9 @@ const char* kWallFS =
     "  vec4 t = texture(texture0, vUv);\n"
     "  int kind = int(vColor.a * 255.0 + 0.5);\n"
     "  float on = texelFetch(uLit, ivec2(vTag & 63, vTag >> 6), 0).r;\n"
+    // far off, a light on either floor shows in all windows: the ones downstairs are too few to see
+    "  int other = vTag > 0 ? ((vTag - 1) ^ 1) + 1 : 0;\n"
+    "  float home = mix(on, max(on, texelFetch(uLit, ivec2(other & 63, other >> 6), 0).r), smoothstep(150.0, 600.0, length(vRel)));\n"
     "  vec3 n = faceNormal();\n"
     "  vec3 col = t.rgb * vColor.rgb * lightOn(n, vRel);\n"
     "  float glass = clamp((1.0 - t.a) * 2.5, 0.0, 1.0);\n"  // window panes are painted with a lower alpha
@@ -49,14 +52,14 @@ const char* kWallFS =
     "    vec3 v = normalize(vRel);\n"
     "    float shine = pow(1.0 - abs(dot(v, n)), 3.0);\n"
     "    vec3 pane = mix(t.rgb * vec3(0.24, 0.28, 0.34), uFog, 0.12 + 0.5 * shine) * (uSky + uSun * 0.25);\n"
-    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * on), glass);\n"
+    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * home), glass);\n"
     "  }\n"
     "  if (kind == 254) col = t.rgb * vColor.rgb * (0.40 + 0.9 * on);\n"
     "  if (kind == 253) col = t.rgb * vColor.rgb * (uSky * 1.25 + uSun * 0.35);\n"
     "  if (kind == 252) col = mix(col, t.rgb * vColor.rgb * 1.35, on);\n"
     "  if (kind == 251) {\n"  // a house far off: its windows glow, and more of the wall the smaller they get, or no light would be left of them
     "    vec2 t = fwidth(vUv) * vec2(textureSize(texture0, 0));\n"
-    "    col = mix(col, vec3(1.0, 0.72, 0.36), max(glass, 0.5 * smoothstep(12.0, 60.0, max(t.x, t.y))) * smoothstep(0.25, 0.9, uNight) * on);\n"
+    "    col = mix(col, vec3(1.0, 0.72, 0.36), max(glass, 0.5 * smoothstep(12.0, 60.0, min(t.x, t.y))) * smoothstep(0.25, 0.9, uNight) * home);\n"
     "  }\n"
     "  finalColor = vec4(finish(col, vRel), 1.0);\n"
     "}\n";
