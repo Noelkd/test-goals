@@ -7744,6 +7744,18 @@ TEST(good_gear_finds_more_and_wears_out) {
   CHECK(days > 40 && days < 80);
   Agent bald;  // somebody without a pack at all
   CHECK(!Outfitters::carries(bald, rope));
+  // a newcomer to the island, who has never owned any, buys what they need
+  Agent* c = nullptr;
+  for (Agent& x : sim.agents)
+    if (sim.jobs.occ(x.occ).id == "adventurer" && x.settlement == o.shop.town) c = &x;
+  CHECK(c != nullptr);
+  if (!c) return;
+  c->kit = {}, c->coin = 500.f, c->loc = LOC_errand, c->moving = false, c->inCombat = false;
+  for (auto& s : sim.outfitters.shop.shelves) s.have = 5;
+  sim.outfitters.visits.push_back({(int)c->id, c->person, sim.minute(), sim.minute()});
+  sim.outfitters.minute(sim);
+  CHECK_EQ(c->kit.size(), n);
+  for (int g : sim.jobs.occ(c->occ).kit) CHECK(Outfitters::carries(*c, g));
 }
 
 namespace {

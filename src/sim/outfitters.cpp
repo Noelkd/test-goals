@@ -399,6 +399,7 @@ void Outfitters::serve(Sim& sim, Agent& a) {
     a.coin -= price, shop.till += price, tally.takings += price;
     return true;
   };
+  if (a.kit.size() != gear.size()) a.kit.resize(gear.size(), 0);  // grown up or moved here since last night
   for (int g : sim.jobs.occ(a.occ).kit)
     if (!carries(a, g) && buy(g, a.coin - kFoodCoin)) a.kit[(size_t)g] = (uint8_t)kFull;
   for (size_t k = 0; k < wants.size() && k < a.wear.size(); ++k) {
