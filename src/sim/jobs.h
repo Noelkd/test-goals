@@ -144,7 +144,9 @@ struct Occupation {
   int soakDays = 0;            // what they make lies in the pits for so long before it can be sold (Agent::pits)
   std::vector<Recipe::Item> finds;            // comes to light now and then, whole: the chance in a day
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
-  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, and what the farm has beside its corn
+  bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
+  bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
+  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
   bool uses(int res) const;    // as a material, some day or other
   bool begs = false;           // lives on what passers-by give (Debts)
   bool collects = false;       // sent after those who owe the bank (Debts)

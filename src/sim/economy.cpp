@@ -39,6 +39,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.larder = std::strtof(r->attr("larder", "0").c_str(), nullptr);
     d.mug = std::strtof(r->attr("mug", "0").c_str(), nullptr);
     d.strength = std::strtof(r->attr("strength", "0").c_str(), nullptr);
+    d.rags = std::strtof(r->attr("rags", "0").c_str(), nullptr);
     d.grows = r->attr("grows");
     for (auto& part : util::split(r->attr("plants"), ',')) {
       const auto kv = util::split(util::trim(part), ':');
@@ -71,6 +72,15 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     err = path + ": no resources";
     return false;
   }
+  for (auto* r : root.childrenOf("resource"))
+    if (r->hasAttr("second")) {
+      ResourceDef& d = res_[(size_t)index(r->attr("id"))];
+      d.second = index(r->attr("second"));
+      if (d.second < 0 || res_[(size_t)d.second].lifeDays <= 0) {
+        err = path + ": resource " + d.id + " has second=\"" + r->attr("second") + "\", which is no resource with life-days";
+        return false;
+      }
+    }
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[i].food)
       foods_.push_back(i);
@@ -87,6 +97,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   hay = index("hay"), hens = index("hens");
   livestock = index("livestock");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");
+  rags = index("rags"), castOffs = index("cast_offs");
   retail = index("retail");
   if (auto* t = root.child("tuning")) {
     mealFoodUnits = std::strtof(t->attr("meal-food-units", "0.5").c_str(), nullptr);

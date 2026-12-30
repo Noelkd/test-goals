@@ -11,6 +11,7 @@
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays)
+                 in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
@@ -119,6 +120,10 @@
     <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>
     <line if="fetching" priority="3">I cannot stand about. I am {doing}.</line>
     <line if="foraging" priority="3">I am {doing}. The hedges ask no coin, and I have none.</line>
+    <line if="in_rags" priority="1">I am {a_trade}, and you can see daylight through my coat. As soon as I have the coin I will get another, second-hand if need be.</line>
+    <line if="second_hand !in_rags">I am {a_trade}. This coat was somebody else's before it was mine, but the mending is good.</line>
+    <line if="mends_clothes !no_materials" priority="1">I am {a_trade}. Bring me the coat you are tired of. I mend it, or it goes for rags, and the mill turns those into paper.</line>
+    <line if="papermaker !no_materials" priority="1">I am {a_trade}. Old shirts go into the vat and come out as sheets. Nobody writes to me on one, though.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
     <line if="master">I hold the rank of {rank} in the {guild}. That took me years.</line>

@@ -540,6 +540,7 @@ void Sim::spawnAgents() {
           const int res = econ.wants()[k];
           const bool uses = hashFloat((int)a.id, res, world.params.seed + 77u) < econ.def(res).want;
           a.wear[k] = uses ? (uint8_t)(1 + a.rng.next() % 250u) : Agent::kNoUse;
+          if (econ.def(res).second >= 0) a.secondHand = hashFloat((int)a.id, res, world.params.seed + 78u) < 0.4f;
         }
         // rank distribution: most are rank 0; higher ranks need skills, standing and the right structures
         const auto& ranks = job.guild.ranks;
@@ -1290,6 +1291,8 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
   if (need < need0 - 1e-3f) a.busyUntil = minute_ + 4 + (int32_t)(hash64(a.id * 131u + (uint64_t)minute_ * 7u) % 6u);
 }
 
+float Sim::toSpare(const Agent& a) const { return (a.coin - 5.f - 2.f * materialsCost(a)) * 0.7f; }  // food money, and what the next materials cost
+
 // Replaces worn-out belongings, used-up services and a broken tool from the town market, as far as the purse allows.
 void Sim::doShop(Agent& a, ThreadDelta& td) {
   const int day = minute_ / kMinutesPerDay;
@@ -1321,27 +1324,26 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
   const std::vector<int>& wants = econ.wants();
   const size_t W = std::min(wants.size(), a.wear.size());
   if (W == 0) return;
-  const float keep = 5.f + 2.f * materialsCost(a);  // food money, and what the next materials cost
   const size_t start = (size_t)(hash64(a.id * 977u + (uint64_t)day) % W);  // no ware is always last in line
   for (size_t i = 0; i < W; ++i) {
     const size_t k = (start + i) % W;
     if (a.wear[k] != 0) continue;
     const ResourceDef& rd = econ.def(wants[k]);
     if (rd.larder > 0 && a.larder + rd.larder > econ.larderCap) continue;  // the pantry is full
-    if (!buy(wants[k], (a.coin - keep) * 0.7f)) continue;
-    a.wear[k] = 250;
+    const bool isNew = buy(wants[k], toSpare(a));
+    if (!isNew && (rd.second < 0 || !buy(rd.second, toSpare(a)))) continue;
+    if (rd.second >= 0 && a.looksForSecond == isNew) td.demand[base + (size_t)(isNew ? wants[k] : rd.second)] += 1.f;  // they had asked for the other kind
+    clothes.renew(*this, a, k, !isNew);
     a.larder += rd.larder;
   }
 }
-
-constexpr float kEasyPurse = 14.f;  // coins, above which people begin to spend more freely
 
 // A day's use of everything the agent owns. What wears out becomes demand at the town market.
 void Sim::wearOut(Agent& a) {
   Settlement& s = world.settlements[a.settlement];
   const std::vector<int>& wants = econ.wants();
   // whoever has coin to spare does not wait until the coat is in rags, which is what the tailor lives on
-  const float ease = 1.f + std::clamp((a.coin - kEasyPurse) / kEasyPurse, 0.f, 6.f);
+  const float ease = Clothes::ease(a.coin);
   const int now = month(), last = (now + 11) % 12;
   const bool firstOfMonth = dayOfYear() % 10 == 0;
   auto newlyInSeason = [&](int res) { return firstOfMonth && econ.def(res).inSeason(now) && !econ.def(res).inSeason(last); };
@@ -1352,7 +1354,12 @@ void Sim::wearOut(Agent& a) {
     int n = (int)use;
     if (a.rng.f() < use - (float)n) ++n;
     a.wear[k] = (uint8_t)std::max(0, (int)a.wear[k] - n);
-    if (a.wear[k] == 0) s.demandToday[(size_t)wants[k]] += 1.f;
+    if (a.wear[k] == 0) {
+      const int second = econ.def(wants[k]).second;
+      const bool poor = second >= 0 && toSpare(a) < priceOf(a.settlement, wants[k]);
+      if (second >= 0) a.looksForSecond = poor;
+      s.demandToday[(size_t)(poor ? second : wants[k])] += 1.f;
+    }
   }
 }
 
@@ -2365,6 +2372,7 @@ void Sim::tick() {
   runOrders(m);
   runDrives(m);
   dairy.minute(*this);
+  clothes.minute(*this);
   foraging.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
@@ -2421,6 +2429,7 @@ void Sim::finishDay() {
   planning.night(*this);
   livestock.night(*this);
   dairy.night(*this);
+  clothes.night(*this);
   liftPits();
   sellToMarket();
   debts.night(*this);
@@ -2701,6 +2710,7 @@ void Sim::changeTrades() {
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
         if (oc.herd != SK_none || oc.dairy) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
+        if (oc.onlyAtSite && std::none_of(oc.sites.begin(), oc.sites.end(), [&](int k) { return !sites_[(size_t)s.id * jobs.sites.size() + (size_t)k].empty(); })) continue;
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first

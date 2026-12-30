@@ -1328,6 +1328,8 @@ FigureRenderer::Dress FigureRenderer::dress(const Person& p) const {
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
   d.pal[S_cloth] = p.livery ? Vector3Scale(rgb((p.livery >> 16) & 255, (p.livery >> 8) & 255, p.livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(child ? Vector3Lerp(outfit(p.look).cloth, rgb(178, 158, 126), 0.45f) : o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
   d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
+  if (!p.livery && !player)
+    for (int s : {S_cloth, S_legs, S_trim}) d.pal[s] = Vector3Lerp(d.pal[s], rgb(132, 122, 106), 0.65f * p.shabby * p.shabby);
   d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * p.build;
   if (child) d.scale = p.build * (0.44f + 0.034f * p.age);  // a metre or less at three, nearly grown at fourteen
   return d;

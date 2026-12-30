@@ -28,6 +28,8 @@ struct ResourceDef {
   float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
   float mug = 0;            // a drink sold in taverns: units in a mug (0 = not poured there)
   float strength = 0;       // and what one does to the head, see Agent::drunk
+  int second = -1;          // of clothes: what those buy instead who cannot pay for new ones; it lasts lifeDays of its own
+  float rags = 0;           // linen rags left of one that is past mending
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
   std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"
@@ -63,6 +65,7 @@ class Economy {
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
+  int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int haulage = -1;  // service used up carrying goods between towns
   int retail = -1;   // service used up selling goods over the counter
 

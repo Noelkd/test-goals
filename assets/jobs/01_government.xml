@@ -17,7 +17,7 @@
     <structure id="exchequer" name="Exchequer" sprite="chancery" width="14" depth="11" height="12" capacity="2" cost-coin="260" cost-wood="30" cost-planks="18" cost-iron="6" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="clerk" name="Clerk" at="hall" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75" aka="clerk"/>
+    <occupation id="clerk" name="Clerk" at="hall" headcount="0.291" tool="quills" inputs="paper:1.5|parchment:1.5" outputs="writing:3.75" aka="clerk"/>
     <occupation id="royal_official" name="Royal Official" at="hall" headcount="2.910" tool="quills" inputs="parchment:0.75"/>
     <occupation id="court_officer" name="Court Officer" at="hall" site="courthouse" headcount="4.656"/>
     <occupation id="bailiff" name="Bailiff" at="street" headcount="5.819"/>

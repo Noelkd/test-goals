@@ -1002,7 +1002,7 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
       block(0, 0, hu * 0.82f, hv * 0.82f, hu * 0.94f, hv * 0.94f, y0, y0 + 0.92f, tWood, Color{204, 166, 124, 255});
       for (float h : {0.22f, 0.66f}) box(0, 0, hu * (0.86f + 0.12f * h), hv * (0.86f + 0.12f * h), y0 + h, y0 + h + 0.06f, tFlat, iron);
       box(0, 0, hu * 0.8f, hv * 0.8f, y0 + 0.92f, y0 + 0.93f, tFlat,
-          b.spriteName == "vathouse" ? (b.structureId == "dyehouse" ? (int(f.u * 3.f) & 1 ? Color{64, 84, 140, 255} : Color{150, 52, 60, 255}) : Color{112, 82, 52, 255}) : (b.yard ? soot : Color{206, 160, 84, 255}));
+          b.spriteName == "vathouse" ? (b.structureId == "dyehouse" ? (int(f.u * 3.f) & 1 ? Color{64, 84, 140, 255} : Color{150, 52, 60, 255}) : b.structureId == "paper_mill" ? Color{222, 216, 200, 255} : Color{112, 82, 52, 255}) : (b.yard ? soot : Color{206, 160, 84, 255}));
       return true;
     case FU_oven: {
       box(0, 0, hu, hv, y0, y0 + 0.8f, tStone, Color{170, 150, 132, 255});
@@ -1431,13 +1431,13 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
       boxSides(bu - 0.4f, bu + 0.4f, hd + 0.04f, hd + 0.82f, yb - 0.28f, yb - 0.2f, tFlat, Color{84, 84, 90, 255});
     }
   }
-  if (b.spriteName == "vathouse") {  // hides or cloth on a rail
+  if (b.spriteName == "vathouse") {  // hides, cloth or paper on a rail
     for (int side = -1; side <= 1; side += 2) boxSides(hw * 0.62f + side * 1.3f - 0.06f, hw * 0.62f + side * 1.3f + 0.06f, hd + 0.5f, hd + 0.62f, gy, y0 + 2.3f, tWood, Color{120, 92, 66, 255});
     boxSides(hw * 0.62f - 1.4f, hw * 0.62f + 1.4f, hd + 0.52f, hd + 0.6f, y0 + 2.2f, y0 + 2.3f, tWood, Color{120, 92, 66, 255});
     static const Color kDyed[3] = {{150, 52, 60, 255}, {64, 84, 140, 255}, {176, 150, 70, 255}}, kHide[3] = {{150, 106, 70, 255}, {176, 136, 96, 255}, {126, 86, 58, 255}};
     for (int k = 0; k < 3; ++k) {
       const float u = hw * 0.62f - 0.85f + 0.85f * (float)k;
-      boxSides(u - 0.36f, u + 0.36f, hd + 0.54f, hd + 0.58f, y0 + 1.f, y0 + 2.24f, tFlat, id == "dyehouse" ? kDyed[k] : (id == "fulling_mill" ? Color{226, 216, 194, 255} : kHide[k]));
+      boxSides(u - 0.36f, u + 0.36f, hd + 0.54f, hd + 0.58f, y0 + 1.f, y0 + 2.24f, tFlat, id == "dyehouse" ? kDyed[k] : (id == "fulling_mill" ? Color{226, 216, 194, 255} : id == "paper_mill" ? Color{240, 236, 222, 255} : kHide[k]));
     }
   }
   if (b.spriteName == "stables") {  // hay, and a rail to tie a horse to
@@ -2564,6 +2564,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       setKin(p, sim, a.person);
       const int house = sim.nobility.houseOf(sim, a);
       if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
+      p.shabby = std::min(1.f, sim.clothes.worn(sim, a) * (a.secondHand ? 0.7f : 0.55f) + (a.secondHand ? 0.3f : 0.f));
       p.pos = {px, ground, pz};
       p.distance = std::sqrt(d2);
       p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);

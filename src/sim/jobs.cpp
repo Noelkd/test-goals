@@ -467,6 +467,12 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " needs on-call between 0 and 8 hours";
           return false;
         }
+        o.oldClothes = od->attr("old-clothes", "false") == "true";
+        if (o.oldClothes && (econ.castOffs < 0 || !o.uses(econ.castOffs))) {
+          err = path + ": occupation " + o.id + " has old-clothes and so needs cast_offs among its inputs";
+          return false;
+        }
+        o.onlyAtSite = od->attr("only-at-site", "false") == "true";
         o.begs = od->attr("begs", "false") == "true";
         o.collects = od->attr("collects", "false") == "true";
         o.loot = std::strtof(od->attr("loot", "0").c_str(), nullptr);
@@ -507,6 +513,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           for (auto& i : t.outputs) sells(i.res);
         for (auto& i : o.finds) sells(i.res);
         if (o.hens > 0) sells(econ.hens);
+        if (o.oldClothes) sells(econ.rags);
         occ.push_back(std::move(o));
       }
     }

@@ -55,6 +55,10 @@ More ways to write down what a trade uses and makes:
   bought, from makers and never from other dealers or the market, at 75 % of the price for the whole lot. It counts neither as made nor as
   wanted in the plan of the island, and an empty shelf of it does not stop them working. Hay dealers and gem merchants live like this, with `retail` for their time.
 * `finds="gems:0.0015"`: the chance per day of coming upon a whole piece. The miners' gems are the island's only source.
+* `old-clothes="true"`: buys the old clothes of everybody who gets new ones, mends the `cast_offs` and sells the `rags`
+  (`src/sim/clothes.cpp`). `ClothesRules` has the numbers. In `economy.xml`, `second="old_clothes"` names what people buy who cannot
+  pay for the thing itself, and `rags="0.4"` says how much linen is left of one that is past mending.
+* `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
 * `hens="2"`: how many layers each hand of a farm keeps, see below.
 
 ## Where a trade is done

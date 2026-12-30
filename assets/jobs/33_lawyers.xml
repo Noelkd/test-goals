@@ -22,7 +22,7 @@
     <occupation id="judge" name="Judge" at="home" site="courthouse,lawyers_workshop" headcount="0.291" tool="books" outputs="legal:0.6"/>
     <occupation id="notary" name="Notary" at="home" site="lawyers_workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="legal:0.5,writing:1.88"/>
     <occupation id="pleader" name="Pleader" at="home" site="lawyers_workshop" headcount="0.291" tool="books" outputs="legal:0.6"/>
-    <occupation id="filazer" name="Filazer" at="home" site="lawyers_workshop" headcount="0.291" tool="quills" inputs="parchment:1.5" outputs="writing:3.75"/>
+    <occupation id="filazer" name="Filazer" at="home" site="lawyers_workshop" headcount="0.291" tool="quills" inputs="paper:1.5|parchment:1.5" outputs="writing:3.75"/>
   </occupations>
   <board>
     <posting id="lawyers_supplies" title="Books wanted" item="books" qty="1" reward-coin="52" reward-standing="5"

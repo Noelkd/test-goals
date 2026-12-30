@@ -6942,6 +6942,109 @@ TEST(vellum_needs_calves) {
   CHECK(sheep[1] > sheep[0] * 0.5f && sheep[1] > 10.f);
 }
 
+// Who can pay buys new clothes, who cannot second-hand ones, and the old ones go to the fripperers and botchers.
+TEST(old_clothes_are_sold_and_mended) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Economy& e = sim.econ;
+  const int garments = e.index("garments"), old = e.index("old_clothes");
+  CHECK_EQ(e.def(garments).second, old);
+  size_t want = 0;
+  while (e.wants()[want] != garments) ++want;
+
+  // what is left of a coat
+  Agent wearer = sim.agents[0];
+  wearer.bundle.clear();
+  int mendable[2] = {}, clothes = 200;
+  for (int rich = 0; rich < 2; ++rich)
+    for (int i = 0; i < clothes; ++i) {
+      wearer.coin = rich ? 60.f : 1.f, wearer.secondHand = false, wearer.bundle.clear();
+      sim.clothes.renew(sim, wearer, want, false);
+      CHECK_EQ(wearer.bundle.size(), (size_t)1);
+      CHECK_EQ((int)wearer.wear[want], 250);
+      mendable[rich] += wearer.bundle[0].res == e.castOffs;
+    }
+  CHECK(mendable[0] > 0 && mendable[0] < mendable[1] && mendable[1] < clothes);
+  wearer.secondHand = true, wearer.bundle.clear();
+  sim.clothes.renew(sim, wearer, want, true);
+  CHECK(wearer.secondHand && wearer.wear[want] < 250);
+  CHECK(wearer.bundle.size() == 1 && wearer.bundle[0].res == e.rags);  // nothing is mended twice
+
+  // and in the towns
+  std::vector<std::pair<size_t, PersonId>> rich, poor;
+  for (Agent& a : sim.agents) {
+    if (!a.alive || a.settlement != sim.player.settlement || sim.jobs.occ(a.occ).id != "farmer") continue;
+    std::vector<std::pair<size_t, PersonId>>& to = rich.size() <= poor.size() ? rich : poor;
+    if (to.size() == 40) break;
+    to.push_back({a.id, a.person});
+    a.wear.assign(a.wear.size(), Agent::kNoUse), a.wear[want] = 0, a.secondHand = false;
+    a.coin = &to == &rich ? 150.f : 22.f;
+  }
+  CHECK(poor.size() > 15);
+  Settlement& town = sim.world.settlements[(size_t)sim.player.settlement];
+  town.marketStock[(size_t)garments] = town.marketStock[(size_t)old] = 200.f;
+  CHECK(sim.clothes.tally.bundles == 0);
+  sim.advance(4 * 1440);
+  auto count = [&](const std::vector<std::pair<size_t, PersonId>>& who, bool second) {
+    int n = 0;
+    for (auto& [i, person] : who) n += sim.agents[i].person == person && sim.agents[i].wear[want] > 0 && sim.agents[i].wear[want] != Agent::kNoUse && sim.agents[i].secondHand == second;
+    return n;
+  };
+  std::printf("    of %d rich and %d poor, %d and %d bought new clothes, %d and %d second-hand\n", (int)rich.size(), (int)poor.size(), count(rich, false), count(poor, false), count(rich, true), count(poor, true));
+  CHECK(count(rich, false) * 3 > (int)rich.size() * 2);
+  CHECK(count(poor, true) * 2 > (int)poor.size());
+  CHECK(count(rich, true) < count(poor, true) && count(poor, false) < count(rich, false));
+  const Clothes::Tally& t = sim.clothes.tally;
+  CHECK(t.bundles > 20 && t.mendable > 5 && t.rags > 5 && t.paid > 10);
+  double made = 0;
+  for (auto& s : sim.world.settlements) made += s.supplyAvg[(size_t)old];
+  CHECK(made > 1.0);
+}
+
+// Rags are the only thing paper is made of, at the paper mill and nowhere else. Without it writers go back to parchment.
+TEST(paper_is_made_of_rags) {
+  float made[2] = {};
+  for (int k = 0; k < 2; ++k) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    const int rags = sim.econ.rags, paper = sim.econ.index("paper"), maker = sim.jobs.occIndex("papermaker"), printer = sim.jobs.occIndex("printer");
+    CHECK(rags >= 0 && paper >= 0 && maker >= 0 && printer >= 0);
+    int makers = 0;
+    for (const Agent& a : sim.agents) {
+      if (!a.alive || a.occ != maker) continue;
+      ++makers;
+      CHECK(sim.world.settlements[a.settlement].isCity);
+      CHECK(a.workB >= 0 && sim.world.buildings[(size_t)a.workB].structureId == "paper_mill");
+    }
+    CHECK(makers > 0);
+    auto noRags = [&] {
+      for (Agent& a : sim.agents) {
+        for (Ware& w : a.store)
+          if (w.res == rags || w.res == paper) w.qty = 0;
+        a.bundle.clear();
+      }
+      for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)rags] = s.marketStock[(size_t)paper] = 0;
+    };
+    if (k) noRags();
+    int writes = 0, writers = 0;
+    sim.advance(1430 - sim.minute() % 1440);
+    for (int d = 0; d < 5; ++d) {
+      if (k) noRags();
+      for (const Settlement& s : sim.world.settlements) made[k] += s.supplyToday[(size_t)paper];
+      for (const Agent& a : sim.agents)
+        if (const std::string& id = sim.jobs.occ(a.occ).id; d == 4 && a.alive && (id == "scrivener" || id == "court_hand_writer" || id == "printer")) ++writers, writes += !a.shortOf;
+      for (int h = 0; h < 24; ++h) {
+        sim.advance(60);
+        if (k) noRags();
+      }
+    }
+    CHECK(writers == 0 || writes > 0);
+  }
+  std::printf("    paper in 5 days: %.1f, and %.1f without rags\n", made[0], made[1]);
+  CHECK(made[0] > 5.f);
+  CHECK(made[1] < 0.5f);
+}
+
 // Without herds there is no meat from the butchers, no milk, no wool.
 TEST(no_beasts_no_meat) {
   Sim sim(4);
