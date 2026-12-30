@@ -9609,20 +9609,20 @@ TEST(items_go_back_where_they_were) {
   CHECK(makeTestWorld(sim));
   std::vector<int> all;
   for (const Building& b : sim.world.buildings) all.push_back(b.id);
-  int tried[6] = {}, failed = 0;
+  int tried[Thing::Spare + 1] = {}, failed = 0;
   for (const Inside& in : lookInto(sim, all))
     for (const Thing& t : in.things) {
       if (!t.there || t.kind == Thing::Book || tried[t.kind] >= 5) continue;
       const Inside before = lookInto(sim, {in.building})[0];
       const Ware w = take(sim, in.building, t);
-      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale;  // a full shelf stays full
+      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale || t.kind == Thing::Spare;  // a full shelf stays full, and so does a bundle with another behind it
       const bool back = putBack(sim, in.building, t, w);
       failed += w.qty <= 0.f || !gone || !back || lookInto(sim, {in.building})[0].look != before.look;
       ++tried[t.kind];
       if (t.kind == Thing::Owned) failed += putBack(sim, in.building, t, w);  // there is one already
     }
   CHECK_EQ(failed, 0);
-  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper}) CHECK(tried[k] > 0);
+  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper, Thing::Candle, Thing::Spare}) CHECK(tried[k] > 0);
 }
 
 // Who may help themselves: the owner and the family they live with, and in a workshop whoever keeps wares there.
