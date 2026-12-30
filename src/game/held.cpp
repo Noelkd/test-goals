@@ -22,6 +22,10 @@ Held heldBy(const Sim& sim, const Agent& a, const Body& body) {
   Held h;
   if (a.fetching) {  // with the goods before the chest on the way back, and empty hands before that
     h.busy = true;
+    if (const Foraging::Trip* t = sim.foraging.of(a)) {  // a basket, set down while they pick
+      if (!t->until || !body.arrived || body.walking) h.model = FigureRenderer::toolIndex("baskets"), h.carry = 2;
+      return h;
+    }
     const Order* o = sim.orderFetchedBy(a);
     const Debts::Round* r = o ? nullptr : sim.debts.roundOf(body.agent);  // or with somebody's belongings
     if (r ? r->goods.empty() : !o || !o->picked) return h;

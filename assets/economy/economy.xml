@@ -34,10 +34,11 @@
   <resource id="clay" name="Clay" category="material" price="1" stock-per-capita="0.05514"/>
   <resource id="stone" name="Stone" category="material" price="2" stock-per-capita="0.08131"/>
   <resource id="lime" name="Lime" category="material" price="2" stock-per-capita="0.09049"/>
-  <resource id="coal" name="Coal" category="material" price="1" stock-per-capita="0.8881" life-days="10" want="0.3"/>
+  <resource id="coal" name="Charcoal" category="material" price="1.5" stock-per-capita="0.6" life-days="15" want="0.3"/>
   <resource id="malt" name="Malt" category="material" price="3" stock-per-capita="0.1993"/>
   <resource id="flour" name="Flour" category="material" price="2.5" stock-per-capita="0.4344"/>
   <resource id="livestock" name="Slaughter Animals" category="material" price="14" stock-per-capita="0"/>
+  <resource id="hens" name="Live Hens" category="material" price="3" stock-per-capita="0.05"/>
   <resource id="milk" name="Milk" category="material" price="1" stock-per-capita="0.6758" life-days="10" want="0.3"/>
   <resource id="horn" name="Horn" category="material" price="2" stock-per-capita="0.06629"/>
   <resource id="feathers" name="Feathers" category="material" price="2" stock-per-capita="0.03779"/>
@@ -76,6 +77,16 @@
   <resource id="pies" name="Pies" category="goods" price="4" stock-per-capita="0.4348" life-days="20" want="0.5" larder="0.8"/>
   <resource id="cheese" name="Cheese" category="goods" price="3" stock-per-capita="0.3571" life-days="25" want="0.5" larder="0.8"/>
   <resource id="fruit" name="Fruit" category="goods" price="1" stock-per-capita="1.469" life-days="10" want="0.5"/>
+  <!-- what grows wild. plants: every plant it may be, and when it is picked; grows: where, "wilds", "forest" or "water" (by the sea) -->
+  <resource id="wild_greens" name="Wild Greens" category="goods" price="1.5" stock-per-capita="0" life-days="10" want="0.1" larder="0.4" grows="wilds"
+            plants="nettles:feb-may,wild garlic:feb-apr,sorrel:mar-may,dandelion leaves:mar-may,chickweed:feb-may,alexanders:feb-apr,garlic mustard:apr,cleavers:mar,mallow:apr-may"/>
+  <resource id="wild_flowers" name="Wild Flowers" category="material" price="2" stock-per-capita="0.004" grows="wilds"
+            plants="gorse flowers:feb-may,sweet violets:feb-mar,oxeye daisies:may,honeysuckle:jun,lime flowers:jun-jul,pineapple weed:jun-jul"/>
+  <resource id="berries" name="Berries and Wild Fruit" category="goods" price="0.9" stock-per-capita="0.08" life-days="10" want="0.15" larder="0.4" grows="wilds"
+            plants="wild strawberries:jun-aug,redcurrants:jun-aug,bilberries:jul-aug,blackberries:aug-oct,crab apples:sep-nov,haws:sep-nov,sloes:oct-dec,rosehips:oct-dec"/>
+  <resource id="nuts" name="Nuts" category="goods" price="2.5" stock-per-capita="0" life-days="15" want="0.1" larder="0.8" grows="forest"
+            plants="hazelnuts:aug-oct,beech nuts:sep-nov,acorns:sep-oct,chestnuts:oct-nov,walnuts:oct,pine nuts:aug-sep"/>
+  <resource id="seaweed" name="Seaweed" category="material" price="1" stock-per-capita="0" larder="0.3" grows="water" plants="seaweed:mar-feb"/>
   <resource id="wafers" name="Wafers" category="goods" price="1.5" stock-per-capita="0.1818" life-days="30" want="0.3"/>
   <resource id="poultry" name="Poultry" category="goods" price="4" stock-per-capita="0.2498" life-days="30" want="0.4" larder="1"/>
   <resource id="stockfish" name="Salt Fish" category="goods" price="3" stock-per-capita="0.1818" life-days="30" want="0.3" larder="1"/>

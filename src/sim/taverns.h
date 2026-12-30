@@ -55,6 +55,7 @@ class Taverns {
   void minute(Sim& sim);
   void leaves(Agent& a);                 // gives up the trade
   const House* houseOf(const Agent& a) const;  // where they are on the staff
+  bool runs(const Agent& a) const;       // is the keeper of one
   const House* at(int building) const;   // nullptr if it is no tavern
   std::string titleOf(const Sim& sim, const Agent& a) const;  // "Innkeeper", "Ale Master" or "Bartender"; empty for others
   static float mugPrice(const Sim& sim, int town, int res);

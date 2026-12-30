@@ -11,7 +11,7 @@ namespace {
 constexpr float kStep = 2.4f;     // metres a server's body covers in a minute, see Crowd::pace
 constexpr float kReach = 0.85f;   // how close they come to a guest
 constexpr float kTable = 2.2f;     // whoever sits within this of the guest who is served gets theirs in the same round
-constexpr float kPurse = 3.f;      // coins nobody drinks away
+constexpr float kPurse = 6.f;      // coins nobody drinks away
 
 bool spotNear(const World& w, const Building& b, Vec2 at, float from, uint32_t salt, Vec2* out) {
   for (float r = from; r < from + 1.6f; r += 0.35f)
@@ -28,6 +28,8 @@ bool spotNear(const World& w, const Building& b, Vec2 at, float from, uint32_t s
 }  // namespace
 
 const Taverns::House* Taverns::houseOf(const Agent& a) const { return a.tavern < 0 ? nullptr : &houses[(size_t)a.tavern]; }
+
+bool Taverns::runs(const Agent& a) const { return a.tavern >= 0 && houses[(size_t)a.tavern].keeper == (int)a.id; }
 
 const Taverns::House* Taverns::at(int building) const {
   const int i = building >= 0 && building < (int)of_.size() ? of_[(size_t)building] : -1;
@@ -67,7 +69,7 @@ void Taverns::found(Sim& sim) {
       for (size_t d = 0; d < all.size(); ++d)
         if (d == 0 || (h.village < 0 && (k == 0 || d == 1 + luck % (all.size() - 1))) || (h.village >= 0 && d == 1 && luck % 2)) h.drinks.push_back(all[d]);
       const float room = (float)Sim::visitorLimit(b);
-      for (int r : h.drinks) h.daily.push_back({r, 0.7f * room * sim.econ.def(r).mug * (r == h.drinks[0] ? 1.5f : 0.5f)});
+      for (int r : h.drinks) h.daily.push_back(Recipe::Item{r, 0.7f * room * sim.econ.def(r).mug * (r == h.drinks[0] ? 1.5f : 0.5f), {}, false});
       h.poured.assign(h.drinks.size(), 0.f);
       Vec2 bar{b.x, b.y};
       for (uint8_t kind : {FU_barrel, FU_counter})
@@ -435,10 +437,7 @@ std::string Sim::drinkText(const Agent& a) const {
   return s;
 }
 
-const std::vector<Recipe::Item>& Sim::materialsOf(const Agent& a) const {
-  if (const Taverns::House* h = taverns.houseOf(a); h && h->keeper == (int)a.id) return h->daily;
-  return jobs.occ(a.occ).inputs;
-}
+const std::vector<Recipe::Item>& Sim::materialsOf(const Agent& a) const { return taverns.runs(a) ? taverns.houseOf(a)->daily : inputsOf(a); }
 
 std::string Sim::tradeOf(const Agent& a) const {
   const std::string t = taverns.titleOf(*this, a);

@@ -18,7 +18,7 @@
   <occupations>
     <occupation id="butcher" name="Butcher" at="market" site="butchers_workshop" headcount="18" tool="knives" inputs="livestock:0.7" outputs="meat:2.8,hides:0.5,tallow:1,horn:0.42"/>
     <occupation id="drover" name="Drover" at="road" headcount="5" outputs="haulage:2"/>
-    <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="grain:3" outputs="poultry:1.88,feathers:3.75"/>
+    <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="hens:1.88" outputs="poultry:1.88,feathers:3.75"/>
     <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="9.5" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
     <occupation id="milkman" name="Milkman" at="doors" headcount="1.338" tool="cauldron" inputs="milk:6" outputs="milk:6,retail:2"/>
     <occupation id="feathermonger" name="Feathermonger" at="market" headcount="0.291" tool="sacks" inputs="poultry:1.5" outputs="feathers:7.5"/>

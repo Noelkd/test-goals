@@ -8,14 +8,14 @@
                  need:esteem need:purpose  (the need that presses most, see needs/maslow.xml), or content
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
-                 tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) |
+                 tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays)
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
                  rough_sea calm_sea (crews of boats)
-                 task:plough task:sow task:weed task:reap task:thresh task:tar task:other  (what they do today, for trades with a
+                 task:plough task:sow task:weed task:reap task:thresh task:tar task:stack task:other  (what they do today, for trades with a
                  calendar; {doing} says it in words)
                  married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
                  our_marriage our_child (married to the player, the player's child)
@@ -118,6 +118,7 @@
     <line if="fallen" priority="4">I was {was}, with a roof and a door of my own. Then I borrowed from the bank.</line>
     <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>
     <line if="fetching" priority="3">I cannot stand about. I am {doing}.</line>
+    <line if="foraging" priority="3">I am {doing}. The hedges ask no coin, and I have none.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
     <line if="master">I hold the rank of {rank} in the {guild}. That took me years.</line>
@@ -133,6 +134,7 @@
     <line job="farm" if="on_shift task:weed">You find me {doing}. My back knows every furrow by name.</line>
     <line job="farm" if="on_shift task:reap" priority="1">Can it wait? We are {doing}, dawn to dusk, before the weather turns.</line>
     <line job="farm" if="on_shift task:thresh">You find me {doing}. A few sheaves every day, so that there is always bread in {town}.</line>
+    <line job="farm" if="on_shift task:stack">You find me {doing}. Every dry day counts, or the beasts go hungry by February.</line>
     <line job="farm" if="on_shift task:other">You find me {doing}. There is always something, whatever the month.</line>
     <line job="farm" if="food:high">The stores are full, they tell me. The land does not care. Leave it a year and it is gone.</line>
     <line job="fishmongers" if="at:water on_shift task:other">You find me {doing}. The fish keep their own calendar, and we keep theirs.</line>
@@ -140,6 +142,9 @@
     <line job="fishmongers" if="at:water on_shift task:tar" priority="3">You find me {doing}. Leave her in the water too long and she drinks like a sailor.</line>
     <line job="fishmongers" if="at:water calm_sea">We are six to a boat, and we share the catch and the blame.</line>
     <line job="fishmongers" if="at:market on_shift task:other">You find me {doing}. Do not mind the smell. I stopped years ago.</line>
+    <line job="grocers" if="at:wilds on_shift task:other">You find me {doing}. Free for the taking, if you know where to look.</line>
+    <line job="grocers" if="at:forest on_shift task:other">You find me {doing}. I have to be quicker than the squirrels.</line>
+    <line job="grocers" if="at:water on_shift task:other">You find me {doing}. The tide brings it in, and I carry it to the cooks.</line>
     <line job="blacksmith">I am {a_trade}. Everything in {town} starts with ore, coal and a sore back.</line>
     <line job="carpenter">I am {a_trade}. Look up at any roof here and you are looking at our work.</line>
     <line job="wizard">I study what others are afraid to ask about. The {guild} pays for the candles.</line>
