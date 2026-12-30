@@ -96,6 +96,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/debts.{h,cpp}` | Small loans to villagers, the collectors' rounds, who loses home and trade (§5g-2). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
+| `src/world/sightline.{h,cpp}`, `src/game/shade.{h,cpp}` | What can be seen from a place; the shade of mountains and clouds (§6b). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
 | `src/game/sprites.{h,cpp}` | Billboards (smoke, bubbles) and the painted facade tiles. |
@@ -378,8 +379,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   Only the player goes into caves so far.
 * `CaveRenderer` makes the walls from `Cave::hollow`; the terrain shader (`MOUTHS`) cuts the mouth out of the hill with
   the same shape.
-* The land is seen for 14 km. One depth buffer cannot hold that, so `drawWorld` first draws the far land, clears the
-  depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m.
+* The land is seen for 34 km (§6b). One depth buffer cannot hold that, so `drawWorld` first draws the far land, clears the
+  depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m (`airThickness`).
 * Tests: `land_has_plains_hills_mountains_and_gorges`, `caves_can_be_walked`.
 
 ### 5f. Other peoples and beasts
@@ -415,9 +416,10 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `WorldRenderer::animate` keeps a `Motion` per person on screen: walking speed, stride and facing come from how far they moved
   since the last frame, and poses are blended. Positions, facing and beds come from the `Crowd` bodies;
   what the agent does is only shown once `Body::arrived`. A step of over 3 m in a frame (20 m for walkers) counts as a teleport.
-* Draw distances are all in `RenderTuning` (`render.h`). Everything that stands still reaches 1750 m, the end of the fog; people
-  1000 m, animals up to 600 m (`BeastRenderer::radius`, woken at `Wildlife::kWake`). Each kind has a simpler far version:
-  * trees: `FoliageRenderer::kNear` (200 m), with a dither dissolve over `kBlend` metres in which both shapes are drawn;
+* Draw distances are all in `RenderTuning` (`render.h`). Near the sea everything that stands still reaches 1750 m, the end of the fog, and
+  from the hills much further (§6b); people 1000 m, animals up to 600 m (`BeastRenderer::radius`, woken at `Wildlife::kWake`). Each kind has a simpler far version:
+  * trees: `FoliageRenderer::kNear` (200 m), with a dither dissolve over `kBlend` metres in which both shapes are drawn, and pictures
+    of trees from `kFlat` (420 m) on (§6b);
   * grass and corn: single plants thin out from 40 m to `grassRadius`, and cards a few metres wide (`FoliageRenderer::Card`) grow in
     their place, out to `fieldRadius`. `sowField` makes them once per 280 m square, a few squares per frame; its density and tints
     follow `plantTufts`, and the ground under corn has the colour of corn (`buildMapTexture`), so keep the three in step;
@@ -434,6 +436,26 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   before setting a uniform.
 * `sprites.*` still draws the smoke and speech bubbles (billboards, `spriteMesh_`) and paints the wall tiles.
 * Smoke: keep the chimney offsets in `addBuilding` in sync with the emitters in `drawWorld`.
+
+### 6b. Far views
+
+* **What is in sight:** `Sightline` (`src/world/sightline.*`, tested) goes outwards from the eye over squares of 8 x 8 cells and
+  marks those that no nearer ground hides, for all directions at once. It is done anew after 2 m of walking, never for turning.
+  Patches of trees, fields, woods, houses and ground that are not in sight are skipped. It may keep too much, never too little.
+* **At what detail:** by size on the screen. `WorldRenderer::pixels_` is how many pixels a metre covers a metre away, so window
+  size and angle of view count. `RenderTuning::treePixels`, `landPixels` and `gridPixels` are the limits.
+  * Trees: mesh, simple mesh (200 m), one picture each (420 m, `drawWoods`), and when lower than `treePixels` the canopy that
+    the terrain shader paints from `canopyTex_`. The pictures are taken of the simple meshes at start-up, from three heights
+    (`paintPictures`). Woods are sown once per 560 m square (`growGroves`), also those behind the next hill, and cost the CPU nothing after.
+  * Ground: `Chunk::mesh` has four levels; the coarsest one whose error stays under `landPixels` is drawn, with hanging edges against gaps.
+  * Houses: beyond 2.5 km `ZoneMesh::block`, walls and roof only; their walls glow at night while somebody is up.
+* **Light:** `LandShade` (`shade.*`) keeps the shade of mountains as a map of 36 km around the camera that holds the height up to which
+  the ground is in shade. It is swept away from the sun over four frames and faded in. Clouds are a drifting picture. Both are in
+  `shadowAt`, so everything lit gets them. Texture slots: 5, 6 shade, 7 canopy, 8 clouds.
+* `--at lookout` (`lookout:2` ...) starts at the best views; `--spin` with it turns round once and prints frame times.
+* All of this costs by what is in sight, not by the size of the map. On a much bigger map `groundTex_`, `splatTex_` and
+  `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
+  pieces that come and go.
 
 ### 6a. Lamps, candles and fires
 

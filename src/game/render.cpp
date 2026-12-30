@@ -28,8 +28,10 @@ const char* kStaticVS =
     "  gl_Position = uVP * vec4(vRel, 1.0);\n"
     "}\n";
 
+constexpr int kCanopySlot = 7;
+
 // The alpha of a wall vertex says what it is made of; 255 is anything ordinary.
-constexpr unsigned char kEmber = 254, kPane = 253, kLampGlass = 252;
+constexpr unsigned char kEmber = 254, kPane = 253, kLampGlass = 252, kFarWall = 251;
 
 const char* kWallFS =
     "flat in int vTag;\n"         // of what it belongs to, see Lamps::buildingTag
@@ -50,6 +52,7 @@ const char* kWallFS =
     "  if (kind == 254) col = t.rgb * vColor.rgb * (0.40 + 0.9 * on);\n"
     "  if (kind == 253) col = t.rgb * vColor.rgb * (uSky * 1.25 + uSun * 0.35);\n"
     "  if (kind == 252) col = mix(col, t.rgb * vColor.rgb * 1.35, on);\n"
+    "  if (kind == 251) col = mix(col, vec3(1.0, 0.72, 0.36), 0.75 * smoothstep(0.25, 0.9, uNight) * on);\n"  // windows too small to see one by one
     "  finalColor = vec4(finish(col, vRel), 1.0);\n"
     "}\n";
 
@@ -64,13 +67,15 @@ const char* kSpriteFS =
 const char* kTerrainFS =
     "uniform sampler2D detail0;\n"  // r grass, g rock, b earth and pebbles, a leaf litter
     "uniform sampler2D splat0;\n"
+    "uniform sampler2D canopy0;\n"  // the colour of the woods from above, and how much of the ground they cover
+    "uniform float uTreesEnd;\n"    // where the last trees are drawn
     "#ifdef MOUTHS\n"
     "uniform int uMouths;\n"
     "uniform vec4 uMouthAt[4], uMouthDir[4];\n"
     "#endif\n"
     "void main(){\n"
     "  vec3 n = normalize(vNormal);\n"
-    "  vec2 w = vRel.xz + mod(uCam.xz, 64.0);\n"
+    "  vec2 w = vRel.xz + mod(uCam.xz, 512.0);\n"
     "#ifdef MOUTHS\n"
     "  for (int i = 0; i < uMouths; ++i) {\n"  // the same vault as Cave::hollow
     "    vec3 d = vRel - uMouthAt[i].xyz;\n"
@@ -80,7 +85,11 @@ const char* kTerrainFS =
     "  }\n"
     "#endif\n"
     "  vec4 near = texture(detail0, w * 0.25), mid = texture(detail0, w.yx * 0.0625 + 0.37), wide = texture(detail0, w * 0.015625);\n"
-    "  vec4 k = texture(splat0, vUv);\n"
+    "  float far = length(vRel);\n"
+    // from afar the squares of the map get frayed edges
+    "  vec4 vast = texture(detail0, w / 256.0);\n"
+    "  vec2 at = vUv + (vec2(vast.r, vast.b) - 0.42) * 2.6 * smoothstep(200.0, 700.0, far) / vec2(textureSize(texture0, 0));\n"
+    "  vec4 k = texture(splat0, at), wood = texture(canopy0, at);\n"
     "  float stone = smoothstep(0.25, 0.75, k.g), steep = smoothstep(0.86 + 0.10 * stone, 0.70 + 0.16 * stone, n.y), crag = 0.0;\n"
     "  if (steep > 0.0) {\n"  // rock faces: the pattern runs down them instead of being stretched, with ledges and cracks
     "    vec2 face = vec2(abs(n.x) > abs(n.z) ? w.y : w.x, vRel.y + mod(uCam.y, 64.0)), f1 = face * vec2(0.03125, 0.09375), f2 = face * vec2(0.015625, 0.046875), e = vec2(0.006, 0.0);\n"
@@ -98,10 +107,16 @@ const char* kTerrainFS =
     "  k /= max(dot(k, vec4(1.0)), 0.0001);\n"
     "  float fine = mix(dot(k, near), 0.5, smoothstep(25.0, 140.0, length(vRel)));\n"
     "  float d = 0.16 + 0.98 * fine + 0.34 * dot(k, mid) + 0.32 * wide.r;\n"
-    "  vec3 base = texture(texture0, vUv).rgb * vec3(0.98, 0.87, 0.80);\n"
+    "  vec3 base = texture(texture0, at).rgb * vec3(0.98, 0.87, 0.80);\n"
     "  base = mix(base, base * vec3(1.16, 1.02, 0.74), k.r * smoothstep(0.42, 0.72, wide.g) * 0.8);\n"  // drier grass in patches
     "  base = mix(base, vec3(0.45, 0.435, 0.42), k.g * (0.6 + 0.3 * stone));\n"
     "  if (steep > 0.0) base = mix(base, vec3(0.40, 0.385, 0.37) * crag, steep * 0.8);\n"
+    // under far trees the ground is dim, and beyond the last of them it takes the look of their crowns
+    "  float shut = wood.a * smoothstep(uTreesEnd * 0.45, uTreesEnd * 1.05, far);\n"
+    "  float broad = texture(detail0, w / 512.0).g, away = smoothstep(200.0, 1500.0, far);\n"  // meadows are not all of one green
+    "  base *= mix(vec3(1.0), mix(vec3(0.57, 0.73, 0.66), vec3(0.80, 0.85, 0.86), smoothstep(0.34, 0.58, broad * 0.5 + vast.g * 0.5)) * (0.97 + 0.5 * (vast.g - 0.45)), away * k.r);\n"
+    "  base = mix(base * (1.0 - 0.16 * wood.a * smoothstep(120.0, 420.0, far)), wood.rgb * 0.80, shut);\n"
+    "  d = mix(d, 0.42 + 0.75 * mid.a + 0.55 * wide.b, shut);\n"
     "  float level = vRel.y + uCam.y + (wide.r + wide.g - 0.9) * 110.0;\n"  // snow lies high up, where it is not too steep
     "  float snow = smoothstep(400.0, 440.0, level) * smoothstep(0.66, 0.78, normalize(vNormal).y);\n"
     "  base = mix(base, vec3(0.70, 0.74, 0.82), snow);\n"
@@ -255,6 +270,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
   for (const LitShader* t : {&terrainShader_, &mouthShader_}) {
     SetShaderValue(t->sh, t->loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
     SetShaderValue(t->sh, t->loc("splat0"), &splatSlot, SHADER_UNIFORM_INT);
+    SetShaderValue(t->sh, t->loc("canopy0"), &kCanopySlot, SHADER_UNIFORM_INT);
   }
   SetShaderValue(waterShader_.sh, waterShader_.loc("detail0"), &detailSlot, SHADER_UNIFORM_INT);
   wTopSky_ = waterShader_.loc("uTopSky");
@@ -264,6 +280,10 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
   }
   SetShaderValue(wallShader_.sh, wallShader_.loc("uLit"), &kLitSlot, SHADER_UNIFORM_INT);
   if (!figures_.init(err) || !foliage_.init(err) || !lamps_.init(err) || !beasts.init(err) || !birds.init(err) || !creatures.init(err) || !caves_.init(err)) return false;
+  if (!shade_.init()) {
+    if (err) *err = "shade map setup failed";
+    return false;
+  }
 
   terrainMat_ = LoadMaterialDefault();
   terrainMat_.shader = terrainShader_.sh;
@@ -430,7 +450,8 @@ bool WorldRenderer::buildSpriteMesh() {
 
 void WorldRenderer::unload() {
   for (auto& c : chunks_)
-    if (c.mesh.vboId) UnloadMesh(c.mesh);
+    for (Mesh& m : c.mesh)
+      if (m.vboId) UnloadMesh(m);
   chunks_.clear();
   if (waterMesh_.vboId) UnloadMesh(waterMesh_);
   waterMesh_ = {};
@@ -442,6 +463,8 @@ void WorldRenderer::unload() {
   detailTex_ = {};
   if (splatTex_.id) UnloadTexture(splatTex_);
   splatTex_ = {};
+  if (canopyTex_.id) UnloadTexture(canopyTex_);
+  canopyTex_ = {};
   terrainShader_.unload();
   mouthShader_.unload();
   caves_.unload();
@@ -451,7 +474,9 @@ void WorldRenderer::unload() {
   shadows_.unload();
   figures_.unload();
   foliage_.unload();
+  shade_.unload();
   clearFields();
+  clearGroves();
   beasts.unload();
   creatures.unload();
   birds.unload();
@@ -501,6 +526,9 @@ void WorldRenderer::setWorld(const World& w) {
   world_ = &w;
   buildMapTexture();
   buildTerrain();
+  sight_.setWorld(w);
+  shade_.setWorld(w);
+  clearGroves();
   caves_.setWorld(w);
   spriteCapWarned_ = false;
   motion_.clear();
@@ -539,6 +567,11 @@ int64_t patchKey(int px, int py) { return ((int64_t)py << 32) ^ (int64_t)(uint32
 Vec2 patchMiddle(int64_t key, float size) {
   const int32_t px = (int32_t)(uint32_t)key, py = (int32_t)((key ^ (int64_t)(uint32_t)key) >> 32);
   return {((float)px + 0.5f) * size, ((float)py + 0.5f) * size};
+}
+// How many of the trees of a wood are pines: woods are of one kind, a few hundred metres across.
+float pineShare(const World& w, int cx, int cy) {
+  if (w.hClamp(cx, cy) > 80.f) return 1.f;
+  return clampf((tileNoise(cx / 9.f, cy / 9.f, 4096, 77) - 0.35f) * 3.f, 0.08f, 0.9f);
 }
 }  // namespace
 
@@ -647,6 +680,20 @@ void WorldRenderer::buildMapTexture() {
   splatTex_ = LoadTextureFromImage(Image{mat.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
   SetTextureFilter(splatTex_, TEXTURE_FILTER_BILINEAR);
   SetTextureWrap(splatTex_, TEXTURE_WRAP_CLAMP);
+  // the woods from above: the colours of their trees
+  for (int y = 0; y < S; ++y)
+    for (int x = 0; x < S; ++x) {
+      const size_t i = (size_t)y * S + x;
+      const bool wood = w.biome[i] == B_Forest;
+      const float pine = pineShare(w, x, y), k = 0.92f + 0.16f * hashFloat(x, y, 2027);
+      static const float kPine[3] = {52, 68, 47}, kLeafy[3] = {74, 88, 43};
+      for (int c = 0; c < 3; ++c) mat[i * 4 + c] = (uint8_t)((kLeafy[c] + (kPine[c] - kLeafy[c]) * pine) * k);
+      mat[i * 4 + 3] = wood ? 255 : 0;
+    }
+  if (canopyTex_.id) UnloadTexture(canopyTex_);
+  canopyTex_ = LoadTextureFromImage(Image{mat.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+  SetTextureFilter(canopyTex_, TEXTURE_FILTER_BILINEAR);
+  SetTextureWrap(canopyTex_, TEXTURE_WRAP_CLAMP);
   paintMap(w, rgb);
   hillshade(rgb);
   adoptPreview(rgb, S);
@@ -655,67 +702,94 @@ void WorldRenderer::buildMapTexture() {
 bool WorldRenderer::buildTerrain() {
   if (!world_) return false;
   for (auto& c : chunks_)
-    if (c.mesh.vboId) UnloadMesh(c.mesh);
+    for (Mesh& m : c.mesh)
+      if (m.vboId) UnloadMesh(m);
   chunks_.clear();
   const World& w = *world_;
   const int S = w.S;
   const float cell = w.cell;
-  const int cc = 68;
+  const int cc = 64;
+  static_assert(cc % (1 << (kLandLevels - 1)) == 0);
   auto corner = [&](int gx, int gy) { return 0.25f * (w.hClamp(gx - 1, gy - 1) + w.hClamp(gx, gy - 1) + w.hClamp(gx - 1, gy) + w.hClamp(gx, gy)); };
   const int nSide = (S + cc - 1) / cc;
   for (int cy = 0; cy < nSide; ++cy)
     for (int cx = 0; cx < nSide; ++cx) {
-      int x0 = cx * cc, y0 = cy * cc;
-      int x1 = std::min(S, x0 + cc), y1 = std::min(S, y0 + cc);
-      int wv = x1 - x0 + 1, hv = y1 - y0 + 1;
-      Mesh m = {};
-      m.vertexCount = wv * hv;
-      m.triangleCount = (x1 - x0) * (y1 - y0) * 2;
-      m.vertices = (float*)MemAlloc(sizeof(float) * 3 * (size_t)m.vertexCount);
-      m.texcoords = (float*)MemAlloc(sizeof(float) * 2 * (size_t)m.vertexCount);
-      m.normals = (float*)MemAlloc(sizeof(float) * 3 * (size_t)m.vertexCount);
-      m.indices = (unsigned short*)MemAlloc(sizeof(unsigned short) * 3 * (size_t)m.triangleCount);
-      int vi = 0;
-      for (int j = 0; j < hv; ++j)
-        for (int i = 0; i < wv; ++i) {
-          int gx = x0 + i, gy = y0 + j;
-          const float h = corner(gx, gy);
-          const Vector3 nn = Vector3Normalize({corner(gx - 1, gy) - corner(gx + 1, gy), 2.f * cell, corner(gx, gy - 1) - corner(gx, gy + 1)});
-          m.normals[vi * 3 + 0] = nn.x, m.normals[vi * 3 + 1] = nn.y, m.normals[vi * 3 + 2] = nn.z;
-          m.vertices[vi * 3 + 0] = gx * cell;
-          m.vertices[vi * 3 + 1] = h;
-          m.vertices[vi * 3 + 2] = gy * cell;
-          m.texcoords[vi * 2 + 0] = (float)gx / (float)S;  // so that the ground looks like the cell it belongs to
-          m.texcoords[vi * 2 + 1] = (float)gy / (float)S;
-          ++vi;
-        }
-      int ti = 0;
-      for (int j = 0; j < hv - 1; ++j)
-        for (int i = 0; i < wv - 1; ++i) {
-          unsigned short a = (unsigned short)(j * wv + i);
-          unsigned short b = (unsigned short)(a + 1);
-          unsigned short c = (unsigned short)(a + wv);
-          unsigned short d = (unsigned short)(c + 1);
-          m.indices[ti++] = a;
-          m.indices[ti++] = c;
-          m.indices[ti++] = b;
-          m.indices[ti++] = b;
-          m.indices[ti++] = c;
-          m.indices[ti++] = d;
-        }
-      UploadMesh(&m, false);
+      const int x0 = cx * cc, y0 = cy * cc, x1 = std::min(S, x0 + cc), y1 = std::min(S, y0 + cc);
       Chunk ch;
-      ch.mesh = m;
-      for (int k = 0; k < m.vertexCount; ++k) ch.top = std::max(ch.top, m.vertices[k * 3 + 1]);
       ch.cx = (x0 + x1) * 0.5f * cell;
       ch.cz = (y0 + y1) * 0.5f * cell;
       ch.radius = 0.5f * std::sqrt(std::pow((x1 - x0) * cell, 2.f) + std::pow((y1 - y0) * cell, 2.f));
+      for (int level = 0; level < kLandLevels; ++level) {
+        const int step = 1 << level;
+        if (level && ((x1 - x0) % step || (y1 - y0) % step)) {  // a narrow strip at the edge of the map
+          ch.off[level] = 1e9f;
+          continue;
+        }
+        if (level)
+          for (int gy = y0; gy <= y1; ++gy)
+            for (int gx = x0; gx <= x1; ++gx) {
+              const int ax = std::min(x0 + (gx - x0) / step * step, x1 - step), ay = std::min(y0 + (gy - y0) / step * step, y1 - step);
+              const float fx = (float)(gx - ax) / (float)step, fy = (float)(gy - ay) / (float)step;
+              const float h = fx + fy <= 1.f ? corner(ax, ay) * (1.f - fx - fy) + corner(ax + step, ay) * fx + corner(ax, ay + step) * fy
+                                             : corner(ax + step, ay + step) * (fx + fy - 1.f) + corner(ax, ay + step) * (1.f - fx) + corner(ax + step, ay) * (1.f - fy);
+              ch.off[level] = std::max(ch.off[level], std::fabs(h - corner(gx, gy)));
+            }
+        const int wv = (x1 - x0) / step + 1, hv = (y1 - y0) / step + 1, rim = level ? 2 * (wv + hv) : 0;
+        Mesh m = {};
+        m.vertexCount = wv * hv + rim;
+        m.triangleCount = (wv - 1) * (hv - 1) * 2 + (level ? 4 * (wv - 1 + hv - 1) : 0);
+        m.vertices = (float*)MemAlloc(sizeof(float) * 3 * (size_t)m.vertexCount);
+        m.texcoords = (float*)MemAlloc(sizeof(float) * 2 * (size_t)m.vertexCount);
+        m.normals = (float*)MemAlloc(sizeof(float) * 3 * (size_t)m.vertexCount);
+        m.indices = (unsigned short*)MemAlloc(sizeof(unsigned short) * 3 * (size_t)m.triangleCount);
+        int vi = 0, ti = 0;
+        auto put = [&](int i, int j, float down) {
+          const int gx = x0 + i * step, gy = y0 + j * step;
+          const Vector3 nn = Vector3Normalize({corner(gx - 1, gy) - corner(gx + 1, gy), 2.f * cell, corner(gx, gy - 1) - corner(gx, gy + 1)});
+          m.normals[vi * 3 + 0] = nn.x, m.normals[vi * 3 + 1] = nn.y, m.normals[vi * 3 + 2] = nn.z;
+          m.vertices[vi * 3 + 0] = gx * cell;
+          m.vertices[vi * 3 + 1] = corner(gx, gy) - down;
+          m.vertices[vi * 3 + 2] = gy * cell;
+          m.texcoords[vi * 2 + 0] = (float)gx / (float)S;  // so that the ground looks like the cell it belongs to
+          m.texcoords[vi * 2 + 1] = (float)gy / (float)S;
+          return vi++;
+        };
+        auto tri = [&](int a, int b, int c) {
+          for (int v : {a, b, c}) m.indices[ti++] = (unsigned short)v;
+        };
+        for (int j = 0; j < hv; ++j)
+          for (int i = 0; i < wv; ++i) put(i, j, 0.f);
+        for (int j = 0; j < hv - 1; ++j)
+          for (int i = 0; i < wv - 1; ++i) {
+            const int a = j * wv + i;
+            tri(a, a + wv, a + 1), tri(a + 1, a + wv, a + wv + 1);
+          }
+        if (level) {  // the edges hang down, so that no gap shows beside a neighbour of another level
+          const float down = 4.f + 2.f * ch.off[level];
+          for (int side = 0; side < 4; ++side) {
+            const int n = side < 2 ? wv : hv;
+            int last = 0;
+            for (int k = 0; k < n; ++k) {
+              const int i = side < 2 ? k : (side == 2 ? 0 : wv - 1), j = side < 2 ? (side ? hv - 1 : 0) : k, low = put(i, j, down);
+              if (k) {
+                const int a = j * wv + i, b = side < 2 ? a - 1 : a - wv;
+                tri(b, a, low), tri(b, low, last);
+              }
+              last = low;
+            }
+          }
+        }
+        UploadMesh(&m, false);
+        ch.mesh[level] = m;
+        if (!level)
+          for (int k = 0; k < m.vertexCount; ++k) ch.top = std::max(ch.top, m.vertices[k * 3 + 1]);
+      }
       chunks_.push_back(ch);
     }
   if (waterMesh_.vboId) UnloadMesh(waterMesh_);
   waterMesh_ = {};
   float W = S * cell;
-  float pad = 12000.f;
+  float pad = 45000.f;
   float verts[] = {-pad, 0, -pad, W + pad, 0, -pad, W + pad, 0, W + pad, -pad, 0, W + pad};
   float uvs[] = {0, 0, 1, 0, 1, 1, 0, 1};
   unsigned short idx[] = {0, 1, 2, 0, 2, 3};
@@ -1424,6 +1498,37 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   }
 }
 
+// The same house from kilometres away: its walls and its roof, and nothing else.
+void addBlock(MB& m, const Building& b, float ground) {
+  const std::string& k = b.spriteName;
+  if (b.yard || b.h < 3.f || k == "well" || k == "ship" || b.structureId == "well" || b.structureId == "cistern" || b.structureId == "dock" || k.rfind("stall", 0) == 0) return;
+  const BSpec sp = specFor(k);
+  const float fx = std::cos(b.rot), fz = std::sin(b.rot), hw = b.w * 0.5f, hd = b.d * 0.5f, o = 0.45f;
+  const bool open = !b.rooms.empty();
+  const float y0 = open ? b.baseY : ground, top = open ? wallTop(b) : ground + b.h * sp.tall;
+  auto P = [&](float u, float y, float v) { return Vector3{b.x - fz * u + fx * v, y, b.y + fx * u + fz * v}; };
+  const Rectangle side = m.atlas->tileUv(sp.side), front = m.atlas->tileUv(sp.front), flat = m.atlas->tileUv("flat");
+  const Color white{255, 255, 255, kFarWall};
+  auto dim = [](Color c, float q) { return Color{(unsigned char)((float)c.r * q), (unsigned char)((float)c.g * q), (unsigned char)((float)c.b * q), 255}; };
+  const Color tiles = dim(sp.roof, 0.74f);  // the shingles are darker than their tint
+  m.tag = Lamps::buildingTag(b.id);
+  m.quad(P(-hw, y0, hd), P(hw, y0, hd), P(hw, top, hd), P(-hw, top, hd), front, white);
+  m.quad(P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, top, -hd), P(hw, top, -hd), side, white);
+  m.quad(P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, top, hd), P(-hw, top, -hd), side, white);
+  m.quad(P(hw, y0, hd), P(hw, y0, -hd), P(hw, top, -hd), P(hw, top, hd), side, white);
+  if (sp.roofType == 2) {
+    m.quad(P(-hw, top, hd), P(hw, top, hd), P(hw, top, -hd), P(-hw, top, -hd), flat, Color{120, 118, 114, 255});
+    return;
+  }
+  const bool spire = sp.roofType == 1;
+  const float ridge = top + (spire ? std::min(hw, hd) * sp.roofH * 1.7f + 1.6f : std::min(hw, hd) * 1.1f * sp.roofH + 1.2f), ru = spire ? 0.f : hw + o;
+  const Vector3 a = P(-ru, ridge, 0), c = P(ru, ridge, 0);
+  m.quad(P(-hw - o, top, hd + o), P(hw + o, top, hd + o), c, a, flat, tiles);
+  m.quad(P(hw + o, top, -hd - o), P(-hw - o, top, -hd - o), a, c, flat, tiles);
+  m.tri(P(-hw - o, top, -hd - o), P(-hw - o, top, hd + o), a, spire ? flat : side, spire ? tiles : white);
+  m.tri(P(hw + o, top, hd + o), P(hw + o, top, -hd - o), c, spire ? flat : side, spire ? tiles : white);
+}
+
 // A street lantern on its post.
 void addLantern(MB& m, Vec2 at, float ground) {
   const Rectangle tFlat = m.atlas->tileUv("flat"), tWood = m.atlas->tileUv("wood_plain"), tStone = m.atlas->tileUv("stone_plain");
@@ -1483,6 +1588,7 @@ bool WorldRenderer::buildBuildings() {
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
     if (z.roof.vboId) UnloadMesh(z.roof);
+    if (z.block.vboId) UnloadMesh(z.block);
   }
   zones_.clear();
   if (!world_ || !atlas_) return false;
@@ -1494,26 +1600,31 @@ bool WorldRenderer::buildBuildings() {
   for (const Building& b : w.buildings)
     if (b.settlement >= 0 && b.settlement < nT) byTown[(size_t)(b.village >= 0 ? nT + b.village : b.settlement)].push_back(&b);
   for (int s = 0; s < nS; ++s) {
-    MB wall, roof;
+    MB wall, roof, block;
     int count = 0;
     const Settlement& st = *places[(size_t)s];
     auto flush = [&] {
       ZoneMesh z;
       z.wall = wall.toMesh();
       z.roof = roof.toMesh();
-      z.cx = st.center.x;
-      z.cz = st.center.y;
-      z.radius = st.radius * 6.0f + 260.f;
+      z.block = block.toMesh();
+      float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+      for (const MB* m : {&wall, &roof})
+        for (size_t k = 0; k + 2 < m->v.size(); k += 3) x0 = std::min(x0, m->v[k]), x1 = std::max(x1, m->v[k]), z0 = std::min(z0, m->v[k + 2]), z1 = std::max(z1, m->v[k + 2]);
+      z.cx = (x0 + x1) * 0.5f;
+      z.cz = (z0 + z1) * 0.5f;
+      z.radius = 0.5f * std::hypot(x1 - x0, z1 - z0) + 20.f;
       z.count = count;
       zones_.push_back(z);
-      wall = MB{}, roof = MB{}, count = 0;
-      wall.atlas = roof.atlas = atlas_;
+      wall = MB{}, roof = MB{}, block = MB{}, count = 0;
+      wall.atlas = roof.atlas = block.atlas = atlas_;
     };
-    wall.atlas = roof.atlas = atlas_;
+    wall.atlas = roof.atlas = block.atlas = atlas_;
     for (const Building* b : byTown[(size_t)s]) {
       wall.tag = roof.tag = Lamps::buildingTag(b->id);
       const std::string job = b->job >= 0 && b->job < (int)guilds_.size() ? guilds_[(size_t)b->job] : "";
       addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f, signs::forBuilding(*b, job));
+      addBlock(block, *b, w.heightAt(b->x, b->y) - 0.35f);
       ++count;
       if (wall.full() || roof.full()) flush();
     }
@@ -1533,6 +1644,13 @@ bool WorldRenderer::buildBuildings() {
   }
   buildStreets();
   trees_.clear(), tufts_.clear(), clearFields();  // the ground may have been built on
+  if (w.buildings.size() < groveHouses_) clearGroves();
+  for (; groveHouses_ < w.buildings.size(); ++groveHouses_) {
+    const Building& b = w.buildings[groveHouses_];
+    const float size = w.cell * kTreePatch * kGrove;
+    const auto it = groves_.find(patchKey((int)std::floor(b.x / size), (int)std::floor(b.y / size)));
+    if (it != groves_.end()) FoliageRenderer::clear(it->second), groves_.erase(it);
+  }
   smoky_.clear();
   for (size_t i = 0; i < w.buildings.size(); ++i) {
     const std::string& k = w.buildings[i].spriteName;
@@ -1947,12 +2065,10 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
         } else if (bio == B_Farm || bio == B_Grass) {
           kind = hashFloat(cx + k, cy, 88) < 0.6f ? PL_bush : (r < 0.7f ? PL_oak : PL_birch);
         } else {
-          // woods of one kind, a few hundred metres across
-          const float stand = tileNoise(cx / 9.f, cy / 9.f, 4096, 77);
-          const float pine = clampf((stand - 0.35f) * 3.f, 0.08f, 0.9f);
+          const float pine = pineShare(w, cx, cy);
           if (r < 0.05f) kind = PL_dead;
           else if (r < 0.22f) kind = PL_bush;
-          else if (hashFloat(cx * 3 + k, cy + k * 5, 4322) < pine || w.hClamp(cx, cy) > 80.f) kind = PL_pine;
+          else if (hashFloat(cx * 3 + k, cy + k * 5, 4322) < pine) kind = PL_pine;
           else kind = r < 0.42f ? PL_birch : PL_oak;
         }
         const float ground = w.surfaceAt(x, z) - 0.05f;
@@ -1962,6 +2078,75 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
         out.add({kind, x, ground, z, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs)});
       }
     }
+}
+
+// A tree in a garden or a churchyard.
+WorldRenderer::Planted WorldRenderer::gardenTree(const World& w, const Vec2& t) {
+  const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
+  const Plant kind = r < 0.6f ? PL_oak : (r < 0.8f ? PL_birch : PL_bush);
+  return {kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, kind == PL_bush ? 1.6f : 4.6f + 3.f * r, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5)};
+}
+
+// Sows the woods that have come into sight, a few per frame, or all at once after a jump to somewhere else. They are kept
+// until they are far behind. Which ones are in sight does not depend on where one looks, so nothing is missing after a turn.
+std::vector<int64_t> WorldRenderer::growGroves(const Vector3& cam, float reach, ThreadPool& pool) {
+  const World& w = *world_;
+  const float size = w.cell * kTreePatch * kGrove;
+  static_assert(Sightline::kSquare == kTreePatch);
+  std::vector<int64_t> sight, bare;
+  std::unordered_map<int64_t, bool> known;
+  for (const Sightline::Square& q : sight_.seen()) {
+    if (q.dist > reach) break;
+    if (q.dist * airThickness(cam.y, q.top + Sightline::kTall) > tune.terrainFar) continue;
+    const int64_t key = patchKey(q.x / kGrove, q.y / kGrove);
+    if (!known.emplace(key, true).second) continue;
+    sight.push_back(key);
+    if (!groves_.count(key)) bare.push_back(key);
+  }
+  // With nothing missing, one of those that a hill still hides is sown, so that they are there when one comes over it.
+  if (const int wide = (int)std::ceil(reach / size); bare.empty()) {
+    const int gx = (int)std::floor(cam.x / size), gy = (int)std::floor(cam.z / size), last = sight_.across() / kGrove;
+    float best = reach;
+    for (int y = std::max(0, gy - wide); y <= std::min(last, gy + wide); ++y)
+      for (int x = std::max(0, gx - wide); x <= std::min(last, gx + wide); ++x) {
+        const float d = std::hypot(((float)x + 0.5f) * size - cam.x, ((float)y + 0.5f) * size - cam.z);
+        if (d >= best || groves_.count(patchKey(x, y))) continue;
+        best = d, bare.assign(1, patchKey(x, y));
+      }
+  }
+  if (!bare.empty()) {
+    if (bare.size() <= 24) bare.resize(std::min<size_t>(bare.size(), 4));
+    std::vector<std::vector<FoliageRenderer::Card>> cards(bare.size());
+    pool.parallelFor(bare.size(), 1, [&](size_t i, int) {
+      const Vec2 mid = patchMiddle(bare[i], size);
+      const Vector3 origin{mid.x - size * 0.5f, 0, mid.y - size * 0.5f};
+      Patch p;
+      for (int k = 0; k < kGrove * kGrove; ++k) plantTrees(p, (int)std::lround(origin.x / size) * kGrove + k % kGrove, (int)std::lround(origin.z / size) * kGrove + k / kGrove);
+      for (const Settlement* s : w.places())
+        if (std::hypot(s->center.x - mid.x, s->center.y - mid.y) < s->radius * 1.6f + size)
+          for (const Vec2& t : s->trees)
+            if (t.x >= origin.x && t.x < origin.x + size && t.y >= origin.z && t.y < origin.z + size) p.add(gardenTree(w, t));
+      cards[i].reserve(p.plants.size());
+      for (const Planted& t : p.plants) cards[i].push_back(FoliageRenderer::treeCard(t.kind, {t.x - origin.x, t.y, t.z - origin.z}, t.height, t.tint, (uint32_t)(t.key >> 16)));
+    });
+    for (size_t i = 0; i < bare.size(); ++i) {
+      const Vec2 mid = patchMiddle(bare[i], size);
+      groves_[bare[i]] = FoliageRenderer::sow(cards[i], {mid.x - size * 0.5f, 0, mid.y - size * 0.5f});
+    }
+    for (auto it = groves_.begin(); it != groves_.end();) {
+      const Vec2 mid = patchMiddle(it->first, size);
+      if (std::hypot(mid.x - cam.x, mid.y - cam.z) < reach * 1.25f + size) { ++it; continue; }
+      FoliageRenderer::clear(it->second);
+      it = groves_.erase(it);
+    }
+  }
+  return sight;
+}
+
+void WorldRenderer::clearGroves() {
+  for (auto& [key, f] : groves_) FoliageRenderer::clear(f);
+  groves_.clear();
+  groveHouses_ = world_ ? world_->buildings.size() : 0;
 }
 
 void WorldRenderer::plantTufts(Patch& out, int px, int py) const {
@@ -2163,11 +2348,11 @@ void WorldRenderer::drawCrews(const Sim& sim, const Camera3D& cam, float timeSec
   }
 }
 
-void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
+void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   refreshFarmland(sim.farmland);
   if (!ready_ || !world_) return;
   const World& w = *world_;
-  spritesDrawn = chunksDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
+  spritesDrawn = chunksDrawn = woodsDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;
 
   const float hour = sim.hour() + sim.minuteOfHour() / 60.f;
   SceneLight& light = light_;
@@ -2182,7 +2367,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   light.fog = toVec(skyHor);
   light.fogNear = tune.fogNear, light.fogFar = tune.terrainFar;
   light.time = timeSec;
-  light.mist.y = std::max(0.f, w.heightAt(cam.position.x, cam.position.z));
+  light.mist.y = std::clamp(w.heightAt(cam.position.x, cam.position.z), 0.f, 45.f);  // from the hills one looks down on it
   const int camBuilding = w.insideOf(cam.position.x, cam.position.z);
   const bool camInside = camBuilding >= 0;
   const int camFloor = camInside && cam.position.y > floorLevel(w.buildings[(size_t)camBuilding], 1) ? 1 : 0;
@@ -2191,6 +2376,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   inCave_ = camCave >= 0;
   if (inCave_) light.inside = CaveRenderer::dark();
   shadows_.aim(light);
+  shade_.update(light);
 
   // ---- billboards
   std::vector<Billboard> bb;
@@ -2223,6 +2409,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     return ahead > -r && std::fabs(Vector3DotProduct(c, right)) < ahead * tanH + r * slackH && std::fabs(Vector3DotProduct(c, camUp)) < ahead * tanV + r * slackV;
   };
 
+  // What is in sight, all around, and how big it is: this decides how much of it is drawn.
+  pixels_ = (float)GetRenderHeight() * 0.5f / tanV;
+  sight_.look(camx, cam.position.y, camz, tune.landFar);
+  squaresSeen = (int)sight_.seen().size();
+  const float treePer = pixels_ / tune.treePixels, treesEnd = std::min(14.f * treePer, tune.treeFar * 0.95f);  // where a tree of 14 m vanishes
+  const float treesNear = FoliageRenderer::kFlat + FoliageRenderer::kFlatBlend;
+
   // trees, bushes and grass
   foliage_.begin(cam.position);
   // where birds can sit, in view or not
@@ -2231,12 +2424,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     const float seat = t.kind == PL_oak ? 0.93f : (t.kind == PL_birch ? 0.95f : (t.kind == PL_pine ? 0.985f : (t.kind == PL_bush ? 0.80f : 0.f)));  // share of the height
     if (seat > 0.f && std::hypot(t.x - camx, t.z - camz) < wild::Birds::kForget) perches.push_back({{t.x, t.z}, t.y + t.height * seat, t.kind == PL_bush});
   };
-  auto plant = [&](const Planted& t, float reach) {
+  auto plant = [&](const Planted& t, float reach, bool sinks = true) {
     const float dx = t.x - camx, dz = t.z - camz, d = std::sqrt(dx * dx + dz * dz);
     if (d > reach) return false;
     // those near by may still throw a shadow into the picture; grass has none
     if ((d > ShadowMaps::radius(1) || t.kind == PL_grass) && !inView({dx, t.y + t.height * 0.5f - cam.position.y, dz}, t.height)) return false;
-    const float grow = clampf((reach - d) / (reach * 0.12f), 0.f, 1.f);  // rises at the edge of sight instead of popping up
+    const float grow = sinks ? clampf((reach - d) / (reach * 0.12f), 0.f, 1.f) : 1.f;  // rises at the edge of sight instead of popping up
     foliage_.add(t.kind, {t.x, t.y, t.z}, t.height * grow, (float)(t.key % 6283) * 0.001f, t.tint, (uint32_t)(t.key >> 16));
     return true;
   };
@@ -2260,7 +2453,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         }
         const Patch& p = it->second;
         if (d > reach || p.plants.empty()) continue;
-        if (d > ShadowMaps::radius(1) && !inView({mx, (p.low + p.high) * 0.5f - cam.position.y, mz}, half * 1.42f + (p.high - p.low) * 0.5f)) continue;
+        if (d > ShadowMaps::radius(1) && (!inView({mx, (p.low + p.high) * 0.5f - cam.position.y, mz}, half * 1.42f + (p.high - p.low) * 0.5f) || !sight_.seesAny(mx + camx, mz + camz, half * 0.98f))) continue;
         for (const Planted& t : p.plants) each(t);
       }
     // forget those left behind
@@ -2271,7 +2464,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         it = std::max(std::fabs(mid.x - camx), std::fabs(mid.y - camz)) > gone ? patches.erase(it) : std::next(it);
       }
   };
-  eachPatch(trees_, w.cell * kTreePatch, tune.treeRadius, &WorldRenderer::plantTrees, [&](const Planted& t) { treesDrawn += plant(t, tune.treeRadius); });
+  eachPatch(trees_, w.cell * kTreePatch, treesNear, &WorldRenderer::plantTrees, [&](const Planted& t) { treesDrawn += plant(t, treesNear, false); });
   for (const auto& [key, patch] : trees_) {
     const float size = w.cell * kTreePatch;
     if (dist(patchMiddle(key, size), {camx, camz}) > wild::Birds::kForget + size) continue;
@@ -2281,14 +2474,30 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   // garden trees in the towns
   for (const Settlement* place : w.places()) {
     const Settlement& s = *place;
-    if (dist(s.center, {camx, camz}) > s.radius * 1.3f + tune.treeRadius) continue;
+    if (dist(s.center, {camx, camz}) > s.radius * 1.6f + treesNear) continue;
     for (auto& t : s.trees) {
-      const float r = hashFloat((int)(t.x * 7.f), (int)(t.y * 7.f), 919);
-      const Plant kind = r < 0.6f ? PL_oak : (r < 0.8f ? PL_birch : PL_bush);
-      const float hgt = kind == PL_bush ? 1.6f : 4.6f + 3.f * r;
-      const Planted tree{kind, t.x, w.surfaceAt(t.x, t.y) - 0.05f, t.y, hgt, 0.88f + 0.2f * r, hash2((int)(t.x * 10.f), (int)(t.y * 10.f), 5)};
+      if (dist(t, {camx, camz}) > treesNear) continue;
+      const Planted tree = gardenTree(w, t);
       perch(tree);
-      treesDrawn += plant(tree, tune.treeRadius);
+      treesDrawn += plant(tree, treesNear, false);
+    }
+  }
+  // the woods beyond
+  std::vector<const FoliageRenderer::Field*> woodsNear, woodsFar;
+  if (!camInside && !inCave_) {
+    const float size = w.cell * kTreePatch * kGrove, half = size * 0.5f;
+    for (const int64_t key : growGroves(cam.position, std::min(20.f * treePer, tune.treeFar), sim.pool)) {
+      const auto it = groves_.find(key);
+      if (it == groves_.end() || !it->second.count) continue;
+      const FoliageRenderer::Field& f = it->second;
+      const Vec2 mid = patchMiddle(key, size);
+      const float mx = mid.x - camx, mz = mid.y - camz;
+      if (!inView({mx, (f.low + f.high) * 0.5f - cam.position.y, mz}, size * 0.71f + (f.high - f.low) * 0.5f)) continue;
+      const float least = std::hypot(std::max(0.f, std::fabs(mx) - half), std::max(0.f, std::fabs(mz) - half)), most = std::hypot(std::fabs(mx) + half, std::fabs(mz) + half);
+      if (most < FoliageRenderer::kFlat) continue;
+      if (least < kNearSceneFar) woodsNear.push_back(&f);
+      if (most > kFarSceneNear) woodsFar.push_back(&f);
+      woodsDrawn += f.count;
     }
   }
 
@@ -2305,7 +2514,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   for (const auto& [key, f] : fields_) {
     const float size = w.cell * kTreePatch;
     const Vec2 mid = patchMiddle(key, size);
-    if (f.count && inView({mid.x - camx, (f.low + f.high) * 0.5f - cam.position.y, mid.y - camz}, size * 0.71f + (f.high - f.low) * 0.5f)) fields.push_back(&f);
+    if (f.count && sight_.seesAny(mid.x, mid.y, size * 0.49f) && inView({mid.x - camx, (f.low + f.high) * 0.5f - cam.position.y, mid.y - camz}, size * 0.71f + (f.high - f.low) * 0.5f)) fields.push_back(&f);
   }
 
   // villagers
@@ -2646,32 +2855,35 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
     shadows_.end(GetRenderWidth(), GetRenderHeight());
   }
   shadows_.bindTextures();
+  shade_.bindTextures();
   lamps_.bindTextures();
   rlActiveTextureSlot(14);
   rlEnableTexture(detailTex_.id);
   rlActiveTextureSlot(15);
   rlEnableTexture(splatTex_.id);
+  rlActiveTextureSlot(kCanopySlot);
+  rlEnableTexture(canopyTex_.id);
   rlActiveTextureSlot(0);
   rlEnableDepthMask();
 
-  // The air between the camera and something up to `top` high, as in the shaders: how much of the haze is in the way.
-  auto haze = [&](float top) {
-    const float lo = std::max(cam.position.y - 50.f, 0.f) * 0.01f, hi = std::max(top - 50.f, 0.f) * 0.01f, up = hi - lo;
-    return std::max(0.13f, std::fabs(up) < 0.01f ? std::exp(-lo) : (std::exp(-lo) - std::exp(-hi)) / up);
-  };
+  auto hazy = [&](float d, float top) { return d * airThickness(cam.position.y, top) > tune.terrainFar; };
   auto land = [&](const SceneLight& l, float from, float to) {
     const LitShader* used = nullptr;
     for (auto& ch : chunks_) {
       const float dx = ch.cx - camx, dz = ch.cz - camz, d = std::sqrt(dx * dx + dz * dz), least = std::max(0.f, d - ch.radius);
-      if (least > to || d + ch.radius < from || least * haze(ch.top) > tune.terrainFar || dx * fwd.x + dz * fwd.z < -ch.radius * 1.2f) continue;
+      if (least > to || d + ch.radius < from || hazy(least, ch.top) || !inView({dx, ch.top * 0.5f - cam.position.y, dz}, ch.radius + ch.top * 0.5f) || !sight_.seesAny(ch.cx, ch.cz, ch.radius * 0.7f)) continue;
+      int level = 0;
+      while (level + 1 < kLandLevels && ch.off[level + 1] * pixels_ < least * tune.landPixels && w.cell * (float)(2 << level) * pixels_ < least * tune.gridPixels) ++level;
       const LitShader* sh = from <= 0.f && caves_.mouthWithin(ch.cx, ch.cz, ch.radius) ? &mouthShader_ : &terrainShader_;
       if (sh != used) {
         sh->use(l);
         if (sh == &mouthShader_) caves_.setMouths(*sh, cam.position);
+        const float end = treesEnd;
+        rlSetUniform(sh->loc("uTreesEnd"), &end, SHADER_UNIFORM_FLOAT, 1);
         used = sh;
       }
       terrainMat_.shader = sh->sh;
-      DrawMesh(ch.mesh, terrainMat_, MatrixIdentity());
+      DrawMesh(ch.mesh[level], terrainMat_, MatrixIdentity());
       ++chunksDrawn;
     }
   };
@@ -2683,22 +2895,21 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   };
   terrainMat_.maps[MATERIAL_MAP_DIFFUSE].texture = groundTex_;
   // houses on low ground can be seen from the mountains long after the haze has hidden them from below
-  const float houses = std::clamp(tune.terrainFar / haze(20.f), tune.buildingRadius, tune.landFar);
+  auto houses = [&](const ZoneMesh& z, float from, float to) {
+    const float dx = z.cx - camx, dz = z.cz - camz, d = std::sqrt(dx * dx + dz * dz), least = std::max(0.f, d - z.radius);
+    if (least > to || d + z.radius < from || !inView({dx, w.heightAt(z.cx, z.cz) - cam.position.y, dz}, z.radius + 60.f)) return false;
+    return d <= z.radius + 200.f || (!hazy(least, 40.f) && sight_.seesAny(z.cx, z.cz, z.radius));
+  };
 
   // ---- the far land first, then forget its depth
   if (!camInside && !inCave_) {
     SceneLight far = light;
-    far.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, kFarSceneNear * 0.5f, tune.landFar + 3000.f));
+    far.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, kFarSceneNear * 0.5f, 70000.f));
     land(far, kFarSceneNear, tune.landFar);
-    if (houses > kFarSceneNear) {
-      wallShader_.use(far);
-      for (auto& z : zones_) {
-        const float dx = z.cx - camx, dz = z.cz - camz, d = std::sqrt(dx * dx + dz * dz);
-        if (d > houses || d + z.radius < kFarSceneNear || dx * fwd.x + dz * fwd.z < 0.f) continue;
-        if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
-        if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
-      }
-    }
+    wallShader_.use(far);
+    for (auto& z : zones_)
+      if (z.block.vboId && houses(z, kFarSceneNear, tune.landFar)) DrawMesh(z.block, wallMat_, MatrixIdentity());
+    foliage_.drawWoods(far, woodsFar, treePer);
     sea(far);
     rlColorMask(false, false, false, false);
     rlClearScreenBuffers();
@@ -2714,8 +2925,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   wallShader_.use(light);
   for (auto& m : shut_) DrawMesh(m, wallMat_, MatrixIdentity());
   for (auto& z : zones_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = std::min(houses, kNearSceneFar) + z.radius;
-    if (dx * dx + dz * dz > lim * lim || dx * fwd.x + dz * fwd.z < -z.radius) continue;
+    if (!houses(z, 0.f, kNearSceneFar)) continue;
     if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
     if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
     buildingsDrawn += z.count;
@@ -2736,6 +2946,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   birds.draw(light);
   foliage_.draw(light);
   foliage_.drawFields(light, fields, tune.fieldRadius);
+  foliage_.drawWoods(light, woodsNear, treePer);
 
   // ---- water, over the ground it covers
   sea(light);
@@ -2786,7 +2997,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
   }
   static int traceFrame = 0;
   if (std::getenv("TEST_GOALS_TRACE") && (++traceFrame % 120) == 0)
-    std::fprintf(stderr, "[trace] draw: chunks=%d buildings=%d sprites=%d trees=%d npcs=%d billboards=%zu\n", chunksDrawn, buildingsDrawn, spritesDrawn, treesDrawn, npcsDrawn, bb.size());
+    std::fprintf(stderr, "[trace] draw: squares=%d chunks=%d woods=%d buildings=%d sprites=%d trees=%d npcs=%d billboards=%zu\n", squaresSeen, chunksDrawn, woodsDrawn, buildingsDrawn, spritesDrawn, treesDrawn, npcsDrawn, bb.size());
   rlEnableDepthTest();
   rlEnableDepthMask();
   rlEnableBackfaceCulling();
