@@ -248,20 +248,20 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
           const int i = sim_.families.person(q.a).agent, j = sim_.families.person(q.b).agent;
           if (at || i < 0 || j < 0 || q.until - sim_.minute() < 5 || sim_.hour() < 8 || sim_.hour() >= 18) continue;
           const Agent &a = sim_.agents[(size_t)i], &b = sim_.agents[(size_t)j];
-          if (a.room >= 0 || b.room >= 0 || a.moving || b.moving || a.chatWith != b.id || b.chatWith != a.id || a.chatUntil <= sim_.minute() + 2 || w.blocked(b.x, b.y, 0.1f)) continue;
+          if (a.room >= 0 || b.room >= 0 || a.chatWith != b.id || b.chatWith != a.id || a.chatUntil <= sim_.minute() + 2 || w.blocked(b.x, b.y, 0.1f)) continue;
           const auto close = std::count_if(sim_.agents.begin(), sim_.agents.end(), [&](const Agent& o) { return o.alive && o.room < 0 && dist2({o.x, o.y}, {a.x, a.y}) < 36.f; });
-          if (close > 4) continue;
+          if (close > 5) continue;
           const Player was = pl;  // people stand a little beside where the simulation has them, so look at the bodies
           pl.pos = {a.x, a.y}, pl.settlement = a.settlement;
           crowd_.reset(sim_);
           const Body *p = crowd_.bodyOf(i), *o = crowd_.bodyOf(j);
           pl.pos = was.pos, pl.settlement = was.settlement;
-          if (!p || !o || p->building >= 0 || o->building >= 0 || dist2(p->pos, o->pos) > 9.f) continue;
+          if (!p || !o || p->building >= 0 || o->building >= 0 || dist2(p->pos, o->pos) > 16.f) continue;
           const Vec2 mid{(p->pos.x + o->pos.x) * 0.5f, (p->pos.y + o->pos.y) * 0.5f};
           const float along = std::atan2(o->pos.y - p->pos.y, o->pos.x - p->pos.x);
           for (const float side : {PI * 0.5f, -PI * 0.5f}) {  // from the side, with no stall in the way
             const Vec2 from{mid.x + 3.6f * std::cos(along + side), mid.y + 3.6f * std::sin(along + side)};
-            if (at || w.blocked(from.x, from.y, 0.6f) || w.buildingAt(from.x, from.y, 1.5f) >= 0 || w.buildingAt(mid.x, mid.y, 1.f) >= 0 || !w.clearLine(from, mid)) continue;
+            if (at || w.blocked(from.x, from.y, 0.6f) || w.buildingAt(from.x, from.y, 2.5f) >= 0 || w.buildingAt(mid.x, mid.y, 1.5f) >= 0 || !w.clearLine(from, mid)) continue;
             pl.pos = from, pl.settlement = a.settlement, pl.thirdPerson = false;
             pl.yaw = facing(mid), pl.pitch = -0.10f;
             at = &a;
