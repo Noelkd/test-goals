@@ -4527,7 +4527,7 @@ TEST(no_belongings_without_a_warrant) {
   behind();
   const float left = b.of(who)->left;
   bool carried = false;
-  for (int m = 0; m < 2 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {
+  for (int m = 0; m < 3 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {
     sim.world.settlements[(size_t)town].marketStock[vellum] = 5;
     a->coin = 0;
     sim.advance(1);
