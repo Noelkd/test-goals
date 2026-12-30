@@ -98,7 +98,9 @@ bool loadExpandedXml(const std::string& path, xml::Node& out, std::string& err, 
 
 // ============================================================ lifecycle
 
-Sim::Sim(int threads) : pool(threads) {}
+Sim::Sim(int threads) : pool(threads) {
+  families.refuses = [this](PersonId asked, PersonId by) { return grudges.refuses(asked, by, Grudges::Marriage); };
+}
 
 Sim::~Sim() { stopWatcher(); }
 
@@ -448,6 +450,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   feuds.found(*this);
   planning.found(*this);
   debts.found(*this);
+  grudges.found();
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -2187,7 +2190,7 @@ void Sim::streetWage(Agent& a, ThreadDelta& td) {
   a.purpose = std::min(100.f, a.purpose + 0.003f);
 }
 
-bool Sim::acquainted(const Agent& a, const Agent& b) const {
+bool Sim::knows(const Agent& a, const Agent& b) const {
   if (a.homeB == b.homeB) return true;                          // neighbours and family
   if (a.job == b.job && ((a.id + b.id) % 3u) == 0u) return true; // guild mates
   return ((a.id * 31u + b.id * 17u) % 11u) == 0u;               // old friends
@@ -2232,18 +2235,23 @@ void Sim::streetChats(int32_t m) {
             if (A.chatUntil > m || B.chatUntil > m) continue;
             const float ddx = B.x - A.x, ddy = B.y - A.y;
             if (ddx * ddx + ddy * ddy > kR * kR) continue;
-            if (!acquainted(A, B)) continue;
+            if (!knows(A, B)) continue;
+            if (grudges.between(A.person, B.person)) {
+              grudges.passBy(A.person, B.person, m);
+              continue;
+            }
             const int32_t until = m + 4 + (int32_t)(hash64(A.id * 131u + B.id) % 5u);
             A.chatUntil = B.chatUntil = until;
             A.chatWith = B.id;
             B.chatWith = A.id;
             A.chatYaw = std::atan2(ddy, ddx);
             B.chatYaw = std::atan2(-ddy, -ddx);
+            ++chats;
+            if (grudges.talk(*this, A, B, until)) continue;  // it did neither of them good
             A.belonging = std::min(100.f, A.belonging + 3.5f);
             B.belonging = std::min(100.f, B.belonging + 3.5f);
             A.purpose = std::min(100.f, A.purpose + 0.3f);
             B.purpose = std::min(100.f, B.purpose + 0.3f);
-            ++chats;
             if (chats > 4000) return;
           }
         }
@@ -2339,6 +2347,7 @@ void Sim::tick() {
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
+  grudges.minute(m);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
@@ -2359,6 +2368,7 @@ void Sim::finishDay() {
   dairy.settle(*this);
   foraging.settle(*this);
   familyNight(d);
+  grudges.night(*this);
   shareLanterns();
   d.day = minute_ / kMinutesPerDay;
   d.promotions = dayPromotions_;

@@ -29,6 +29,7 @@ static void usage() {
       "  --jobs           print the loaded job/guild/structure table and exit\n"
       "  --day-by-day     print one row per simulated day\n"
       "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
+      "  --no-grudges     no talk ever goes badly\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --farms          every ten days, print what the farmers do and how their corn stands\n"
       "  --work TRADE     every ten days, print what the people of a trade do (fisher), and price and stock of what they make\n"
@@ -129,7 +130,7 @@ int main(int argc, char** argv) {
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
   std::string outDir, soundDir, workOf, assets, paramsFile, paramsOut;
-  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false, places = false;
+  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false, noGrudges = false, places = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -151,6 +152,7 @@ int main(int argc, char** argv) {
     else if (a == "--quiet") quiet = true;
     else if (a == "--day-by-day") dayByDay = true;
     else if (a == "--no-myth") noMyth = true;
+    else if (a == "--no-grudges") noGrudges = true;
     else if (a == "--help" || a == "-h") { usage(); return 0; }
     else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); usage(); return 1; }
   }
@@ -160,6 +162,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   Sim sim(threads);
+  if (noGrudges) sim.grudges.rules.falling = 0;
   std::string err;
   if (!sim.loadAssets(assets, err)) {
     std::fprintf(stderr, "failed to load assets: %s\n", err.c_str());
@@ -357,6 +360,18 @@ int main(int argc, char** argv) {
                   wanted, maidIncome / std::max(1, maids), t.fees);
       std::printf("  %d milkmen who earn %.1f a day, with %d houses on their rounds; %.0f delivered for %.0f coins, last day %.0f in %d visits; last day %d knocks, %d nobody in, %d bought, %d new and %d lost\n", men,
                   manIncome / std::max(1, men), homes, t.delivered, t.takings, l.delivered, l.visits, l.knocks, l.nobodyIn, l.sales, l.won, l.lost);
+    }
+    {
+      const Grudges& g = sim.grudges;
+      std::map<PersonId, int> who, against;
+      for (auto& [id, x] : g.all()) ++who[x.who], ++against[x.against];
+      int most = 0;
+      for (auto& [id, n] : against) most = std::max(most, n);
+      std::printf("Grudges: %d of %ld talks went badly (%d over a counter) and left %d grudges, %d have faded; now %d people bear %d, against %d (%d against one of them)\n", g.tally.quarrels, g.tally.talks, g.tally.business, g.tally.grudges, g.tally.faded,
+                  (int)who.size(), (int)g.all().size(), (int)against.size(), most);
+      std::printf("  refused:");
+      for (int k = 0; k < Grudges::ASK_COUNT; ++k) std::printf(" %s %d,", Grudges::askName((uint8_t)k), g.tally.refused[k]);
+      std::printf(" and %d times nobody else had the materials\n", g.tally.without);
     }
     std::printf("Wild food: %d trips by people short of coin, %.0f food units brought home\n", sim.foraging.outings, sim.foraging.fed);
     if (!noMyth) {

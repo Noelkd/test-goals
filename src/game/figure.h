@@ -44,7 +44,7 @@ struct FigurePose {
 };
 
 enum class FigureAct : uint8_t {
-  Stand, Walk, Talk, Eat, Pray, Lie,
+  Stand, Walk, Talk, Scold, Eat, Pray, Lie,
   Hammer,  // strike with the right hand
   Chop,    // two-handed: hoe, net, pole
   Stir,    // both hands round a pot or a frame
