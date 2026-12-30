@@ -572,7 +572,7 @@ void Planning::hire(Sim& sim, int town) {
   int builders = 0;
   std::vector<Agent*> free;
   for (Agent& a : sim.agents) {
-    if (!a.alive || a.settlement != town || a.spell || a.inCombat || a.travelPhase != 0 || sim.feuds.prisoner(a)) continue;
+    if (!a.alive || a.settlement != town || a.spell || a.inCombat || a.travelPhase != 0 || sim.expeditions.out(a) || sim.feuds.prisoner(a)) continue;
     const Occupation& oc = sim.jobs.occ(a.occ);
     const JobDef& g = sim.jobs.at(a.job);
     if (sim.isBuilder(a)) {

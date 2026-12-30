@@ -4878,7 +4878,13 @@ TEST(debts_make_and_lose_no_coin) {
   for (Debts::Debt& d : b.debts) d.given = -b.rules.payEvery;
   const double before = allCoin(sim);
   for (Agent& a : sim.agents)
-    if (a.id % 27 == 0 && b.of(a.person)) sim.planning.banks[a.settlement].coin += a.coin, a.coin = 0;  // these cannot pay
+    if (a.id % 27 == 0 && b.of(a.person)) {  // these cannot pay, and for half of them no husband or wife can either
+      sim.planning.banks[a.settlement].coin += a.coin, a.coin = 0;
+      if (const PersonId with = sim.families.spouseOf(a.person); with && a.id % 54 == 0 && sim.families.person(with).agent >= 0) {
+        Agent& o = sim.agents[(size_t)sim.families.person(with).agent];
+        sim.planning.banks[a.settlement].coin += o.coin, o.coin = 0;
+      }
+    }
   b.night(sim);
   CHECK(b.tally.missed > 10);
   CHECK(std::fabs(allCoin(sim) - before) < 0.5);
@@ -4907,7 +4913,7 @@ TEST(debts_make_and_lose_no_coin) {
       b.minute(sim);
       b.settleRounds(sim);
     }
-  std::printf("    %d visits, %.0f coins and goods for %.0f, %d called in, %d lost everything\n", b.tally.visits, b.tally.collected, b.tally.goodsWorth, b.tally.called, b.tally.fallen);
+  std::printf("    %d behind, %d seizures in %d visits, %.0f coins and goods for %.0f, %d called in, %d lost everything\n", (int)late.size(), b.tally.seizures, b.tally.visits, b.tally.collected, b.tally.goodsWorth, b.tally.called, b.tally.fallen);
   CHECK(b.tally.seizures > 10);
   CHECK(std::fabs(allCoin(sim) - before) < 0.5);
 }
@@ -7606,6 +7612,44 @@ TEST(herds_through_the_year) {
   for (int k = 0; k < SK_COUNT; ++k) CHECK(end[(size_t)k] > start[(size_t)k] * 7 / 10 && end[(size_t)k] < start[(size_t)k] * 14 / 10);
 }
 
+// What one sees as a herd is of one kind, that of its keeper: no other kind on the same farm, or grazing in among them.
+TEST(herds_are_of_one_kind) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(WorldParams{}, &err));  // the island of the game: a small one has hardly any neighbours
+  const std::vector<Herd>& herds = sim.livestock.herds;
+  auto look = [&](const char* when) {
+    std::map<int, uint8_t> kinds;
+    int shared = 0, wrong = 0, mixed = 0, out = 0;
+    float closest = 1e9f;
+    for (const Herd& h : herds) {
+      if (h.keeper >= 0) wrong += sim.jobs.occ(sim.agents[(size_t)h.keeper].occ).herd != h.kind;
+      shared += kinds.emplace(h.farm, h.kind).first->second != h.kind;
+    }
+    for (size_t i = 0; i < herds.size(); ++i) {
+      bool yard = false, yard2 = false;
+      const Vec2 at = sim.placeOfHerd(herds[i], &yard);
+      out += !yard;
+      for (size_t k = 0; k < i; ++k) {
+        if (herds[i].kind == herds[k].kind) continue;
+        const float gap = dist(at, sim.placeOfHerd(herds[k], &yard2)) - wild::Herds::spreadOf(herds[i], yard) - wild::Herds::spreadOf(herds[k], yard2);
+        closest = std::min(closest, gap), mixed += gap < 0.f;
+      }
+    }
+    std::printf("    %s: %d herds, %d out on the land; %d farms with several kinds; %.0f m between the nearest two of different kinds\n", when, (int)herds.size(), out, shared, closest);
+    CHECK_EQ(wrong, 0);
+    CHECK_EQ(shared, 0);
+    CHECK_EQ(mixed, 0);
+    return closest;
+  };
+  sim.setHour(10), sim.advance(30);
+  CHECK(look("on the grass") > 10.f);
+  for (Agent& a : sim.agents)  // as in winter
+    if (sim.jobs.occ(a.occ).herd != SK_none) a.afield = false;
+  look("in the yards");
+}
+
 TEST(beasts_are_driven_to_the_butcher) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -8053,7 +8097,12 @@ TEST(dairymaids_milk_the_herds) {
   std::printf("    %d maids, %.0f of %.0f milk by noon, %.0f coins for the keepers\n", (int)sim.dairy.milkings.size(), t.milked, fresh, t.fees);
   CHECK(t.milked > fresh * 0.95 && t.milked < fresh * 1.001);
   CHECK(t.fees > 0);
-  for (const Dairy::Milking& k : sim.dairy.milkings) CHECK(!k.out && !sim.agents[(size_t)k.maid].fetching);
+  for (const Dairy::Milking& k : sim.dairy.milkings) {
+    const Agent& a = sim.agents[(size_t)k.maid];
+    const bool errand = a.fetching && !sim.contracts.visitOf(a.person);  // they may be at the court by now, about something else
+    if (k.out || errand) std::printf("    a maid %s: out %d, at stop %d of %d since %d, now %d\n", sim.workText(a).c_str(), k.out, (int)k.at, (int)k.stops.size(), k.began, sim.minute());
+    CHECK(!k.out && !errand);
+  }
   sim.advance(2 * 1440);
   CHECK(sim.dairy.all.spilt < 0.1 * sim.dairy.all.milked);
 }
@@ -9135,6 +9184,24 @@ TEST(adventurers_camp_climb_and_come_home) {
   CHECK_EQ(hungry, 0);
   CHECK(wore > 0);
   CHECK(!x.pits.empty());  // where they were
+  // nobody is given another trade while they are out, not even those who are too old for this one
+  Expeditions::Member old;
+  for (int m = 0; m < 3 * 1440 && old.agent < 0; ++m) {
+    sim.tick();
+    for (const P& p : x.parties)
+      for (auto& k : p.who)
+        if (sim.hour() == 23 && k.deed == Expeditions::Sleeps) old = k;
+  }
+  CHECK(old.agent >= 0);
+  if (old.agent < 0) return;
+  const uint16_t trade = sim.agents[(size_t)old.agent].occ;
+  const float born = sim.families.person(old.was).born;
+  sim.families.person(old.was).born = sim.families.now() - 60;
+  while (sim.minute() % 1440) sim.tick();
+  sim.tick();
+  CHECK(x.out(sim.agents[(size_t)old.agent]));
+  CHECK_EQ(sim.agents[(size_t)old.agent].occ, trade);
+  sim.families.person(old.was).born = born;
   // whoever dies out there leaves the party; and when the clock is set, everybody is at home again
   for (int m = 0; m < 1440 && (x.parties.empty() || x.parties[0].stage < P::Setting); ++m) sim.tick();
   CHECK(!x.parties.empty());
