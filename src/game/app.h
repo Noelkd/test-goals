@@ -39,6 +39,7 @@ struct AppOptions {
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
   int dayOfYear = -1;         // to start on, 0 = the first of March
+  bool spin = false;          // turn round once, print how long the frames took and exit
   std::string shot;           // take a picture there, write it to this file and exit
   int width = 1440, height = 860;
 };
@@ -80,6 +81,7 @@ class App {
 
   // lifecycle
   void init();
+  void spin();
   void shutdown();
   void update();
   void draw();
@@ -271,6 +273,7 @@ class App {
   Camera3D camera_{};
   float playerY_ = 0;
   int lastCave_ = -1, shotFrames_ = 0;
+  std::vector<double> spinTimes_;  // when each frame of --spin was done
   int speed_ = 1;
   float simAccum_ = 0;
   Modal modal_ = Modal::None;

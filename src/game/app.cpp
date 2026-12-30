@@ -75,6 +75,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--day") opt_.dayOfYear = std::atoi(next().c_str());
     else if (a == "--days") { opt_.autoGenerate = true; opt_.days = std::atoi(next().c_str()); }
     else if (a == "--shot") opt_.shot = next();
+    else if (a == "--spin") opt_.spin = true;
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
     else if (a == "--height") opt_.height = std::atoi(next().c_str());
@@ -90,10 +91,11 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, beach, weir, mountain, summit, gorge, cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, beach, weir, mountain, summit, lookout, gorge, cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
+          "  --spin          with --at: turn round once on the spot as fast as the graphics card can, print how long the frames took, and exit\n"
           "  --planning      like --play, but start with the plans of the town: lots, loans, and what you can have built\n"
           "  --days N        let N days pass before the start (some seconds each)\n"
           "  --demo DIR      run the scripted screenshot tour into DIR and exit\n"
@@ -119,6 +121,7 @@ int App::run(int argc, char** argv) {
       UnloadImage(picture);
       quit_ = true;
     }
+    if (opt_.spin && scene_ == Scene::Game && !gen_) spin();
     if (!pendingShot_.empty() && pendingShotGo_) {
       TakeScreenshot(pendingShot_.c_str());
       pendingShot_.clear();
@@ -130,11 +133,25 @@ int App::run(int argc, char** argv) {
   return 0;
 }
 
+// One frame of --spin.
+void App::spin() {
+  constexpr size_t kSettle = 30, kFrames = 360;
+  spinTimes_.push_back(GetTime());
+  sim_.player.yaw += 2 * PI / (float)kFrames;
+  if (spinTimes_.size() < kSettle + kFrames + 1) return;
+  std::vector<double> ms;
+  for (size_t i = kSettle + 1; i < spinTimes_.size(); ++i) ms.push_back(1000 * (spinTimes_[i] - spinTimes_[i - 1]));
+  const double mean = 1000 * (spinTimes_.back() - spinTimes_[kSettle]) / (double)ms.size();
+  std::sort(ms.begin(), ms.end());
+  std::printf("%zu frames of %dx%d: %.1f ms on average (%.0f a second), 1 in 100 over %.1f ms, the slowest %.1f ms\n", ms.size(), GetRenderWidth(), GetRenderHeight(), mean, 1000 / mean, ms[ms.size() * 99 / 100], ms.back());
+  quit_ = true;
+}
+
 void App::init() {
   SetTraceLogLevel(LOG_WARNING);
-  SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+  SetConfigFlags(opt_.spin ? FLAG_WINDOW_RESIZABLE : FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
   InitWindow(opt_.width, opt_.height, "test-goals - island of goals");
-  SetTargetFPS(60);
+  if (!opt_.spin) SetTargetFPS(60);
   SetExitKey(KEY_NULL);
   ui::init();
 

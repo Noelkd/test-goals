@@ -28,6 +28,7 @@
 #include "wild/town_animals.h"
 #include "wild/wildlife.h"
 #include "world/doorway.h"
+#include "world/sightline.h"
 #include "world/signs.h"
 #include "world/town.h"
 
@@ -2631,6 +2632,40 @@ static bool rawWorld(uint32_t seed, World& w) {
   if (!sim.loadAssets(gAssets, err) || !sim.createWorld(testParams(seed), &err)) return false;
   w = std::move(sim.world);
   return true;
+}
+
+// Whatever a line of sight reaches has to be among the squares that are drawn; and hills have to hide something.
+TEST(sightline_misses_nothing_in_view) {
+  World w;
+  CHECK(rawWorld(777u, w));
+  Sightline s;
+  s.setWorld(w);
+  Rng rng = Rng::fromSeed(11, 3);
+  size_t fromTop = 0, fromBelow = 0;
+  int missed = 0, below = 0;
+  for (int k = 0; k < 40; ++k) {
+    Vec2 p{rng.range(0.15f, 0.85f) * w.worldSizeMeters(), rng.range(0.15f, 0.85f) * w.worldSizeMeters()};
+    if (k < 8) p = w.peaks[(size_t)k % w.peaks.size()];
+    const float eye = std::max(0.f, w.surfaceAt(p.x, p.y)) + 1.7f;
+    s.look(p.x, eye, p.y, 12000.f);
+    CHECK(!s.look(p.x + 1.f, eye, p.y - 1.f, 12000.f));  // a step further on the answer still holds
+    if (k < 8) fromTop += s.seen().size();
+    else if (eye < 60.f) fromBelow += s.seen().size(), ++below;
+    for (int i = 0; i < 180; ++i) {
+      const float a = (float)i * 0.0349066f, ox = p.x + 1.f, oy = p.y - 1.f;
+      float horizon = -1e9f;
+      for (float d = 5.f; d < 11500.f; d += 5.f + d * 0.004f) {
+        const float x = ox + std::cos(a) * d, y = oy + std::sin(a) * d;
+        if (x < 0 || y < 0 || x >= w.worldSizeMeters() || y >= w.worldSizeMeters()) break;
+        const float ground = std::max(0.f, w.surfaceAt(x, y)), tip = (ground + 20.f - eye) / d;  // the top of a tree there
+        if (tip > horizon) missed += !s.sees((int)(x / s.size()), (int)(y / s.size()));
+        horizon = std::max(horizon, (ground - eye) / d);
+      }
+    }
+  }
+  CHECK_EQ(missed, 0);
+  printf("    squares in sight: %zu from a peak, %zu from low ground\n", fromTop / 8, below ? fromBelow / (size_t)below : 0);
+  CHECK(below > 0 && fromBelow / (size_t)below < fromTop / 8);
 }
 
 TEST(land_has_plains_hills_mountains_and_gorges) {

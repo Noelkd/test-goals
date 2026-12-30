@@ -44,6 +44,9 @@ const char* kCommonFS =
     "uniform mat4 uShadow[2];\n"
     "uniform sampler2D uShadowMap0;\n"
     "uniform sampler2D uShadowMap1;\n"
+    "uniform sampler2D uShade0, uShade1, uClouds;\n"
+    "uniform vec4 uShadeAt, uShadeBy;\n"
+    "uniform vec2 uCloudAt;\n"
     "out vec4 finalColor;\n"
     "float tapShadow(sampler2D map, vec3 p, float bias){\n"
     "  vec2 px = 1.0 / vec2(textureSize(map, 0));\n"
@@ -52,8 +55,17 @@ const char* kCommonFS =
     "    lit += p.z - bias <= texture(map, p.xy + vec2(x, y) * px).r ? 1.0 : 0.0;\n"
     "  return lit / 9.0;\n"
     "}\n"
+    // the shade of mountains and clouds, as far as one can see; the maps hold the height up to which the ground lies in the shade
+    "float farShade(vec3 rel){\n"
+    "  float y = rel.y + uCam.y;\n"
+    "  vec2 h = vec2(texture(uShade0, uShadeAt.xy + rel.xz * uShadeBy.x).r, texture(uShade1, uShadeAt.zw + rel.xz * uShadeBy.x).r);\n"
+    "  vec2 lit = smoothstep(vec2(-8.0), vec2(4.0), vec2(y) - h);\n"
+    "  vec2 c = uCloudAt + rel.xz * uShadeBy.w;\n"
+    "  float cloud = smoothstep(0.50, 0.68, texture(uClouds, c).r * 0.72 + texture(uClouds, c * 3.0).r * 0.28);\n"
+    "  return mix(lit.x, lit.y, uShadeBy.y) * (1.0 - uShadeBy.z * cloud);\n"
+    "}\n"
     // 1 in the sun, 0 in the shade
-    "float shadowAt(vec3 rel, vec3 n){\n"
+    "float nearShadow(vec3 rel, vec3 n){\n"
     "  vec3 p = (uShadow[0] * vec4(rel + n * 0.035, 1.0)).xyz * 0.5 + 0.5;\n"
     "  if (all(greaterThan(p, vec3(0.01))) && all(lessThan(p, vec3(0.99)))) return tapShadow(uShadowMap0, p, 0.00006);\n"
     "  p = (uShadow[1] * vec4(rel + n * 0.22, 1.0)).xyz * 0.5 + 0.5;\n"
@@ -62,6 +74,7 @@ const char* kCommonFS =
     "  if (edge >= 1.0 || p.z >= 1.0 || p.z <= 0.0) return 1.0;\n"
     "  return mix(tapShadow(uShadowMap1, p, 0.0003), 1.0, edge);\n"
     "}\n"
+    "float shadowAt(vec3 rel, vec3 n){ return nearShadow(rel, n) * farShade(rel); }\n"
     // light of lanterns, candles and fires; `soft` lets it reach round to the far side
     "vec3 lampsOn(vec3 n, vec3 rel, float soft){\n"
     "  bool in_ = uInside.x > 0.0;\n"
@@ -108,11 +121,11 @@ const char* kCommonFS =
     "}\n"
     "float airBetween(vec3 rel){\n"
     "  float dist = length(rel);\n"
-    // the haze lies low: it thins out from 50 m above the sea, so that mountains stand out of it
-    "  float lo = max(uCam.y - 50.0, 0.0) * 0.01, hi = max(rel.y + uCam.y - 50.0, 0.0) * 0.01, up = hi - lo;\n"
+    // the haze lies low: it thins out quickly from 50 m above the sea, so that mountains stand out of it and see far (airThickness() is the same)
+    "  float lo = max(uCam.y - 50.0, 0.0) * 0.025, hi = max(rel.y + uCam.y - 50.0, 0.0) * 0.025, up = hi - lo;\n"
     "  float thick = abs(up) < 0.01 ? exp(-lo) : (exp(-lo) - exp(-hi)) / up;\n"
-    "  float f = clamp((dist * max(thick, 0.13) - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);\n"
-    "  f = 1.0 - (1.0 - f) * (1.0 - f);\n"
+    "  float f = clamp((dist * max(thick, 0.05) - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);\n"
+    "  f = 1.0 - (1.0 - f) * (1.0 - f) * exp(-max(dist - 600.0, 0.0) / 38000.0);\n"  // and even clear air pales what is far
     "  if (uInside.x > 0.0) return f;\n"
     "  float low = clamp(1.0 - (rel.y + uCam.y - uMist.y) / uMist.z, 0.0, 1.0);\n"  // mist lies on the ground
     "  return max(f, uMist.x * low * (1.0 - exp(-dist * 0.016)));\n"
@@ -121,7 +134,9 @@ const char* kCommonFS =
     "  col = mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, 0.86);\n"  // muted, earthy colours
     "  vec3 over = max(col - 0.72, 0.0);\n"  // bright light levels off instead of burning out
     "  col = min(col, 0.72) + 0.28 * over / (over + 0.28);\n"
-    "  return mix(col, airTowards(normalize(rel)), airBetween(rel));\n"
+    "  float air = airBetween(rel);\n"
+    "  vec3 tint = mix(vec3(0.80, 0.93, 1.10), vec3(1.0), air * air);\n"  // thin air is bluer than thick haze
+    "  return mix(col, airTowards(normalize(rel)) * mix(vec3(1.0), tint, smoothstep(1500.0, 6000.0, length(rel))), air);\n"
     "}\n";
 
 const char* kDepthFS = "#version 330\nvoid main(){}\n";
@@ -158,6 +173,11 @@ SceneLight SceneLight::forHour(float hour, float dayFactor) {
   return s;
 }
 
+float airThickness(float from, float to) {
+  const float lo = std::max(from - 50.f, 0.f) * 0.025f, hi = std::max(to - 50.f, 0.f) * 0.025f, up = hi - lo;
+  return std::max(0.05f, std::fabs(up) < 0.01f ? std::exp(-lo) : (std::exp(-lo) - std::exp(-hi)) / up);
+}
+
 bool LitShader::load(const std::string& vs, const std::string& fs) {
   const std::string v = kCommonVS + vs, f = fs.empty() ? std::string(kDepthFS) : kCommonFS + fs;
   sh = LoadShaderFromMemory(v.c_str(), f.c_str());
@@ -166,6 +186,9 @@ bool LitShader::load(const std::string& vs, const std::string& fs) {
   fog = loc("uFog"), fogRange = loc("uFogRange"), inside = loc("uInside"), night = loc("uNight"), time = loc("uTime"), shadow = loc("uShadow");
   dusk = loc("uDusk"), mist = loc("uMist"), lampPos = loc("uLampPos"), lampCol = loc("uLampCol"), lampRoom = loc("uLampRoom");
   lampAt = loc("uLampAt"), lampCount = loc("uLampCount"), glowAt = loc("uGlowAt");
+  shadeAt = loc("uShadeAt"), shadeBy = loc("uShadeBy"), cloudAt = loc("uCloudAt");
+  for (const auto& [name, slot] : {std::pair{"uShade0", kShadeSlot}, {"uShade1", kShadeSlot + 1}, {"uClouds", kCloudSlot}})
+    if (const int l = loc(name); l >= 0) SetShaderValue(sh, l, &slot, SHADER_UNIFORM_INT);
   if (const int l = loc("uGlowMap"); l >= 0) SetShaderValue(sh, l, &kGlowSlot, SHADER_UNIFORM_INT);
   for (int i = 0; i < kShadowCascades; ++i) {
     const int slot = kShadowSlot + i, l = loc(i ? "uShadowMap1" : "uShadowMap0");
@@ -195,6 +218,9 @@ void LitShader::use(const SceneLight& s, int cascade, bool indoors) const {
   if (time >= 0) rlSetUniform(time, &s.time, SHADER_UNIFORM_FLOAT, 1);
   if (shadow >= 0) rlSetUniformMatrices(shadow, s.shadowProj, kShadowCascades);
   setVec3(dusk, s.dusk);
+  if (shadeAt >= 0) rlSetUniform(shadeAt, &s.shadeAt, SHADER_UNIFORM_VEC4, 1);
+  if (shadeBy >= 0) rlSetUniform(shadeBy, &s.shadeBy, SHADER_UNIFORM_VEC4, 1);
+  if (cloudAt >= 0) rlSetUniform(cloudAt, &s.cloudAt, SHADER_UNIFORM_VEC2, 1);
   setVec3(mist, s.mist);
   if (lampCount < 0) return;
   rlSetUniform(lampCount, s.lampCount, SHADER_UNIFORM_IVEC2, 1);
