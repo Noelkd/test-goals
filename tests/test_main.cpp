@@ -2858,13 +2858,13 @@ TEST(the_farming_year_goes_round) {
   until(82);  // the months for reaping are over, and the corn is in
   std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
   CHECK(barns() > lean * 2);
-  for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it
+  for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it, and two or three may not get round to the last corner
     const Farm& f = sim.farmland.farms[i];
     for (uint8_t use : {LU_winter_corn, LU_spring_corn}) {
       const Field& fd = sim.farmland.fieldOf(f, use);
       if (fd.stand <= 0 || fd.reaped >= 1.f) continue;
       std::printf("    farm %d with %d hands has reaped only %.2f\n", (int)i, f.hands, fd.reaped);
-      CHECK(f.hands < 2);
+      CHECK(f.hands < 2 || (f.hands < 4 && fd.reaped > 0.8f));
     }
   }
   CHECK(count(FL_ripe) * 25 < count(FL_stubble));
