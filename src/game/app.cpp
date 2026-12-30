@@ -10,6 +10,7 @@
 #include "core/rng.h"
 #include "core/util.h"
 #include "game/ui.h"
+#include "world/signposts.h"
 #include "world/town.h"
 #include "rlgl.h"
 
@@ -1364,6 +1365,7 @@ void App::drawHud() {
     if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who || pet ? "     [F]" : "[E]", hall->name.c_str());
     else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who || pet ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if ((who || pet) && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
+    if (prompt.empty() && other < 0) prompt = noticeText();
     if (!prompt.empty()) {
       float tw = ui::textW(prompt.c_str(), 20) + 40;
       Rectangle r{W * 0.5f - tw * 0.5f, H - 96, tw, 38};
@@ -1376,6 +1378,31 @@ void App::drawHud() {
   }
   if (!drawBeingCard({W, H}) && combat_.fighters().empty()) drawAgentCard({W, H});
   drawCombatHud({W, H});
+}
+
+// What the signpost or the board of a building site beside the player says.
+std::string App::noticeText() const {
+  const Player& pl = sim_.player;
+  const World& w = sim_.world;
+  if (pl.cave >= 0 || w.insideOf(pl.pos.x, pl.pos.y) >= 0) return "";
+  const Vec2 ahead{std::cos(pl.yaw), std::sin(pl.yaw)};
+  for (const Signpost& p : w.signposts) {
+    if (dist2(p.pos, pl.pos) > 6.f * 6.f) continue;
+    std::string way;  // the places that lie the way one looks
+    for (const SignArm& a : p.arms) {
+      if (a.dir.x * ahead.x + a.dir.y * ahead.y < 0.75f) continue;
+      const std::string far = signposts::distanceText(a.metres);
+      way += (way.empty() ? "" : ", ") + a.place + (far.empty() ? "" : " " + far);
+    }
+    return way.empty() ? "" : "This way:  " + way;
+  }
+  for (const Planning::Works& k : sim_.planning.works) {
+    if (k.stage != Planning::Building_ || k.building < 0) continue;
+    if (dist2(signposts::boardOf(w, w.buildings[(size_t)k.building]), pl.pos) > 4.f * 4.f) continue;
+    return util::fmt("%s for %s, %.0f%% built, %s", k.name.c_str(), sim_.planning.clientName(sim_, k).c_str(), 100.f * k.progress(),
+                     k.hands == 0 ? "nobody at work now" : (k.hands == 1 ? "1 builder at work" : util::fmt("%d builders at work", k.hands).c_str()));
+  }
+  return "";
 }
 
 void App::drawGuildPanel(ScreenSize screen) {

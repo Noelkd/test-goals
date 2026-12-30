@@ -14,6 +14,7 @@
 #include "game/foliage.h"
 #include "game/lamps.h"
 #include "game/lighting.h"
+#include "game/notices.h"
 #include "game/shade.h"
 #include "game/smooth.h"
 #include "game/sprites.h"
@@ -48,6 +49,8 @@ constexpr float kNearSceneFar = 2600.f, kFarSceneNear = 2500.f;
 constexpr float kStreetsFade = 500.f, kStreetsFar = 850.f;  // from the edge of a town: its paving goes over into the plan of its streets
 
 constexpr float kBoatDraught = -0.34f;  // the keel of a fishing boat afloat, against the water
+
+inline float stallFoot(const World& w, const Building& b) { return w.heightAt(b.x, b.y) - 0.35f; }  // what its counter stands on
 
 class WorldRenderer {
  public:
@@ -192,6 +195,7 @@ class WorldRenderer {
   FigureRenderer figures_;
   FoliageRenderer foliage_;
   Lamps lamps_;
+  Notices notices_;
   SceneLight light_;                // of the frame being drawn
   struct Planted { Plant kind; float x, y, z, height, tint; uint64_t key; };
   struct Patch {                    // the plants on a square of ground

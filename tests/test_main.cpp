@@ -32,6 +32,7 @@
 #include "world/doorway.h"
 #include "world/sightline.h"
 #include "world/signs.h"
+#include "world/signposts.h"
 #include "world/town.h"
 
 static int gChecks = 0, gFails = 0;
@@ -4894,6 +4895,84 @@ TEST(towns_plan_and_build) {
     }
   }
   for (auto& a : sim.agents) CHECK(!a.alive || a.workB < 0 || sim.world.buildings[(size_t)a.workB].settlement == a.settlement);
+}
+
+TEST(signposts_show_the_way) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  const auto places = w.places();
+  CHECK(w.signposts.size() >= places.size());
+  size_t arms = 0, forks = 0;
+  std::unordered_map<std::string, int> named;
+  for (auto& p : w.signposts) {
+    CHECK(p.arms.size() >= 2 && p.arms.size() <= 7);
+    CHECK(!w.isWaterCell(w.toCell(p.pos.x), w.toCell(p.pos.y)));
+    CHECK(w.buildingAt(p.pos.x, p.pos.y, 1.f) < 0);
+    forks += p.arms.size() >= 3;
+    for (auto& a : p.arms) {
+      ++arms, ++named[a.place];
+      CHECK(std::fabs(std::hypot(a.dir.x, a.dir.y) - 1.f) < 1e-3f);
+      const auto to = std::find_if(places.begin(), places.end(), [&](const Settlement* s) { return s->name == a.place; });
+      CHECK(to != places.end());
+      if (to == places.end()) continue;
+      CHECK(a.metres + 2.f * w.cell > dist(p.pos, (*to)->center));  // no road is shorter than the crow flies
+      // a walk that way along the road brings one nearer: some road cell ahead lies on it
+      bool road = false;
+      for (float d = w.cell; d < 6.f * w.cell; d += w.cell * 0.5f)
+        for (float side : {-1.f, 0.f, 1.f}) {
+          const Vec2 q = p.pos + a.dir * d + Vec2{-a.dir.y, a.dir.x} * (side * w.cell);
+          const int x = w.toCell(q.x), y = w.toCell(q.y);
+          road |= x >= 0 && y >= 0 && x < w.S && y < w.S && w.roadFlag[(size_t)y * w.S + x];
+        }
+      CHECK(road);
+    }
+    for (auto& o : w.signposts) CHECK(&o == &p || dist(o.pos, p.pos) > 150.f);
+  }
+  for (const Settlement* s : places) {
+    CHECK(named[s->name] > 0);  // somebody shows the way there
+    const bool post = std::any_of(w.signposts.begin(), w.signposts.end(), [&](const Signpost& p) { return dist(p.pos, s->center) < s->radius + 250.f; });
+    CHECK(post);
+  }
+  std::printf("    %zu signposts with %zu arms for %zu places, %zu with three arms or more\n", w.signposts.size(), arms, places.size(), forks);
+  CHECK(signposts::distanceText(100.f).empty());
+  CHECK_EQ(signposts::distanceText(800.f), std::string("half a mile"));
+  CHECK_EQ(signposts::distanceText(1700.f), std::string("1 mile"));
+  CHECK_EQ(signposts::distanceText(8100.f), std::string("5 miles"));
+}
+
+TEST(boards_on_building_sites) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  sim.player.coin = 5000;
+  const int town = sim.player.settlement;
+  std::string msg;
+  CHECK(pl.playerAsks(sim, town, -1, "", false, &msg) == Planning::Reply::Yes);
+  pl.placeBuilders(sim);
+  int boards = 0, manned = 0;
+  for (auto& k : pl.works) {
+    if (k.stage != Planning::Building_) continue;
+    const Planning::Board b = pl.board(sim, k);
+    ++boards, manned += !b.builders.empty();
+    CHECK_EQ(b.what, std::string("a House"));
+    CHECK_EQ(b.guild, -1);
+    if (k.client == Planning::Town) CHECK_EQ(b.client, "the town of " + sim.world.settlements[(size_t)k.town].name);
+    if (k.client == Planning::Player) CHECK_EQ(b.client, sim.families.person(sim.player.person).name());
+    const Building& site = sim.world.buildings[(size_t)k.building];
+    const Vec2 board = signposts::boardOf(sim.world, site), at = site.toLocal(board.x, board.y);
+    CHECK(std::fabs(at.x) < site.w * 0.5f && std::fabs(at.y) < site.d * 0.5f);  // on the lot
+    CHECK(std::fabs(at.x) > 1.5f);  // and out of the way in
+  }
+  std::printf("    %d boards, %d with builders\n", boards, manned);
+  CHECK(boards > 1 && manned > 0);
+  Planning::Works k;  // and for a guild, with its name and emblem
+  k.guild = sim.jobs.index("bakers"), k.client = Planning::Guild, k.name = "Bakehouse", k.structure = "bakers_workshop";
+  const Planning::Board b = pl.board(sim, k);
+  CHECK_EQ(b.what, std::string("a Bakehouse"));
+  CHECK_EQ(b.client, "the " + sim.jobs.at(k.guild).guildName);
+  CHECK_EQ(b.guild, k.guild);
+  CHECK(b.builders.empty());
 }
 
 TEST(builders_work_on_the_lots) {

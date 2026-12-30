@@ -456,6 +456,7 @@ bool WorldRenderer::buildSpriteMesh() {
   wallMat_ = LoadMaterialDefault();
   wallMat_.shader = wallShader_.sh;
   wallMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_->facadeTex;
+  notices_.init(atlas_, wallShader_.sh);
   roofMat_ = LoadMaterialDefault();
   roofMat_.shader = wallShader_.sh;
   roofMat_.maps[MATERIAL_MAP_DIFFUSE].texture = roofTex_;
@@ -514,6 +515,7 @@ void WorldRenderer::unload() {
   creatures.unload();
   birds.unload();
   lamps_.unload();
+  notices_.unload();
   motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
@@ -576,6 +578,7 @@ void WorldRenderer::setWorld(const World& w) {
   idxBubbleDots_[0] = atlas_->find("bubble_d1");
   idxBubbleDots_[1] = atlas_->find("bubble_d2");
   idxBubbleDots_[2] = atlas_->find("bubble_d3");
+  notices_.clear();
   rebuildBuildings();
 }
 
@@ -2304,7 +2307,7 @@ void WorldRenderer::refreshGoods(const Sim& sim, const Vector3& cam) {
     g.look = in.look, g.upper = upper;
     MB m;
     m.atlas = atlas_;
-    addThings(m, b, in, upper, b.kind == BK_stall ? world_->heightAt(b.x, b.y) - 0.35f : 0.f, wares_, [&] { g.mesh.push_back(m.toMesh()), m = MB{}, m.atlas = atlas_; });
+    addThings(m, b, in, upper, b.kind == BK_stall ? stallFoot(*world_, b) : 0.f, wares_, [&] { g.mesh.push_back(m.toMesh()), m = MB{}, m.atlas = atlas_; });
     if (!m.idx.empty()) g.mesh.push_back(m.toMesh());
   }
 }
@@ -2351,7 +2354,7 @@ bool WorldRenderer::itemAt(const Ray& ray, const Vector3& eye, float reach, int 
     const Building& b = world_->buildings[(size_t)in.building];
     const bool stall = b.kind == BK_stall;
     if (building >= 0 ? in.building != building : !stall || dist({b.x, b.y}, {eye.x, eye.z}) > 8.f) continue;
-    const float ground = world_->groundAt(b.x, b.y);
+    const float ground = stall ? stallFoot(*world_, b) : 0.f;
     for (const belongings::Thing& t : in.things) {
       if (!t.there || t.at == belongings::Kept::Bed || (!stall && (t.furniture < 0 || (int)b.furniture[(size_t)t.furniture].room != room))) continue;
       const Vec2 foot = b.toWorld(t.u, t.v);
@@ -3287,6 +3290,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   rlEnableDepthTest();
   refreshGoods(sim, cam.position);
   buildNear(cam.position);
+  notices_.refresh(sim, cam.position);
 
   // ---- shadow maps: the scene as the sun sees it
   if (Vector3Length(light.sun) > 0.01f) {
@@ -3302,6 +3306,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (z.wall.vboId) DrawMesh(z.wall, mat, MatrixIdentity());
         if (z.roof.vboId) DrawMesh(z.roof, mat, MatrixIdentity());
       }
+      notices_.drawShadow(mat);
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
@@ -3429,6 +3434,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   if (!camInside) rooms();
   wallShader_.use(light);
   things(true);
+  notices_.draw(wallMat_);
   for (auto& z : streets_) {
     const float dx = z.cx - camx, dz = z.cz - camz, lim = kStreetsFar + z.radius;
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, z.earth ? earthMat_ : paveMat_, MatrixIdentity());

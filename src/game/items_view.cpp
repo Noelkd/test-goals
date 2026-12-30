@@ -45,7 +45,7 @@ void App::aimAtItem() {
     const bool stall = b.kind == BK_stall;
     if (stall ? in >= 0 : in != t.building || t.thing.floor != pl.floor) continue;
     const Vec2 p = b.toWorld(t.thing.u, t.thing.v);
-    const Vector3 at{p.x, (stall ? sim_.world.groundAt(b.x, b.y) : floorLevel(b, t.thing.floor)) + t.thing.y, p.y};
+    const Vector3 at{p.x, (stall ? stallFoot(sim_.world, b) : floorLevel(b, t.thing.floor)) + t.thing.y, p.y};
     const Vector3 to = Vector3Subtract(at, eye);
     if (Vector3Length(to) > kReach + (stall ? 0.6f : 0.f)) continue;
     const float facing = Vector3DotProduct(Vector3Normalize(to), look);
