@@ -92,7 +92,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -634,6 +634,9 @@ void App::enterGame() {
   std::vector<std::string> guilds;
   for (int j = 0; j < sim_.jobs.count(); ++j) guilds.push_back(sim_.jobs.at(j).id);
   renderer_.setGuilds(std::move(guilds));
+  std::vector<std::string> wares;
+  for (const ResourceDef& d : sim_.econ.all()) wares.push_back(d.id);
+  renderer_.setWares(wares);
   const double t0 = GetTime();
   renderer_.setWorld(sim_.world);
   TRACE("[trace] world made in %.0f ms\n", 1000 * (GetTime() - t0));

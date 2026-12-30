@@ -465,6 +465,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   contracts.found(*this);
   taverns.found(*this);
   grudges.found();
+  harbour.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -974,6 +975,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   const float dm = 1.0f;
   const JobDef& job = jobs.at(a.job);
   const bool asleep = a.activity == ACT_sleep && a.loc == LOC_home;
+  if (a.bought >= 0 && a.loc == LOC_home && !a.moving) a.bought = -1;  // put away
 
   // ---------- 1. needs (physiological state)
   a.hunger += dm * (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
@@ -1346,6 +1348,7 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
     coin = a.coin - econ.reliefReserve;
     a.larder += v;
     need -= v;
+    if (a.bought < 0) a.bought = (int16_t)f;
   }
   // Browsing the stalls for a few minutes after buying keeps the market square busy.
   if (need < need0 - 1e-3f) a.busyUntil = minute_ + 4 + (int32_t)(hash64(a.id * 131u + (uint64_t)minute_ * 7u) % 6u);
@@ -1395,6 +1398,7 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
     if (rd.second >= 0 && a.looksForSecond == isNew) td.demand[base + (size_t)(isNew ? wants[k] : rd.second)] += 1.f;  // they had asked for the other kind
     clothes.renew(*this, a, k, !isNew);
     a.larder += rd.larder;
+    if (!rd.service && (a.bought < 0 || rd.price > econ.def(a.bought).price)) a.bought = (int16_t)wants[k];
   }
 }
 
@@ -1469,6 +1473,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     }
     if (glut) eff *= 0.25f;
     if (full) eff = 0.f;  // nobody has bought anything for a while
+    if (mints(oc) && a.offered * outputs[0].qty >= harbour.quota) eff = 0.f;  // no more coin than is missing
   }
   const float flow = eff / 480.f;
   if (task) a.labour += effort;
@@ -1527,7 +1532,8 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
         a.pits.back().qty += q;
         continue;
       }
-      if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
+      if (out.res == econ.coinage) a.coin += q, a.earned += q, td.minted += q;
+      else if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
       else stow(a, out.res, q);
       td.supply[base + (size_t)out.res] += q;
       td.foodProd[sid] += (double)q * econ.def(out.res).foodValue();
@@ -2383,7 +2389,7 @@ void Sim::tick() {
   for (auto& td : chunkDeltas_) {
     for (auto* v : {&td.stock, &td.demand, &td.supply, &td.services})
       std::fill(v->begin() + (size_t)td.sid0 * R, v->begin() + (size_t)(td.sid0 + td.sidN) * R, 0.f);
-    td.sold = 0;
+    td.sold = td.minted = 0;
     std::fill(td.marketCoin.begin(), td.marketCoin.end(), 0.0);
     std::fill(td.treasury.begin(), td.treasury.end(), 0.0);
     std::fill(td.foodProd.begin(), td.foodProd.end(), 0.0);
@@ -2410,7 +2416,7 @@ void Sim::tick() {
 
   // deterministic aggregation (chunk order, then settlement order)
   for (auto& td : chunkDeltas_) {
-    daySold_ += td.sold;
+    daySold_ += td.sold, harbour.tally.minted += td.minted;
     for (int s = td.sid0; s < td.sid0 + td.sidN; ++s) {
       Settlement& S = world.settlements[(size_t)s];
       for (int r = 0; r < R; ++r) {
@@ -2445,6 +2451,7 @@ void Sim::tick() {
   sailBoats();
   if (m % 60 == 0) changePlaces();
   if (m % 60 == 0) placeOrders(m), placeDrives(m);
+  harbour.minute(*this);
   runOrders(m);
   runDrives(m);
   dairy.minute(*this);
@@ -2513,6 +2520,7 @@ void Sim::finishDay() {
   contracts.night(*this);
   debts.night(*this);
   pets.night(*this);
+  harbour.night(*this);
   settlePrices();
   tradeBetweenTowns();
   changeTrades();
@@ -2603,6 +2611,7 @@ void Sim::settlePrices() {
       s.demandAvg[i] += (s.demandToday[i] - s.demandAvg[i]) * 0.15f;
       s.supplyAvg[i] += (s.supplyToday[i] - s.supplyAvg[i]) * 0.15f;
       s.demandToday[i] = s.supplyToday[i] = 0;
+      if (r == econ.coinage) continue;  // a coin is worth a coin
       float want;
       const float stock = s.marketStock[i] + shelves_[(size_t)s.id * (size_t)econ.count() + i];  // on the stalls and with the makers
       if (rd.food) {
@@ -2743,7 +2752,7 @@ void Sim::changeTrades() {
       float v = now / std::max(1.f, list);
       for (auto& i : o.inputs) {
         auto have = [&](int res) { return s.marketStock[(size_t)res] + shelves_[(size_t)s.id * R + (size_t)res]; };
-        if (!i.side && have(i.res) < i.qty && std::none_of(i.instead.begin(), i.instead.end(), [&](auto& e) { return have(e.first) >= e.second; })) v *= 0.5f;  // idle for want of materials
+        if (!i.side && !(i.resold && econ.def(i.res).import) && have(i.res) < i.qty && std::none_of(i.instead.begin(), i.instead.end(), [&](auto& e) { return have(e.first) >= e.second; })) v *= 0.5f;  // idle for want of materials
       }
       float sells = 0, parts = 0;  // the part of a day's work that would find a buyer, with one more doing it
       for (auto& i : o.outputs) {

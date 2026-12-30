@@ -23,12 +23,14 @@ add_library(goalsim STATIC
   src/sim/economy.cpp
   src/sim/farming.cpp
   src/sim/goods.cpp
+  src/sim/belongings.cpp
   src/sim/livestock.cpp
   src/sim/clothes.cpp
   src/sim/contracts.cpp
   src/sim/dairy.cpp
   src/sim/debts.cpp
   src/sim/grudges.cpp
+  src/sim/harbour.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
   src/sim/workspots.cpp
@@ -99,6 +101,7 @@ if(TEST_GOALS_BUILD_TESTS)
   set_tests_properties(economy_sustainability PROPERTIES COST 100 LABELS long-1)
   set_tests_properties(villagers_change_trades the_farming_year_goes_round PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(tools_wear_out_and_are_replaced PROPERTIES COST 30 LABELS long-2)
+  set_tests_properties(coins_hold_steady_over_a_year PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(herds_through_the_year fishers_go_out_in_boats PROPERTIES COST 60 LABELS long-3)
   set_tests_properties(battles_and_prisoners commoners_rise_to_free_seats the_player_becomes_a_lord the_crown_speaks_for_all_humans
     noble_houses_are_families prices_follow_want_and_plenty myth_villagers_and_woods_survive underworld PROPERTIES COST 30 LABELS long-3)
@@ -136,6 +139,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/shade.cpp src/game/smooth.cpp
     src/game/figure.cpp
     src/game/held.cpp
+    src/game/wares.cpp
     src/game/foliage.cpp
     src/game/beast.cpp
     src/game/creature.cpp

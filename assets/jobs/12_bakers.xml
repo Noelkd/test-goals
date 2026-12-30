@@ -24,7 +24,7 @@
     <occupation id="piebaker" name="Piebaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,meat:0.6" outputs="pies:3.75" aka="pastelar,pasteler"/>
     <occupation id="pastrymaker" name="Pastrymaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,fruit:3|berries:2.5|nuts:1.2" outputs="pies:3.75"/>
     <occupation id="waferer" name="Waferer" at="home" gear="oven" site="bakers_workshop" headcount="1.080" tool="cauldron" inputs="flour:2.4" outputs="wafers:10"/>
-    <occupation id="cook" name="Cook" at="market" site="cookshop" headcount="1.759" tool="cauldron" inputs="meat:0.6,vegetables:1.25|wild_greens:1.6|nuts:1|seaweed:2.5" outputs="hot_meals:7.5"/>
+    <occupation id="cook" name="Cook" at="market" site="cookshop" headcount="1.759" tool="cauldron" inputs="meat:0.6,vegetables:1.25|wild_greens:1.6|nuts:1|seaweed:2.5,red_pepper:0.08|spices:0.08" outputs="hot_meals:7.5"/>
   </occupations>
   <board>
     <posting id="bakers_supplies" title="Flour wanted" item="flour" qty="5" reward-coin="20" reward-standing="5"

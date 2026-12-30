@@ -15,7 +15,8 @@
 #include "raylib.h"
 
 enum class CampProp : uint8_t { Hearth = 0, HideTent, WarTent, Totem, Hold, Anvil, Stump, Stone,
-  Boat, BoatSailing, BoatKeelUp, Floats, NetRack, FishRack, Weir, COUNT };  // of the fishers, see game/fishing_view.cpp
+  Boat, BoatSailing, BoatKeelUp, Floats, NetRack, FishRack, Weir,  // of the fishers, see game/fishing_view.cpp
+  Ship, ShipSailing, Cargo, COUNT };                          // the spice ship, moored and under sail, and what she unloads
 
 class CreatureRenderer {
  public:
@@ -39,7 +40,7 @@ class CreatureRenderer {
   void begin(const Vector3& cam, const Vector3& forward, float time, float dt);
   // Returns whether it is drawn, and then where the grip of the right hand is.
   bool add(const Creature& c, Vector3* grip);
-  void prop(CampProp what, const Vector3& pos, float yaw, float scale = 1.f);
+  void prop(CampProp what, const Vector3& pos, float yaw, float scale = 1.f, float reach = 0.f);  // reach: metres, if further than radius
   void drawShadow(const SceneLight& s, int cascade);
   void draw(const SceneLight& s);
   static float scaleOf(uint8_t race, uint32_t seed);
