@@ -14,6 +14,7 @@
 #include "game/foliage.h"
 #include "game/lamps.h"
 #include "game/lighting.h"
+#include "game/notices.h"
 #include "game/shade.h"
 #include "game/smooth.h"
 #include "game/sprites.h"
@@ -49,6 +50,8 @@ constexpr float kStreetsFade = 500.f, kStreetsFar = 850.f;  // from the edge of 
 
 constexpr float kBoatDraught = -0.34f;  // the keel of a fishing boat afloat, against the water
 
+inline float stallFoot(const World& w, const Building& b) { return w.heightAt(b.x, b.y) - 0.35f; }  // what its counter stands on
+
 class WorldRenderer {
  public:
   bool init(SpriteAtlas* atlas, std::string* err);
@@ -59,6 +62,14 @@ class WorldRenderer {
   void setWorld(const World& w);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
   void drawSky(const Camera3D& cam, float timeSec, float dayFactor, float hour);
+  // The thing somebody points at, in the building and the room they are in (-1: out of doors, where only stalls count).
+  struct ItemView {
+    int building = -1;
+    belongings::Thing thing;
+    Vector3 corner[8]{};  // of a box round it: bit 0 x, bit 1 up, bit 2 z
+  };
+  bool itemAt(const Ray& ray, const Vector3& eye, float reach, int building, int room, ItemView& out) const;
+  void goodsChanged() { goodsAt_ = -1, goodsTime_ = 0; }  // look again at once
   void drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos);
 
   Vector3 lightAt(const Vector3& p) const { return lamps_.lightAt(light_, p, inCave_ || (world_ && world_->insideOf(p.x, p.z) >= 0)); }  // after drawWorld
@@ -184,6 +195,7 @@ class WorldRenderer {
   FigureRenderer figures_;
   FoliageRenderer foliage_;
   Lamps lamps_;
+  Notices notices_;
   SceneLight light_;                // of the frame being drawn
   struct Planted { Plant kind; float x, y, z, height, tint; uint64_t key; };
   struct Patch {                    // the plants on a square of ground

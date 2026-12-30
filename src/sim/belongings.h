@@ -5,8 +5,10 @@
 // the market whenever somebody looks, so what is taken, sold or worn out is gone from its place, and what is bought is
 // back on it. A thing keeps its place while others come and go.
 #include <cstdint>
+#include <string>
 #include <vector>
 
+#include "sim/family.h"
 #include "sim/goods.h"
 
 class Sim;
@@ -60,5 +62,34 @@ std::vector<Inside> lookInto(const Sim& sim, const std::vector<int>& buildings);
 // more. Coin comes back as qty with res -1, a contract as qty 1 (it is then lost, see Contracts), and a book stays where
 // it is. The owner will want to buy another.
 Ware take(Sim& sim, int building, const Thing& t);
+// Puts back what take() gave. False, and nothing changes, if the place has been filled meanwhile, or its owner is dead or
+// has moved out.
+bool putBack(Sim& sim, int building, const Thing& t, const Ware& w);
+
+// Whose it is.
+struct Owner {
+  enum Kind : uint8_t { Nobody = 0, Person, Workshop, Market, Office };
+  uint8_t kind = Nobody;
+  int agent = -1;                // whom take() takes it from: the owner, or whoever has the most of it in the workshop
+  std::string name;              // "Tom Reed", "the bakery", "the market of Ashford"
+};
+Owner ownerOf(const Sim& sim, int building, const Thing& t);
+// Whether somebody may help themselves to it: the owner, their husband or wife, parents and children under the same roof,
+// and in a workshop whoever keeps their wares there. Anybody else steals it.
+bool mayTake(const Sim& sim, PersonId who, int building, const Thing& t);
+
+float condition(const Sim& sim, const Thing& t);           // 1 new .. 0 worn out; what is for sale is new
+float worth(const Sim& sim, int town, const Ware& w);      // about what it would fetch in that town
+float weight(const Sim& sim, const Ware& w, uint8_t kind);  // kg
+
+// Something that the player has taken and still has.
+struct Taken {
+  int building = -1;
+  Thing thing;                   // as it lay there
+  Ware ware;                     // what take() gave
+  std::string name;
+  bool stolen = false;
+};
+std::string nameOf(const Sim& sim, const Thing& t);        // "Loan note of Tom Reed"
 
 }  // namespace belongings

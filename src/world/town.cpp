@@ -462,6 +462,10 @@ bool findLot(const World& w, const Settlement& s, float width, float depth, uint
         const Vec2 at = b.toLocal(q.x, q.y);
         if (std::fabs(at.x) < width * 0.5f + 0.4f && std::fabs(at.y) < depth * 0.5f + 0.4f) return false;
       }
+    for (auto& p : w.signposts) {
+      const Vec2 at = b.toLocal(p.pos.x, p.pos.y);
+      if (std::fabs(at.x) < width * 0.5f + 1.f && std::fabs(at.y) < depth * 0.5f + 1.f) return false;
+    }
     return true;
   };
   if (ground == GR_street) {

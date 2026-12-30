@@ -99,6 +99,30 @@ std::string Planning::clientName(const Sim& sim, const Works& k) const {
   return p.agent >= 0 ? sim.nobility.styled(sim, sim.agents[(size_t)p.agent]) : p.name();
 }
 
+Planning::Board Planning::board(const Sim& sim, const Works& k) const {
+  Board b;
+  const StructureDef* sd = k.guild >= 0 ? sim.jobs.at(k.guild).structure(k.structure) : nullptr;
+  const size_t n = k.name.size();
+  const bool many = n > 1 && k.name[n - 1] == 's' && k.name[n - 2] != 's';  // "Stables"
+  const bool vowel = n && std::string("AEIOU").find(k.name[0]) != std::string::npos;
+  b.what = (sd && sd->guildHall ? "the " : (many ? "" : (vowel ? "an " : "a "))) + k.name;
+  b.client = clientName(sim, k);
+  if (k.client == Town) b.client = "the town of " + sim.world.settlements[(size_t)k.town].name;
+  if (k.client == Player)  // others read it too
+    if (const std::string me = sim.families.person(sim.player.person).name(); me.size() > 1) b.client = me;
+  b.guild = k.guild;
+  // the most skilled of them is the master
+  const Agent* master = nullptr;
+  int hands = 0;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.workB == k.building && sim.isBuilder(a)) {
+      ++hands;
+      if (!master || a.skill > master->skill) master = &a;
+    }
+  if (master) b.builders = master->name + (hands > 2 ? util::fmt(" and %d others", hands - 1) : (hands == 2 ? " and another" : ""));
+  return b;
+}
+
 // ============================================================ money
 
 double Planning::available(const Sim& sim, const Works& k) const {
