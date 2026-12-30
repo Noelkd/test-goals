@@ -1457,6 +1457,11 @@ TEST(goods_are_ordered_fetched_and_paid_for) {
   CHECK(makeTestWorld(sim));
   const int flour = sim.econ.index("flour");
   sim.setHour(8);
+  int inHall = 0, shopless = 0;  // a day at the guild hall, even the first on the island, does not close anybody's shop
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.hallDay && a.homeB >= 0) ++inHall, shopless += a.storeB < 0 || a.storeB == a.workB;
+  CHECK(inHall > 0);
+  CHECK_EQ(shopless, 0);
   Agent *baker = nullptr, *miller = nullptr;
   for (Agent& a : sim.agents)
     if (sim.jobs.occ(a.occ).id == "baker") baker = &a;
@@ -5672,7 +5677,15 @@ TEST(myth_player_trades_with_dwarves) {
   CHECK(s.start());
   s.days(1.f);
   s.until(12);
-  const int hold = s.band(RC_dwarf);
+  // a caravan that is just back has sold everything: a hold that has something to sell, today or in the days after
+  int hold = -1;
+  for (int day = 0; day < 5 && hold < 0; ++day) {
+    if (day > 0) s.days(1.f);
+    for (size_t i = 0; i < s.realm.bands().size() && hold < 0; ++i) {
+      const Band& b = s.realm.bands()[i];
+      if (b.race == RC_dwarf && std::any_of(b.goods.begin(), b.goods.end(), [](float n) { return n >= 1.f; })) hold = (int)i;
+    }
+  }
   CHECK(hold >= 0);
   if (hold < 0) return;
   Player& pl = s.sim.player;
@@ -6275,10 +6288,16 @@ TEST(a_show_is_seen_and_heard) {
   const Vec2 at = sim.shows.of(performer)->at;
   sim.player.pos = {at.x + 9.f, at.y};
   crowd.reset(sim);
+  // people drift off as they please, and one who is left alone does not clap: these like it enough to stay to the end
+  for (const Show& s : sim.shows.now)
+    if (s.performer == performer)
+      for (int i : s.taken)
+        if (i >= 0) sim.agents[(size_t)i].listenUntil = s.until + 1;
   Mixer mix;
   mix.setBank(testBank());
   Soundscape scape;
   std::vector<float> out(2 * 1470);
+  std::set<std::pair<int, int32_t>> liked;  // the shows within earshot that ended before an audience
   int facing = 0, away = 0, watching = 0;
   std::set<int> lutes;  // others may play within earshot
   for (int f = 0; f < 90 * 30; ++f) {  // a minute and a half at normal speed
@@ -6287,7 +6306,11 @@ TEST(a_show_is_seen_and_heard) {
     scape.update(mix, sim, crowd, sk, 1.f / 30.f, 1.f);
     mix.render(out.data(), 1470);
     for (const Show& o : sim.shows.now)
-      if (o.act == PF_lute && dist(o.at, sim.player.pos) < 55.f) lutes.insert(o.performer);
+      if (dist(o.at, sim.player.pos) < 55.f) {
+        if (o.act == PF_lute) lutes.insert(o.performer);
+        const Body* b = crowd.bodyOf(o.performer);
+        if (o.applause(sim.minute()) && o.listeners() > 1 && b && b->arrived && !b->held) liked.insert({o.performer, o.from});
+      }
     const Show* s = sim.shows.of(performer);
     if (!s || f % 30) continue;
     const Body* p = crowd.bodyOf(performer);
@@ -6302,10 +6325,11 @@ TEST(a_show_is_seen_and_heard) {
       CHECK(b->building < 0 && dist(b->pos, p->pos) < 9.f);
     }
   }
-  std::printf("    %d looks at the crowd, %d facing the performer; %d tunes of %d players, %d rounds of applause, %d coins\n", watching, facing, mix.played(SND_lute), (int)lutes.size(), mix.played(SND_applause), mix.played(SND_coin));
+  std::printf("    %d looks at the crowd, %d facing the performer; %d tunes of %d players, %d rounds of applause after %zu shows that people saw to the end, %d coins\n", watching, facing, mix.played(SND_lute), (int)lutes.size(), mix.played(SND_applause), liked.size(), mix.played(SND_coin));
   CHECK(watching > 60 && away * 20 < facing);
   CHECK(mix.played(SND_lute) >= 1 && mix.played(SND_lute) <= 8 * (int)lutes.size());
-  CHECK(mix.played(SND_applause) >= 1);
+  CHECK(!liked.empty());
+  CHECK_EQ(mix.played(SND_applause), (int)liked.size());
 }
 
 TEST(blows_are_heard) {

@@ -2892,6 +2892,7 @@ void Sim::callToHalls() {
     const size_t wanted = std::clamp<size_t>(1 + m.size() / 30, 1, 4), pool = std::min(m.size(), wanted * 3);
     for (size_t i = 0; i < wanted && i < pool; ++i) {
       Agent& a = *m[((size_t)day() * wanted + i) % pool];
+      if (!a.hallDay) placeStore(a);  // the shop goes on without them, on the very first day too
       a.hallDay = true, a.afield = false;
       a.workB = hall, a.workAt = AT_hall;
       if (a.loc == LOC_work) a.loc = LOC_none;
