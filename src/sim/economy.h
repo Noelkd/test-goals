@@ -1,9 +1,19 @@
 #pragma once
 // Resource catalogue + economy tuning loaded from assets/economy/economy.xml.
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+// "aug", "nov-feb" or "mar-apr,sep"; bit 0 is March, the first month of the year. False if it cannot be read.
+bool parseMonths(const std::string& spec, uint16_t& bits);
+
+// Something that grows wild, and when it is picked: "blackberries", August to October.
+struct WildPlant {
+  std::string name;
+  uint16_t months = 0x0FFF;
+};
 
 struct ResourceDef {
   std::string id, name, category;
@@ -17,6 +27,13 @@ struct ResourceDef {
   float toolDays = 0;       // working days before it wears out when used as a tool of a trade
   float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
   bool service = false;     // perishes: what is offered and not used is soon lost
+  std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
+  std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"
+  bool inSeason(int month) const {
+    for (auto& p : plants)
+      if (p.months >> month & 1) return true;
+    return plants.empty();
+  }
   float foodValue() const { return food ? nutrition : larder; }
 };
 
@@ -43,6 +60,7 @@ class Economy {
   const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
+  int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int haulage = -1;  // service used up carrying goods between towns
   int retail = -1;   // service used up selling goods over the counter
 

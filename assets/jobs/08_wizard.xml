@@ -17,7 +17,7 @@
     <structure id="observatory" name="Observatory" sprite="wizard_tower" width="10" depth="10" height="28" capacity="3" cost-coin="320" cost-wood="16" cost-planks="18" cost-iron="8" cost-tools="4" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="wizard" name="Wizard" at="home" gear="still" headcount="3.492" tool="books" inputs="fruit:3,spices:0.375" outputs="potions:1.07">
+    <occupation id="wizard" name="Wizard" at="home" gear="still" headcount="3.492" tool="books" inputs="fruit:3|berries:2.5|wild_flowers:1.5,spices:0.375" outputs="potions:1.07">
       <task id="read" name="studying old books" site="library,academy" at="home" tool="books" often="3"/>
       <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="3"/>
       <task id="herbs" name="gathering herbs" at="wilds" tool="baskets" months="apr-oct"/>

@@ -32,6 +32,8 @@ struct Recipe {
   struct Item {
     int res = -1;
     float qty = 0;
+    std::vector<std::pair<int, float>> instead;  // of an input: other wares that do as well, and how much of them
+    bool resold = false;                         // bought and sold again as it is, by a dealer: in the inputs and the outputs
     bool side = false;   // belongs to Occupation::sideIn or sideOut; the quantity is an average, for whoever plans ahead
     bool given = false;  // comes with the beasts the butcher buys, not from his work (sim/livestock.h)
   };
@@ -92,7 +94,7 @@ enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, 
 // The land a farm has. The three arable fields take turns: fallow, winter corn, spring corn, and fallow again.
 // Fishers go out on the sea with a boat, to the bank of a river, or to a weir in it (sim/fishing.h).
 enum LandUse : uint8_t { LU_fallow = 0, LU_winter_corn, LU_spring_corn, LU_garden, LU_meadow, LU_sea, LU_river, LU_weir, LU_COUNT, LU_none = 255 };
-enum LandStep : uint8_t { LS_none = 0, LS_plough, LS_sow, LS_weed, LS_reap, LS_thresh, LS_tar };  // tar: a boat's hull
+enum LandStep : uint8_t { LS_none = 0, LS_plough, LS_sow, LS_weed, LS_reap, LS_thresh, LS_tar, LS_stack };  // tar: a boat's hull; stack: hay, for the farm's own stack
 enum Water : uint8_t { WA_any = 0, WA_sea, WA_river };
 
 // Something a trade does at certain times of the year. A trade without tasks does the same thing every day.
@@ -111,10 +113,13 @@ struct Task {
   int fromHour = -1, toHour = -1;  // working hours, when they are not those of the shift
   bool ownOutputs = false;    // makes `outputs` instead of what the trade usually makes (which may be nothing)
   std::vector<Recipe::Item> outputs;  // per 8-hour day
+  bool ownInputs = false;     // needs `inputs` instead of the trade's
+  std::vector<Recipe::Item> inputs;
   bool moves = false;         // done at `place` instead of where the trade usually works
   WorkPlace place;
   std::string siteSpec;       // as written, until Jobs::load has read every guild
-  bool always() const { return step == LS_none && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
+  bool always() const { return (step == LS_none || step == LS_stack) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
+  bool gathers() const { return name.find("{plant}") != std::string::npos; }  // picks what grows wild
 };
 
 // A job a villager can hold. Guilds (JobDef) group any number of them.
@@ -133,6 +138,10 @@ struct Occupation {
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it
   int soakDays = 0;            // what they make lies in the pits for so long before it can be sold (Agent::pits)
+  std::vector<Recipe::Item> finds;            // comes to light now and then, whole: the chance in a day
+  float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
+  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, and what the farm has beside its corn
+  bool uses(int res) const;    // as a material, some day or other
   bool begs = false;           // lives on what passers-by give (Debts)
   bool collects = false;       // sent after those who owe the bank (Debts)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift

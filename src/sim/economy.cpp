@@ -37,6 +37,22 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.want = std::strtof(r->attr("want", "0").c_str(), nullptr);
     d.toolDays = std::strtof(r->attr("tool-days", "0").c_str(), nullptr);
     d.larder = std::strtof(r->attr("larder", "0").c_str(), nullptr);
+    d.grows = r->attr("grows");
+    for (auto& part : util::split(r->attr("plants"), ',')) {
+      const auto kv = util::split(util::trim(part), ':');
+      WildPlant w;
+      if (kv[0].empty()) continue;
+      w.name = util::trim(kv[0]);
+      if (kv.size() != 2 || !parseMonths(kv[1], w.months)) {
+        err = path + ": resource " + d.id + " has the plant \"" + util::trim(part) + "\"; write them like sloes:oct-dec";
+        return false;
+      }
+      d.plants.push_back(w);
+    }
+    if (d.plants.empty() != d.grows.empty() || (!d.grows.empty() && d.grows != "wilds" && d.grows != "forest" && d.grows != "water")) {
+      err = path + ": resource " + d.id + " needs both plants=\"...\" and grows=\"wilds\", \"forest\" or \"water\"";
+      return false;
+    }
     d.service = d.category == "service";
     if (!(d.price > 0.f)) {
       err = path + ": resource " + d.id + " needs a price above 0";
@@ -66,6 +82,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     return false;
   }
   haulage = index("haulage");
+  hay = index("hay"), hens = index("hens");
   livestock = index("livestock");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");
   retail = index("retail");
