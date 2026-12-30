@@ -33,6 +33,7 @@ add_library(goalsim STATIC
   src/sim/debts.cpp
   src/sim/grudges.cpp
   src/sim/harbour.cpp
+  src/sim/goldfields.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
   src/sim/outfitters.cpp
@@ -55,6 +56,7 @@ add_library(goalsim STATIC
   src/world/sightline.cpp
   src/world/caves.cpp
   src/world/climbs.cpp
+  src/world/lodes.cpp
   src/sim/sim.cpp
   src/sim/family.cpp
   src/sim/bloodlines.cpp
@@ -115,7 +117,7 @@ if(TEST_GOALS_BUILD_TESTS)
   set_tests_properties(battles_and_prisoners commoners_rise_to_free_seats the_player_becomes_a_lord the_crown_speaks_for_all_humans
     noble_houses_are_families prices_follow_want_and_plenty myth_villagers_and_woods_survive underworld PROPERTIES COST 30 LABELS long-3)
   set_tests_properties(myth_trade_only_in_peace hides_soak_in_the_pits vellum_needs_calves no_beasts_no_meat
-    farmers_work_their_fields the_player_marries candles_last_through_the_weeks milkmen_walk_their_rounds PROPERTIES COST 30)
+    farmers_work_their_fields the_player_marries candles_last_through_the_weeks milkmen_walk_their_rounds towns_strike_the_earth_for_gold gold_makes_only_the_coin_that_is_struck bandits_come_for_the_gold PROPERTIES COST 30)
 endif()
 
 if(TEST_GOALS_BUILD_GAME)
@@ -161,6 +163,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/myth_view.cpp
     src/game/fishing_view.cpp
     src/game/camp_view.cpp
+    src/game/gold_view.cpp
     src/game/places.cpp
     src/game/cave_view.cpp
     src/game/lamps.cpp

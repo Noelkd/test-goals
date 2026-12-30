@@ -93,7 +93,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -650,6 +650,8 @@ void App::enterGame() {
   for (const myth::Band& b : realm_.bands())
     if (!b.tents.empty()) renderer_.camps.push_back(b.home);
   for (const ClimbSite& c : sim_.world.climbs) renderer_.camps.push_back(c.camp);
+  for (const Lode& l : sim_.world.lodes) renderer_.camps.push_back(l.camp), renderer_.camps.push_back(l.at);
+  tows_.clear();
   parley_ = {};
   combat_.setBeasts(&wild_, &realm_);
   soundscape_.reset();
@@ -674,10 +676,13 @@ void App::enterGame() {
   haveStats_ = true;
   stats_ = sim_.worldStats;
   updateCamera();
+  // before the days that some of these live through, so that what is built meanwhile is seen
+  lastBuildingCount_ = sim_.world.buildings.size();
+  buildingsSeen_ = sim_.planning.revision;
   if (opt_.fight && !demo_) startAtOutlaw();
   else if (!opt_.wild.empty() && !demo_) startAtAnimal(opt_.wild);
   else if (opt_.manor && !demo_) startAtManor();
-  else if (opt_.planning && !demo_) startAtTownHall();
+  else if (opt_.planning && opt_.at.empty() && !demo_) startAtTownHall();
   else if (!opt_.myth.empty() && !demo_) startAtMyth(opt_.myth);
   else if (!opt_.pet.empty() && !demo_) startAtPet(opt_.pet);
   else if (!opt_.at.empty() && !demo_) {
@@ -685,10 +690,9 @@ void App::enterGame() {
     startAtPlace(theft ? "stall" : point ? opt_.at.substr(5) : opt_.at);
     if (point) pointAtItem();
     if (theft) startAtTheft(opt_.at == "theft:again");
+    if (opt_.planning) startAtTownHall();  // of the town of that place, as the days have left it
   }
   newsSeen_ = sim_.minute();
-  lastBuildingCount_ = sim_.world.buildings.size();
-  buildingsSeen_ = sim_.planning.revision;
   TRACE("[trace] enterGame done: scene=%d intro=%d pos=(%.1f,%.1f,%.1f) cam=(%.1f,%.1f,%.1f) target=(%.1f,%.1f,%.1f)\n", (int)scene_, (int)showIntro_, sim_.player.pos.x, playerY_, sim_.player.pos.y, camera_.position.x, camera_.position.y, camera_.position.z, camera_.target.x, camera_.target.y, camera_.target.z);
 }
 
@@ -1079,6 +1083,7 @@ void App::drawGame() {
   drawMyth();
   drawFishing();
   drawExpeditions();
+  drawGold();
   renderer_.minuteOfDay = (float)(sim_.minute() % Sim::kMinutesPerDay) + std::min(simAccum_, 1.f);
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
@@ -1773,10 +1778,11 @@ void App::drawMapOverlay(ScreenSize screen) {
       ui::labelf(p.x + 23, p.y + 23, 13, ui::th.dim, "House %s", h.name.c_str());
     }
   }
+  drawGoldMarks(map, map.width / ws);
   drawCamps(map, map.width / ws);
   drawErrandMark(map, {0, 0}, map.width / ws);
   arrow(toMap(sim_.player.pos));
-  ui::label("Click anywhere to go there. The dark arches are caves, the triangles other folk.", map.x, map.y + side + 10, 16, ui::th.dim);
+  ui::label("Click anywhere to go there. The dark arches are caves, the triangles other folk, and yellow diamonds are gold.", map.x, map.y + side + 10, 16, ui::th.dim);
 }
 
 void App::drawPauseMenu(ScreenSize screen) {

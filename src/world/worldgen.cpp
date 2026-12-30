@@ -8,6 +8,7 @@
 
 #include "core/rng.h"
 #include "world/climbs.h"
+#include "world/lodes.h"
 #include "world/landforms.h"
 #include "world/noise.h"
 #include "world/signposts.h"
@@ -1561,6 +1562,8 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   stamp("caves");
   climbs::find(w);
   stamp("climbs");
+  lodes::lay(w);
+  stamp("lodes");
   signposts::plant(w);
   stamp("signposts");
   g.setProgress(92);

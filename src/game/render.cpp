@@ -2709,6 +2709,24 @@ static void poseCamper(const Sim& sim, const Agent& a, const Body& body, const E
   }
 }
 
+// And of those who dig for gold (sim/goldfields.h).
+static void poseDigger(const Sim& sim, const Agent& a, const Body& body, const Goldfields::Member& who, FigureMotion& m) {
+  if (!body.arrived || body.walking) return;
+  if (sim.gold.fighting(a)) return void(m.act = FigureAct::Drill);
+  switch (who.deed) {
+    case Goldfields::Searches: m.act = &who == &sim.gold.of(a)->who[0] ? FigureAct::Chop : FigureAct::Dig; break;
+    case Goldfields::Mines: m.act = FigureAct::Chop; break;
+    case Goldfields::Gathers: case Goldfields::Packs: case Goldfields::Loads: m.act = FigureAct::Reap; break;
+    case Goldfields::Pitches: m.act = FigureAct::Hammer, m.legs = 2; break;
+    case Goldfields::Lays: m.act = FigureAct::Fine, m.legs = 2; break;
+    case Goldfields::Cooks: m.act = FigureAct::Stir, m.legs = 2; break;
+    case Goldfields::Eats: m.act = FigureAct::Eat, m.legs = 1; break;
+    case Goldfields::Sits: m.act = FigureAct::Stand, m.legs = 1; break;
+    case Goldfields::Oversees: m.act = sim.minute() / 6 % 3 ? FigureAct::Stand : FigureAct::Talk; break;
+    default: m.act = FigureAct::Stand; break;
+  }
+}
+
 // Who they are, rather than what they do: sex, age and what they have from their parents.
 static constexpr uint32_t kChildMotion = 0x80000000u;  // agents and children share one table of motions
 
@@ -2989,7 +3007,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
       const bool indoors = body.building >= 0;
       const Expeditions::Member* camper = a.fetching && !indoors ? sim.expeditions.memberOf(a) : nullptr;  // on an expedition
-      if (body.lying && !indoors && (!camper || d2 > FigureRenderer::kPlain * FigureRenderer::kPlain)) continue;
+      const Goldfields::Member* digger = a.fetching && !indoors && !camper ? sim.gold.memberOf(a) : nullptr;  // or out for gold
+      if (body.lying && !indoors && ((!camper && !digger) || d2 > FigureRenderer::kPlain * FigureRenderer::kPlain)) continue;
       if (indoors && d2 > tune.interiorRadius * tune.interiorRadius) continue;  // hidden by the walls
       if (body.floor > 0 && !upstairsShown(w.buildings[(size_t)body.building], cam.position)) continue;
       if ((int)a.occ >= figures_.lookCount()) continue;
@@ -3060,6 +3079,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (p.toolInHand) p.tool = held.model, m.carry = held.carry;
         if (a.loc == LOC_work) m.act = FigureAct::Stand;
         if (camper) poseCamper(sim, a, body, *camper, m, p);
+        if (digger) poseDigger(sim, a, body, *digger, m);
+        if (const Goldfields::Minting* k = a.fetching && indoors ? sim.gold.mintingOf(a) : nullptr; k && body.arrived && !body.walking && k->step >= Goldfields::Minting::Smelting) m.act = k->step == Goldfields::Minting::Smelting ? FigureAct::Stir : FigureAct::Hammer;
+        if (body.arrived && !body.walking && a.fetching && sim.gold.raidOf(a)) m.act = sim.gold.fighting(a) ? FigureAct::Drill : FigureAct::Stand, m.legs = sim.gold.fighting(a) ? 0 : 2;
         if (const Foraging::Trip* t = a.fetching ? sim.foraging.of(a) : nullptr; t && t->until && body.arrived && !body.walking) m.act = FigureAct::Reap;  // bent over the plants
         if (a.fetching && sim.dairy.roundOf(body.agent) && !body.walking) m.act = FigureAct::Stand;
         if (body.arrived && sim.rustlers.fighting(a)) m.act = FigureAct::Drill;
@@ -3094,7 +3116,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         m.act = FigureAct::Call;  // a hand up for whoever carries the tray
       }
       if (a.deskUntil > sim.minute() && a.deskWith == a.id && body.arrived && !body.walking) m.act = FigureAct::Fine, p.toolInHand = true, p.tool = FigureRenderer::toolIndex("quills");  // writes what they agree on
-      if (body.lying && camper) {
+      if (body.lying && (camper || digger)) {
         m.act = FigureAct::Lie, m.carry = 0;
         p.lying = p.sprawled = true, p.toolInHand = p.pack = false;
         p.pos.y = ground + 0.20f;

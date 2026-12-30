@@ -69,6 +69,10 @@ Planning::Works& Planning::ask(Sim& sim, int town, uint8_t client, int guild, co
   return works.back();
 }
 
+void Planning::townAsks(Sim& sim, int town, int guild, const std::string& structure) {
+  if (!wanted(town, guild, structure)) ask(sim, town, Town, guild, structure, kNoPerson);
+}
+
 const Planning::Works* Planning::siteAt(int building) const {
   for (auto& k : works)
     if (k.building == building && k.stage == Building_) return &k;
@@ -128,7 +132,11 @@ Planning::Board Planning::board(const Sim& sim, const Works& k) const {
 double Planning::available(const Sim& sim, const Works& k) const {
   switch (k.client) {
     case Guild: return purses[(size_t)k.town * (size_t)sim.jobs.count() + (size_t)k.guild];
-    case Town: return std::max(0.0, sim.world.settlements[(size_t)k.town].treasury - 2.0 * sim.world.settlements[(size_t)k.town].population);
+    case Town: {
+      const Settlement& s = sim.world.settlements[(size_t)k.town];
+      if (k.structure == "mint") return std::max(0.0, 0.6 * s.treasury);  // which makes more coin than it costs
+      return std::max(0.0, s.treasury - 2.0 * s.population);
+    }
     case Noble: return std::max(0.0, sim.nobility.seats[(size_t)k.town].coffer);
     case Player: return sim.player.coin;
     case Villager:
@@ -564,7 +572,7 @@ void Planning::hire(Sim& sim, int town) {
   int builders = 0;
   std::vector<Agent*> free;
   for (Agent& a : sim.agents) {
-    if (!a.alive || a.settlement != town || a.spell || a.inCombat || a.travelPhase != 0 || sim.expeditions.out(a) || sim.feuds.prisoner(a)) continue;
+    if (!a.alive || a.settlement != town || a.spell || a.inCombat || a.travelPhase != 0 || sim.expeditions.out(a) || sim.gold.out(a) || sim.feuds.prisoner(a)) continue;
     const Occupation& oc = sim.jobs.occ(a.occ);
     const JobDef& g = sim.jobs.at(a.job);
     if (sim.isBuilder(a)) {

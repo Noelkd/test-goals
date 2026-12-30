@@ -25,6 +25,7 @@
 #include "sim/diplomacy.h"
 #include "sim/economy.h"
 #include "sim/expeditions.h"
+#include "sim/goldfields.h"
 #include "sim/family.h"
 #include "sim/farming.h"
 #include "sim/fishing.h"
@@ -192,7 +193,7 @@ struct Agent {
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers), or in the mountains for some days (Expeditions); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers), or in the mountains for some days (Expeditions), or for gold (Goldfields); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
@@ -503,6 +504,7 @@ class Sim {
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
+  Goldfields gold;                   // the gold in the hills, from the scouts to the coin
   Harbour harbour;                   // the spice ship, and the mint
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
@@ -522,6 +524,7 @@ class Sim {
   friend class Outfitters;
   friend class Rustlers;
   friend class Expeditions;
+  friend class Goldfields;
   friend class Foraging;
   friend class Harbour;
   friend class Feuds;

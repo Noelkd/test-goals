@@ -70,7 +70,7 @@ float uneven(const World& w, Vec2 p, float radius) {
 }
 
 namespace {
-bool trailOver(const World& w, float step, Vec2 from, Vec2 to, float most, std::vector<Vec2>& out) {
+bool trailOver(const World& w, float step, Vec2 from, Vec2 to, float most, std::vector<Vec2>& out, float steepest) {
   const int side = (int)(w.worldSizeMeters() / step);
   auto at = [&](int x, int y) { return Vec2{((float)x + 0.5f) * step, ((float)y + 0.5f) * step}; };
   auto cellOf = [&](Vec2 p) { return std::pair<int, int>{std::clamp((int)(p.x / step), 1, side - 2), std::clamp((int)(p.y / step), 1, side - 2)}; };
@@ -102,7 +102,7 @@ bool trailOver(const World& w, float step, Vec2 from, Vec2 to, float most, std::
         const uint8_t b = w.biomeAt(q.x, q.y);
         if (b == B_Sea) continue;
         const float steep = steepness(w, p, q);
-        if (steep > kSteepWalk) continue;
+        if (steep > steepest) continue;
         if (w.buildingAt(q.x, q.y, 1.5f) >= 0) continue;
         const bool bridge = w.bridgeFlag[(size_t)w.toCell(q.y) * (size_t)w.S + (size_t)w.toCell(q.x)] != 0;
         const float slow = 1.f + 2.5f * steep + (b == B_River && !bridge ? 9.f : 0.f);  // through a ford only where there is no way round
@@ -123,7 +123,7 @@ bool trailOver(const World& w, float step, Vec2 from, Vec2 to, float most, std::
   for (size_t i = 0; i + 1 < back.size();) {
     size_t far = i + 1;
     for (size_t k = i + 2; k < back.size() && k < i + 9; ++k) {
-      bool clear = steepness(w, back[i], back[k]) <= kSteepWalk;
+      bool clear = steepness(w, back[i], back[k]) <= steepest;
       const int n = (int)std::ceil(dist(back[i], back[k]) / 5.f);
       for (int s = 1; s < n && clear; ++s) {
         const Vec2 q = back[i] + (back[k] - back[i]) * ((float)s / (float)n);
@@ -143,9 +143,9 @@ bool trailOver(const World& w, float step, Vec2 from, Vec2 to, float most, std::
 }
 }  // namespace
 
-bool trail(const World& w, Vec2 from, Vec2 to, float most, std::vector<Vec2>& out) {
+bool trail(const World& w, Vec2 from, Vec2 to, float most, std::vector<Vec2>& out, float steep) {
   // for a long way the coarse grid will do; the fine one also finds ledges
-  return (dist(from, to) > 1500.f && trailOver(w, w.cell, from, to, most, out)) || trailOver(w, w.cell * 0.5f, from, to, most, out);
+  return (dist(from, to) > 1500.f && trailOver(w, w.cell, from, to, most, out, steep)) || trailOver(w, w.cell * 0.5f, from, to, most, out, steep);
 }
 
 void find(World& w) {

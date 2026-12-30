@@ -44,7 +44,31 @@ Held heldBy(const Sim& sim, const Agent& a, const Body& body) {
       else if (body.arrived && !body.walking && m->deed == Expeditions::Pitches) h.model = FigureRenderer::toolIndex("tools");
       return h;
     }
-    if (sim.rustlers.fighting(a)) {
+    if (const Goldfields::Member* m = sim.gold.memberOf(a); m && !sim.gold.fighting(a)) {
+      static const int spade = FigureRenderer::toolIndex("spade"), pick = FigureRenderer::toolIndex("pick"), tools = FigureRenderer::toolIndex("tools"), sacks = FigureRenderer::toolIndex("sacks"), weapons = FigureRenderer::toolIndex("weapons");
+      const Goldfields::Company& c = *sim.gold.of(a);
+      const bool at = body.arrived && !body.walking;
+      if (c.stage == Goldfields::Company::Meeting) {
+        if (m->deed == Goldfields::Brings) h.model = sacks, h.carry = 3;
+      } else if (at && m->deed == Goldfields::Searches) {
+        h.model = m == &c.who[0] ? pick : spade;
+      } else if (at && m->deed == Goldfields::Mines) {
+        h.model = pick;
+      } else if (at && m->deed == Goldfields::Pitches) {
+        h.model = tools;
+      } else if (m->role == Goldfields::Guard && (body.walking || m->deed == Goldfields::Watches)) {
+        h.model = weapons, h.carry = 1;
+      } else if (m->role == Goldfields::Miner && body.walking && m->deed == Goldfields::Walks) {
+        h.model = pick, h.carry = 1;
+      }
+      return h;
+    }
+    if (const Goldfields::Minting* k = sim.gold.mintingOf(a)) {
+      if (k->step == Goldfields::Minting::Bringing || (k->bars > 0 && k->step == Goldfields::Minting::ToMint)) h.model = FigureRenderer::toolIndex("sacks"), h.carry = 3;
+      else if (body.arrived && !body.walking && k->step >= Goldfields::Minting::Smelting) h.model = FigureRenderer::toolIndex("tools");
+      return h;
+    }
+    if (sim.rustlers.fighting(a) || sim.gold.raidOf(a) || sim.gold.fighting(a)) {
       h.model = FigureRenderer::toolIndex("weapons"), h.carry = 1;
       return h;
     }

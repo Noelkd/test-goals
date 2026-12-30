@@ -547,7 +547,7 @@ const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
                                   "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins",
                                   "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool", "flask",
-                                  "spade", "climbing hooks", "backpack"};
+                                  "spade", "climbing hooks", "backpack", "pick"};
 
 // A mug standing along +x with its foot at c; drink 0 ale (wood), 1 beer (pewter), 2 wine (a cup on a stem).
 void buildMug(Builder& B, Vector3 c, int drink, bool handle) {
@@ -755,6 +755,10 @@ void buildTool(Builder& B, const std::string& t) {
     B.rod(at(-0.42f, 0.f, -0.06f), at(-0.42f, 0.f, 0.06f), 0.014f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.54f), at(0.66f), 0.020f, 0.024f, R, S_steel, T_plain, 6);
     B.rod(at(0.64f), at(0.90f), 0.100f, 0.070f, R, S_steel, T_plain, 6, 0.14f);
+  } else if (t == "pick") {
+    B.rod(at(-0.30f), at(0.46f), 0.015f, 0.017f, R, S_wood, T_wood);
+    B.rod(at(0.43f, 0.02f), at(0.40f, -0.29f), 0.022f, 0.004f, R, S_steel, T_plain, 6);
+    B.rod(at(0.43f, -0.02f), at(0.40f, 0.27f), 0.022f, 0.006f, R, S_steel, T_plain, 6);
   } else if (t == "climbing hooks") {  // a grip across each fist, and a claw that goes on from the forearm and bends into the rock
     for (int s = 0; s < 2; ++s) {
       const int b = s ? L : R;
@@ -1320,7 +1324,7 @@ int FigureRenderer::toolIndex(const std::string& name) {
 }
 
 FigureAct FigureRenderer::toolUse(const std::string& tool) {
-  if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "axe") return FigureAct::Chop;
+  if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "axe" || tool == "pick") return FigureAct::Chop;
   if (tool == "barrels" || tool == "sacks") return FigureAct::Stand;
   if (tool == "cauldron" || tool == "dyestuff" || tool == "loom" || tool.empty()) return FigureAct::Stir;
   if (tool == "tools" || tool == "knives") return FigureAct::Hammer;

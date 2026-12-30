@@ -79,7 +79,7 @@ void App::drawPlanningPanel(ScreenSize screen) {
   }
   if (!any) ui::label("Nobody.", x + 4, y, 16, ui::th.dim), y += 22;
   // ---- the bank
-  y = std::max(y + 8, bottom - 168);
+  y = std::max(y + 8, bottom - 190);
   DrawLineEx({x, y}, {x + half, y}, 1.f, ui::th.border);
   y += 10;
   const Planning::Vault& v = pl.banks[(size_t)planTown_];
@@ -87,6 +87,10 @@ void App::drawPlanningPanel(ScreenSize screen) {
   y += 24;
   ui::labelf(x + 4, y, 16, ui::th.text, "%.0f coins in the chest, %.0f lent out in %d %s", v.coin, v.lent, (int)v.loans.size(), v.loans.size() == 1 ? "loan" : "loans");
   y += 22;
+  if (const Goldfields::House& gold = sim_.gold.houses[(size_t)planTown_]; v.bars >= 1.f || gold.mint >= 0) {
+    ui::labelf(x + 4, y, 16, ui::th.accent, "%.0f gold bars in the vault, worth %.0f coins%s", std::floor(v.bars), std::floor(v.bars) * sim_.gold.rules.coins, gold.ore >= 1.f ? util::fmt("; %.0f ore at the mint", gold.ore).c_str() : "");
+    y += 22;
+  }
   int small = 0, behind = 0;
   float smallLeft = 0;
   for (const Debts::Debt& d : sim_.debts.debts)

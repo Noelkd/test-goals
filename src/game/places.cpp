@@ -315,6 +315,70 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     }
     if (found) pl.settlement = party->town;
     else toast(camp ? "Nobody camps in the mountains at the moment." : "Nobody is climbing at the moment.", 1);
+  } else if (what == "gold" || what == "goldcart" || what == "mint") {
+    // a camp of gold diggers, one of their carts under way, or a mint; with a jump in time some days are lived through until there is one
+    using C = Goldfields::Company;
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(7);
+    }
+    const Goldfields& g = sim_.gold;
+    const C* c = nullptr;
+    int mint = -1;
+    const int hour = opt_.hour >= 0 ? opt_.hour : 10;
+    for (int m = 0; m < (skipTime ? 20 * Sim::kMinutesPerDay : 1); ++m) {
+      if (m) sim_.advance(1);
+      if (what == "mint") {
+        for (auto& b : w.buildings)
+          if (b.structureId == "mint" && (!skipTime || (sim_.hour() == hour && std::any_of(g.mintings.begin(), g.mintings.end(), [&](const Goldfields::Minting& k) { return k.step >= Goldfields::Minting::Smelting; })))) mint = b.id;
+      } else {
+        for (const C& k : g.companies) {
+          const Vec2 lead = Vec2{sim_.agents[(size_t)k.who[0].agent].x, sim_.agents[(size_t)k.who[0].agent].y};
+          if (what == "gold" ? k.camped() && k.stage == C::Working && (!skipTime || (sim_.hour() == hour && g.claims[(size_t)k.lode].heap > 12.f))
+                             : k.cart() && (k.stage == C::Going || k.stage == C::Returning) && (!skipTime || (k.ore > 0 && dist(lead, k.trail[0]) > 150.f && dist(lead, k.trail.back()) > 100.f))) c = &k;
+        }
+      }
+      if (c || mint >= 0) break;
+    }
+    found = c || mint >= 0;
+    if (mint >= 0) {
+      const Building& b = w.buildings[(size_t)mint];
+      for (float d = b.d * 0.5f + 12.f; d > b.d * 0.5f + 3.f; d -= 1.f) {
+        pl.pos = b.toWorld(b.w * 0.3f, d);
+        if (w.buildingAt(pl.pos.x, pl.pos.y, 2.f) < 0) break;
+      }
+      pl.yaw = facing({b.x, b.y}), pl.pitch = 0.04f, pl.settlement = b.settlement;
+    } else if (c && what == "gold") {
+      // behind the rock where they dig, with the camp beyond
+      const Vec2 fire = c->trail.back(), rock = w.lodes[(size_t)c->lode].at;
+      const float back = std::atan2(rock.y - fire.y, rock.x - fire.x);
+      float best = -1e30f;
+      for (int k = -8; k <= 8; ++k)
+        for (float d : {6.5f, 8.5f}) {
+          const float a = back + 0.16f * (float)k;
+          const Vec2 q = rock + Vec2{std::cos(a) * d, std::sin(a) * d};
+          const float up = w.surfaceAt(q.x, q.y) - w.surfaceAt(rock.x, rock.y);
+          if (const float v = std::min(up, 3.f) - std::max(0.f, up - 3.f) - 1.5f * std::fabs(std::fabs((float)k) * 0.16f - 0.75f) - 2.f * climbs::uneven(w, q, 1.f); v > best) best = v, pl.pos = q;
+        }
+      pl.yaw = facing(rock + (fire - rock) * 0.12f);
+      pl.pitch = std::atan2(w.surfaceAt(rock.x, rock.y) + 0.7f - w.surfaceAt(pl.pos.x, pl.pos.y) - 1.7f, dist(rock, pl.pos)), pl.thirdPerson = false;
+      if (sim_.hour() >= 18 || sim_.hour() < 7) {  // by the fire
+        const Vec2 tent = Goldfields::tentAt(w, *c, 0);
+        const float out = std::atan2(fire.y - tent.y, fire.x - tent.x) + 0.6f;
+        pl.pos = fire + Vec2{std::cos(out) * 7.f, std::sin(out) * 7.f};
+        if (dist(pl.pos, Goldfields::cartAt(w, *c)) < 4.f) pl.pos = fire + Vec2{std::cos(out - 1.2f) * 7.f, std::sin(out - 1.2f) * 7.f};
+        pl.yaw = facing(fire + (tent - fire) * 0.4f), pl.pitch = -0.12f;
+      }
+    } else if (c) {
+      const Agent& lead = sim_.agents[(size_t)c->who[0].agent];
+      const Vec2 at{lead.x, lead.y}, to = lead.moving && lead.pathIdx < (int)lead.path.size() ? lead.path[(size_t)lead.pathIdx] : c->trail[0];
+      const float way = std::atan2(to.y - at.y, to.x - at.x);
+      pl.pos = at + Vec2{std::cos(way + 0.75f) * 10.f, std::sin(way + 0.75f) * 10.f};
+      pl.yaw = facing(at - Vec2{std::cos(way), std::sin(way)} * 2.f);
+      pl.pitch = std::atan2(w.surfaceAt(at.x, at.y) + 0.8f - w.surfaceAt(pl.pos.x, pl.pos.y) - 1.7f, 10.f), pl.thirdPerson = false;
+    }
+    if (c) pl.settlement = c->town;
+    if (!found) toast(what == "mint" ? "No town has a mint yet." : "Nobody is out for gold at the moment.", 1);
   } else if (what == "ship") {
     // the spice ship from the shore beside the dock; with a jump in time, on the day of her next visit
     const Harbour& hb = sim_.harbour;
