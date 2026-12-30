@@ -42,6 +42,9 @@ const char* kWallFS =
     "  vec4 t = texture(texture0, vUv);\n"
     "  int kind = int(vColor.a * 255.0 + 0.5);\n"
     "  float on = texelFetch(uLit, ivec2(vTag & 63, vTag >> 6), 0).r;\n"
+    // far off, a light on either floor shows in all windows: the ones downstairs are too few to see
+    "  int other = vTag > 0 ? ((vTag - 1) ^ 1) + 1 : 0;\n"
+    "  float home = mix(on, max(on, texelFetch(uLit, ivec2(other & 63, other >> 6), 0).r), smoothstep(150.0, 600.0, length(vRel)));\n"
     "  vec3 n = faceNormal();\n"
     "  vec3 col = t.rgb * vColor.rgb * lightOn(n, vRel);\n"
     "  float glass = clamp((1.0 - t.a) * 2.5, 0.0, 1.0);\n"  // window panes are painted with a lower alpha
@@ -49,13 +52,24 @@ const char* kWallFS =
     "    vec3 v = normalize(vRel);\n"
     "    float shine = pow(1.0 - abs(dot(v, n)), 3.0);\n"
     "    vec3 pane = mix(t.rgb * vec3(0.24, 0.28, 0.34), uFog, 0.12 + 0.5 * shine) * (uSky + uSun * 0.25);\n"
-    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * on), glass);\n"
+    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * home), glass);\n"
     "  }\n"
     "  if (kind == 254) col = t.rgb * vColor.rgb * (0.40 + 0.9 * on);\n"
     "  if (kind == 253) col = t.rgb * vColor.rgb * (uSky * 1.25 + uSun * 0.35);\n"
     "  if (kind == 252) col = mix(col, t.rgb * vColor.rgb * 1.35, on);\n"
-    "  if (kind == 251) col = mix(col, vec3(1.0, 0.72, 0.36), 0.75 * smoothstep(0.25, 0.9, uNight) * on);\n"  // windows too small to see one by one
+    "  if (kind == 251) {\n"  // a house far off: its windows glow, and more of the wall the smaller they get, or no light would be left of them
+    "    vec2 t = fwidth(vUv) * vec2(textureSize(texture0, 0));\n"
+    "    col = mix(col, vec3(1.0, 0.72, 0.36), max(glass, 0.5 * smoothstep(12.0, 60.0, min(t.x, t.y))) * smoothstep(0.25, 0.9, uNight) * home);\n"
+    "  }\n"
     "  finalColor = vec4(finish(col, vRel), 1.0);\n"
+    "}\n";
+
+// The streets of a town from afar, as a picture laid on the ground.
+const char* kPlanFS =
+    "uniform float uShow;\n"
+    "void main(){\n"
+    "  vec4 t = texture(texture0, vUv);\n"
+    "  finalColor = vec4(finish(t.rgb * lightOn(faceNormal(), vRel), vRel), t.a * uShow);\n"
     "}\n";
 
 const char* kSpriteFS =
@@ -224,6 +238,14 @@ inline float turnTo(float from, float to, float k) {  // the short way round
   return from + std::remainder(to - from, 2.f * PI) * std::min(1.f, k);
 }
 
+Color meanColour(const Image& im) {  // of an RGBA picture
+  const Color* px = (const Color*)im.data;
+  const long n = (long)im.width * im.height;
+  long r = 0, g = 0, b = 0;
+  for (long i = 0; i < n; ++i) r += px[i].r, g += px[i].g, b += px[i].b;
+  return {(unsigned char)(r / n), (unsigned char)(g / n), (unsigned char)(b / n), 255};
+}
+
 struct Billboard {
   float x, y, z;  // base position (metres, y world up)
   float w, h;
@@ -264,7 +286,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
   const std::string none;
   skyShader_ = LoadShaderFromMemory(kSkyVS, kSkyFS);
   if (!terrainShader_.load(kStaticVS, kTerrainFS) || !mouthShader_.load(kStaticVS, std::string("#define MOUTHS\n") + kTerrainFS) || !waterShader_.load(kStaticVS, kWaterFS) || !wallShader_.load(kStaticVS, kWallFS) ||
-      !spriteShader_.load(kStaticVS, kSpriteFS) || !depthShader_.load(kStaticVS, none) || !skyShader_.id) {
+      !spriteShader_.load(kStaticVS, kSpriteFS) || !planShader_.load(kStaticVS, kPlanFS) || !depthShader_.load(kStaticVS, none) || !skyShader_.id) {
     if (err) *err = "shader compilation failed";
     return false;
   }
@@ -373,6 +395,7 @@ bool WorldRenderer::buildSpriteMesh() {
       auto b = [](float v) { return (unsigned char)(clampf(v, 0.f, 1.f) * 255.f); };
       ((Color*)rimg.data)[y * RN + x] = {b(g * (1.f - 0.35f * moss)), b(g), b(g * (1.f - 0.5f * moss)), 255};
     }
+  roofMean_ = (float)meanColour(rimg).g / 255.f;
   roofTex_ = loadTiledTexture(rimg, false);
   SetTextureFilter(roofTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(roofTex_, TEXTURE_WRAP_REPEAT);
@@ -399,6 +422,7 @@ bool WorldRenderer::buildSpriteMesh() {
       auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
       ((Color*)pimg.data)[y * PN + x] = {b(v + warm), b(v), b(v - warm * 1.4f), 255};
     }
+  paveMean_ = meanColour(pimg);
   paveTex_ = loadTiledTexture(pimg, false);
   SetTextureFilter(paveTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(paveTex_, TEXTURE_WRAP_REPEAT);
@@ -415,12 +439,15 @@ bool WorldRenderer::buildSpriteMesh() {
       auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
       ((Color*)eimg.data)[y * RN + x] = {b(v * 1.10f), b(v * 0.98f), b(v * (0.80f + 0.16f * pebble)), 255};
     }
+  earthMean_ = meanColour(eimg);
   earthTex_ = loadTiledTexture(eimg, false);
   SetTextureFilter(earthTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(earthTex_, TEXTURE_WRAP_REPEAT);
   earthMat_ = LoadMaterialDefault();
   earthMat_.shader = wallShader_.sh;
   earthMat_.maps[MATERIAL_MAP_DIFFUSE].texture = earthTex_;
+  planMat_ = LoadMaterialDefault();
+  planMat_.shader = planShader_.sh;
 
   spriteMat_ = LoadMaterialDefault();
   spriteMat_.shader = spriteShader_.sh;
@@ -451,6 +478,9 @@ bool WorldRenderer::buildSpriteMesh() {
 }
 
 void WorldRenderer::unload() {
+  dropPlans();
+  smooth.unload();
+  plansOf_ = nullptr;
   for (auto& c : chunks_)
     for (Mesh& m : c.mesh)
       if (m.vboId) UnloadMesh(m);
@@ -516,6 +546,8 @@ void WorldRenderer::unload() {
   if (roofMat_.maps) dropMat(roofMat_);
   if (paveMat_.maps) dropMat(paveMat_);
   if (earthMat_.maps) dropMat(earthMat_);
+  if (planMat_.maps) dropMat(planMat_);
+  planShader_.unload();
   spriteShader_.unload();
   wallShader_.unload();
   depthShader_.unload();
@@ -526,6 +558,7 @@ void WorldRenderer::unload() {
 
 void WorldRenderer::setWorld(const World& w) {
   world_ = &w;
+  plansOf_ = nullptr;
   buildMapTexture();
   buildTerrain();
   sight_.setWorld(w);
@@ -1501,35 +1534,88 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   }
 }
 
-// The same house from kilometres away: its walls and its roof, and nothing else.
-void addBlock(MB& m, const Building& b, float ground) {
+// The same house from kilometres away: its walls and its roof, and what stands out over the roofs.
+void addBlock(MB& m, const World& w, const Building& b, float ground, float shingles) {
   const std::string& k = b.spriteName;
-  if (b.yard || b.h < 3.f || k == "well" || k == "ship" || b.structureId == "well" || b.structureId == "cistern" || b.structureId == "dock" || k.rfind("stall", 0) == 0) return;
+  if (k == "well" || b.structureId == "well" || b.structureId == "cistern") return;
   const BSpec sp = specFor(k);
   const float fx = std::cos(b.rot), fz = std::sin(b.rot), hw = b.w * 0.5f, hd = b.d * 0.5f, o = 0.45f;
   const bool open = !b.rooms.empty();
   const float y0 = open ? b.baseY : ground, top = open ? wallTop(b) : ground + b.h * sp.tall;
   auto P = [&](float u, float y, float v) { return Vector3{b.x - fz * u + fx * v, y, b.y + fx * u + fz * v}; };
-  const Rectangle side = m.atlas->tileUv(sp.side), front = m.atlas->tileUv(sp.front), flat = m.atlas->tileUv("flat");
-  const Color white{255, 255, 255, kFarWall};
+  const Rectangle side = m.atlas->tileUv(sp.side), front = m.atlas->tileUv(sp.front), flat = m.atlas->tileUv("flat"), wood = m.atlas->tileUv("wood_plain"), stone = m.atlas->tileUv("stone_plain");
+  const Color white{255, 255, 255, kFarWall}, plain{255, 255, 255, 255};
   auto dim = [](Color c, float q) { return Color{(unsigned char)((float)c.r * q), (unsigned char)((float)c.g * q), (unsigned char)((float)c.b * q), 255}; };
-  const Color tiles = dim(sp.roof, 0.74f);  // the shingles are darker than their tint
+  const Color tiles = dim(sp.roof, shingles);
+  // four sides around (u, v), a0 x c0 at the foot and a1 x c1 (half sizes) at the top
+  auto sides = [&](float u, float v, float a0, float c0, float a1, float c1, float ya, float yb, Rectangle t, Rectangle f, Color c) {
+    m.quad(P(u - a0, ya, v + c0), P(u + a0, ya, v + c0), P(u + a1, yb, v + c1), P(u - a1, yb, v + c1), f, c);
+    m.quad(P(u + a0, ya, v - c0), P(u - a0, ya, v - c0), P(u - a1, yb, v - c1), P(u + a1, yb, v - c1), t, c);
+    m.quad(P(u - a0, ya, v - c0), P(u - a0, ya, v + c0), P(u - a1, yb, v + c1), P(u - a1, yb, v - c1), t, c);
+    m.quad(P(u + a0, ya, v + c0), P(u + a0, ya, v - c0), P(u + a1, yb, v - c1), P(u + a1, yb, v + c1), t, c);
+  };
+  auto lid = [&](float u, float v, float a, float c, float y, Rectangle t, Color col) { m.quad(P(u - a, y, v + c), P(u + a, y, v + c), P(u + a, y, v - c), P(u - a, y, v - c), t, col); };
+  auto spire = [&](float u, float v, float a, float c, float ya, float yb) { sides(u, v, a, c, 0, 0, ya, yb, flat, flat, tiles); };
   m.tag = Lamps::buildingTag(b.id);
-  m.quad(P(-hw, y0, hd), P(hw, y0, hd), P(hw, top, hd), P(-hw, top, hd), front, white);
-  m.quad(P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, top, -hd), P(hw, top, -hd), side, white);
-  m.quad(P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, top, hd), P(-hw, top, -hd), side, white);
-  m.quad(P(hw, y0, hd), P(hw, y0, -hd), P(hw, top, -hd), P(hw, top, hd), side, white);
-  if (sp.roofType == 2) {
-    m.quad(P(-hw, top, hd), P(hw, top, hd), P(hw, top, -hd), P(-hw, top, -hd), flat, Color{120, 118, 114, 255});
+
+  if (b.yard) {  // of the open-air places of work only a house going up is seen from afar
+    for (const Furniture& f : b.furniture)
+      if (f.type == FU_scaffold) {
+        const Vec2 q = b.toWorld(f.u, f.v);
+        const float y = w.surfaceAt(q.x, q.y), high = 0.4f + 2.6f * b.progress;
+        sides(f.u, f.v, f.w * 0.5f - 1.f, f.d * 0.5f - 0.8f, f.w * 0.5f - 1.f, f.d * 0.5f - 0.8f, y - 0.5f, y + high, stone, stone, Color{186, 180, 170, 255});
+        lid(f.u, f.v, f.w * 0.5f - 1.2f, f.d * 0.5f - 1.f, y + 0.2f, flat, Color{120, 104, 84, 255});
+        for (int s = -1; s <= 1; s += 2) sides(f.u, f.v + (float)s * (f.d * 0.5f - 0.38f), f.w * 0.5f, 0.32f, f.w * 0.5f, 0.32f, y + 2.05f, y + 2.2f, wood, wood, Color{196, 158, 112, 255});
+      }
     return;
   }
-  const bool spire = sp.roofType == 1;
-  const float ridge = top + (spire ? std::min(hw, hd) * sp.roofH * 1.7f + 1.6f : std::min(hw, hd) * 1.1f * sp.roofH + 1.2f), ru = spire ? 0.f : hw + o;
-  const Vector3 a = P(-ru, ridge, 0), c = P(ru, ridge, 0);
-  m.quad(P(-hw - o, top, hd + o), P(hw + o, top, hd + o), c, a, flat, tiles);
-  m.quad(P(hw + o, top, -hd - o), P(-hw - o, top, -hd - o), a, c, flat, tiles);
-  m.tri(P(-hw - o, top, -hd - o), P(-hw - o, top, hd + o), a, spire ? flat : side, spire ? tiles : white);
-  m.tri(P(hw + o, top, hd + o), P(hw + o, top, -hd - o), c, spire ? flat : side, spire ? tiles : white);
+  if (b.structureId == "dock") {
+    lid(0, 0, hw, hd, std::max(ground + 1.f, 0.9f), wood, plain);
+    return;
+  }
+  if (b.structureId == "ship" || k == "ship") {
+    const float y = std::max(ground, 0.2f);
+    sides(0, 0, hw, hd, hw, hd, y - 0.6f, y + 1.3f, wood, wood, plain);
+    lid(0, 0, hw, hd, y + 1.3f, wood, plain);
+    m.quad(P(-4.2f, y + 3.2f, 0.3f), P(4.2f, y + 3.2f, 0.3f), P(4.2f, y + 12.2f, 0.3f), P(-4.2f, y + 12.2f, 0.3f), m.atlas->tileUv("sail"), plain);
+    return;
+  }
+  if (k.rfind("stall", 0) == 0) {  // the awning
+    const Color c = k == "stall_gold" ? Color{206, 166, 70, 255} : (k == "stall_green" ? Color{86, 130, 92, 255} : Color{170, 70, 60, 255});
+    m.quad(P(-hw - o, ground + 2.55f, hd + 0.55f), P(hw + o, ground + 2.55f, hd + 0.55f), P(hw + o, ground + 3.25f, -hd - 0.3f), P(-hw - o, ground + 3.25f, -hd - 0.3f), flat, dim(c, shingles));
+    return;
+  }
+  if (k == "windmill") {
+    const float yt = ground + b.h * 1.3f, a = hw * 0.6f, c = hd * 0.6f, hub = c + 1.f, r = (hw + 3.6f) * 0.7071f, t = 0.45f, sy = yt + 0.7f;
+    sides(0, 0, hw, hd, a, c, ground, yt, side, front, white);
+    spire(0, 0, a, c, yt, yt + b.h * 0.55f);
+    for (float s : {-1.f, 1.f}) m.quad(P(-r - t * s, sy - r * s + t, hub), P(-r + t * s, sy - r * s - t, hub), P(r + t * s, sy + r * s - t, hub), P(r - t * s, sy + r * s + t, hub), flat, Color{236, 230, 214, 255});
+    return;
+  }
+
+  sides(0, 0, hw, hd, hw, hd, y0, top, side, front, white);
+  if (sp.roofType == 2) {
+    lid(0, 0, hw, hd, top + 0.95f, stone, plain);
+    sides(0, 0, hw, hd, hw, hd, top, top + 0.95f, stone, stone, plain);
+    return;
+  }
+  const float rise = std::min(hw, hd) * 1.1f * sp.roofH + 1.2f;
+  if (sp.roofType == 1) spire(0, 0, hw + o, hd + o, top, top + std::min(hw, hd) * sp.roofH * 1.7f + 1.6f);
+  else {
+    const float ou = hw + (b.kind == BK_home ? 0.02f : o), ridge = top + rise;
+    m.quad(P(-ou, top, hd + o), P(ou, top, hd + o), P(ou, ridge, 0), P(-ou, ridge, 0), flat, tiles);
+    m.quad(P(ou, top, -hd - o), P(-ou, top, -hd - o), P(-ou, ridge, 0), P(ou, ridge, 0), flat, tiles);
+    m.tri(P(-hw, top, -hd), P(-hw, top, hd), P(-hw, ridge, 0), side, white);
+    m.tri(P(hw, top, hd), P(hw, top, -hd), P(hw, ridge, 0), side, white);
+  }
+  if (k == "forge" || k == "grand_forge" || k == "engine_house") sides(-hw * 0.58f, -hd * 0.55f, 0.95f, 0.95f, 0.95f, 0.95f, top - 0.5f, top + (sp.roofType == 0 ? rise : 3.5f) + 3.7f, stone, stone, Color{112, 104, 98, 255});
+  if (k == "brewhouse" || k == "bakehouse") sides(hw * 0.6f, -hd * 0.45f, 0.55f, 0.55f, 0.55f, 0.55f, top - 0.5f, top + rise + 1.9f, stone, stone, Color{158, 112, 92, 255});
+  if (b.livery)  // the turrets of a noble house
+    for (float s : {-1.f, 1.f}) {
+      const float u = s * (hw - 0.75f), v = hd + 0.55f;
+      sides(u, v, 1.05f, 1.05f, 1.05f, 1.05f, (open ? floorLevel(b, 1) - 0.5f : ground + 3.f), top + 2.4f, stone, stone, plain);
+      spire(u, v, 1.3f, 1.3f, top + 2.4f, top + 5.1f);
+    }
 }
 
 // A street lantern on its post.
@@ -1627,7 +1713,7 @@ bool WorldRenderer::buildBuildings() {
       wall.tag = roof.tag = Lamps::buildingTag(b->id);
       const std::string job = b->job >= 0 && b->job < (int)guilds_.size() ? guilds_[(size_t)b->job] : "";
       addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f, signs::forBuilding(*b, job));
-      addBlock(block, *b, w.heightAt(b->x, b->y) - 0.35f);
+      addBlock(block, w, *b, w.heightAt(b->x, b->y) - 0.35f, roofMean_);
       ++count;
       if (wall.full() || roof.full()) flush();
     }
@@ -1646,6 +1732,7 @@ bool WorldRenderer::buildBuildings() {
     if (count) flush();
   }
   buildStreets();
+  drawPlans();
   trees_.clear(), tufts_.clear(), clearFields();  // the ground may have been built on
   if (w.buildings.size() < groveHouses_) clearGroves();
   for (; groveHouses_ < w.buildings.size(); ++groveHouses_) {
@@ -1724,6 +1811,92 @@ void WorldRenderer::buildStreets() {
     }
     if (!m.idx.empty()) flush();
   }
+}
+
+// The same lanes and squares for the distance: one picture of them for each place, on a sheet that follows the ground.
+void WorldRenderer::drawPlans() {
+  const World& w = *world_;
+  const std::vector<const Settlement*> places = w.places();
+  size_t lanes = 0;
+  for (const Settlement* s : places) lanes += s->lanes.size() + s->square.size();
+  if (plansOf_ == &w && planLanes_ == lanes && plans_.size() == places.size()) return;  // houses come and go, the streets stay
+  dropPlans();
+  plansOf_ = &w, planLanes_ = lanes;
+  constexpr float kTexel = 1.5f;
+  for (const Settlement* place : places) {
+    const Settlement& s = *place;
+    const bool village = s.town >= 0;
+    Plan plan;
+    plan.cx = s.center.x, plan.cz = s.center.y, plan.radius = s.radius * 1.2f;
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    auto hold = [&](const Vec2& p, float r) { x0 = std::min(x0, p.x - r), x1 = std::max(x1, p.x + r), z0 = std::min(z0, p.y - r), z1 = std::max(z1, p.y + r); };
+    for (const StreetLane& l : s.lanes) hold(l.a, l.half + 4.f), hold(l.b, l.half + 4.f);
+    if (!village)
+      for (const Vec2& p : s.square) hold(p, 4.f);
+    if (x1 > x0) {
+      const Color mean = village ? earthMean_ : paveMean_, tint = village ? Color{226, 204, 170, 255} : Color{226, 220, 208, 255}, rim = village ? Color{176, 164, 120, 255} : Color{176, 166, 148, 255};
+      const int W = std::min(2048, (int)std::ceil((x1 - x0) / kTexel)), H = std::min(2048, (int)std::ceil((z1 - z0) / kTexel));
+      const float sx = (x1 - x0) / (float)W, sz = (z1 - z0) / (float)H;
+      auto colour = [&](float k, float a) {  // k: from the middle of the street, 0, to its edge, 1
+        auto c = [&](unsigned char m, unsigned char t, unsigned char r) { return (unsigned char)((float)m * Lerp((float)t, (float)r, k) / 255.f); };
+        return Color{c(mean.r, tint.r, rim.r), c(mean.g, tint.g, rim.g), c(mean.b, tint.b, rim.b), (unsigned char)(a * 255.f)};
+      };
+      std::vector<Color> px((size_t)W * (size_t)H, colour(0.7f, 0.f));
+      auto box = [&](float ax, float bx, float az, float bz, auto&& at) {
+        const int i0 = std::max(0, (int)((ax - x0) / sx)), i1 = std::min(W - 1, (int)((bx - x0) / sx)), j0 = std::max(0, (int)((az - z0) / sz)), j1 = std::min(H - 1, (int)((bz - z0) / sz));
+        for (int j = j0; j <= j1; ++j)
+          for (int i = i0; i <= i1; ++i) at(px[(size_t)j * (size_t)W + (size_t)i], Vec2{x0 + ((float)i + 0.5f) * sx, z0 + ((float)j + 0.5f) * sz});
+      };
+      for (const StreetLane& l : s.lanes) {
+        const Vec2 ab = l.b - l.a;
+        const float len2 = std::max(0.01f, ab.x * ab.x + ab.y * ab.y), r = l.half + kTexel;
+        box(std::min(l.a.x, l.b.x) - r, std::max(l.a.x, l.b.x) + r, std::min(l.a.y, l.b.y) - r, std::max(l.a.y, l.b.y) + r, [&](Color& c, const Vec2& p) {
+          const float t = clampf(((p.x - l.a.x) * ab.x + (p.y - l.a.y) * ab.y) / len2, 0.f, 1.f), d = dist(p, l.a + ab * t), a = clampf((l.half - d) / kTexel + 0.5f, 0.f, 1.f);
+          if (a * 255.f > (float)c.a) c = colour(std::min(1.f, d / l.half), a);
+        });
+      }
+      if (!village && s.square.size() > 2) {
+        float ax = 1e9f, bx = -1e9f, az = 1e9f, bz = -1e9f;
+        for (const Vec2& p : s.square) ax = std::min(ax, p.x), bx = std::max(bx, p.x), az = std::min(az, p.y), bz = std::max(bz, p.y);
+        box(ax, bx, az, bz, [&](Color& c, const Vec2& p) {
+          bool in = false;
+          for (size_t i = 0, j = s.square.size() - 1; i < s.square.size(); j = i++) {
+            const Vec2 &a = s.square[i], &b = s.square[j];
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) in = !in;
+          }
+          if (in) c = colour(0.f, 1.f);
+        });
+      }
+      plan.tex = LoadTextureFromImage(Image{px.data(), W, H, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+      GenTextureMipmaps(&plan.tex);
+      SetTextureFilter(plan.tex, TEXTURE_FILTER_TRILINEAR);
+      SetTextureFilter(plan.tex, TEXTURE_FILTER_ANISOTROPIC_8X);
+      SetTextureWrap(plan.tex, TEXTURE_WRAP_CLAMP);
+      // the squares of the ground, split like those of its mesh
+      MB m;
+      const int gx0 = (int)std::floor(x0 / w.cell), gx1 = (int)std::ceil(x1 / w.cell), gz0 = (int)std::floor(z0 / w.cell), gz1 = (int)std::ceil(z1 / w.cell), n = gx1 - gx0 + 1;
+      for (int j = gz0; j <= gz1; ++j)
+        for (int i = gx0; i <= gx1; ++i) {
+          const float x = (float)i * w.cell, z = (float)j * w.cell;
+          m.vert(x, w.surfaceAt(x, z) + 0.07f, z, (x - x0) / (x1 - x0), (z - z0) / (z1 - z0), WHITE);
+        }
+      for (int j = 0; j < gz1 - gz0; ++j)
+        for (int i = 0; i < n - 1; ++i) {
+          const int a = j * n + i;
+          m.quadIdx(a + 1, a + n + 1, a + n, a);
+        }
+      plan.sheet = m.toMesh();
+    }
+    plans_.push_back(plan);
+  }
+}
+
+void WorldRenderer::dropPlans() {
+  for (Plan& p : plans_) {
+    if (p.sheet.vboId) UnloadMesh(p.sheet);
+    if (p.tex.id) UnloadTexture(p.tex);
+  }
+  plans_.clear();
 }
 
 namespace {
@@ -2874,6 +3047,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
+    rlEnableFramebuffer(smooth.target());
   }
   shadows_.bindTextures();
   shade_.bindTextures();
@@ -2922,11 +3096,32 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
     return d <= z.radius + 200.f || (!hazy(least, 40.f) && sight_.seesAny(z.cx, z.cz, z.radius));
   };
 
+  // The streets from afar. They are drawn a little nearer than they are, since a coarse mesh of the ground may lie over them,
+  // and leave no depth, so that whatever is drawn after them covers them.
+  auto plans = [&](const SceneLight& l, float nearZ, float farZ, float from, float to) {
+    Matrix proj = MatrixPerspective(cam.fovy * DEG2RAD, aspect, nearZ, farZ);
+    proj.m14 *= 1.01f;
+    SceneLight lifted = l;
+    lifted.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), proj);
+    planShader_.use(lifted);
+    rlDisableDepthMask();
+    for (const Plan& p : plans_) {
+      const float dx = p.cx - camx, dz = p.cz - camz, d = std::sqrt(dx * dx + dz * dz), least = std::max(0.f, d - p.radius), show = clampf((least - kStreetsFade) / (kStreetsFar - kStreetsFade), 0.f, 1.f);
+      if (!p.sheet.vboId || show <= 0.f || least > to || d + p.radius < from || hazy(least, 40.f)) continue;
+      if (!inView({dx, w.heightAt(p.cx, p.cz) - cam.position.y, dz}, p.radius + 60.f) || !sight_.seesAny(p.cx, p.cz, p.radius)) continue;
+      rlSetUniform(planShader_.loc("uShow"), &show, SHADER_UNIFORM_FLOAT, 1);
+      planMat_.maps[MATERIAL_MAP_DIFFUSE].texture = p.tex;
+      DrawMesh(p.sheet, planMat_, MatrixIdentity());
+    }
+    rlEnableDepthMask();
+  };
+
   // ---- the far land first, then forget its depth
   if (!camInside && !inCave_) {
     SceneLight far = light;
     far.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, kFarSceneNear * 0.5f, 70000.f));
     land(far, kFarSceneNear, tune.landFar);
+    plans(far, kFarSceneNear * 0.5f, 70000.f, kFarSceneNear, tune.landFar);
     wallShader_.use(far);
     for (auto& z : zones_)
       if (z.block.vboId && houses(z, kFarSceneNear, tune.landFar)) DrawMesh(z.block, wallMat_, MatrixIdentity());
@@ -2945,21 +3140,27 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   if (camInside) rooms();
   wallShader_.use(light);
   for (auto& m : shut_) DrawMesh(m, wallMat_, MatrixIdentity());
-  for (auto& z : zones_) {
-    if (!houses(z, 0.f, kNearSceneFar)) continue;
-    if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
-    if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
-    buildingsDrawn += z.count;
-  }
+  auto town = [&](bool beyond) {  // houses far off stand on the plan of their streets, so they wait for it
+    wallShader_.use(light);
+    for (auto& z : zones_) {
+      if ((std::hypot(z.cx - camx, z.cz - camz) - z.radius > kStreetsFade * 0.6f) != beyond || !houses(z, 0.f, kNearSceneFar)) continue;
+      if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
+      if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
+      buildingsDrawn += z.count;
+    }
+  };
+  town(false);
   if (!camInside) rooms();
   wallShader_.use(light);
   for (auto& z : streets_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = kStreetsFar + z.radius;
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, z.earth ? earthMat_ : paveMat_, MatrixIdentity());
   }
 
   caves_.draw(light, cam.position);
   land(light, 0.f, kNearSceneFar);
+  if (!camInside && !inCave_) plans(light, 0.4f, kNearSceneFar, 0.f, kNearSceneFar);
+  town(true);
 
   figures_.draw(light);
   beasts.draw(light);

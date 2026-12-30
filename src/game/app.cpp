@@ -76,6 +76,7 @@ int App::run(int argc, char** argv) {
     else if (a == "--days") { opt_.autoGenerate = true; opt_.days = std::atoi(next().c_str()); }
     else if (a == "--shot") opt_.shot = next();
     else if (a == "--spin") opt_.spin = true;
+    else if (a == "--zoom") opt_.zoom = std::max(1.f, (float)std::atof(next().c_str()));
     else if (a == "--demo") { opt_.demoDir = next(); }
     else if (a == "--width") opt_.width = std::atoi(next().c_str());
     else if (a == "--height") opt_.height = std::atoi(next().c_str());
@@ -91,10 +92,11 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, beach, weir, mountain, summit, lookout, gorge, cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
+          "  --zoom N        look through a spyglass that enlarges N times\n"
           "  --spin          with --at: turn round once on the spot as fast as the graphics card can, print how long the frames took, and exit\n"
           "  --planning      like --play, but start with the plans of the town: lots, loans, and what you can have built\n"
           "  --days N        let N days pass before the start (some seconds each)\n"
@@ -819,6 +821,7 @@ void App::updateCamera() {
     }
     camera_.fovy = 64.f;
   }
+  if (opt_.zoom > 1.f) camera_.fovy = 2.f * RAD2DEG * std::atan(std::tan(camera_.fovy * 0.5f * DEG2RAD) / opt_.zoom);
 }
 
 constexpr float kSteepest = 1.0f;  // rise over run that one can still walk up
@@ -1051,6 +1054,7 @@ void App::drawGame() {
   const float W = (float)GetScreenWidth(), H = (float)GetScreenHeight();
   float hour = sim_.hour() + sim_.minuteOfHour() / 60.f;
   float df = dayFactor();
+  renderer_.smooth.begin(GetRenderWidth(), GetRenderHeight());
   ClearBackground({0, 0, 0, 255});  // clears colour AND the depth buffer for the 3D pass
   renderer_.drawSky(camera_, (float)GetTime(), df, hour);
   rlSetClipPlanes(0.4, kNearSceneFar);  // as drawWorld(), so that weapons are hidden by the same walls
@@ -1064,6 +1068,7 @@ void App::drawGame() {
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
   EndMode3D();
+  renderer_.smooth.end();
 
   // night wash (very light) + vignette
   if (df < 1.f) {

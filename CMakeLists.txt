@@ -127,7 +127,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/sprites.cpp
     src/game/sign_art.cpp
     src/game/lighting.cpp
-    src/game/shade.cpp
+    src/game/shade.cpp src/game/smooth.cpp
     src/game/figure.cpp
     src/game/held.cpp
     src/game/foliage.cpp
