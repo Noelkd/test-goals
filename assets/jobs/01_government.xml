@@ -18,7 +18,7 @@
   </structures>
   <occupations>
     <occupation id="clerk" name="Clerk" at="hall" headcount="0.291" tool="quills" inputs="paper:1.5|parchment:1.5" outputs="writing:3.75" aka="clerk"/>
-    <occupation id="royal_official" name="Royal Official" at="hall" headcount="2.910" tool="quills" inputs="parchment:0.75"/>
+    <occupation id="royal_official" name="Royal Official" at="hall" headcount="2.910" tool="quills"/>
     <occupation id="court_officer" name="Court Officer" at="hall" site="courthouse" headcount="4.656"/>
     <occupation id="bailiff" name="Bailiff" at="street" headcount="5.819"/>
     <occupation id="ale_conner" name="Ale-Conner" at="tavern" headcount="1.746" inputs="ale:2.5" shift="late"/>

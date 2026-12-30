@@ -174,7 +174,9 @@ std::string Sim::fetchText(const Agent& a) const {
   const Order* o = orderFetchedBy(a);
   if (!o) {
     const std::string wild = foraging.text(*this, a);
-    return wild.empty() ? debts.roundText(*this, a) : wild;
+    if (!wild.empty()) return wild;
+    const std::string round = debts.roundText(*this, a);
+    return round.empty() ? contracts.visitText(*this, a) : round;
   }
   const std::string ware = util::lower(econ.def(o->res).name);
   if (!o->picked) return "fetching " + ware + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string(" from the market"));
