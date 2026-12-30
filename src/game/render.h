@@ -17,6 +17,7 @@
 #include "game/shade.h"
 #include "game/sprites.h"
 #include "raylib.h"
+#include "sim/belongings.h"
 #include "sim/crowd.h"
 #include "sim/sim.h"
 #include "world/sightline.h"
@@ -32,6 +33,8 @@ struct RenderTuning {
   float fieldRadius = 1750.f;    // meadows and crops as a whole, see FoliageRenderer::Card
   float buildingRadius = 1750.f;
   float interiorRadius = 60.f;   // furnished rooms and the people in them; beyond, the door is shut
+  float goodsRadius = 34.f;      // what lies on the shelves there
+  float stallRadius = 110.f;     // and on the stalls
   float doorRadius = 1750.f;
   float smokeRadius = 1750.f;
   float npcRadius = 1000.f;      // a person is a pixel or two there
@@ -50,6 +53,7 @@ class WorldRenderer {
   bool init(SpriteAtlas* atlas, std::string* err);
   void unload();
   void setLooks(const std::vector<NpcLook>& looks) { figures_.setLooks(looks); }  // one per occupation
+  void setWares(const std::vector<std::string>& ids) { wares_ = ids, figures_.setWares(ids); }  // ids of the Economy resources
   void setGuilds(std::vector<std::string> jobIds) { guilds_ = std::move(jobIds); }  // whose emblems the signs show; before setWorld
   void setWorld(const World& w);  // rebuild map texture + terrain chunks
   void rebuildBuildings();        // rebuild the 3D building meshes (after a player-built structure)
@@ -86,7 +90,7 @@ class WorldRenderer {
   std::vector<wild::Perch> perches;  // tops of the trees and bushes around the camera, from the last drawWorld
 
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;
-  int woodsDrawn = 0, squaresSeen = 0;
+  int woodsDrawn = 0, squaresSeen = 0, goodsDrawn = 0;  // goods: triangles
   RenderTuning tune;
 
  private:
@@ -125,9 +129,19 @@ class WorldRenderer {
   std::vector<Mesh> shut_;          // doors too far off to see in through
   Vector3 nearAt_{1e9f, 0, 0};      // camera position near_ was built for
   void buildStreets();
-  std::vector<uint8_t> stores_;     // Sim::storeLevels, looked up now and then
-  int32_t storesAt_ = -1;
-  void refreshStores(const Sim& sim, const Vector3& cam);  // goods come and go: the insides around the camera are built anew
+  struct Goods {                    // the things in a building, or on a stall
+    std::vector<Mesh> mesh;
+    uint64_t look = 0;              // Inside::look when it was made
+    bool upper = false;
+  };
+  std::unordered_map<int, Goods> goods_;
+  std::vector<belongings::Inside> insides_;  // of the buildings around the camera, the nearest first
+  std::vector<std::string> wares_;
+  int32_t goodsAt_ = -1;
+  double goodsTime_ = 0;
+  Vec2 goodsFrom_{1e9f, 0};
+  void refreshGoods(const Sim& sim, const Vector3& cam);
+  void clearGoods();
   void buildNear(const Vector3& cam);
   Mesh spriteMesh_{};
   Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{}, earthMat_{};

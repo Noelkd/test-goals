@@ -3,7 +3,8 @@
 // ale, a mug. It is always worked out from the simulation and never kept by the renderer, so what one sees in a hand is
 // something that somebody really has.
 //
-// To show another ware in the hand: give it a model in kToolNames / buildTool (figure.cpp) and a line in kModels (held.cpp).
+// What goods look like is in wares.cpp. Something that is held in a way of its own, like a mug, needs a model in
+// kToolNames / buildTool (figure.cpp) and a line in kModels (held.cpp).
 #include <cstdint>
 
 class Sim;

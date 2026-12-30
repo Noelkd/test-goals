@@ -124,6 +124,7 @@ struct Agent {
   bool seated = false;      // out of doors, in a place of the half circle: whatever they were about to do waits
   int32_t listenUntil = 0, listenAgain = 0;
   // in a tavern (sim/taverns.h)
+  int16_t bought = -1;      // the best of what they bought at the market today (resource), in their hands until they are home; or -1
   int16_t drink = -1;       // the drink in their hand (resource), or -1
   int16_t asks = -1;        // the drink they have asked for
   bool served = false;      // and somebody is on the way with it

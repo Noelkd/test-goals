@@ -1,6 +1,7 @@
 #include "game/render.h"
 
 #include "game/held.h"
+#include "game/wares.h"
 
 #include "raymath.h"
 #include "rlgl.h"
@@ -498,6 +499,7 @@ void WorldRenderer::unload() {
   for (auto& m : shut_)
     if (m.vboId) UnloadMesh(m);
   shut_.clear();
+  clearGoods();
   if (paveTex_.id) UnloadTexture(paveTex_);
   if (earthTex_.id) UnloadTexture(earthTex_);
   paveTex_ = earthTex_ = {};
@@ -1269,15 +1271,13 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     }
     boxSides(-hw, hw, -hd, -hd + 0.7f, y0, y0 + 0.95f, tWood, white);   // counter
     rm.quad(P(-hw - 0.45f, y0 + 2.55f, hd + 0.55f), P(hw + 0.45f, y0 + 2.55f, hd + 0.55f), P(hw + 0.45f, y0 + 3.25f, -hd - 0.3f), P(-hw - 0.45f, y0 + 3.25f, -hd - 0.3f), {0, 0, 1, 1}, aw, 3.f, 1.5f);
-    // wares on the counter and a board painted in the colour of the goods sold
+    // a board painted in the colour of the goods sold
     static const Color kResCol[12] = {{226, 196, 110, 255}, {110, 160, 80, 255}, {150, 170, 190, 255}, {196, 96, 90, 255}, {150, 120, 90, 255},
                                       {110, 110, 120, 255}, {176, 140, 96, 255}, {120, 150, 180, 255}, {140, 110, 180, 255}, {90, 100, 96, 255},
                                       {120, 160, 130, 255}, {200, 150, 90, 255}};
     const Color rc = kResCol[(b.stallRes >= 0 ? b.stallRes : 0) % 12];
-    for (int k = 0; k < 3; ++k) {
-      const float gu = -1.6f + (float)k * 1.25f;
-      boxSides(gu, gu + 0.9f, -hd + 0.08f, -hd + 0.62f, y0 + 0.95f, y0 + 1.3f, tFlat, rc);
-    }
+    boxSides(-hw + 0.08f, hw - 0.08f, -hd + 0.06f, -hd + 0.34f, y0 + 0.95f, y0 + 1.05f, tFlat, Color{186, 148, 104, 255});  // a step for the back row; the wares are in addThings
+    boxTop(-hw + 0.08f, hw - 0.08f, -hd + 0.06f, -hd + 0.34f, y0 + 1.05f, tFlat, Color{186, 148, 104, 255});
     wm.quad(P(-1.9f, y0 + 2.05f, hd - 0.02f), P(1.9f, y0 + 2.05f, hd - 0.02f), P(1.9f, y0 + 2.5f, hd - 0.02f), P(-1.9f, y0 + 2.5f, hd - 0.02f), tFlat, rc);
     return;
   }
@@ -1729,8 +1729,8 @@ void WorldRenderer::buildStreets() {
 namespace {
 
 // Floors, plaster, partitions, stairs and furniture of one building, with or without its upper floor.
-// `store`: how full the stores of the house are, 0 .. 8.
-void addInterior(MB& m, const Building& b, bool upper, int store) {
+// What lies on it and in it comes from addThings.
+void addInterior(MB& m, const Building& b, bool upper) {
   const SpriteAtlas* A = m.atlas;
   const Rectangle tFlat = A->tileUv("flat"), tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain");
   const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, dw = doorHalf(b);
@@ -1884,26 +1884,34 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
       case FU_bed: {
         const Room& r = b.rooms[f.room];
         const bool back = f.v < (r.v0 + r.v1) * 0.5f;  // head to the nearer wall
-        static const Color kCover[5] = {{150, 70, 62, 255}, {84, 104, 134, 255}, {108, 124, 78, 255}, {158, 124, 74, 255}, {120, 88, 118, 255}};
         box(u0, u1, v0, v1, y0, y0 + 0.36f, tFlat, oak);
         const float hv0 = back ? v0 + 0.05f : v1 - 0.45f, cv0 = back ? v0 + 0.55f : v0 + 0.04f;
         box(u0 + 0.05f, u1 - 0.05f, hv0, hv0 + 0.4f, y0 + 0.36f, y0 + 0.5f, tFlat, Color{232, 224, 204, 255});
-        box(u0 + 0.02f, u1 - 0.02f, cv0, cv0 + f.d - 0.59f, y0 + 0.36f, y0 + 0.56f, tFlat, kCover[(b.id + k) % 5]);
+        box(u0 + 0.04f, u1 - 0.04f, cv0, cv0 + f.d - 0.61f, y0 + 0.36f, y0 + 0.42f, tFlat, Color{204, 184, 132, 255});  // straw, under the covers
         box(u0, u1, back ? v0 : v1 - 0.05f, back ? v0 + 0.05f : v1, y0, y0 + 0.85f, tFlat, oak);
       } break;
       case FU_table:
         legs(0.72f);
         box(u0, u1, v0, v1, y0 + 0.72f, y0 + 0.79f, tFlat, pale);
-        box(f.u - 0.3f, f.u - 0.08f, f.v - 0.1f, f.v + 0.12f, y0 + 0.79f, y0 + 0.84f, tFlat, Color{198, 170, 128, 255});
-        box(f.u + 0.15f, f.u + 0.25f, f.v - 0.05f, f.v + 0.05f, y0 + 0.79f, y0 + 0.95f, tFlat, Color{120, 110, 100, 255});
         break;
       case FU_bench:
         legs(0.42f);
         box(u0, u1, v0, v1, y0 + 0.42f, y0 + 0.48f, tFlat, oak);
         break;
       case FU_chest:
-        box(u0, u1, v0, v1, y0, y0 + 0.52f, tFlat, oak);
-        box(u0 - 0.01f, u1 + 0.01f, v0 - 0.01f, v1 + 0.01f, y0 + 0.32f, y0 + 0.36f, tFlat, Color{84, 84, 90, 255});
+        if (belongings::standsOpen(b, f)) {
+          const Room& r = b.rooms[f.room];
+          const bool alongU = f.w > f.d;
+          const float t = 0.03f, yl = y0 + 0.50f, s = alongU ? (f.v < (r.v0 + r.v1) * 0.5f ? -1.f : 1.f) : (f.u < (r.u0 + r.u1) * 0.5f ? -1.f : 1.f);  // the lid leans on the wall
+          box(u0, u1, v0, v1, y0, y0 + 0.28f, tFlat, oak);
+          box(u0, u1, v0, v0 + t, y0 + 0.28f, yl, tFlat, oak), box(u0, u1, v1 - t, v1, y0 + 0.28f, yl, tFlat, oak);
+          box(u0, u0 + t, v0 + t, v1 - t, y0 + 0.28f, yl, tFlat, oak), box(u1 - t, u1, v0 + t, v1 - t, y0 + 0.28f, yl, tFlat, oak);
+          if (alongU) box(u0, u1, s < 0 ? v0 : v1 - t, s < 0 ? v0 + t : v1, yl, yl + 0.44f, tFlat, shade(oak, 0.8f));
+          else box(s < 0 ? u0 : u1 - t, s < 0 ? u0 + t : u1, v0, v1, yl, yl + 0.44f, tFlat, shade(oak, 0.8f));
+        } else {
+          box(u0, u1, v0, v1, y0, y0 + 0.52f, tFlat, oak);
+        }
+        box(u0 - 0.01f, u1 + 0.01f, v0 - 0.01f, v1 + 0.01f, y0 + 0.24f, y0 + 0.28f, tFlat, Color{84, 84, 90, 255}, false);
         break;
       case FU_hearth: {
         box(u0, u1, v0, v1, y0, y0 + 0.3f, tStone, Color{170, 160, 150, 255});
@@ -1913,36 +1921,9 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
           box(f.u + (float)q * 0.24f - 0.05f, f.u + (float)q * 0.24f + 0.05f, v0 + iv * 0.8f, v1 - iv * 0.8f, y0 + 0.47f, y0 + 0.57f, tWood, Color{70, 52, 42, 255});
         box(u0, u1, v0, v1, y0 + 1.5f, y1, tStone, Color{150, 142, 134, 255}, false);  // hood
       } break;
-      case FU_barrel: case FU_sack: {  // as many as there are goods, up to three on top of each other
-        const int here = (store * 3 + (k * 5) % 8) / 8;  // they do not all fill at once
-        if (here == 0) {  // the boards they stand on
-          box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v0 + 0.16f, y0, y0 + 0.06f, tWood, oak);
-          box(u0 + 0.04f, u1 - 0.04f, v1 - 0.16f, v1 - 0.04f, y0, y0 + 0.06f, tWood, oak);
-        }
-        for (int q = 0; q < here; ++q) {
-          if (f.type == FU_barrel) {
-            const float y = y0 + 0.66f * (float)q, in = 0.04f + 0.02f * (float)q;
-            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.65f, tWood, Color{220, 180, 140, 255});
-            for (float h : {0.13f, 0.47f}) box(u0 + in - 0.02f, u1 - in + 0.02f, v0 + in - 0.02f, v1 - in + 0.02f, y + h, y + h + 0.06f, tFlat, Color{90, 90, 96, 255}, false);
-          } else {
-            const float y = y0 + 0.44f * (float)q, in = 0.05f + 0.03f * (float)((q + k) & 1);
-            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.43f, tFlat, (q + k) & 1 ? Color{198, 178, 136, 255} : Color{206, 188, 148, 255});
-          }
-        }
-      } break;
-      case FU_shelf: {
-        static const Color kWare[5] = {{176, 84, 66, 255}, {104, 132, 96, 255}, {196, 164, 96, 255}, {106, 120, 150, 255}, {214, 200, 172, 255}};
-        for (int s = 0; s < 4; ++s) box(u0, u1, v0, v1, y0 + 0.12f + 0.5f * s, y0 + 0.16f + 0.5f * s, tFlat, oak);
-        const bool alongU = f.w > f.d;
-        const int n = (int)((alongU ? f.w : f.d) / 0.28f);
-        for (int s = 0; s < 3; ++s)
-          for (int q = 0; q < n; ++q) {
-            if (hashFloat(b.id * 13 + k, s * 17 + q, 404) >= 0.05f + 0.12f * (float)store) continue;
-            const float c = (alongU ? u0 : v0) + 0.16f + 0.28f * q, h = 0.16f + 0.16f * hashFloat(b.id + k, s * 5 + q, 405);
-            const float cu = alongU ? c : f.u, cv = alongU ? f.v : c;
-            box(cu - 0.09f, cu + 0.09f, cv - 0.09f, cv + 0.09f, y0 + 0.16f + 0.5f * s, y0 + 0.16f + 0.5f * s + h, tFlat, kWare[(q + s + k) % 5]);
-          }
-      } break;
+      case FU_shelf:
+        for (int q = 0; q < 4; ++q) box(u0, u1, v0, v1, y0 + 0.12f + 0.5f * (float)q, y0 + 0.16f + 0.5f * (float)q, tFlat, oak);
+        break;
       case FU_counter:
         box(u0, u1, v0, v1, y0, y0 + 0.95f, tWood, Color{216, 178, 138, 255});
         box(u0 - 0.04f, u1 + 0.04f, v0 - 0.04f, v1 + 0.04f, y0 + 0.95f, y0 + 1.01f, tFlat, pale);
@@ -1950,8 +1931,6 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
       case FU_workbench:
         legs(0.8f);
         box(u0, u1, v0, v1, y0 + 0.8f, y0 + 0.92f, tFlat, pale);
-        box(f.u - 0.35f, f.u - 0.05f, f.v - 0.06f, f.v + 0.04f, y0 + 0.92f, y0 + 0.98f, tFlat, Color{96, 100, 110, 255});
-        box(f.u + 0.1f, f.u + 0.34f, f.v - 0.12f, f.v + 0.12f, y0 + 0.92f, y0 + 1.1f, tFlat, Color{170, 116, 78, 255});
         break;
       case FU_desk:
         legs(0.74f);
@@ -1980,18 +1959,167 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
   }
 }
 
+// What lies about in a building or on a stall, the barrels and sacks, and the covers of the beds.
+// `ground`: the foot of a stall. `flush` is called when the mesh is full.
+template <class Flush>
+void addThings(MB& m, const Building& b, const belongings::Inside& in, bool upper, float ground, const std::vector<std::string>& wares, Flush&& flush) {
+  const Rectangle tFlat = m.atlas->tileUv("flat"), tWood = m.atlas->tileUv("wood_plain");
+  auto P = [&](float u, float y, float v) {
+    const Vec2 q = b.toWorld(u, v);
+    return Vector3{q.x, y, q.y};
+  };
+  auto shade = [](Color c, float f) { return Color{(unsigned char)std::min(255.f, c.r * f), (unsigned char)std::min(255.f, c.g * f), (unsigned char)std::min(255.f, c.b * f), c.a}; };
+  auto box = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c, bool top = true) {
+    m.quad(P(u0, ya, v1), P(u1, ya, v1), P(u1, yb, v1), P(u0, yb, v1), t, c);
+    m.quad(P(u1, ya, v0), P(u0, ya, v0), P(u0, yb, v0), P(u1, yb, v0), t, c);
+    m.quad(P(u0, ya, v0), P(u0, ya, v1), P(u0, yb, v1), P(u0, yb, v0), t, shade(c, 0.86f));
+    m.quad(P(u1, ya, v1), P(u1, ya, v0), P(u1, yb, v0), P(u1, yb, v1), t, shade(c, 0.86f));
+    if (top) m.quad(P(u0, yb, v1), P(u1, yb, v1), P(u1, yb, v0), P(u0, yb, v0), t, shade(c, 1.12f));
+  };
+  m.tag = Lamps::buildingTag(b.id, 0);
+  const Color oak{150, 112, 78, 255};
+  int k = 0, bed = 0;
+  for (auto& f : b.furniture) {
+    ++k;
+    const int cover = f.type == FU_bed ? bed++ : -1;
+    if (b.yard || b.rooms.empty() || (b.rooms[f.room].floor > 0 && !upper)) continue;
+    const float u0 = f.u - f.w * 0.5f, u1 = f.u + f.w * 0.5f, v0 = f.v - f.d * 0.5f, v1 = f.v + f.d * 0.5f, y0 = floorLevel(b, b.rooms[f.room].floor);
+    m.tag = Lamps::buildingTag(b.id, b.rooms[f.room].floor);
+    switch (f.type) {
+      case FU_bed: {
+        if (cover >= (int)in.covers.size() || !in.covers[(size_t)cover]) break;
+        static const Color kCover[5] = {{150, 70, 62, 255}, {84, 104, 134, 255}, {108, 124, 78, 255}, {158, 124, 74, 255}, {120, 88, 118, 255}};
+        const Room& r = b.rooms[f.room];
+        const float cv0 = f.v < (r.v0 + r.v1) * 0.5f ? v0 + 0.55f : v0 + 0.04f;
+        box(u0 + 0.02f, u1 - 0.02f, cv0, cv0 + f.d - 0.59f, y0 + 0.36f, y0 + 0.56f, tFlat, kCover[(b.id + k) % 5]);
+      } break;
+      case FU_barrel: case FU_sack: {  // as many as there are goods, up to three on top of each other
+        const int here = ((int)in.level * 3 + (k * 5) % 8) / 8;  // they do not all fill at once
+        if (here == 0) {  // the boards they stand on
+          box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v0 + 0.16f, y0, y0 + 0.06f, tWood, oak);
+          box(u0 + 0.04f, u1 - 0.04f, v1 - 0.16f, v1 - 0.04f, y0, y0 + 0.06f, tWood, oak);
+        }
+        for (int q = 0; q < here; ++q) {
+          if (f.type == FU_barrel) {
+            const float y = y0 + 0.66f * (float)q, in = 0.04f + 0.02f * (float)q;
+            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.65f, tWood, Color{220, 180, 140, 255});
+            for (float h : {0.13f, 0.47f}) box(u0 + in - 0.02f, u1 - in + 0.02f, v0 + in - 0.02f, v1 - in + 0.02f, y + h, y + h + 0.06f, tFlat, Color{90, 90, 96, 255}, false);
+          } else {
+            const float y = y0 + 0.44f * (float)q, in = 0.05f + 0.03f * (float)((q + k) & 1);
+            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.43f, tFlat, (q + k) & 1 ? Color{198, 178, 136, 255} : Color{206, 188, 148, 255});
+          }
+        }
+      } break;
+      default: break;
+    }
+  }
+  std::unordered_map<int, std::vector<WarePart>> parts;  // of each kind that is here
+  for (const belongings::Thing& t : in.things) {
+    if (!t.there || (t.furniture < 0 && b.kind != BK_stall) || (t.floor > 0 && !upper)) continue;
+    const int key = t.kind == belongings::Thing::Coin ? -1 - t.unit : t.res;
+    auto [it, fresh] = parts.try_emplace(key);
+    if (fresh) it->second = warePartsOf(key < 0 ? "coins " + std::to_string(t.unit) : (size_t)key < wares.size() ? wares[(size_t)key] : std::string());
+    if (m.v.size() / 3 > 55000) flush();
+    m.tag = Lamps::buildingTag(b.id, t.floor);
+    const float y0 = (b.kind == BK_stall ? ground : floorLevel(b, t.floor)) + t.y, c = std::cos(t.turn), s = std::sin(t.turn);
+    const float size = b.kind == BK_stall ? 1.5f : (t.at == belongings::Kept::Chest || t.at == belongings::Kept::Floor || t.at == belongings::Kept::Table ? 1.2f : 1.f) * t.size;
+    auto at = [&](const Vector3& q) { return P(t.u + size * (q.x * c + q.z * s), y0 + size * q.y, t.v + size * (q.z * c - q.x * s)); };
+    // four corners in any order round, to be seen from the side `out` points to
+    auto face = [&](const Vector3& p, const Vector3& q, const Vector3& r, const Vector3& w, const Vector3& out, Color col) {
+      const Vector3 n = Vector3CrossProduct(Vector3Subtract(r, p), Vector3Subtract(w, q));
+      if (Vector3DotProduct(n, out) >= 0.f) m.quad(at(p), at(q), at(r), at(w), tFlat, col);
+      else m.quad(at(w), at(r), at(q), at(p), tFlat, col);
+    };
+    for (const WarePart& w : it->second) {
+      const Vector3 d = dyeColor(w.dye);
+      // no two of a kind are quite the same colour
+      const float tone = 0.90f + 0.20f * hashFloat(t.owner * 7 + t.unit, t.res, 9205);
+      const Color col = shade(Color{(unsigned char)(d.x * 255.f), (unsigned char)(d.y * 255.f), (unsigned char)(d.z * 255.f), 255}, tone);
+      const int n = w.sides;
+      if (w.kind == WarePart::Box) {
+        const Vector3 lo = Vector3Subtract(w.a, w.b), hi = Vector3Add(w.a, w.b);
+        face({lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}, {0, 0, 1}, col);
+        face({lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z}, {0, 0, -1}, col);
+        face({lo.x, lo.y, lo.z}, {lo.x, lo.y, hi.z}, {lo.x, hi.y, hi.z}, {lo.x, hi.y, lo.z}, {-1, 0, 0}, shade(col, 0.88f));
+        face({hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {hi.x, hi.y, lo.z}, {1, 0, 0}, shade(col, 0.88f));
+        face({lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}, {0, 1, 0}, shade(col, 1.08f));
+      } else if (w.kind == WarePart::Rod) {
+        const Vector3 dir = Vector3Normalize(Vector3Subtract(w.b, w.a));
+        const Vector3 e = Vector3Normalize(Vector3CrossProduct(dir, std::fabs(dir.y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0})), f = Vector3CrossProduct(dir, e);
+        auto rim = [&](int i, bool end) {
+          const float a = 2.f * PI * (float)i / (float)n, r = end ? w.r1 : w.r0;
+          return Vector3Add(end ? w.b : w.a, Vector3Add(Vector3Scale(e, r * std::cos(a)), Vector3Scale(f, r * std::sin(a))));
+        };
+        for (int i = 0; i < n; ++i) {
+          const float a = 2.f * PI * ((float)i + 0.5f) / (float)n;
+          face(rim(i, false), rim(i + 1, false), rim(i + 1, true), rim(i, true), Vector3Add(Vector3Scale(e, std::cos(a)), Vector3Scale(f, std::sin(a))), i & 1 ? shade(col, 0.94f) : col);
+        }
+        for (int i = 1; i + 1 < n; i += 2) {  // the ends, two triangles at a time
+          if (w.r1 > 0.004f) face(rim(0, true), rim(i, true), rim(i + 1, true), rim(std::min(i + 2, n), true), dir, shade(col, 1.06f));
+          if (w.r0 > 0.004f && dir.y < 0.9f) face(rim(0, false), rim(i, false), rim(i + 1, false), rim(std::min(i + 2, n), false), Vector3Negate(dir), shade(col, 0.95f));
+        }
+      } else {
+        constexpr int kRings = 4;
+        auto on = [&](int ring, int i) {
+          const float t = PI * ((float)ring / (float)kRings - 0.5f), a = 2.f * PI * (float)i / (float)n;
+          return Vector3{std::cos(t) * std::cos(a), std::sin(t), std::cos(t) * std::sin(a)};
+        };
+        auto out = [&](const Vector3& q) { return Vector3Add(w.a, Vector3Multiply(q, w.b)); };
+        for (int r = 0; r < kRings; ++r)
+          for (int i = 0; i < n; ++i) {
+            const Vector3 p = on(r, i), q = on(r, i + 1), x = on(r + 1, i + 1), y = on(r + 1, i);
+            face(out(p), out(q), out(x), out(y), Vector3Add(Vector3Add(p, q), Vector3Add(x, y)), shade(col, 0.92f + 0.05f * (float)r));
+          }
+      }
+    }
+  }
+}
+
 }  // namespace
 
-void WorldRenderer::refreshStores(const Sim& sim, const Vector3& cam) {
-  constexpr int kEvery = 10;  // minutes
-  if (storesAt_ >= 0 && std::abs(sim.minute() - storesAt_) < kEvery && !stores_.empty()) return;
-  storesAt_ = sim.minute();
-  std::vector<uint8_t> now = sim.storeLevels();
-  std::vector<int> ids;
-  world_->buildingsNear(cam.x, cam.z, tune.interiorRadius, ids);
-  for (int b : ids)
-    if ((size_t)b >= stores_.size() || (size_t)b >= now.size() || stores_[(size_t)b] != now[(size_t)b]) nearAt_ = {1e9f, 0, 0};
-  stores_ = std::move(now);
+void WorldRenderer::clearGoods() {
+  for (auto& [b, g] : goods_)
+    for (Mesh& m : g.mesh) UnloadMesh(m);
+  goods_.clear(), insides_.clear(), goodsAt_ = -1;
+}
+
+// People come home with things, sell them and wear them out: whatever looks different is made anew, the nearest first
+// and a little in each frame.
+void WorldRenderer::refreshGoods(const Sim& sim, const Vector3& cam) {
+  const Vec2 at{cam.x, cam.z};
+  const double now = GetTime();
+  if ((goodsAt_ != sim.minute() && now - goodsTime_ > 0.2) || dist(at, goodsFrom_) > 4.f) {
+    goodsAt_ = sim.minute(), goodsTime_ = now, goodsFrom_ = at;
+    std::vector<int> ids, want;
+    world_->buildingsNear(at.x, at.y, std::max(tune.goodsRadius, tune.stallRadius), ids);
+    for (int bi : ids) {
+      const Building& b = world_->buildings[(size_t)bi];
+      if (b.kind == BK_stall ? b.stallRes >= 0 && dist({b.x, b.y}, at) < tune.stallRadius : !b.rooms.empty() && dist({b.x, b.y}, at) < tune.goodsRadius) want.push_back(bi);
+    }
+    std::sort(want.begin(), want.end(), [&](int x, int y) { return dist2({world_->buildings[(size_t)x].x, world_->buildings[(size_t)x].y}, at) < dist2({world_->buildings[(size_t)y].x, world_->buildings[(size_t)y].y}, at); });
+    insides_ = belongings::lookInto(sim, want);
+    for (auto it = goods_.begin(); it != goods_.end();) {
+      if (std::find(want.begin(), want.end(), it->first) != want.end()) { ++it; continue; }
+      for (Mesh& m : it->second.mesh) UnloadMesh(m);
+      it = goods_.erase(it);
+    }
+  }
+  int left = 2;
+  for (const belongings::Inside& in : insides_) {
+    const Building& b = world_->buildings[(size_t)in.building];
+    const bool upper = !b.rooms.empty() && upstairsShown(b, cam);
+    auto it = goods_.find(in.building);
+    if (it != goods_.end() && it->second.look == in.look && it->second.upper == upper) continue;
+    if (left-- == 0) break;
+    Goods& g = goods_[in.building];
+    for (Mesh& m : g.mesh) UnloadMesh(m);
+    g.mesh.clear();
+    g.look = in.look, g.upper = upper;
+    MB m;
+    m.atlas = atlas_;
+    addThings(m, b, in, upper, b.kind == BK_stall ? world_->heightAt(b.x, b.y) - 0.35f : 0.f, wares_, [&] { g.mesh.push_back(m.toMesh()), m = MB{}, m.atlas = atlas_; });
+    if (!m.idx.empty()) g.mesh.push_back(m.toMesh());
+  }
 }
 
 void WorldRenderer::buildNear(const Vector3& cam) {
@@ -2014,7 +2142,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
     if (d < tune.interiorRadius) {
-      addInterior(m, b, upstairsShown(b, cam), (size_t)bi < stores_.size() && stores_[(size_t)bi] <= 8 ? stores_[(size_t)bi] : 5);
+      addInterior(m, b, upstairsShown(b, cam));
     } else if (!doors.full()) {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
       const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
@@ -2030,7 +2158,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
   if (!doors.idx.empty()) shut_.push_back(doors.toMesh());
 }
 
-void WorldRenderer::rebuildBuildings() { buildBuildings(); }
+void WorldRenderer::rebuildBuildings() { clearGoods(), buildBuildings(); }
 
 // ---------------------------------------------------------------- plants
 
@@ -2847,7 +2975,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   rlDrawRenderBatchActive();
   rlDisableBackfaceCulling();
   rlEnableDepthTest();
-  refreshStores(sim, cam.position);
+  refreshGoods(sim, cam.position);
   buildNear(cam.position);
 
   // ---- shadow maps: the scene as the sun sees it
@@ -2937,9 +3065,21 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
 
   // ---- what is near and tall goes first, so that the ground and the rooms behind it cost nothing
+  goodsDrawn = 0;
+  auto things = [&](bool stalls) {
+    for (auto& [bi, g] : goods_) {
+      const Building& b = w.buildings[(size_t)bi];
+      if ((b.kind == BK_stall) != stalls) continue;
+      const Vector3 mid{b.x, stalls ? w.heightAt(b.x, b.y) + 1.f : b.floorY + b.h * 0.4f, b.y};
+      const float r = 0.5f * std::sqrt(b.w * b.w + b.d * b.d + (stalls ? 4.f : b.h * b.h));
+      if (bi != camBuilding && (!inView(Vector3Subtract(mid, cam.position), r) || !throughDoors(stalls ? -1 : bi, {mid.x, mid.y, mid.z}, r, {0, 0, 0}))) continue;
+      for (const Mesh& m : g.mesh) DrawMesh(m, wallMat_, MatrixIdentity()), goodsDrawn += m.triangleCount;
+    }
+  };
   auto rooms = [&] {
     wallShader_.use(light, -1, true);
     for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
+    things(false);
   };
   if (camInside) rooms();
   wallShader_.use(light);
@@ -2952,6 +3092,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
   if (!camInside) rooms();
   wallShader_.use(light);
+  things(true);
   for (auto& z : streets_) {
     const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, z.earth ? earthMat_ : paveMat_, MatrixIdentity());
@@ -3017,7 +3158,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
   static int traceFrame = 0;
   if (std::getenv("TEST_GOALS_TRACE") && (++traceFrame % 120) == 0)
-    std::fprintf(stderr, "[trace] draw: squares=%d chunks=%d woods=%d buildings=%d sprites=%d trees=%d npcs=%d billboards=%zu\n", squaresSeen, chunksDrawn, woodsDrawn, buildingsDrawn, spritesDrawn, treesDrawn, npcsDrawn, bb.size());
+    std::fprintf(stderr, "[trace] draw: squares=%d chunks=%d woods=%d buildings=%d sprites=%d trees=%d npcs=%d billboards=%zu goods=%d\n", squaresSeen, chunksDrawn, woodsDrawn, buildingsDrawn, spritesDrawn, treesDrawn, npcsDrawn, bb.size(), goodsDrawn);
   rlEnableDepthTest();
   rlEnableDepthMask();
   rlEnableBackfaceCulling();

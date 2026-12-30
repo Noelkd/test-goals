@@ -20,6 +20,7 @@
 #include "core/util.h"
 #include "core/xml.h"
 #include "myth/realm.h"
+#include "sim/belongings.h"
 #include "sim/crowd.h"
 #include "sim/goal.h"
 #include "sim/sim.h"
@@ -7301,6 +7302,192 @@ TEST(tavern_guests_leave_a_few_at_a_time) {
   CHECK(sober > 10 && drunk > 3);
   CHECK(drunkSum / drunk > soberSum / sober + 15.0);
   CHECK_EQ(midnight, 0);
+}
+
+// ---------------------------------------------------------------- belongings
+static int thingsThere(const belongings::Inside& in, int kind = -1) {
+  return (int)std::count_if(in.things.begin(), in.things.end(), [&](const belongings::Thing& t) { return t.there && (kind < 0 || t.kind == kind); });
+}
+
+static bool sameSpot(const belongings::Thing& a, const belongings::Thing& b) {
+  return a.furniture == b.furniture && std::fabs(a.u - b.u) < 1e-4f && std::fabs(a.v - b.v) < 1e-4f && std::fabs(a.y - b.y) < 1e-4f;
+}
+
+// Whatever people own is somewhere to be seen in their home, once each, and inside a room.
+TEST(belongings_have_a_place_at_home) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  sim.advance(2 * 24 * 60);
+  std::vector<int> homes;
+  for (const Building& b : sim.world.buildings)
+    if (b.kind != BK_stall) homes.push_back(b.id);  // a guild hall, an inn and a manor are home to somebody too
+  CHECK(!homes.empty());
+  const std::vector<int>& wants = sim.econ.wants();
+  std::map<std::pair<int, int>, int> seen;  // owner and want
+  int unseen = 0, astray = 0, twice = 0, wrong = 0;
+  for (const Inside& in : lookInto(sim, homes)) {
+    const Building& b = sim.world.buildings[(size_t)in.building];
+    unseen += in.unseen;
+    for (const Thing& t : in.things) {
+      if (t.kind != Thing::Owned) continue;
+      twice += seen[{t.owner, t.want}]++ > 0;
+      const Agent& a = sim.agents[(size_t)t.owner];
+      const uint8_t wear = a.wear[(size_t)t.want];
+      wrong += t.res != wants[(size_t)t.want] || a.homeB != in.building || t.there != (wear > 0 && wear != Agent::kNoUse && a.bought != t.res);
+      if (t.at == Kept::Bed) continue;  // seen as covers
+      bool inside = false;
+      for (const Room& r : b.rooms) inside = inside || (r.floor == t.floor && t.u > r.u0 && t.u < r.u1 && t.v > r.v0 && t.v < r.v1);
+      astray += t.furniture < 0 || !inside || t.y < 0.f || t.y > 3.f;
+    }
+  }
+  int missing = 0;
+  for (const Agent& a : sim.agents)
+    for (size_t k = 0; a.alive && a.homeB >= 0 && k < wants.size(); ++k)
+      missing += a.wear[k] != Agent::kNoUse && keptAt(sim, wants[k]) != Kept::Nowhere && !seen.count({(int)a.id, (int)k});
+  CHECK_EQ(unseen, 0);
+  CHECK_EQ(astray, 0);
+  CHECK_EQ(twice, 0);
+  CHECK_EQ(wrong, 0);
+  CHECK_EQ(missing, 0);
+}
+
+// What is taken is gone from its place and from its owner, and nothing else in the house has moved to another shelf.
+TEST(belongings_taken_are_gone) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  int home = -1, k = -1;
+  Inside before;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.homeB < 0) continue;
+    before = lookInto(sim, {a.homeB})[0];
+    for (size_t i = 0; i < before.things.size() && k < 0; ++i)
+      if (before.things[i].there && before.things[i].kind == Thing::Owned && before.things[i].at == Kept::Chest) k = (int)i, home = a.homeB;
+    if (k >= 0) break;
+  }
+  CHECK(k >= 0);
+  if (k < 0) return;
+  const Thing cup = before.things[(size_t)k];
+  Agent& owner = sim.agents[(size_t)cup.owner];
+  const float wanted = sim.world.settlements[owner.settlement].demandToday[(size_t)cup.res];
+  const Ware got = take(sim, home, cup);
+  CHECK_EQ(got.res, (int)cup.res);
+  CHECK(got.qty > 0.f && got.qty <= 1.f);
+  CHECK_EQ((int)owner.wear[(size_t)cup.want], 0);
+  CHECK(sim.world.settlements[owner.settlement].demandToday[(size_t)cup.res] > wanted);  // and wants another
+  const Inside after = lookInto(sim, {home})[0];
+  CHECK(after.look != before.look);
+  CHECK_EQ(after.things.size(), before.things.size());
+  int gone = 0, elsewhere = 0;
+  for (size_t i = 0; i < after.things.size() && i < before.things.size(); ++i) {
+    gone += before.things[i].there && !after.things[i].there;
+    elsewhere += before.things[i].furniture != after.things[i].furniture || std::fabs(before.things[i].u - after.things[i].u) + std::fabs(before.things[i].v - after.things[i].v) > 1e-4f;
+  }
+  CHECK_EQ(gone, 1);
+  CHECK_EQ(elsewhere, 0);
+  CHECK(!after.things[(size_t)k].there);
+  CHECK_EQ(take(sim, home, cup).res, -1);  // not twice
+
+  // bought again, it is in their hands until they are home, and then back where it was
+  owner.wear[(size_t)cup.want] = 250, owner.bought = cup.res;
+  CHECK(!lookInto(sim, {home})[0].things[(size_t)k].there);
+  owner.bought = -1;
+  const Inside again = lookInto(sim, {home})[0];
+  CHECK(again.things[(size_t)k].there && sameSpot(again.things[(size_t)k], cup));
+  CHECK(again.look == before.look);
+
+  // the purse is only there while its owner is
+  owner.coin = 20.f, owner.loc = LOC_home, owner.moving = false;
+  auto purse = [&] {
+    const Inside in = lookInto(sim, {home})[0];
+    for (const Thing& t : in.things)
+      if (t.kind == Thing::Coin && t.owner == (int)owner.id) return t;
+    return Thing{};
+  };
+  const Thing coin = purse();
+  CHECK(coin.there);
+  owner.loc = LOC_market;
+  CHECK(!purse().there);
+  CHECK(take(sim, home, coin).qty == 0.f);
+  owner.loc = LOC_home;
+  CHECK(std::fabs(take(sim, home, coin).qty - 20.f) < 1e-3f);
+  CHECK(owner.coin == 0.f && !purse().there);
+}
+
+// Shelves in a shop and the counters of the market show what is in stock, piece by piece.
+TEST(belongings_show_the_stock) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  const int bread = sim.jobs.occ(sim.jobs.occIndex("baker")).outputs[0].res;
+  Agent* baker = nullptr;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "baker" && a.storeB >= 0 && !baker) baker = &a;
+  CHECK(baker != nullptr);
+  if (!baker) return;
+  const int shop = baker->storeB;
+  for (Agent& a : sim.agents)
+    if (a.storeB == shop) a.store.clear();
+  CHECK_EQ(thingsThere(lookInto(sim, {shop})[0], Thing::Store), 0);
+  Sim::stow(*baker, bread, 5.f);
+  Inside in = lookInto(sim, {shop})[0];
+  CHECK_EQ(thingsThere(in, Thing::Store), 5);
+  for (const Thing& t : in.things)
+    if (t.there && t.kind == Thing::Store) {
+      CHECK_EQ(take(sim, shop, t).res, bread);
+      break;
+    }
+  CHECK(std::fabs(Sim::stored(*baker, bread) - 4.f) < 1e-3f);
+  CHECK_EQ(thingsThere(lookInto(sim, {shop})[0], Thing::Store), 4);
+  Sim::stow(*baker, bread, 5000.f);  // as many as there is room for
+  in = lookInto(sim, {shop})[0];
+  CHECK_EQ(thingsThere(in), (int)in.things.size());
+  CHECK_EQ((int)in.level, 8);
+
+  int stall = -1;
+  for (const Settlement& s : sim.world.settlements)
+    for (int b : s.marketStalls)
+      if (stall < 0 && b >= 0 && sim.world.buildings[(size_t)b].stallRes >= 0) stall = b;
+  CHECK(stall >= 0);
+  if (stall < 0) return;
+  const Building& b = sim.world.buildings[(size_t)stall];
+  Settlement& town = sim.world.settlements[(size_t)b.settlement];
+  int selling = 0;
+  for (int o : town.marketStalls) selling += o >= 0 && sim.world.buildings[(size_t)o].stallRes == b.stallRes;
+  float& stock = town.marketStock[(size_t)b.stallRes];
+  stock = 0.f;
+  CHECK_EQ(thingsThere(lookInto(sim, {stall})[0]), 0);
+  stock = 3.f * (float)selling;
+  in = lookInto(sim, {stall})[0];
+  CHECK_EQ(thingsThere(in), 3);
+  CHECK_EQ(take(sim, stall, in.things[0]).res, (int)b.stallRes);
+  CHECK(std::fabs(stock - (3.f * (float)selling - 1.f)) < 1e-3f);
+  CHECK_EQ(thingsThere(lookInto(sim, {stall})[0]), selling == 1 ? 2 : 3 - (1.f / (float)selling > 0.5f));
+}
+
+// What was bought is carried home and then lies there.
+TEST(belongings_are_carried_home) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  std::set<uint32_t> carrying;
+  int carried = 0, home = 0, stale = 0;
+  for (int m = 0; m < 2 * 24 * 60; ++m) {
+    sim.advance(1);
+    for (const Agent& a : sim.agents) {
+      const bool has = a.alive && a.bought >= 0;
+      if (has) {
+        carried += carrying.insert(a.id).second;
+        stale += sim.econ.def(a.bought).service;
+      } else if (carrying.erase(a.id)) {
+        home += a.loc == LOC_home;
+      }
+    }
+  }
+  std::printf("    %d things carried, %d brought home, %d still on the way\n", carried, home, (int)carrying.size());
+  CHECK(carried > 50);
+  CHECK(home > carried * 4 / 5);
+  CHECK_EQ(stale, 0);
 }
 
 int main(int argc, char** argv) {

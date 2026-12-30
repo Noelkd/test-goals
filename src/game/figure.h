@@ -121,6 +121,8 @@ class FigureRenderer {
   FigureAct workAct(int look) const { return outfit(look).work; }
   int carry(int look) const { return outfit(look).carry; }
   static int toolIndex(const std::string& name);         // -1 unknown
+  void setWares(const std::vector<std::string>& ids);    // by Economy resource: what may be carried about
+  static int wareIndex(int res, bool armful);            // the tool that is this ware before the chest (FigureMotion::carry 3)
   static FigureAct toolUse(const std::string& name);     // how somebody works with it
 
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(), plain_.clear(); }
