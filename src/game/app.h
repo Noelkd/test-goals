@@ -169,6 +169,7 @@ class App {
   void aimAtItem();
   void pointAtItem();
   void updateItems();
+  void startAtTheft(bool again);
   void drawItemFrame();
   void drawItemCard(ScreenSize screen);
   void drawPackPanel(ScreenSize screen);

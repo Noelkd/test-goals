@@ -13,8 +13,8 @@ constexpr float kHungry = 60.f, kNoCoin = 2.f;
 float Grudges::temper(PersonId who) { return hashFloat((int)who, 17, 9201); }
 
 const char* Grudges::overText(uint8_t over) {
-  static const char* const kOver[] = {"a careless word", "money", "whose work is better", "a game of dice at the tavern"};
-  return kOver[std::min<int>(over, Drink)];
+  static const char* const kOver[] = {"a careless word", "money", "whose work is better", "a game of dice at the tavern", "a theft"};
+  return kOver[std::min<int>(over, Theft)];
 }
 
 const char* Grudges::askName(uint8_t ask) {
@@ -104,5 +104,5 @@ std::string Grudges::text(const Sim& sim, PersonId who) const {
   int n = 0;
   const Grudge* g = of(who, &n);
   if (!g) return {};
-  return "Bears " + sim.families.person(g->against).name() + (n > 1 ? util::fmt(" and %d more", n - 1) : std::string()) + " a grudge" + (n > 1 ? "" : std::string(", over ") + (g->over == Craft ? "work" : g->over == Drink ? "dice" : overText(g->over)));
+  return "Bears " + (g->against == sim.player.person ? std::string("you") : sim.families.person(g->against).name()) + (n > 1 ? util::fmt(" and %d more", n - 1) : std::string()) + " a grudge" + (n > 1 ? "" : std::string(", over ") + (g->over == Craft ? "work" : g->over == Drink ? "dice" : overText(g->over)));
 }

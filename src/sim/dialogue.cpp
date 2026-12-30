@@ -50,6 +50,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_fallen", {"other", "other_was"}},
       {"rumour_grudge", {"other", "foe", "over"}},
       {"rumour_none", {}},
+      {"refused", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
       {"trade_sold", {"ware", "price"}},
@@ -82,7 +83,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "camping", "to_the_mountains", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "camping", "to_the_mountains", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge", "grudge_you", "grudge_theft", "saw_you_steal", "over_theft", "stealing",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -322,6 +323,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   else if (expeditions.out(a)) t.insert(expeditions.of(a)->stage >= Expeditions::Party::Setting && expeditions.of(a)->stage < Expeditions::Party::Returning ? "camping" : "to_the_mountains");
   else if (rustlers.guardOf(a)) t.insert("guarding");
   else if (rustlers.raidOf(a)) t.insert("rustling");
+  else if (thefts.jobOf(a)) t.insert("stealing");
   else if (contracts.visitOf(a.person)) t.insert("signing");
   else if (a.fetching) t.insert(foraging.of(a) ? "foraging" : "fetching");
   if (oc.collects) t.insert("collector");
@@ -336,7 +338,14 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (const Taverns::House* h = taverns.houseOf(a)) t.insert(h->keeper == (int)a.id ? "keeper" : "bartender");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");
   if (debts.fellOn(a.person)) t.insert("fallen");
-  if (grudges.of(a.person)) t.insert("grudge");
+  if (const Grudges::Grudge* g = grudges.of(a.person)) {
+    t.insert("grudge");
+    if (g->over == Grudges::Theft && g->against != player.person) t.insert("grudge_theft");
+  }
+  if (grudges.bears(a.person, player.person)) {
+    t.insert("grudge_you");
+    if (grudges.all().at((uint64_t)a.person << 32 | player.person).over == Grudges::Theft) t.insert("saw_you_steal");
+  }
   if (!lacks(a).empty()) t.insert("no_materials");
   if (!oc.outputs.empty() && !salaried(oc) && !econ.def(oc.outputs[0].res).service && stored(a, oc.outputs[0].res) > 6.f * oc.outputs[0].qty) t.insert("unsold");
   if (a.rank >= 2) t.insert("master");
@@ -406,7 +415,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
   }
   if (const Debts::Debt* d = debts.of(a.person)) v["owes"] = util::fmt("%.0f", std::ceil(d->left));
   if (const Debts::Fallen* f = debts.fellOn(a.person)) v["was"] = withArticle(util::lower(jobs.occ(f->trade).name));
-  if (const Grudges::Grudge* g = grudges.of(a.person)) v["foe"] = families.person(g->against).name(), v["over"] = Grudges::overText(g->over);
+  if (const Grudges::Grudge* g = grudges.of(a.person)) v["foe"] = g->against == player.person ? std::string("you") : families.person(g->against).name(), v["over"] = Grudges::overText(g->over);
   if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
   if (const std::string l = lacks(a); !l.empty()) v["lacks"] = l;
   if (!oc.outputs.empty()) {
@@ -529,8 +538,8 @@ std::string Sim::rumour(Conversation& c) const {
   }
   const Grudges::Grudge* latest = nullptr;  // who in town is not talking to whom
   for (auto& [id, g] : grudges.all())
-    if (g.who != a.person && g.against != a.person && families.person(g.who).town == s.id && day() - g.since <= kFreshNews && (!latest || hash2((int)g.who, (int)a.id, 81u) < hash2((int)latest->who, (int)a.id, 81u))) latest = &g;
-  if (latest) facts.push_back({"rumour_grudge", {{"other", families.person(latest->who).name()}, {"foe", families.person(latest->against).name()}, {"over", Grudges::overText(latest->over)}}, {}});
+    if (g.who != a.person && g.against != a.person && g.against != player.person && families.person(g.who).town == s.id && day() - g.since <= kFreshNews && (!latest || hash2((int)g.who, (int)a.id, 81u) < hash2((int)latest->who, (int)a.id, 81u))) latest = &g;
+  if (latest) facts.push_back({"rumour_grudge", {{"other", families.person(latest->who).name()}, {"foe", families.person(latest->against).name()}, {"over", Grudges::overText(latest->over)}}, latest->over == Grudges::Theft ? TalkTags{"over_theft"} : TalkTags{}});
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});
   // the last few things told of beasts and other folks go round before anything else
@@ -737,6 +746,12 @@ void Sim::talkChoose(Conversation& c, size_t option) {
   c.log.push_back({true, o.text});
   auto say = [&](const std::string& t) { c.log.push_back({false, t}); };
   const std::string ware = o.res >= 0 ? util::lower(econ.def(o.res).name) : "";
+  if ((o.act == TalkAct::Trade || o.act == TalkAct::AskErrand || o.act == TalkAct::Propose) &&
+      grudges.refuses(a.person, player.person, o.act == TalkAct::Trade ? Grudges::Goods : o.act == TalkAct::Propose ? Grudges::Marriage : Grudges::Talking)) {
+    say(talkLine(c, "refused"));
+    talkOptions(c);
+    return;
+  }
   switch (o.act) {
     case TalkAct::Work: say(talkLine(c, "work")); break;
     case TalkAct::Needs: say(talkLine(c, "needs")); break;

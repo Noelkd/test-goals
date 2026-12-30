@@ -34,6 +34,11 @@
   <section id="greeting">
     <line>Good day to you.</line>
     <line>Yes? What is it?</line>
+    <line if="grudge_you" priority="4">You. I have nothing to say to you.</line>
+    <line if="grudge_you" priority="4">What do you want? I have not forgotten.</line>
+    <line if="saw_you_steal" priority="5">Keep your hands where I can see them, thief.</line>
+    <line if="saw_you_steal" priority="5">I saw what you took. Do it again and I will not stop at shouting.</line>
+    <line if="stealing" priority="3">Me? I am only looking. Is it forbidden to look?</line>
     <line if="drunk" priority="1">Ah! My friend! My very good friend. What was your name?</line>
     <line if="drunk" priority="1">Hold still, will you? There are two of you, and I only know the one.</line>
     <line if="drunk at:tavern on_shift" priority="1">Shh. I am at work. Do I look at work?</line>
@@ -222,6 +227,8 @@
     <line if="overdue" priority="2">Badly. I am behind with the bank. First they take the coin, then the pots, then the house.</line>
     <line if="grudge" priority="1">I would be better if I never saw {foe} again. We quarrelled over {over}, and I have not forgotten it.</line>
     <line if="grudge" priority="1">Do not talk to me about {foe}. Whatever they ask of me, the answer is no. It was over {over}, if you must know.</line>
+    <line if="grudge_theft" priority="2">I saw {foe} take what was not theirs, with my own eyes. If I catch them at it again, I will not call the watch. I will see to it myself.</line>
+    <line if="grudge_theft" priority="2">There are thieves about, and I know one by name. {foe}. Count your things when they have been near.</line>
     <line if="beggar" priority="1">I get by. Some days there is bread, and some days only the smell of it.</line>
     <line if="fallen" priority="3">I sleep on the floor of the temple. The bank took the rest. I used to be {was}, you know.</line>
     <line if="need:purpose master" priority="1">I have mastered my trade. I keep asking myself what comes next.</line>
@@ -387,12 +394,20 @@
   <section id="rumour_grudge">
     <line>{other} and {foe} have fallen out over {over}. {other} will not lift a finger for {foe} now.</line>
     <line>Do not send {foe} to {other} for anything. They quarrelled over {over}, and {other} says no to everything.</line>
+    <line if="over_theft" priority="1">{other} saw {foe} steal, in broad view. Next time it comes to blows, mark my words.</line>
+    <line if="over_theft" priority="1">Keep a hand on your purse when {foe} is near. {other} caught them taking what was not theirs.</line>
   </section>
   <section id="rumour_none">
     <line>That is all I have heard. Ask somebody else.</line>
     <line>I have told you everything I know, and a little more than I should.</line>
   </section>
 
+  <section id="refused">
+    <line>No. Not for you.</line>
+    <line>Ask somebody else. I will not lift a finger for you.</line>
+    <line if="saw_you_steal" priority="1">Deal with a thief? Not while I live.</line>
+    <line if="saw_you_steal" priority="1">You would only steal it back. No.</line>
+  </section>
   <section id="trade_open">
     <line>I can let you have things a little under the market price. Let us see.</line>
     <line if="makes">You will not find it cheaper at the stalls, that I promise you.</line>

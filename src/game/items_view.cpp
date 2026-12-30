@@ -61,7 +61,8 @@ void App::updateItems() {
     const size_t had = sim_.player.taken.size();
     done = sim_.playerTake(item_.building, item_.thing, &msg);
     if (sim_.player.taken.size() > had && sim_.player.taken.back().stolen) {
-      // whoever saw it: sim.thefts.byPlayer(sim, crowd, building, thing, ware), with the last of player.taken
+      const belongings::Taken& t = sim_.player.taken.back();
+      if (!sim_.thefts.byPlayer(sim_, crowd_, t.building, t.thing, t.ware).witnesses) msg += " Nobody saw you.";
     }
   } else if (aimed_ && IsKeyPressed(KEY_B)) {
     done = sim_.playerBuyThing(item_.building, item_.thing, &msg);
@@ -69,11 +70,39 @@ void App::updateItems() {
     const belongings::Taken back = sim_.player.taken[(size_t)gap_];
     done = sim_.playerPutBack((size_t)gap_, &msg);
     if (done && back.stolen) {
-      // and here sim.thefts.returned(sim, back.building, back.thing)
+      sim_.thefts.returned(sim_, back.building, back.thing);
     }
   }
   if (!msg.empty()) toast(msg, done ? 0 : 1);
   if (done) renderer_.goodsChanged(), aimed_ = false, gap_ = -1;
+}
+
+// --at theft: something has just been taken from the stall one stands at. again: and the people around know one for a thief.
+void App::startAtTheft(bool again) {
+  Player& pl = sim_.player;
+  int stall = -1;
+  for (const Building& b : sim_.world.buildings)
+    if (b.kind == BK_stall && dist({b.x, b.y}, pl.pos) < 6.f && (stall < 0 || dist({b.x, b.y}, pl.pos) < dist({sim_.world.buildings[(size_t)stall].x, sim_.world.buildings[(size_t)stall].y}, pl.pos))) stall = b.id;
+  if (stall < 0) return;
+  if (again)
+    for (const Body& b : crowd_.bodies())
+      if (dist(b.pos, pl.pos) < sim_.thefts.rules.sees) sim_.grudges.bear(sim_.personOf(b.agent), pl.person, Grudges::Theft, sim_.day(), 9);
+  const belongings::Inside in = belongings::lookInto(sim_, {stall})[0];
+  for (const belongings::Thing& t : in.things) {
+    std::string msg;
+    if (!t.there || !sim_.playerTake(stall, t, &msg)) continue;
+    const Thefts::Seen seen = sim_.thefts.byPlayer(sim_, crowd_, stall, t, pl.taken.back().ware);
+    toast(msg + (seen.witnesses ? "" : " Nobody saw you."), 0);
+    break;
+  }
+  float best = sim_.thefts.rules.sees;  // look round at whoever has seen it
+  for (const Body& b : crowd_.bodies()) {
+    const bool comes = std::any_of(sim_.thefts.attacks.begin(), sim_.thefts.attacks.end(), [&](const Thefts::Attack& a) { return a.who == b.agent; });
+    if ((!comes && !sim_.thefts.crying(b.agent, sim_.minute())) || b.building >= 0 || dist(b.pos, pl.pos) >= best) continue;
+    best = dist(b.pos, pl.pos), pl.yaw = std::atan2(b.pos.y - pl.pos.y, b.pos.x - pl.pos.x), pl.pitch = -0.08f;
+  }
+  for (int i = 0; !opt_.shot.empty() && again && i < 40; ++i) combat_.update(sim_, crowd_, {}, 1.f / 30.f);  // time to draw
+  updateCamera();
 }
 
 // A thin frame round what is pointed at.

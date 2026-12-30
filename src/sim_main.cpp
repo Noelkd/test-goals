@@ -426,6 +426,9 @@ int main(int argc, char** argv) {
       std::printf("Rustlers: %d who earn %.1f a day; %d raids, %d beasts stolen for %.0f coins; caught by the watch %d times, %d beasts saved; %d gangs frightened off, %d fights, %d won by the guards and %d lost, %d killed\n", rustlers,
                   income / std::max(1, rustlers), r.raids, r.stolen, r.sold, r.caught, r.saved, r.frightened, r.fights, r.beaten, r.guardsBeaten, r.killed);
       std::printf("  %d requests by farmers, %d nights of guard for %.0f coins; %d open now; %d took up the sword for it\n", r.requests, r.nights, r.wages, (int)sim.rustlers.requests.size(), r.recruits);
+      const Thefts::Tally& f = sim.thefts.tally;
+      std::printf("Thieves: %d tries, %d given up, %d things taken worth %.0f; %d thefts seen by %d people, the watch called %d times, %d caught; %d witnesses attacked, %d thieves beaten, %d killed\n", f.tries, f.gaveUp, f.thefts, f.worth, f.seen, f.witnesses,
+                  f.calls, f.caught, f.attacks, f.beaten, f.killed);
     }
     {
       const Harbour& h = sim.harbour;
