@@ -235,6 +235,17 @@ struct ClimbSite {
   Vec2 beyond;
 };
 
+// By a road, with an arm for each place one comes to that way (world/signposts.h).
+struct SignArm {
+  Vec2 dir;                  // along the road
+  std::string place;
+  float metres = 0;          // by road
+};
+struct Signpost {
+  Vec2 pos;
+  std::vector<SignArm> arms;  // the nearest place first
+};
+
 struct World {
   WorldParams params;
   int S = 0;           // cells per side
@@ -249,6 +260,7 @@ struct World {
   std::vector<Vec2> peaks;   // summits, the highest first
   std::vector<Cave> caves;
   std::vector<ClimbSite> climbs;
+  std::vector<Signpost> signposts;
   std::vector<Vec2> gorges;  // places on the bed of a river that runs in a gorge
 
   // spatial index over buildings (buckets of bgBucket cells)

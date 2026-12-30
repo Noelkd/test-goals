@@ -11,6 +11,7 @@
 #include "raymath.h"
 #include "world/climbs.h"
 #include "sim/belongings.h"
+#include "world/signposts.h"
 #include "world/signs.h"
 
 namespace {
@@ -78,7 +79,6 @@ std::vector<Lookout> overlooks(const World& w) {
 }
 }  // namespace
 
-// --at kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 // item:kitchen, item:stall, item:shelf:bakers_workshop ...: there, and pointing at the nearest thing.
 void App::pointAtItem() {
   Player& pl = sim_.player;
@@ -97,7 +97,7 @@ void App::pointAtItem() {
   for (const belongings::Thing& t : in.things) {
     if (!t.there || t.floor != pl.floor || t.at == belongings::Kept::Bed) continue;
     const Vec2 p = b.toWorld(t.u, t.v);
-    const Vector3 q{p.x, (b.kind == BK_stall ? w.groundAt(b.x, b.y) : floorLevel(b, t.floor)) + t.y + 0.05f, p.y};
+    const Vector3 q{p.x, (b.kind == BK_stall ? stallFoot(w, b) : floorLevel(b, t.floor)) + t.y + 0.05f, p.y};
     const Vector3 to{q.x - eye.x, q.y - eye.y, q.z - eye.z};
     const float d = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z), before = (to.x * std::cos(pl.yaw) + to.z * std::sin(pl.yaw)) / d;
     if (d < (b.kind == BK_stall ? 2.8f : 2.2f) && before - 0.2f * d > best) best = before - 0.2f * d, at = to;
@@ -110,6 +110,7 @@ void App::pointAtItem() {
   if (best > -1.f) pl.yaw = std::atan2(at.z, at.x), pl.pitch = std::atan2(at.y, std::hypot(at.x, at.z));
 }
 
+// --at kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -334,6 +335,43 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.yaw = facing(at.pos), pl.pitch = 0.05f;
       pl.settlement = hb.town;
     }
+  } else if (what.rfind("signpost", 0) == 0) {
+    // before the nearest signpost; signpost:2 before the next one, and so on
+    std::vector<const Signpost*> posts;
+    for (const Signpost& p : w.signposts) posts.push_back(&p);
+    std::sort(posts.begin(), posts.end(), [&](const Signpost* a, const Signpost* b) { return dist2(a->pos, home) < dist2(b->pos, home); });
+    const size_t n = what.size() > 9 ? (size_t)std::max(0, std::atoi(what.c_str() + 9) - 1) : 0;
+    found = !posts.empty();
+    if (found) {  // where most of its arms are seen from the side
+      const Signpost& p = *posts[std::min(n, posts.size() - 1)];
+      float best = -1.f;
+      for (int k = 0; k < 24; ++k) {
+        const float a = (float)k * PI / 12.f;
+        const Vec2 out{std::cos(a), std::sin(a)}, q = p.pos + out * 3.6f;
+        float worth = 0;
+        for (const SignArm& arm : p.arms) worth += std::fabs(arm.dir.x * out.y - arm.dir.y * out.x);
+        if (worth > best && !w.blocked(q.x, q.y, 0.5f)) best = worth, pl.pos = q;
+      }
+      pl.yaw = facing(p.pos), pl.pitch = 0.18f, pl.thirdPerson = false;
+    }
+  } else if (what.rfind("site", 0) == 0) {
+    // before the board of a building site; site:guild before one that a guild has asked for
+    float best = 1e30f;
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    }
+    for (const Planning::Works& k : sim_.planning.works) {
+      if (k.stage != Planning::Building_ || (what == "site:guild" && k.guild < 0)) continue;
+      const Building& b = w.buildings[(size_t)k.building];
+      const Vec2 board = signposts::boardOf(w, b);
+      if (dist2(board, home) >= best) continue;
+      best = dist2(board, home);
+      pl.pos = board + Vec2{std::cos(b.rot), std::sin(b.rot)} * 2.6f, pl.yaw = facing(board), pl.pitch = -0.08f;
+      pl.thirdPerson = false, pl.settlement = b.settlement;
+    }
+    found = best < 1e30f;
   } else if (what.rfind("sign:", 0) == 0) {
     // under the nearest sign of a trade or an alehouse: sign:bakers, sign:Golden Boar, or sign:tavern for any of them
     const std::string of = what.substr(5);
@@ -854,7 +892,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     return;
   }
   static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
-  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("lookout", 0) == 0 || what.rfind("overlook", 0) == 0)) {
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("signpost", 0) == 0 || what.rfind("lookout", 0) == 0 || what.rfind("overlook", 0) == 0)) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

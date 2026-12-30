@@ -99,6 +99,13 @@ class Planning {
   const Works* siteAt(int building) const; // the works going on there, or nullptr
   const Works* ownerOf(int building) const;  // of a building that pays rent, or nullptr
   std::string clientName(const Sim& sim, const Works& k) const;  // "the Bakers' Company", "Anna Reed", "you"
+  // What is painted on the board by a building site.
+  struct Board {
+    std::string what, client, builders;    // "a Bakehouse", "the Bakers' Company", "Tom Reed and 3 others"; no builders: empty
+    int guild = -1;                        // whose emblem it bears
+    bool operator==(const Board& o) const { return what == o.what && client == o.client && builders == o.builders && guild == o.guild; }
+  };
+  Board board(const Sim& sim, const Works& k) const;
   void shareInterest(int town, double earned);  // the savers' part of it
   int sitesIn(int town) const;
   static int mostSites(const Sim& sim, int town);    // that its council lets go on at a time
