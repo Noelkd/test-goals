@@ -84,6 +84,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/goods.{h,cpp}` | What makers keep in store, order, fetch, sell and are paid (§5a). |
 | `src/sim/farming.{h,cpp}`, `fishing.{h,cpp}` | Trades with a working year: `planWork` hands out tasks each night; fields, barns, boats, weirs and rough sea (`docs/PROFESSIONS.md`). |
 | `src/sim/taverns.*` | Who keeps the taverns and lives there, trays, orders, drunkenness and going home (`docs/PROFESSIONS.md`). |
+| `src/sim/habit.*`, `assets/agents/drunk.xml` | Rules that some people follow on top of their trade: the alcoholics, how many and who they are (`docs/PROFESSIONS.md`). |
 | `src/game/held.*` | `heldBy`: what somebody has in their hands instead of their tool, worked out from the sim every frame. |
 | `src/sim/belongings.*`, `src/game/wares.*` | Where the things lie that people own, make and sell, and what each kind looks like (§5a, Things to be seen). |
 | `src/sim/foraging.{h,cpp}` | The poor who look for food in the wild, and the names of wild plants (`docs/PROFESSIONS.md`). |

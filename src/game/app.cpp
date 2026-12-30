@@ -1184,8 +1184,9 @@ void App::drawAgentCard(ScreenSize screen) {
   }
   const std::string debt = sim_.debts.debtText(*a);
   const std::string grudge = sim_.grudges.text(sim_, a->person);
+  const std::string habit = sim_.flaskText(*a);
   const std::string papers = sim_.contracts.papersText(a->person);
-  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + (papers.empty() ? 0.f : 20.f);
+  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + (papers.empty() ? 0.f : 20.f) + (habit.empty() ? 0.f : 20.f);
   float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
@@ -1202,7 +1203,8 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
   ui::label(debt.c_str(), r.x + 14, by, 15, ui::th.warn);
   ui::label(grudge.c_str(), r.x + 14, debt.empty() ? by : by + 20, 15, ui::th.warn);
-  ui::label(papers.c_str(), r.x + 14, by + more - 20.f, 15, ui::th.dim);
+  ui::label(habit.c_str(), r.x + 14, by + more - 20.f, 15, ui::th.warn);
+  ui::label(papers.c_str(), r.x + 14, by + more - (habit.empty() ? 20.f : 40.f), 15, ui::th.dim);
   by += more;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];

@@ -44,6 +44,10 @@ Held heldBy(const Sim& sim, const Agent& a, const Body& body) {
     if (o) return carry(h, sim, o->res, o->qty), h;
     if (r->goods.size() > 1) return h.model = FigureRenderer::toolIndex("sacks"), h.carry = 3, h;  // all of it in one
     carry(h, sim, r->goods[0].res, r->goods[0].qty);
+  } else if (a.drink >= 0 && a.nips && a.tray == 0 && !body.lying) {  // their own flask, wherever they are
+    static const int flask = FigureRenderer::toolIndex("flask");
+    h.busy = h.sips = true;
+    h.res = a.drink, h.model = flask, h.carry = 1;
   } else if (a.tray > 0 && a.trayOf >= 0) {
     h.busy = true;
     h.res = a.trayOf, h.model = modelOf(sim, a.trayOf, true), h.carry = 4;

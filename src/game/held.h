@@ -1,6 +1,6 @@
 #pragma once
 // What somebody has in their hands instead of the tool of their trade: goods they fetch, a debtor's belongings, a tray of
-// ale, a mug. It is always worked out from the simulation and never kept by the renderer, so what one sees in a hand is
+// ale, a mug, a flask. It is always worked out from the simulation and never kept by the renderer, so what one sees in a hand is
 // something that somebody really has.
 //
 // What goods look like is in wares.cpp. Something that is held in a way of its own, like a mug, needs a model in
