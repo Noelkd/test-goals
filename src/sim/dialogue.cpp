@@ -83,7 +83,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "camping", "to_the_mountains", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge", "grudge_you", "grudge_theft", "saw_you_steal", "over_theft", "stealing",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "camping", "to_the_mountains", "scouting_gold", "gold_camp", "gold_cart", "at_the_mint", "gold_near", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge", "grudge_you", "grudge_theft", "saw_you_steal", "over_theft", "stealing",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -321,11 +321,15 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (!oc.outputs.empty()) t.insert("makes");
   if (a.fetching && debts.roundOf((int)a.id)) t.insert("collecting");
   else if (expeditions.out(a)) t.insert(expeditions.of(a)->stage >= Expeditions::Party::Setting && expeditions.of(a)->stage < Expeditions::Party::Returning ? "camping" : "to_the_mountains");
+  else if (const Goldfields::Company* c = gold.of(a)) t.insert(c->kind == Goldfields::Company::Scouts ? "scouting_gold" : c->camped() ? "gold_camp" : "gold_cart");
+  else if (gold.mintingOf(a)) t.insert("at_the_mint");
+  else if (gold.raidOf(a)) t.insert("rustling");
   else if (rustlers.guardOf(a)) t.insert("guarding");
   else if (rustlers.raidOf(a)) t.insert("rustling");
   else if (thefts.jobOf(a)) t.insert("stealing");
   else if (contracts.visitOf(a.person)) t.insert("signing");
   else if (a.fetching) t.insert(foraging.of(a) ? "foraging" : "fetching");
+  if (std::any_of(gold.claims.begin(), gold.claims.end(), [&](const Goldfields::Claim& c) { return c.town == a.settlement && c.known == Goldfields::Claim::Gold; })) t.insert("gold_near");
   if (oc.collects) t.insert("collector");
   if (oc.shop) t.insert("outfitter");
   if (a.bespoke > 0.f && !a.fetching && !taskOf(a)) t.insert("bespoke");

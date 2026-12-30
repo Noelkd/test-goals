@@ -13,8 +13,8 @@ constexpr float kSteepWalk = 0.75f;   // rise over run that one still goes up on
 void find(World& w);
 
 // The way on foot between two places in open country, round the water and the steep ground; both ends are part of it.
-// False if there is none that is shorter than `most` metres.
-bool trail(const World& w, Vec2 from, Vec2 to, float most, std::vector<Vec2>& out);
+// False if there is none that is shorter than `most` metres. steep: rise over run that they go up.
+bool trail(const World& w, Vec2 from, Vec2 to, float most, std::vector<Vec2>& out, float steep = kSteepWalk);
 
 // Where one can stand on level ground: metres that it rises or falls within `radius`, 99 where there is water or a house.
 float uneven(const World& w, Vec2 p, float radius);

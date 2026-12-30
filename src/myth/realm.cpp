@@ -113,7 +113,7 @@ bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
     }
     return most;
   };
-  auto adventurers = [&](Vec2 p) { return std::any_of(w.climbs.begin(), w.climbs.end(), [&](const ClimbSite& c) { return dist(p, c.camp) < 150.f; }); };  // they have their own camps there
+  auto adventurers = [&](Vec2 p) { return std::any_of(w.climbs.begin(), w.climbs.end(), [&](const ClimbSite& c) { return dist(p, c.camp) < 150.f; }) || std::any_of(w.lodes.begin(), w.lodes.end(), [&](const Lode& l) { return dist(p, l.camp) < 150.f; }); };  // they have their own camps there, and so have those who dig for gold
   if (r == RC_goblin || r == RC_orc) {  // at the mouth of a cave, if there is one to spare
     for (const Cave& c : w.caves) {
       Vec2 p;

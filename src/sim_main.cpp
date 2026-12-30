@@ -409,6 +409,17 @@ int main(int argc, char** argv) {
       const Expeditions::Tally& e = sim.expeditions.tally;
       std::printf("Expeditions: %zu climbing places; %d parties of %.1f people, %d nights in a tent, %d climbs, %.0f m of rock, %.0f things found; %d came home, %d did not come as far, %zu parties are out now\n",
                   sim.world.climbs.size(), e.parties, (double)e.people / std::max(1, e.parties), e.nights, e.climbs, e.metres, e.finds, e.home, e.lost, sim.expeditions.parties.size());
+      const Goldfields::Tally& y = sim.gold.tally;
+      size_t rich = 0;
+      double ground = 0, vault = 0;
+      int mints = 0;
+      for (auto& l : sim.world.lodes) rich += l.gold > 0, ground += l.gold;
+      for (auto& b : sim.planning.banks) vault += b.bars;
+      for (auto& h : sim.gold.houses) mints += h.mint >= 0;
+      std::printf("Gold: %zu outcrops, %zu with gold (%.0f ore); %d parties of scouts found %d and were wrong about %d (%d hired for it); %d caravans of %.1f people, %d nights in camp, %d carts sent for ore; %.0f dug, %.0f brought home, %.0f stolen; "
+                  "%d raids, %d beaten off, %d not, %d dead; %d mints, %.0f bars smelted, %.0f in the vaults, %.0f struck into %.0f coins; %.0f paid in wages\n",
+                  sim.world.lodes.size(), rich, ground, y.parties, y.found, y.barren, y.recruits, y.caravans, (double)y.people / std::max(1, y.caravans), y.nights, y.pickups, y.dug, y.home, y.stolen, y.raids, y.beaten, y.robbed, y.killed, mints, y.bars,
+                  vault, y.struck, y.coin, y.paid);
       for (size_t g = 0; g < o.shop.shelves.size(); ++g) {
         const Outfitters::Shelf& s = o.shop.shelves[g];
         int have = 0, want = 0;

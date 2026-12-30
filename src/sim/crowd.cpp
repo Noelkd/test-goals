@@ -412,6 +412,11 @@ void Crowd::plan(const Sim& sim, Body& b) {
     b.faceYaw = Expeditions::facing(w, *p), b.facePace = sim.expeditions.climbPace(w, *p);
     return;
   }
+  if (const std::vector<Vec2>* t = b.building < 0 && destB < 0 ? sim.gold.trailOf(a) : nullptr; t && Goldfields::route(*t, b.pos, dest, b.route)) {
+    b.toInside = b.settingOff = false;
+    b.outTo = (int)b.route.size();
+    return;
+  }
   b.toInside = destB >= 0;
   if (destB >= 0 && destB == b.building) {  // to another room
     w.indoorRoute(w.buildings[(size_t)destB], b.pos, dest, b.route, b.floor, destFloor);
@@ -498,7 +503,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.chatWith = -1;
   const bool nearPlayer = dist2(b.pos, player_.pos) < kCareRadius * kCareRadius;
   if (b.route.empty()) {
-    if (b.arrived && (a.onStage || a.serveAt > sim.minute() || sim.expeditions.inPlace(a))) b.yaw = a.yaw;
+    if (b.arrived && (a.onStage || a.serveAt > sim.minute() || sim.expeditions.inPlace(a) || sim.gold.inPlace(a))) b.yaw = a.yaw;
     else if (b.arrived && a.listening >= 0 && a.activity == ACT_listen) {
       const Agent& p = sim.agents[(size_t)a.listening];
       const Body* seen = bodyOf(a.listening);
@@ -571,7 +576,7 @@ void Crowd::chats(const Sim& sim) {
     Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
     if (b.held || b.climbing() || a.lampAt >= 0 || a.listening >= 0 || a.onStage || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
-    const bool sociable = b.arrived ? sim.expeditions.sociable(a) || ((a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep)
+    const bool sociable = b.arrived ? sim.expeditions.sociable(a) || sim.gold.sociable(a) || ((a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep)
                                     : b.face < 0 && !b.route.empty() && b.building < 0 && !nearDoor(b);
     if (!sociable) continue;
     const int cx = cellOf(b.pos.x), cy = cellOf(b.pos.y);

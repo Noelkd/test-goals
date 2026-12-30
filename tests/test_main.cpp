@@ -30,6 +30,7 @@
 #include "wild/wildlife.h"
 #include "world/climbs.h"
 #include "world/doorway.h"
+#include "world/lodes.h"
 #include "world/sightline.h"
 #include "world/signs.h"
 #include "world/signposts.h"
@@ -3974,7 +3975,8 @@ TEST(villagers_use_their_rooms) {
     for (auto& a : sim.agents) {
       if (!a.alive || a.room < 0) {
         const Expeditions::Member* out = sim.expeditions.memberOf(a);  // only in a camp does one sleep out of doors
-        CHECK(!a.lying || (out && out->deed == Expeditions::Sleeps));
+        const Goldfields::Member* digs = sim.gold.memberOf(a);
+        CHECK(!a.lying || (out && out->deed == Expeditions::Sleeps) || (digs && digs->deed == Goldfields::Sleeps));
         continue;
       }
       const Building& b = w.buildings[(size_t)a.locBuilding];
@@ -5066,7 +5068,7 @@ static double allCoin(const Sim& sim) {
   for (auto& o : sim.orders) sum += (o.picked ? 0.0 : (double)o.coin) + o.fee;
   for (auto& r : sim.debts.rounds) sum += r.coin;
   for (auto& d : sim.livestock.drives) sum += d.fee + (d.picked ? 0.f : d.coin);  // as in Sim::coinOnIsland
-  return sum + sim.outfitters.held();
+  return sum + sim.outfitters.held() + sim.gold.held();
 }
 
 TEST(towns_plan_and_build) {
@@ -9023,7 +9025,7 @@ TEST(coins_hold_steady_over_a_year) {
   double least = 1e30, most = 0;
   for (int d = 0; d < Sim::kDaysPerYear; ++d) {
     sim.advance(Sim::kMinutesPerDay);
-    const double now = sim.coinOnIsland();
+    const double now = sim.coinOnIsland() - sim.gold.tally.coin;  // what is struck from gold comes on top, and is meant to
     least = std::min(least, now), most = std::max(most, now);
   }
   const Harbour::Tally& t = sim.harbour.tally;
@@ -9196,6 +9198,192 @@ TEST(climbers_are_seen_on_the_rock) {
   CHECK_EQ(walked, 0);
   CHECK_EQ(chats, 0);
   CHECK(fast * 50 < climbing);
+}
+
+// ---------------------------------------------------------------- gold
+TEST(every_island_has_gold_to_find) {
+  for (uint32_t seed : {777u, 4242u, 31u}) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim, seed));
+    const World& w = sim.world;
+    int rich = 0, reached = 0;
+    for (const Lode& l : w.lodes) {
+      rich += l.gold > 0;
+      CHECK(l.gold == 0.f || (l.gold > 100.f && l.gold < 2000.f));
+      CHECK(w.surfaceAt(l.at.x, l.at.y) > 1.f && w.surfaceAt(l.camp.x, l.camp.y) > 1.f);
+      CHECK(w.buildingAt(l.at.x, l.at.y, 6.f) < 0 && dist(l.at, l.camp) > 8.f && dist(l.at, l.camp) < 80.f);
+      CHECK(climbs::uneven(w, l.camp, 6.f) < 2.5f);
+      CHECK(!lodes::whereabouts(w, l, w.settlements[0]).empty());
+      for (const Lode& o : w.lodes) CHECK(&o == &l || dist(o.at, l.at) > 500.f);
+    }
+    for (const Settlement& s : w.settlements)
+      reached += std::any_of(w.lodes.begin(), w.lodes.end(), [&](const Lode& l) { return l.gold > 0 && dist(l.at, s.center) < lodes::kFurthest; });
+    std::printf("    seed %u: %zu outcrops, %d with gold, near %d of %zu towns\n", seed, w.lodes.size(), rich, reached, w.settlements.size());
+    CHECK(rich >= 3 && rich < (int)w.lodes.size());
+    CHECK(reached * 3 >= (int)w.settlements.size() * 2);
+  }
+}
+
+// Scouts, a caravan, carts that fetch the ore, a mint, bars in the vault, and coins of them: all of it, and no coin comes from
+// anywhere else.
+TEST(towns_strike_the_earth_for_gold) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Goldfields& g = sim.gold;
+  using C = Goldfields::Company;
+  std::set<int> stages[3], deeds, roles, works;
+  int idle = 0, stuck = 0, tired = 0, hungry = 0, slept = 0, village = 0;
+  double ground = 0;
+  for (auto& c : g.claims) ground += c.left;
+  double most = 0;
+  bool mint = false;
+  for (int m = 0; m < 24 * 1440 && !(g.tally.struck >= 2 && stages[C::Caravan].count(C::Returning) && stages[C::Scouts].count(C::Returning) && village); ++m) {
+    sim.tick();
+    for (const C& c : g.companies) {
+      stages[c.kind].insert(c.stage);
+      stuck += sim.minute() - c.began > (g.rules.days + 4) * 1440;
+      village += c.kind == C::Scouts && c.village >= 0;
+      CHECK(!c.who.empty());
+      for (const Goldfields::Member& k : c.who) {
+        const Agent& a = sim.agents[(size_t)k.agent];
+        deeds.insert(k.deed), roles.insert(k.role);
+        idle += !a.fetching || g.of(a) != &c || sim.fetchText(a).empty();
+        if (!c.camped() || c.stage != C::Working || sim.minute() % 1440 != 10 * 60) continue;
+        ++slept, tired += k.role != Goldfields::Guard && a.fatigue > 60.f, hungry += a.hunger > 85.f;
+      }
+    }
+    for (auto& k : g.mintings) works.insert(k.step);
+    for (auto& b : sim.planning.banks) most = std::max(most, (double)b.bars);
+    if (m % 1440 == 700) {
+      for (auto& k : sim.planning.works) mint |= k.structure == "mint" && k.client == Planning::Town && k.stage == Planning::Building_;
+      finishWorks(sim);  // what the council has granted stands at once
+      if (m / 1440 > 6)  // and every town is short of money
+        for (auto& h : g.houses) h.bars = std::max(h.bars, 2.f);
+    }
+  }
+  const Goldfields::Tally& t = g.tally;
+  std::printf("    day %d: %d parties, %d found, %d barren; %d caravans of %d, %d pickups; %.0f dug, %.0f home, %.0f stolen; %.0f bars, %.0f in a vault, %.0f struck into %.0f; %d of %d tired, %d hungry\n", sim.day(), t.parties, t.found, t.barren,
+              t.caravans, t.people, t.pickups, t.dug, t.home, t.stolen, t.bars, most, t.struck, t.coin, tired, slept, hungry);
+  CHECK(mint && village > 0);
+  CHECK(t.found >= 1 && t.barren >= 1 && t.caravans >= 1 && t.pickups >= 1);
+  CHECK(t.dug > 60 && t.home > 30 && t.bars >= 3 && most >= 1 && t.struck >= 1);
+  CHECK(std::fabs(t.coin - t.struck * g.rules.coins) < 1e-6);
+  CHECK_EQ((int)stages[C::Scouts].size(), 4);    // meeting, there, at work, back
+  CHECK_EQ((int)stages[C::Caravan].size() >= 6, true);
+  CHECK_EQ((int)stages[C::Pickup].size(), 5);
+  CHECK_EQ((int)roles.size(), 6);
+  CHECK_EQ((int)works.size(), 5);
+  for (int d : {Goldfields::Fetches, Goldfields::Brings, Goldfields::Searches, Goldfields::Pitches, Goldfields::Lays, Goldfields::Mines, Goldfields::Oversees, Goldfields::Watches, Goldfields::Cooks, Goldfields::Gathers, Goldfields::Sits,
+                Goldfields::Eats, Goldfields::Sleeps, Goldfields::Loads, Goldfields::Packs}) CHECK(deeds.count(d) > 0);
+  CHECK_EQ(idle, 0);
+  CHECK_EQ(stuck, 0);
+  CHECK(slept > 0 && tired * 5 <= slept && hungry * 10 <= slept);
+  // all that was dug is somewhere
+  double left = 0, heaps = 0, carts = 0, waits = 0;
+  for (auto& c : g.claims) left += c.left, heaps += c.heap;
+  for (auto& c : g.companies) carts += c.ore;
+  for (auto& r : g.raids) carts += r.ore;
+  for (auto& h : g.houses) waits += h.ore;
+  CHECK(std::fabs(ground - left - t.dug) < 1.0);
+  CHECK(std::fabs(t.dug - heaps - carts - waits - t.bars * g.rules.perBar) <= t.stolen + 1.0);
+}
+
+// The coin of a caravan is the town's until it is paid out, and only the mint makes more of it.
+TEST(gold_makes_only_the_coin_that_is_struck) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Goldfields& g = sim.gold;
+  double worst = 0;
+  int changes = 0;
+  double before = allCoin(sim) - g.tally.coin;
+  for (int m = 0; m < 7 * 1440; ++m) {
+    const int all = g.tally.parties + g.tally.caravans + g.tally.pickups + (int)g.companies.size();
+    const double paid = g.tally.paid;
+    sim.tick();
+    const double after = allCoin(sim) - g.tally.coin;
+    if (sim.minute() % 1440 && (all != g.tally.parties + g.tally.caravans + g.tally.pickups + (int)g.companies.size() || paid != g.tally.paid)) ++changes, worst = std::max(worst, std::fabs(after - before));
+    before = after;
+  }
+  std::printf("    %d times somebody set out, was paid or came home, and at most %.3f coins were off\n", changes, worst);
+  CHECK(changes > 20);
+  CHECK(worst < 1.0);
+}
+
+TEST(bandits_come_for_the_gold) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Goldfields& g = sim.gold;
+  const Goldfields::Tally& t = g.tally;
+  g.rules.raid = g.rules.ambush = 1.f, g.rules.layLow = 1;
+  const int bandit = sim.jobs.occIndex("bandit"), precious = sim.econ.index("precious");
+  std::vector<int> made(sim.world.settlements.size(), 0);
+  for (auto& a : sim.agents)
+    if (a.occ == sim.jobs.occIndex("laborer") && made[a.settlement] < 4) made[a.settlement] += sim.changeTrade(a, bandit);
+  std::set<int> stages;
+  double loot = 0;
+  for (int m = 0; m < 12 * 1440 && !(t.beaten && t.robbed && loot > 0); ++m) {
+    sim.tick();
+    for (auto& r : g.raids) {
+      stages.insert(r.stage);
+      for (auto& k : r.gang) {
+        Agent& a = sim.agents[(size_t)k.agent];
+        CHECK(a.fetching && !sim.fetchText(a).empty());
+        if (t.robbed) a.skill = 5.f, a.health = std::min(a.health, 60.f);  // the first raid may succeed, and then the guards know their trade
+        else a.skill = 95.f;
+      }
+    }
+    for (auto& c : g.companies)
+      for (auto& k : c.who) sim.agents[(size_t)k.agent].skill = t.robbed ? 95.f : 5.f;
+    loot = 0;
+    for (auto& a : sim.agents)
+      if (a.occ == bandit) loot += Sim::stored(a, precious);
+  }
+  std::printf("    day %d: %d raids, %d beaten off, %d not; %.0f ore stolen, %.1f gold and silver with the bandits\n", sim.day(), t.raids, t.beaten, t.robbed, t.stolen, loot);
+  CHECK(t.beaten >= 1 && t.robbed >= 1);
+  CHECK(t.stolen > 5 && loot > 0);
+  CHECK_EQ((int)stages.size(), 4);
+}
+
+TEST(gold_diggers_come_home_when_the_clock_is_set) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Goldfields& g = sim.gold;
+  const auto camp = [&]() -> Goldfields::Company* {
+    for (auto& c : g.companies)
+      if (c.kind == Goldfields::Company::Caravan && c.stage == Goldfields::Company::Working && c.who.size() >= 4) return &c;
+    return nullptr;
+  };
+  for (int m = 0; m < 12 * 1440 && !camp(); ++m) sim.tick();
+  Goldfields::Company* c = camp();
+  CHECK(c != nullptr);
+  if (!c) return;
+  // whoever dies out there is missed, and the others go on
+  const uint32_t id = c->id;
+  const int first = c->who[0].agent;
+  const size_t n = c->who.size();
+  sim.killAgent(sim.agents[(size_t)first]);
+  sim.tick();
+  c = camp();
+  CHECK(c && c->id == id && c->who.size() == n - 1 && c->who[0].agent != first);
+  std::vector<std::pair<int, PersonId>> all;
+  for (auto& k : g.companies)
+    for (auto& m : k.who) all.push_back({m.agent, m.was});
+  // seen from close by, they are in the camp and not in the rock
+  const Vec2 fire = c->trail.back();
+  sim.player.pos = fire + Vec2{4.f, 4.f};
+  Crowd crowd;
+  crowd.reset(sim);
+  int seen = 0;
+  for (int f = 0; f < 30; ++f) crowd.update(sim, 0.1f);
+  for (const Body& b : crowd.bodies())
+    if (sim.gold.of(sim.agents[(size_t)b.agent])) seen += dist(b.pos, fire) < 90.f;
+  CHECK(seen >= 3);
+  const double coin = allCoin(sim);
+  sim.setHour((sim.hour() + 5) % 24);
+  g.minute(sim);
+  CHECK(std::fabs(allCoin(sim) - coin) < 0.05);
+  CHECK(std::none_of(g.companies.begin(), g.companies.end(), [&](const Goldfields::Company& k) { return k.id == id; }));
+  for (auto& [a, was] : all) CHECK(sim.agents[(size_t)a].person != was || !sim.agents[(size_t)a].lying);
 }
 
 // ---------------------------------------------------------------- things to point at, take and put back
