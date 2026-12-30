@@ -10,6 +10,7 @@
 #include "world/climbs.h"
 #include "world/landforms.h"
 #include "world/noise.h"
+#include "world/signposts.h"
 #include "world/signs.h"
 #include "world/town.h"
 
@@ -1560,6 +1561,8 @@ bool generateWorld(const WorldParams& p, World& w, const Jobs& jobs, const Econo
   stamp("caves");
   climbs::find(w);
   stamp("climbs");
+  signposts::plant(w);
+  stamp("signposts");
   g.setProgress(92);
   g.status("Stocking granaries");
   initMarkets(w, jobs, econ, statsOut);
