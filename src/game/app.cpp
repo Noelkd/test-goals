@@ -1184,8 +1184,9 @@ void App::drawAgentCard(ScreenSize screen) {
   std::string kit = sim_.outfitters.kitText(sim_, *a);
   if (!kit.empty()) kit = "In the pack: " + kit;
   const float kitH = kit.empty() ? 0.f : ui::wrapHeight(kit.c_str(), 412, 15) + 4.f;
+  const std::string habit = sim_.flaskText(*a);
   const std::string papers = sim_.contracts.papersText(a->person);
-  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + (papers.empty() ? 0.f : 20.f) + kitH;
+  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + (papers.empty() ? 0.f : 20.f) + (habit.empty() ? 0.f : 20.f) + kitH;
   float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
@@ -1202,7 +1203,8 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
   ui::label(debt.c_str(), r.x + 14, by, 15, ui::th.warn);
   ui::label(grudge.c_str(), r.x + 14, debt.empty() ? by : by + 20, 15, ui::th.warn);
-  ui::label(papers.c_str(), r.x + 14, by + more - kitH - 20.f, 15, ui::th.dim);
+  ui::label(habit.c_str(), r.x + 14, by + more - kitH - 20.f, 15, ui::th.warn);
+  ui::label(papers.c_str(), r.x + 14, by + more - kitH - (habit.empty() ? 20.f : 40.f), 15, ui::th.dim);
   if (!kit.empty()) ui::wrapText(kit.c_str(), {r.x + 14, by + more - kitH, 412, kitH}, 15, ui::th.dim);
   by += more;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);

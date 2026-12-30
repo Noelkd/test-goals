@@ -35,6 +35,7 @@ add_library(goalsim STATIC
   src/sim/workspots.cpp
   src/sim/shows.cpp
   src/sim/taverns.cpp
+  src/sim/habit.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp

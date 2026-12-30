@@ -928,9 +928,7 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   }
   const JobDef& job = jobs.at(n.job);
   n.patrolDuty = (job.id == "police" && n.rng.f() < 0.68f) || jobs.occ(occ).shift == SHIFT_lamps;
-  n.prog = programs_[n.job];
-  n.B = n.prog->beliefs;
-  n.G = n.prog->goals;
+  giveProgram(n, true);
   a = std::move(n);
   p.agent = slot;
   p.trade = occ;

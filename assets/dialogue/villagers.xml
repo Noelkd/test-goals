@@ -10,7 +10,8 @@
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one)
-                 sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays)
+                 sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays) |
+                 alcoholic (see agents/drunk.xml)
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
@@ -36,6 +37,10 @@
     <line if="drunk" priority="1">Ah! My friend! My very good friend. What was your name?</line>
     <line if="drunk" priority="1">Hold still, will you? There are two of you, and I only know the one.</line>
     <line if="drunk at:tavern on_shift" priority="1">Shh. I am at work. Do I look at work?</line>
+    <line if="alcoholic morning" priority="2">Do not look at me like that. It is only the one, to steady my hands.</line>
+    <line if="alcoholic at:workshop on_shift merry" priority="2">You saw nothing. It is water. It is mostly water.</line>
+    <line if="alcoholic on_shift drinking" priority="2">Keep your voice down, will you? The others think it is for my cough.</line>
+    <line if="alcoholic evening sober" priority="2">You would not have a coin to spare? Only until tomorrow. I am as dry as a bone.</line>
     <line if="merry evening">Evening! Pull up a stool, there is room for one more.</line>
     <line if="merry">Good day, good day! And it is a good one, is it not?</line>
     <line if="drinking sober">Your health! What can I do for you?</line>
@@ -187,6 +192,10 @@
     <line if="content food:high">Very well. The granary is full and so am I.</line>
     <line if="need:hunger" priority="1">I am famished. I could eat the thatch off a roof.</line>
     <line if="need:hunger" priority="1">Hungry, since you ask. I have not had a proper meal today.</line>
+    <line if="alcoholic sober" priority="2">My hands shake until I have had something. It passes. It always passes.</line>
+    <line if="alcoholic overdue" priority="3">The bank wants {owes} coins. I had them, too, on my way home. Then I came past the tavern.</line>
+    <line if="alcoholic fallen" priority="3">I was {was} once, and a good one. I drank it, coin by coin.</line>
+    <line if="alcoholic !sober" priority="2">I could stop tomorrow, you know. I have done it many times.</line>
     <line if="drunk" priority="2">Never better. One more, and then I go home. That is what I said the last time, too.</line>
     <line if="drunk" priority="2">The floor is not as level as it was this afternoon.</line>
     <line if="need:thirst" priority="1">Parched. I need the well, or better, the tavern.</line>
