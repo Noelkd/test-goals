@@ -607,6 +607,25 @@ void Crowd::chats(const Sim& sim) {
     b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
     o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
   }
+  // somebody at the desk with the one who writes for them
+  for (const Contracts::Visit& v : sim.contracts.visits) {
+    if (v.stage != Contracts::Visit::Writing) continue;
+    const int c = slot_[(size_t)v.writer];
+    if (c < 0) continue;
+    Body& b = bodies_[(size_t)c];
+    for (size_t i = 0; i < v.coming.size(); ++i) {
+      const int who = sim.families.person(v.coming[i]).agent, d = who >= 0 ? slot_[(size_t)who] : -1;
+      if (d < 0) continue;
+      Body& o = bodies_[(size_t)d];
+      if (!b.route.empty() || !o.route.empty() || b.building != o.building || b.floor != o.floor || dist2(b.pos, o.pos) > 64.f) continue;
+      o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
+      if (i) continue;
+      b.chatUntil = o.chatUntil = clock_ + 1.2f;
+      b.chatWith = o.agent, o.chatWith = b.agent;
+      b.quarrel = o.quarrel = false;
+      b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
+    }
+  }
   // two who are falling out, if their bodies have come as near to each other as they are
   for (const Grudges::Quarrel& q : sim.grudges.quarrels) {
     const int i = sim.families.person(q.a).agent, j = sim.families.person(q.b).agent, c = i >= 0 ? slot_[(size_t)i] : -1, d = j >= 0 ? slot_[(size_t)j] : -1;

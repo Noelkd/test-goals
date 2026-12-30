@@ -1,0 +1,806 @@
+#include "sim/contracts.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <unordered_set>
+
+#include "core/xml.h"
+#include "sim/sim.h"
+
+namespace {
+const char* const kIds[Contracts::KIND_COUNT] = {"loan", "warrant", "marriage", "membership"};
+constexpr int kFirstCall = 8, kLastCall = 14;  // o'clock, between which people set off to sign something
+constexpr int kEvery = 5;                      // minutes between two looks at who could go
+constexpr int kLongest = 300;                  // minutes a visit may take before everybody goes back to work
+constexpr int kBench = 3;                      // visits for each writer at a time, one at the desk and the others waiting
+constexpr int kForGuests = 20;                 // minutes to wait for the witnesses
+constexpr float kKeeps = 2.f;                  // coins left to somebody who pays for a copy
+
+int agentIndex(const Sim& sim, PersonId who) {
+  const int i = who ? sim.families.person(who).agent : -1;
+  return i >= 0 && sim.agents[(size_t)i].alive ? i : -1;
+}
+
+bool among(const std::vector<int>& list, int x) { return std::find(list.begin(), list.end(), x) != list.end(); }
+
+int32_t tomorrow(const Sim& sim) { return (sim.minute() / Sim::kMinutesPerDay + 1) * Sim::kMinutesPerDay; }
+
+// Can leave what they are doing, and set off now.
+bool canCome(const Sim& sim, const Agent& a) {
+  const int32_t m = sim.minute();
+  return a.alive && !a.fetching && !a.onStage && !a.seated && !a.moving && !a.inCombat && !a.spell && !a.aboard && a.travelPhase == 0 && a.busyUntil <= m && a.calledOn <= m && a.activity != ACT_sleep &&
+         !(a.patrolDuty && sim.onShift(a)) && !sim.feuds.prisoner(a);
+}
+
+bool there(const Agent& a, int office) { return a.alive && !a.moving && a.loc == LOC_errand && a.locBuilding == office; }
+
+std::string dayText(int day) { return day < 0 ? std::string("long ago") : util::fmt("on day %d", day + 1); }
+}  // namespace
+
+// ============================================================ the file
+
+bool ContractRules::load(const std::string& assetsDir, const Economy& econ, const Jobs& jobs, std::string& err) {
+  const std::string path = util::pathJoin(assetsDir, "economy/contracts.xml");
+  xml::Node root;
+  if (!xml::parseFile(path, root, err)) return false;
+  auto fail = [&](const std::string& what) { return err = path + ": " + what, false; };
+  if (root.tag != "contracts") return fail("root element must be <contracts>");
+  bool good = true;
+  auto number = [&](const xml::Node& n, const char* key, float usual, float least, float most) {
+    const std::string s = n.attr(key);
+    if (s.empty()) return usual;
+    char* end = nullptr;
+    const float v = std::strtof(s.c_str(), &end);
+    if (end == s.c_str() || *end || !(v >= least && v <= most)) good = false, err = path + ": bad value '" + s + "' for " + key;
+    return v;
+  };
+  auto trades = [&](const xml::Node& n, const char* key) {
+    std::vector<int> out;
+    const std::string s = n.attr(key);
+    for (size_t at = 0; at < s.size();) {
+      const size_t comma = std::min(s.find(',', at), s.size());
+      const std::string id = s.substr(at, comma - at);
+      const int occ = jobs.occIndex(id);
+      if (occ < 0) good = false, err = path + ": unknown trade '" + id + "'";
+      else out.push_back(occ);
+      at = comma + 1;
+    }
+    return out;
+  };
+  lose = number(root, "lose", lose, 0, 1), copyFee = number(root, "copy-fee", copyFee, 0, 10);
+  keep = (int)number(root, "keep", (float)keep, 0, 10000), wait = (int)number(root, "wait", (float)wait, 1, 1000);
+  kinds.assign(Contracts::KIND_COUNT, {});
+  for (const xml::Node* n : root.childrenOf("contract")) {
+    const std::string id = n->attr("id");
+    const auto at = std::find_if(std::begin(kIds), std::end(kIds), [&](const char* k) { return id == k; });
+    if (at == std::end(kIds)) return fail("unknown contract '" + id + "'");
+    ContractKind& k = kinds[(size_t)(at - std::begin(kIds))];
+    if (!k.id.empty()) return fail("contract '" + id + "' is there twice");
+    k.id = id, k.name = n->attr("name", id);
+    k.on = econ.index(n->attr("on"));
+    if (k.on < 0) return fail("contract '" + id + "' is written on something unknown");
+    k.sheet = number(*n, "sheet", k.sheet, 0, 100), k.copies = (int)number(*n, "copies", 1, 0, 2);
+    k.fee = number(*n, "fee", 0, 0, 1000), k.freeBelow = number(*n, "free-below", 0, 0, 1000);
+    k.minutes = (int)number(*n, "minutes", 15, 1, 240), k.guests = (int)number(*n, "guests", 0, 0, 8);
+    k.book = n->attr("book") == "true", k.absent = n->attr("absent") == "true";
+    if (k.copies == 0 && !k.book) return fail("contract '" + id + "' has neither copies nor a book");
+    const std::string where = n->attr("at");
+    if (where == "town_hall") k.at = ContractKind::TownHall;
+    else if (where == "temple") k.at = ContractKind::Temple;
+    else if (where == "guild_hall") k.at = ContractKind::GuildHall;
+    else return fail("contract '" + id + "' is written nowhere: at=\"" + where + "\"");
+    k.by = trades(*n, "by"), k.second = trades(*n, "second");
+    if (k.by.empty() && k.at != ContractKind::GuildHall) return fail("nobody writes contract '" + id + "'");
+  }
+  for (size_t k = 0; k < kinds.size(); ++k)
+    if (kinds[k].id.empty()) return fail(std::string("no contract '") + kIds[k] + "'");
+  return good;
+}
+
+// ============================================================ the chest
+
+Contracts::Contract* Contracts::mine(uint32_t id) {
+  stale_ = true;
+  const auto it = all_.find(id);
+  return it == all_.end() ? nullptr : &it->second;
+}
+
+const Contracts::Contract* Contracts::find(uint32_t id) const {
+  const auto it = all_.find(id);
+  return it == all_.end() ? nullptr : &it->second;
+}
+
+const Contracts::Contract* Contracts::of(uint8_t kind, PersonId who) const {
+  const auto it = by_[kind].find(who);
+  return it == by_[kind].end() ? nullptr : find(it->second);
+}
+
+void Contracts::index() const {
+  if (!stale_) return;
+  stale_ = false;
+  for (auto& l : lying_) l.clear();
+  std::fill(lines_.begin(), lines_.end(), 0);
+  for (auto& [id, c] : all_)
+    for (size_t i = 0; i < c.papers.size(); ++i) {
+      const Paper& p = c.papers[i];
+      if (p.where != Paper::Kept || p.building < 0 || (p.line && c.over())) continue;
+      if ((size_t)p.building >= lying_.size()) lying_.resize((size_t)p.building + 1), lines_.resize((size_t)p.building + 1, 0);
+      if (p.line) ++lines_[(size_t)p.building];
+      else lying_[(size_t)p.building].push_back({id * 4 + (uint32_t)i, id, p.keeper});
+    }
+}
+
+const std::vector<Contracts::Lying>& Contracts::lyingIn(int building) const {
+  static const std::vector<Lying> none;
+  index();
+  return building >= 0 && (size_t)building < lying_.size() ? lying_[(size_t)building] : none;
+}
+
+int Contracts::bookLines(int building) const {
+  index();
+  return building >= 0 && (size_t)building < lines_.size() ? lines_[(size_t)building] : 0;
+}
+
+int Contracts::homeOf(const Sim& sim, uint8_t kind, int town, int guild) const {
+  switch (rules.kinds[kind].at) {
+    case ContractKind::TownHall: return sim.townHall(town);
+    case ContractKind::Temple: {
+      const Building* b = sim.world.findPublic(town, "temple");
+      return b ? b->id : -1;
+    }
+    default: {
+      const std::vector<int>& halls = sim.world.settlements[(size_t)town].guildHall;
+      return guild >= 0 && (size_t)guild < halls.size() ? halls[(size_t)guild] : -1;
+    }
+  }
+}
+
+// Guilds that keep a book: not the thieves, not the servants of a manor, and nobody signs up as a beggar.
+static bool keepsBook(const Sim& sim, const Agent& a) {
+  const JobDef& g = sim.jobs.at(a.job);
+  return !g.closed && !g.underworld && !sim.jobs.occ(a.occ).begs && sim.world.settlements[a.settlement].guildHall[a.job] >= 0;
+}
+
+uint32_t Contracts::write(Sim& sim, Contract c, int writer, double fee, bool haveSheet) {
+  const ContractKind& k = rules.kinds[c.kind];
+  if (!haveSheet && !takeSheet(sim, c.town, c.kind, writer)) return 0;
+  c.id = next_++, c.made = sim.day(), c.ended = -1;
+  if (writer >= 0) c.writer = sim.agents[(size_t)writer].person;
+  c.papers.clear();
+  const int office = homeOf(sim, c.kind, c.town, c.guild);
+  const PersonId keeper = c.a == sim.player.person && c.b ? c.b : c.a;
+  if (k.copies == 2 || (k.copies == 1 && !k.book)) c.papers.push_back({Paper::Kept, false, kNoPerson, office});
+  if (k.copies == 2 || (k.copies == 1 && k.book)) c.papers.push_back({Paper::Carried, false, keeper, sim.families.person(keeper).home}), carried_.push_back(c.id);
+  if (k.book) c.papers.push_back({Paper::Kept, true, kNoPerson, office});
+  if (c.kind != Warrant)
+    for (PersonId who : {c.a, c.b})
+      if (who) by_[c.kind][who] = c.id;
+  payFee(sim, writer, c.town, fee);
+  ++tally.written[c.kind];
+  const uint32_t id = c.id;
+  all_.emplace(id, std::move(c));
+  stale_ = true;
+  return id;
+}
+
+void Contracts::end(uint32_t id, int day) {
+  Contract* c = mine(id);
+  if (!c || c->over()) return;
+  c->ended = day;
+  for (PersonId who : {c->a, c->b})
+    if (const auto it = by_[c->kind].find(who); it != by_[c->kind].end() && it->second == id) by_[c->kind].erase(it);
+}
+
+void Contracts::enrol(Sim& sim, PersonId who, int guild, int town) {
+  Visit v;
+  v.kind = Membership, v.town = town, v.guild = guild, v.a = who;
+  Contract c;
+  c.kind = Membership, c.town = town, c.guild = guild, c.a = who;
+  const int writer = anyWriter(sim, v);
+  takeSheet(sim, town, Membership, writer);  // there is always room for one more line
+  write(sim, c, writer, 0, true);
+}
+
+void Contracts::carry(uint32_t id, PersonId by) {
+  if (Contract* c = mine(id))
+    for (Paper& p : c->papers)
+      if (!p.line && p.where == Paper::Kept) return void((p.where = Paper::Carried, p.keeper = by));
+}
+
+void Contracts::putBack(uint32_t id) {
+  if (Contract* c = mine(id))
+    for (Paper& p : c->papers)
+      if (p.where == Paper::Carried) p.where = Paper::Kept, p.keeper = kNoPerson;
+}
+
+void Contracts::found(Sim& sim) {
+  stale_ = true;
+  all_.clear(), visits.clear(), carried_.clear(), desks_.clear();
+  for (auto& m : by_) m.clear();
+  wait_.assign(sim.world.settlements.size() * KIND_COUNT, 0.f);
+  next_ = 1, tally = {};
+  auto old = [&](uint8_t kind, int town, int guild, PersonId a, PersonId b, int home) {
+    Contract c;
+    c.id = next_++, c.kind = kind, c.town = town, c.guild = guild, c.a = a, c.b = b, c.made = -1;
+    if (home >= 0) c.papers.push_back({Paper::Kept, false, a, home});
+    c.papers.push_back({Paper::Kept, true, kNoPerson, homeOf(sim, kind, town, guild)});
+    for (PersonId who : {a, b})
+      if (who) by_[kind][who] = c.id;
+    all_.emplace_hint(all_.end(), c.id, std::move(c));
+  };
+  for (const Settlement& s : sim.world.settlements)
+    for (PersonId id : sim.families.living(s.id))
+      if (const PersonId with = sim.families.spouseOf(id); with && !sim.families.person(id).woman) old(Marriage, s.id, -1, id, with, sim.families.person(id).home);
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.person && keepsBook(sim, a)) old(Membership, a.settlement, a.job, a.person, kNoPerson, -1);
+}
+
+// ============================================================ asking
+
+bool Contracts::asked(uint8_t kind, PersonId a, int32_t* since) const {
+  for (const Visit& v : visits)
+    if (!v.copy && v.kind == kind && (v.a == a || v.b == a)) {
+      if (since) *since = v.asked;
+      return true;
+    }
+  return false;
+}
+
+double Contracts::promised(int town) const {
+  double sum = 0;
+  for (const Visit& v : visits)
+    if (!v.copy && v.kind == Loan && v.town == town) sum += v.sum + rules.kinds[Loan].fee;
+  return sum;
+}
+
+void Contracts::askLoan(Sim& sim, const Agent& a, uint8_t purpose, float sum) {
+  Visit v;
+  v.kind = Loan, v.purpose = purpose, v.town = a.settlement, v.a = a.person, v.sum = sum;
+  v.asked = v.notBefore = sim.minute();
+  v.coming = {a.person}, v.needed = 1;
+  visits.push_back(v);
+}
+
+void Contracts::askWarrant(Sim& sim, PersonId debtor, int town, uint32_t note, float sum) {
+  Visit v;
+  v.kind = Warrant, v.town = town, v.a = debtor, v.about = note, v.sum = sum;
+  v.asked = v.notBefore = sim.minute();
+  visits.push_back(v);  // whichever collector is free fetches it
+}
+
+// ============================================================ who writes
+
+bool Contracts::canWrite(const Sim& sim, const Visit& v, const Agent& a) const {
+  if (!a.alive || a.settlement != v.town || std::find(v.coming.begin(), v.coming.end(), a.person) != v.coming.end()) return false;
+  const ContractKind& k = rules.kinds[v.kind];
+  if (!k.by.empty()) return among(k.by, a.occ);
+  return a.job == v.guild && (a.hallDay || sim.jobs.at(a.job).worksInHall) && a.locBuilding == homeOf(sim, v.kind, v.town, v.guild);
+}
+
+static bool atDesk(const Agent& a) { return a.alive && a.loc == LOC_work && a.locBuilding >= 0 && a.room >= 0 && !a.moving && !a.fetching && !a.inCombat && !a.spell; }
+
+int Contracts::freeWriter(const Sim& sim, const Visit& v) const {
+  for (int i : desks_) {
+    const Agent& a = sim.agents[(size_t)i];
+    if (atDesk(a) && a.locBuilding == v.office && a.deskUntil <= sim.minute() && a.busyUntil <= sim.minute() && canWrite(sim, v, a)) return i;
+  }
+  return -1;
+}
+
+int Contracts::anyWriter(const Sim& sim, const Visit& v) const {
+  const ContractKind& k = rules.kinds[v.kind];
+  int best = -1;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.settlement != v.town || a.person == v.a || a.person == v.b) continue;
+    if (k.by.empty() ? a.job != v.guild : !among(k.by, a.occ)) continue;
+    if (best < 0 || a.rank > sim.agents[(size_t)best].rank) best = (int)a.id;
+  }
+  return best;
+}
+
+// Somebody else who may sign, in the same house if there is one, or the paper is sent over to them.
+int Contracts::secondFor(const Sim& sim, const ContractKind& k, int town, int office, int writer) const {
+  if (k.second.empty()) return -1;
+  int best = -1;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.settlement != town || (int)a.id == writer || !among(k.second, a.occ)) continue;
+    if (a.locBuilding == office) return (int)a.id;
+    if (best < 0) best = (int)a.id;
+  }
+  return best;
+}
+
+// The town buys the sheet for its officials, and a guild for its members.
+bool Contracts::takeSheet(Sim& sim, int town, uint8_t kind, int writer) {
+  const ContractKind& k = rules.kinds[kind];
+  Settlement& s = sim.world.settlements[(size_t)town];
+  s.demandToday[(size_t)k.on] += k.sheet;
+  if (s.marketStock[(size_t)k.on] < k.sheet) return ++tally.noSheet, false;
+  s.marketStock[(size_t)k.on] -= k.sheet;
+  const double cost = (double)k.sheet * sim.priceOf(town, k.on);
+  double* chest = &s.treasury;
+  if (writer >= 0 && !sim.salaried(sim.jobs.occ(sim.agents[(size_t)writer].occ)))
+    if (double& purse = sim.planning.purses[(size_t)town * (size_t)sim.jobs.count() + sim.agents[(size_t)writer].job]; purse >= cost) chest = &purse;
+  *chest -= cost, s.marketCoin += cost;
+  (k.on == sim.econ.index("vellum") ? tally.vellum : tally.parchment) += k.sheet;
+  return true;
+}
+
+void Contracts::payFee(Sim& sim, int writer, int town, double fee) {
+  if (fee <= 0) return;
+  tally.fees += fee;
+  if (writer < 0) return void(sim.world.settlements[(size_t)town].treasury += fee);
+  Agent& a = sim.agents[(size_t)writer];
+  a.coin += (float)fee, a.earned += (float)fee;
+}
+
+// ============================================================ the visit
+
+// What it was about has been settled otherwise.
+bool Contracts::pointless(const Sim& sim, const Visit& v) const {
+  if (v.copy) {
+    const Contract* c = find(v.about);
+    return !c || c->over() || !c->proven() || std::none_of(c->papers.begin(), c->papers.end(), [](const Paper& p) { return p.where == Paper::Lost; });
+  }
+  const Person& p = sim.families.person(v.a);
+  if (!p.alive()) return true;
+  switch (v.kind) {
+    case Loan: return p.town != v.town || sim.debts.of(v.a) != nullptr;
+    case Warrant: {
+      const Debts::Debt* d = sim.debts.of(v.a);
+      return !d || d->note != v.about || d->warrant || d->overdue <= 0 || p.town != v.town;
+    }
+    case Marriage: return sim.families.spouseOf(v.a) != v.b;
+    default: return p.agent < 0 || sim.agents[(size_t)p.agent].job != v.guild || p.town != v.town;
+  }
+}
+
+void Contracts::send(Sim& sim, Visit& v, Agent& a) {
+  a.fetching = true;
+  a.listening = -1, a.seated = false;
+  if (a.loc == LOC_errand) a.loc = LOC_none;
+  if (a.locBuilding == v.office && a.room >= 0) a.loc = LOC_errand, a.activity = ACT_idle;  // in the house already
+  else sim.startMove(a, LOC_errand, v.office);
+}
+
+void Contracts::release(Sim& sim, Visit& v) {
+  if (v.stage == Visit::Agreed) return;
+  for (PersonId who : v.coming) {
+    const int i = sim.families.person(who).agent;
+    if (i < 0) continue;
+    Agent& a = sim.agents[(size_t)i];
+    if (a.moving && a.moveTo == LOC_errand) a.moving = false, a.path.clear(), a.pathIdx = 0, a.loc = LOC_none, a.activity = ACT_idle;
+    if (a.loc == LOC_errand) a.loc = LOC_none, a.activity = ACT_idle;
+    a.fetching = false, a.deskUntil = 0;
+    if (v.stage == Visit::Writing) a.busyUntil = std::min(a.busyUntil, sim.minute());
+  }
+  if (v.writer >= 0 && sim.agents[(size_t)v.writer].person == v.writerWas) sim.agents[(size_t)v.writer].deskUntil = 0, sim.agents[(size_t)v.writer].busyUntil = std::min(sim.agents[(size_t)v.writer].busyUntil, sim.minute());
+  v.coming.resize(std::min(v.coming.size(), v.needed));
+  if (v.kind == Warrant && !v.copy) v.coming.clear(), v.needed = 0;
+  v.stage = Visit::Agreed, v.writer = -1, v.writerWas = kNoPerson, v.until = 0;
+}
+
+// Sends off everybody who can sign something now, as long as there is room on the writers' benches.
+void Contracts::summon(Sim& sim) {
+  const int32_t m = sim.minute();
+  std::unordered_map<int, int> bench;  // office -> visits there
+  for (const Visit& v : visits)
+    if (v.stage != Visit::Agreed) ++bench[v.office];
+  for (size_t n = 0; n < visits.size();) {
+    Visit& v = visits[n];
+    if (v.stage != Visit::Agreed || v.notBefore > m) {
+      ++n;
+      continue;
+    }
+    if (pointless(sim, v)) {
+      visits.erase(visits.begin() + (std::ptrdiff_t)n);
+      continue;
+    }
+    ++n;
+    const ContractKind& k = rules.kinds[v.kind];
+    if (v.kind == Warrant && !v.copy) {
+      v.coming.clear();
+      for (const Agent& c : sim.agents)
+        if (Debts::collects(sim, c) && c.settlement == v.town && c.person != v.a && !c.hallDay && sim.onShift(c) && canCome(sim, c)) {
+          v.coming = {c.person};
+          break;
+        }
+      if (v.coming.empty()) continue;
+      v.needed = 1;
+    }
+    bool ready = true;
+    for (size_t i = 0; i < v.needed && ready; ++i) {
+      const int a = agentIndex(sim, v.coming[i]);
+      ready = a >= 0 && sim.agents[(size_t)a].settlement == v.town && canCome(sim, sim.agents[(size_t)a]);
+    }
+    if (!ready) continue;
+    // to the usual place if somebody writes there today, or else to where one of them works
+    const int usual = homeOf(sim, v.kind, v.town, v.guild);
+    std::unordered_map<int, int> writers;
+    int office = -1;
+    for (int i : desks_)
+      if (const Agent& a = sim.agents[(size_t)i]; atDesk(a) && canWrite(sim, v, a)) ++writers[a.locBuilding];
+    for (int i : desks_) {
+      const int b = sim.agents[(size_t)i].locBuilding;
+      if (const auto w = writers.find(b); w == writers.end() || bench[b] >= kBench * w->second) continue;
+      if (office < 0 || b == usual) office = b;
+    }
+    if (office < 0) continue;
+    if (sim.world.settlements[(size_t)v.town].marketStock[(size_t)k.on] < k.sheet) {  // nothing to write on: the market hears of it
+      sim.world.settlements[(size_t)v.town].demandToday[(size_t)k.on] += k.sheet;
+      ++tally.noSheet;
+      v.notBefore = tomorrow(sim);
+      continue;
+    }
+    if (k.guests && !v.copy) {  // parents, brothers and sisters are asked first, then whoever they live with
+      std::vector<PersonId> kin;
+      for (PersonId who : {v.a, v.b}) {
+        const Person& p = sim.families.person(who);
+        kin.push_back(p.father), kin.push_back(p.mother);
+        for (PersonId q : sim.families.siblingsOf(who)) kin.push_back(q);
+        if (p.home >= 0)
+          for (PersonId q : sim.families.atHome(p.home)) kin.push_back(q);
+      }
+      for (PersonId q : kin) {
+        if ((int)(v.coming.size() - v.needed) >= k.guests) break;
+        if (const int a = agentIndex(sim, q); a >= 0 && sim.agents[(size_t)a].settlement == v.town && std::find(v.coming.begin(), v.coming.end(), q) == v.coming.end() && canCome(sim, sim.agents[(size_t)a])) v.coming.push_back(q);
+      }
+    }
+    v.office = office, v.stage = Visit::Coming, v.began = m, v.until = 0;
+    ++bench[office];
+    for (PersonId who : v.coming) send(sim, v, sim.agents[(size_t)sim.families.person(who).agent]);
+  }
+}
+
+void Contracts::minute(Sim& sim) {
+  const int32_t m = sim.minute();
+  const int h = sim.hour();
+  if (m % kEvery == 0 && !visits.empty()) {
+    desks_.clear();
+    for (const Agent& a : sim.agents)
+      if (atDesk(a) && (a.hallDay || sim.jobs.at(a.job).worksInHall || std::any_of(rules.kinds.begin(), rules.kinds.end(), [&](const ContractKind& k) { return among(k.by, a.occ); }))) desks_.push_back((int)a.id);
+    if (h >= kFirstCall && h < kLastCall) summon(sim);
+  }
+  if (m % 10 == 0)
+    for (size_t i = 0; i < carried_.size();) {  // into the chest, as soon as they are home
+      Contract* c = mine(carried_[i]);
+      bool home = !c;
+      if (c)
+        for (Paper& p : c->papers)
+          if (p.where == Paper::Carried)
+            if (const int a = agentIndex(sim, p.keeper); a < 0 || (sim.agents[(size_t)a].loc == LOC_home && !sim.agents[(size_t)a].moving)) p.where = Paper::Kept, p.building = sim.families.person(p.keeper).home, home = true;
+      if (home) carried_[i] = carried_.back(), carried_.pop_back();
+      else ++i;
+    }
+  for (size_t n = 0; n < visits.size();) {
+    Visit& v = visits[n++];
+    if (v.stage == Visit::Agreed) continue;
+    const ContractKind& k = rules.kinds[v.kind];
+    bool lost = m < v.began || m - v.began > kLongest;  // or the clock was set
+    for (size_t i = 0; i < v.needed; ++i) lost |= agentIndex(sim, v.coming[i]) < 0;
+    if (v.writer >= 0) lost |= !sim.agents[(size_t)v.writer].alive || sim.agents[(size_t)v.writer].person != v.writerWas || sim.agents[(size_t)v.writer].inCombat;
+    if (lost) {
+      release(sim, v);
+      v.notBefore = tomorrow(sim);
+      continue;
+    }
+    for (PersonId who : v.coming)  // on duty all the same
+      if (const int i = agentIndex(sim, who); i >= 0 && Debts::collects(sim, sim.agents[(size_t)i]) && !sim.onCall(sim.agents[(size_t)i], h)) {
+        Agent& c = sim.agents[(size_t)i];
+        const float wage = sim.postWage(c);
+        c.coin += wage, sim.world.settlements[c.settlement].treasury -= wage;
+      }
+    if (v.stage == Visit::Coming) {
+      size_t here = 0, all = 0;
+      for (size_t i = 0; i < v.coming.size(); ++i) {
+        const int j = agentIndex(sim, v.coming[i]);
+        if (j < 0) continue;
+        Agent& a = sim.agents[(size_t)j];
+        if (there(a, v.office)) here += i < v.needed, ++all;
+        else if (!a.moving && !a.inCombat && !a.spell) send(sim, v, a);
+      }
+      if (here < v.needed) continue;
+      if (all < v.coming.size()) {
+        if (!v.until) v.until = m + kForGuests;
+        if (m < v.until) continue;
+      }
+      const int w = freeWriter(sim, v);
+      if (w < 0) continue;
+      if (!takeSheet(sim, v.town, v.kind, w)) {
+        release(sim, v);
+        v.notBefore = tomorrow(sim);
+        continue;
+      }
+      v.stage = Visit::Writing, v.writer = w, v.writerWas = sim.agents[(size_t)w].person, v.until = m + k.minutes;
+      uint8_t seat = 0;
+      auto sit = [&](Agent& a, uint8_t doing) {
+        a.deskUntil = a.busyUntil = v.until, a.deskWith = (uint32_t)w, a.deskSeat = seat++, a.activity = doing, a.lying = false;
+        a.room = -1;  // up from where they were
+        sim.placeIndoors(a);
+      };
+      sit(sim.agents[(size_t)w], ACT_study);
+      for (PersonId who : v.coming)
+        if (const int j = agentIndex(sim, who); j >= 0 && there(sim.agents[(size_t)j], v.office)) sit(sim.agents[(size_t)j], ACT_social);
+      continue;
+    }
+    if (sim.salaried(sim.jobs.occ(sim.agents[(size_t)v.writer].occ))) {
+      Agent& w = sim.agents[(size_t)v.writer];
+      const float wage = sim.postWage(w);
+      w.coin += wage, sim.world.settlements[w.settlement].treasury -= wage;
+    }
+    if (m < v.until) continue;
+    const bool done = sign(sim, v);
+    if (done && !v.copy) {
+      const float days = (float)(m - v.asked) / (float)Sim::kMinutesPerDay;
+      tally.waited[v.kind] += days;
+      float& w = wait_[(size_t)v.town * KIND_COUNT + v.kind];
+      w += (days - w) * 0.15f;
+    }
+    release(sim, v);
+    visits.erase(visits.begin() + (std::ptrdiff_t)--n);
+  }
+}
+
+bool Contracts::sign(Sim& sim, Visit& v) {
+  if (pointless(sim, v)) return false;
+  if (v.copy) return copyOut(sim, v), true;
+  const ContractKind& k = rules.kinds[v.kind];
+  switch (v.kind) {
+    case Loan: return sim.debts.lend(sim, sim.agents[(size_t)sim.families.person(v.a).agent], (Debts::Purpose)v.purpose, v.sum, v.writer, true);
+    case Warrant: return sim.debts.warranted(sim, v.a, v.town, v.writer, secondFor(sim, k, v.town, v.office, v.writer));
+    default: break;
+  }
+  Contract c;
+  c.kind = v.kind, c.town = v.town, c.guild = v.guild, c.a = v.a, c.b = v.b;
+  for (size_t i = v.needed; i < v.coming.size(); ++i)
+    if (const int j = agentIndex(sim, v.coming[i]); j >= 0 && there(sim.agents[(size_t)j], v.office)) c.guests.push_back(v.coming[i]);
+  if (k.guests)  // whoever happens to be there signs for guests who have not come
+    for (const Agent& a : sim.agents) {
+      if ((int)c.guests.size() >= k.guests) break;
+      if (a.alive && !a.moving && a.locBuilding == v.office && a.room >= 0 && (int)a.id != v.writer && std::find(v.coming.begin(), v.coming.end(), a.person) == v.coming.end()) c.guests.push_back(a.person);
+    }
+  // the two share the fee as they can
+  double fee = 0;
+  if (k.fee > 0 && v.a) {
+    Agent* pay[2] = {nullptr, nullptr};
+    int n = 0;
+    float have = 0;
+    for (PersonId who : {v.a, v.b})
+      if (const int j = agentIndex(sim, who); j >= 0) pay[n++] = &sim.agents[(size_t)j], have += pay[n - 1]->coin;
+    if (have >= k.freeBelow && have >= k.fee)
+      for (int i = 0; i < n; ++i) {
+        const float part = k.fee * pay[i]->coin / have;
+        pay[i]->coin -= part, fee += part;
+      }
+  }
+  return write(sim, c, v.writer, fee, true) != 0;
+}
+
+// From the copy that is left, or from the book.
+void Contracts::copyOut(Sim& sim, Visit& v) {
+  Contract* c = mine(v.about);
+  const double fee = rules.kinds[c->kind].fee * rules.copyFee;
+  const int j = agentIndex(sim, v.coming.empty() ? c->a : v.coming[0]);
+  if (j >= 0 && fee > 0) {
+    const float paid = std::min((float)fee, std::max(0.f, sim.agents[(size_t)j].coin));
+    sim.agents[(size_t)j].coin -= paid;
+    payFee(sim, v.writer, v.town, paid);
+  }
+  for (Paper& p : c->papers)
+    if (p.where == Paper::Lost) p.where = Paper::Carried, carried_.push_back(c->id);
+  ++tally.copies;
+}
+
+void Contracts::settle(Sim& sim) {
+  for (Visit& v : visits)
+    if (v.stage != Visit::Agreed) release(sim, v), v.notBefore = sim.minute();
+  for (uint32_t id : carried_)
+    if (Contract* c = mine(id))
+      for (Paper& p : c->papers)
+        if (p.where == Paper::Carried) p.where = Paper::Kept, p.building = sim.families.person(p.keeper).home;
+  carried_.clear();
+}
+
+// ============================================================ the night
+
+void Contracts::night(Sim& sim) {
+  const int day = sim.day();
+  const int32_t m = sim.minute();
+  const Families& f = sim.families;
+  stale_ = true;
+  // ---- what is over, what has moved house, and what the mice have had
+  std::unordered_set<uint32_t> copying;
+  std::unordered_set<PersonId> asking[KIND_COUNT];
+  for (const Visit& v : visits) {
+    if (v.copy) copying.insert(v.about);
+    else asking[v.kind].insert(v.a);
+  }
+  for (auto it = all_.begin(); it != all_.end();) {
+    Contract& c = it->second;
+    if (!c.over()) {
+      if (c.kind == Marriage && f.spouseOf(c.a) != c.b) end(c.id, day);
+      if (c.kind == Membership && c.a != sim.player.person) {
+        const int i = f.person(c.a).alive() ? agentIndex(sim, c.a) : -1;
+        if (i < 0 || sim.agents[(size_t)i].job != c.guild || sim.agents[(size_t)i].settlement != c.town || sim.jobs.occ(sim.agents[(size_t)i].occ).begs) end(c.id, day);
+      }
+    }
+    if (c.over() && day - c.ended > rules.keep) {
+      it = all_.erase(it);
+      continue;
+    }
+    ++it;
+    if (c.over()) continue;
+    for (Paper& p : c.papers) {
+      if (p.line || !p.keeper || p.where == Paper::Carried) continue;
+      if (const Person& who = f.person(p.keeper); !who.alive() && c.b) p.keeper = p.keeper == c.a ? c.b : c.a;
+      if (const int home = f.person(p.keeper).home; home >= 0) p.building = home;
+      if (p.where == Paper::Kept && hashFloat((int)c.id, day, 6171) < rules.lose) {
+        p.where = Paper::Lost;
+        ++tally.lost;
+        tally.unproven += !c.proven();
+      }
+      if (p.where != Paper::Lost || !c.proven() || copying.count(c.id)) continue;
+      const int i = agentIndex(sim, p.keeper);  // they go for a new one when they can pay for it
+      if (i < 0 || sim.agents[(size_t)i].settlement != c.town || sim.agents[(size_t)i].coin < rules.kinds[c.kind].fee * rules.copyFee + kKeeps) continue;
+      Visit v;
+      v.kind = c.kind, v.copy = true, v.about = c.id, v.town = c.town, v.guild = c.guild, v.a = c.a, v.b = c.b, v.sum = c.sum;
+      v.asked = v.notBefore = m, v.coming = {p.keeper}, v.needed = 1;
+      visits.push_back(v);
+    }
+  }
+  // ---- weddings, also those the noble houses and the player have made, and new members of a guild
+  for (const Settlement& s : sim.world.settlements)
+    for (PersonId id : f.living(s.id)) {
+      const PersonId with = f.spouseOf(id);
+      if (!with) continue;
+      const bool player = with == sim.player.person;
+      if ((f.person(id).woman && !player) || of(Marriage, id) || asking[Marriage].count(id)) continue;
+      Visit v;
+      v.kind = Marriage, v.town = s.id, v.a = id, v.b = with;
+      v.asked = v.notBefore = m, v.coming = {id, with}, v.needed = 2;
+      if (!player) {
+        visits.push_back(v);
+        continue;
+      }
+      Contract c;  // the feast has paid for everything
+      c.kind = Marriage, c.town = s.id, c.a = with, c.b = id;
+      const int writer = anyWriter(sim, v);
+      write(sim, c, writer, 0);
+    }
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || !a.person || !keepsBook(sim, a) || of(Membership, a.person)) continue;
+    if (asking[Membership].count(a.person) && std::any_of(visits.begin(), visits.end(), [&](const Visit& v) { return v.kind == Membership && v.a == a.person && v.guild == a.job && v.town == a.settlement; })) continue;
+    Visit v;
+    v.kind = Membership, v.town = a.settlement, v.guild = a.job, v.a = a.person;
+    v.asked = v.notBefore = m, v.coming = {a.person}, v.needed = 1;
+    visits.push_back(v);
+  }
+  // ---- who has not come in time
+  for (size_t n = 0; n < visits.size();) {
+    Visit& v = visits[n];
+    bool gone = pointless(sim, v);
+    if (!gone && (m - v.asked) / Sim::kMinutesPerDay >= rules.wait) {
+      gone = true;
+      if (rules.kinds[v.kind].absent && !v.copy) {
+        const int writer = anyWriter(sim, v);
+        Contract c;
+        c.kind = v.kind, c.town = v.town, c.guild = v.guild, c.a = v.a, c.b = v.b;
+        gone = write(sim, c, writer, 0) != 0;
+        tally.absent[v.kind] += gone;
+      } else if (!v.copy) {
+        ++tally.dropped[v.kind];
+      }
+    }
+    if (gone) visits.erase(visits.begin() + (std::ptrdiff_t)n);
+    else ++n;
+  }
+}
+
+float Contracts::waitDays(int town, uint8_t kind) const {
+  const size_t i = (size_t)town * KIND_COUNT + kind;
+  return i < wait_.size() ? wait_[i] : 0.f;
+}
+
+float Contracts::oldest(int town, uint8_t kind, int32_t minute) const {
+  int32_t since = minute;
+  for (const Visit& v : visits)
+    if (v.town == town && v.kind == kind) since = std::min(since, v.asked);
+  return (float)(minute - since) / (float)Sim::kMinutesPerDay;
+}
+
+// ============================================================ in words
+
+const Contracts::Visit* Contracts::visitOf(PersonId who) const {
+  if (who)
+    for (const Visit& v : visits)
+      if (v.stage != Visit::Agreed && (v.writerWas == who || std::find(v.coming.begin(), v.coming.end(), who) != v.coming.end())) return &v;
+  return nullptr;
+}
+
+std::string Contracts::visitText(const Sim& sim, const Agent& a) const {
+  const Visit* v = visitOf(a.person);
+  if (!v) return {};
+  const ContractKind& k = rules.kinds[v->kind];
+  std::string what;
+  if (v->copy) what = "a copy of the " + util::lower(k.name);
+  else if (v->kind == Loan) what = "a loan";
+  else if (v->kind == Warrant) what = "a warrant against " + sim.families.person(v->a).name();
+  else if (v->kind == Marriage) what = std::find(v->coming.begin(), v->coming.begin() + (std::ptrdiff_t)std::min(v->needed, v->coming.size()), a.person) != v->coming.begin() + (std::ptrdiff_t)std::min(v->needed, v->coming.size()) ? "their marriage" : "the marriage of " + sim.families.person(v->a).name();
+  else what = "a place in the guild";
+  if (v->writerWas == a.person) return "writing out " + what;
+  const std::string where = v->office >= 0 ? util::lower(sim.world.buildings[(size_t)v->office].name) : "office";
+  if (v->stage == Visit::Writing) return "signing for " + what;
+  return a.moving ? "going to the " + where + " to sign for " + what : "waiting to sign for " + what;
+}
+
+std::string Contracts::title(const Sim& sim, const Contract& c) const {
+  std::string s = rules.kinds[c.kind].name;
+  s += c.kind == Warrant ? " against " : " of ";
+  s += sim.families.person(c.a).name();
+  if (c.b) s += " and " + sim.families.person(c.b).first;
+  return s;
+}
+
+std::string Contracts::text(const Sim& sim, const Contract& c) const {
+  const Families& f = sim.families;
+  const std::string who = f.person(c.a).name(), town = sim.world.settlements[(size_t)c.town].name;
+  std::string s;
+  switch (c.kind) {
+    case Loan: {
+      static const char* const kFor[] = {"for a tool", "for materials", "to come through a bad month"};
+      const DebtRules& r = sim.debts.rules;
+      s = "The bank of " + town + util::fmt(" lends %s %.0f coins %s, ", who.c_str(), c.sum, kFor[c.purpose % 3]) +
+          util::fmt("%.0f of them for the writing of this note. They are to be paid back with %.0f coins in every hundred on top, in %d parts, one every %d days.", rules.kinds[Loan].fee, r.interest * 100.f, r.payments, r.payEvery);
+      break;
+    }
+    case Warrant:
+      s = "By this warrant whoever collects for the bank of " + town + " may enter the house of " + who + util::fmt(" and take belongings, until the debt of %.0f coins is paid.", std::ceil(c.sum)) +
+          " The loan note has been seen and found good.";
+      break;
+    case Marriage: s = who + " and " + f.person(c.b).name() + (f.person(c.b).maiden.empty() || f.person(c.b).maiden == f.person(c.b).surname ? "" : ", born " + f.person(c.b).maiden + ",") + " are husband and wife."; break;
+    default: s = who + " is a member of the " + sim.jobs.at(c.guild).guildName + " of " + town + "."; break;
+  }
+  s += "\n\nWritten " + dayText(c.made);
+  if (c.writer) {
+    const Person& w = f.person(c.writer);
+    s += " by " + w.name();
+    if (w.trade >= 0) s += ", " + util::lower(sim.jobs.occ(w.trade).name);
+  }
+  if (c.second) s += ", and signed by " + f.person(c.second).name();
+  s += ".";
+  if (!c.guests.empty()) {
+    s += " Witnesses: ";
+    for (size_t i = 0; i < c.guests.size(); ++i) s += (i ? ", " : "") + f.person(c.guests[i]).name();
+    s += ".";
+  }
+  if (c.over()) s += "\n\nCrossed out " + dayText(c.ended) + ".";
+  return s;
+}
+
+std::string Contracts::whereText(const Sim& sim, const Contract& c) const {
+  std::string s;
+  for (const Paper& p : c.papers) {
+    const std::string whose = p.keeper ? sim.families.person(p.keeper).name() : "";
+    const std::string house = p.building >= 0 ? util::lower(sim.world.buildings[(size_t)p.building].name) : "";
+    std::string at;
+    if (p.where == Paper::Lost) at = "One copy, that of " + whose + ", is lost";
+    else if (p.where == Paper::Carried) at = "One copy is in the pocket of " + whose;
+    else if (p.line) at = "It is in the book of the " + house;
+    else at = p.keeper ? "One copy is in the chest at the home of " + whose : "One copy is in the chest of the " + house;
+    s += (s.empty() ? "" : ". ") + at;
+  }
+  return s.empty() ? s : s + ".";
+}
+
+std::string Contracts::papersText(PersonId who) const {
+  std::string s;
+  for (uint8_t k : {(uint8_t)Loan, (uint8_t)Marriage}) {
+    const Contract* c = of(k, who);
+    if (!c) continue;
+    for (const Paper& p : c->papers)
+      if (p.keeper && !p.line) s += (s.empty() ? "Papers: " : ", ") + util::lower(rules.kinds[k].name) + (p.where == Paper::Lost ? " (lost)" : p.where == Paper::Carried ? " (in the pocket)" : "");
+  }
+  return s;
+}

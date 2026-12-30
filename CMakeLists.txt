@@ -24,6 +24,7 @@ add_library(goalsim STATIC
   src/sim/farming.cpp
   src/sim/goods.cpp
   src/sim/livestock.cpp
+  src/sim/contracts.cpp
   src/sim/dairy.cpp
   src/sim/debts.cpp
   src/sim/grudges.cpp
@@ -126,12 +127,13 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/family_view.cpp
     src/game/court_view.cpp
     src/game/planning_view.cpp
+    src/game/papers_view.cpp
     src/game/sound_view.cpp
     src/game/render.cpp
     src/game/sprites.cpp
     src/game/sign_art.cpp
     src/game/lighting.cpp
-    src/game/shade.cpp
+    src/game/shade.cpp src/game/smooth.cpp
     src/game/figure.cpp
     src/game/held.cpp
     src/game/foliage.cpp

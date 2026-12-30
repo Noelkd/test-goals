@@ -406,6 +406,8 @@ void Sim::farmPitch(Agent& a, int32_t m) {
 
 std::string Sim::workText(const Agent& a) const {
   if (a.fetching) return fetchText(a);
+  if (a.deskUntil > minute_)
+    if (const std::string s = contracts.visitText(*this, a); !s.empty()) return s;
   if (onCall(a, hour())) return "on call, and free until somebody needs them";
   if (jobs.occ(a.occ).begs) return "begging for a coin";
   if (a.hallDay) return "seeing to the guild's business at the hall";

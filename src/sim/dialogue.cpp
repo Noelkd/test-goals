@@ -82,7 +82,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "beggar", "fallen", "grudge",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "beggar", "fallen", "grudge",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -317,6 +317,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (a.fetching && debts.roundOf((int)a.id)) t.insert("collecting");
   else if (rustlers.guardOf(a)) t.insert("guarding");
   else if (rustlers.raidOf(a)) t.insert("rustling");
+  else if (contracts.visitOf(a.person)) t.insert("signing");
   else if (a.fetching) t.insert(foraging.of(a) ? "foraging" : "fetching");
   if (oc.collects) t.insert("collector");
   if (oc.shop) t.insert("outfitter");
