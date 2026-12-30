@@ -456,6 +456,7 @@ bool WorldRenderer::buildSpriteMesh() {
   wallMat_ = LoadMaterialDefault();
   wallMat_.shader = wallShader_.sh;
   wallMat_.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_->facadeTex;
+  notices_.init(atlas_, wallShader_.sh);
   roofMat_ = LoadMaterialDefault();
   roofMat_.shader = wallShader_.sh;
   roofMat_.maps[MATERIAL_MAP_DIFFUSE].texture = roofTex_;
@@ -514,6 +515,7 @@ void WorldRenderer::unload() {
   creatures.unload();
   birds.unload();
   lamps_.unload();
+  notices_.unload();
   motion_.clear();
   for (auto& z : zones_) {
     if (z.wall.vboId) UnloadMesh(z.wall);
@@ -576,6 +578,7 @@ void WorldRenderer::setWorld(const World& w) {
   idxBubbleDots_[0] = atlas_->find("bubble_d1");
   idxBubbleDots_[1] = atlas_->find("bubble_d2");
   idxBubbleDots_[2] = atlas_->find("bubble_d3");
+  notices_.clear();
   rebuildBuildings();
 }
 
@@ -3229,6 +3232,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   rlEnableDepthTest();
   refreshGoods(sim, cam.position);
   buildNear(cam.position);
+  notices_.refresh(sim, cam.position);
 
   // ---- shadow maps: the scene as the sun sees it
   if (Vector3Length(light.sun) > 0.01f) {
@@ -3244,6 +3248,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (z.wall.vboId) DrawMesh(z.wall, mat, MatrixIdentity());
         if (z.roof.vboId) DrawMesh(z.roof, mat, MatrixIdentity());
       }
+      notices_.drawShadow(mat);
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
@@ -3371,6 +3376,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   if (!camInside) rooms();
   wallShader_.use(light);
   things(true);
+  notices_.draw(wallMat_);
   for (auto& z : streets_) {
     const float dx = z.cx - camx, dz = z.cz - camz, lim = kStreetsFar + z.radius;
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, z.earth ? earthMat_ : paveMat_, MatrixIdentity());

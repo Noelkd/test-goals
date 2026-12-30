@@ -141,6 +141,7 @@ class App {
   void whoIsNear(const Body*& body, const Child*& child) const;
   void demoChildren();
   void drawAgentCard(ScreenSize screen);
+  std::string noticeText() const;
   void drawGuildPanel(ScreenSize screen);
   void drawMapOverlay(ScreenSize screen);
   const Settlement& hereabouts() const;

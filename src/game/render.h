@@ -14,6 +14,7 @@
 #include "game/foliage.h"
 #include "game/lamps.h"
 #include "game/lighting.h"
+#include "game/notices.h"
 #include "game/shade.h"
 #include "game/smooth.h"
 #include "game/sprites.h"
@@ -184,6 +185,7 @@ class WorldRenderer {
   FigureRenderer figures_;
   FoliageRenderer foliage_;
   Lamps lamps_;
+  Notices notices_;
   SceneLight light_;                // of the frame being drawn
   struct Planted { Plant kind; float x, y, z, height, tint; uint64_t key; };
   struct Patch {                    // the plants on a square of ground
