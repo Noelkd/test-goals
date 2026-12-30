@@ -3400,6 +3400,7 @@ TEST(every_ware_is_made_and_used) {
   used[(size_t)sim.econ.haulage]++;
   used[(size_t)sim.econ.retail]++;
   used[(size_t)sim.econ.coinage]++;  // new coin is there to be spent
+  made[(size_t)sim.econ.index("gold")]++;  // no trade makes it: the towns sell bars of it (sim/goldfields.h)
   for (int r = 0; r < R; ++r) {
     if (!made[(size_t)r] || !used[(size_t)r]) std::printf("    %s: made by %d trades, used %d ways\n", sim.econ.def(r).id.c_str(), made[(size_t)r], used[(size_t)r]);
     CHECK(made[(size_t)r] > 0);
@@ -8820,7 +8821,7 @@ TEST(candles_are_replaced) {
         for (Agent& a : sim.agents)
           if (a.homeB == home) a.wear[k] = 0;
       sim.advance(1);
-      for (const Agent& a : sim.agents) seen += a.homeB == home && a.tendUntil > sim.minute() && a.tendRoom == a.room;
+      for (const Agent& a : sim.agents) seen += a.homeB == home && a.locBuilding == home && a.tendUntil > sim.minute() && a.tendRoom == a.room;
     }
     const int full = (int)std::count_if(sticks.begin(), sticks.end(), [](auto& s) { return s.left > 0.f; });
     std::printf("    %d of %zu holders have a candle again, %d taken from the bundles\n", full, sticks.size(), had - bundles());
@@ -10291,6 +10292,8 @@ TEST(apprentices_go_and_come_back) {
   ap.rules.trades.resize(1);  // only this one, for one village, and quickly learnt
   ap.rules.trades[0] = {occ, 0, 0, false, 1};
   for (auto& s : sim.world.settlements) s.treasury = std::max(s.treasury, 5000.0);
+  for (Agent& a : sim.agents)
+    if (a.occ == occ) a.skill = std::max(a.skill, 80.f);  // so that there is a master, whoever lives here
   int v = -1;
   for (size_t i = 0; i < sim.world.villages.size() && v < 0; ++i)
     if (PersonId who = kNoPerson; ap.choose(sim, sim.world.villages[i].town, (int)i, occ, &who)) v = (int)i;

@@ -2881,6 +2881,7 @@ void Sim::changeTrades() {
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || gold.out(a) || apprentices.of(a) || apprentices.teaches(a.person) || apprentices.bound(a.person, day) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.shop) continue;  // the guild pays them
+      if (a.bespoke > 0) continue;  // half-way through something to order, with the materials used up
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       const bool spare = spared(cur);
       // farmers see the harvest in first, and even then most would not dream of leaving the land
