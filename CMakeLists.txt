@@ -35,6 +35,7 @@ add_library(goalsim STATIC
   src/sim/foraging.cpp
   src/sim/outfitters.cpp
   src/sim/rustlers.cpp
+  src/sim/expeditions.cpp
   src/sim/workspots.cpp
   src/sim/shows.cpp
   src/sim/taverns.cpp
@@ -48,6 +49,7 @@ add_library(goalsim STATIC
   src/world/signs.cpp
   src/world/sightline.cpp
   src/world/caves.cpp
+  src/world/climbs.cpp
   src/sim/sim.cpp
   src/sim/family.cpp
   src/sim/bloodlines.cpp
@@ -150,6 +152,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/pet_view.cpp
     src/game/myth_view.cpp
     src/game/fishing_view.cpp
+    src/game/camp_view.cpp
     src/game/places.cpp
     src/game/cave_view.cpp
     src/game/lamps.cpp

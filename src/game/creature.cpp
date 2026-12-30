@@ -547,6 +547,79 @@ void buildProp(Shape& S, CampProp what) {
       if (war)
         for (float z : {1.f, -1.f}) S.spike({1.72f, 0, z * 0.80f}, {1.95f, 1.35f, z * 0.95f}, 0.06f, 0.015f, 0, kIvory, 6);  // tusks at the door
     } break;
+    case CampProp::FirePit: case CampProp::FirePitLaid: {  // dug out, with the earth thrown up around it
+      const Color earth{98, 74, 50, 255};
+      S.ball({0, -0.015f, 0}, {0.50f, 0.05f, 0.50f}, 0, ash, 12);
+      for (int k = 0; k < 14; ++k) {
+        const float a = 2.f * PI * (float)k / 14.f, big = 0.85f + 0.10f * (float)(k * 5 % 4);
+        S.ball({std::cos(a) * 0.60f, 0.02f, std::sin(a) * 0.60f}, {0.17f * big, 0.11f * big, 0.17f * big}, 0, shade(earth, 0.80f + 0.08f * (float)(k * 3 % 4)), 6);
+      }
+      S.ball({-0.15f, 0.04f, 1.02f}, {0.40f, 0.20f, 0.28f}, 0, shade(earth, 0.9f), 8);  // what came out of it
+      for (int k = 0; k < 6; ++k) S.ball({-0.55f + 0.20f * (float)k, 0.05f, 1.18f + 0.08f * (float)(k & 1)}, {0.09f, 0.06f, 0.08f}, 0, shade(earth, 1.05f), 5);
+      if (what == CampProp::FirePitLaid)
+        for (int k = 0; k < 7; ++k) {
+          const float a = 0.898f * (float)k;
+          S.spike({std::cos(a) * 0.40f, 0.03f, std::sin(a) * 0.40f}, {-std::cos(a) * 0.06f, 0.36f, -std::sin(a) * 0.06f}, 0.045f, 0.035f, 0, k & 1 ? shade(kWood, 0.7f) : kWood, 6);
+        }
+    } break;
+    case CampProp::Flames:
+      for (int k = 0; k < 9; ++k) {
+        const float a = 2.4f * (float)k, r = k < 6 ? 0.17f : 0.06f, h = k < 6 ? 0.30f + 0.05f * (float)(k % 3) : 0.46f + 0.05f * (float)(k % 3);
+        S.spike({std::cos(a) * r, 0.02f, std::sin(a) * r}, {std::cos(a + 0.8f) * r * 0.7f, h, std::sin(a + 0.8f) * r * 0.7f}, 0.085f, 0.004f, 0, k < 6 ? Color{236, 92, 22, 50} : Color{255, 186, 60, 50}, 6);
+      }
+      break;
+    case CampProp::Pot: {  // on a tripod over the pit
+      for (int k = 0; k < 3; ++k) {
+        const float a = 0.5f + 2.094f * (float)k;
+        S.spike({std::cos(a) * 0.72f, 0.f, std::sin(a) * 0.72f}, {-std::cos(a) * 0.05f, 1.34f, -std::sin(a) * 0.05f}, 0.024f, 0.018f, 0, kWood, 5);
+      }
+      S.spike({0, 1.27f, 0}, {0, 0.88f, 0}, 0.007f, 0.007f, 0, kIron, 4);
+      S.loft({{{0, 0.50f, 0.06f, 0.06f}, shade(kIron, 0.45f), {0, 0, 1}}, {{0, 0.54f, 0.16f, 0.16f}, shade(kIron, 0.5f), {0, 0, 1}}, {{0, 0.66f, 0.20f, 0.20f}, shade(kIron, 0.5f), {0, 0, 1}}, {{0, 0.78f, 0.165f, 0.165f}, shade(kIron, 0.55f), {0, 0, 1}},
+              {{0, 0.80f, 0.185f, 0.185f}, shade(kIron, 0.6f), {0, 0, 1}}, {{0, 0.785f, 0.15f, 0.15f}, {150, 104, 58, 255}, {0, 0, 1}}, {{0, 0.785f, 0.01f, 0.01f}, {164, 118, 66, 255}, {0, 0, 1}}}, 0, 12);
+      for (float z : {-0.17f, 0.17f}) S.spike({0, 0.79f, z}, {0, 0.90f, 0}, 0.008f, 0.008f, 0, kIron, 4);
+    } break;
+    case CampProp::CanvasTent: {  // a ridge tent, open towards x
+      const Color canvas{196, 180, 146, 255};
+      const float L = 1.25f, W = 1.05f, H = 1.45f;
+      for (float z : {1.f, -1.f})
+        for (int k = 0; k < 3; ++k) {
+          const float a = -L + 2.f * L * (float)k / 3.f, b = a + 2.f * L / 3.f, sag = 0.05f;
+          S.sheet({a, H, 0}, {a, H * 0.48f, z * (W * 0.52f - sag)}, {b, H * 0.48f, z * (W * 0.52f - sag)}, {b, H, 0}, 0, shade(canvas, 0.94f + 0.05f * (float)(k & 1)));
+          S.sheet({a, H * 0.48f, z * (W * 0.52f - sag)}, {a, -0.10f, z * W}, {b, -0.10f, z * W}, {b, H * 0.48f, z * (W * 0.52f - sag)}, 0, shade(canvas, 0.88f + 0.05f * (float)(k & 1)));
+        }
+      for (float z : {1.f, -1.f}) S.sheet({-L, H, 0}, {-L, -0.10f, 0}, {-L - 0.22f, -0.10f, z * W * 0.55f}, {-L, H * 0.50f, z * W * 0.50f}, 0, shade(canvas, 0.8f)), S.sheet({-L, H * 0.50f, z * W * 0.50f}, {-L - 0.22f, -0.10f, z * W * 0.55f}, {-L, -0.10f, z * W}, {-L, H * 0.45f, z * W * 0.53f}, 0, shade(canvas, 0.78f));
+      for (float z : {1.f, -1.f}) S.sheet({L, H * 0.92f, z * 0.07f}, {L + 0.02f, H * 0.45f, z * W * 0.54f}, {L + 0.34f, -0.08f, z * W * 1.18f}, {L + 0.10f, H * 0.30f, z * W * 0.72f}, 0, shade(canvas, 1.02f));  // the flaps, tied back
+      for (float x : {L, -L}) {
+        S.spike({x, -0.2f, 0}, {x, H + 0.13f, 0}, 0.030f, 0.024f, 0, kWood, 6);
+        const float o = x > 0 ? 1.f : -1.f;
+        for (float z : {0.55f, -0.55f}) S.spike({x, H + 0.03f, 0}, {x + o * 1.05f, -0.02f, z}, 0.009f, 0.009f, 0, {186, 164, 116, 255}, 4), S.spike({x + o * 1.02f, 0.14f, z}, {x + o * 1.12f, -0.12f, z}, 0.022f, 0.012f, 0, kWood, 5);
+      }
+      S.spike({-L, H + 0.02f, 0}, {L, H + 0.02f, 0}, 0.026f, 0.026f, 0, kWood, 6);
+      for (float z : {1.f, -1.f})
+        for (float x : {-0.9f, 0.f, 0.9f}) S.spike({x, 0.10f, z * (W + 0.03f)}, {x, -0.12f, z * (W + 0.08f)}, 0.020f, 0.012f, 0, kWood, 5);
+    } break;
+    case CampProp::CanvasDown: {  // laid out, with the poles on it
+      const Color canvas{196, 180, 146, 255};
+      const float h[4][3] = {{0.03f, 0.09f, 0.04f}, {0.12f, 0.24f, 0.08f}, {0.07f, 0.34f, 0.13f}, {0.04f, 0.10f, 0.03f}};
+      for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 2; ++k) {
+          const float x = -1.25f + 0.83f * (float)i, z = -0.95f + 0.95f * (float)k;
+          S.sheet({x, h[i][k], z}, {x, h[i][k + 1], z + 0.95f}, {x + 0.83f, h[i + 1][k + 1], z + 0.95f}, {x + 0.83f, h[i + 1][k], z}, 0, shade(canvas, 0.86f + 0.06f * (float)((i + k) & 1)));
+        }
+      for (float z : {0.35f, -0.45f}) S.spike({-1.0f, 0.34f, z}, {0.9f, 0.30f, z + 0.25f}, 0.028f, 0.022f, 0, kWood, 6);
+    } break;
+    case CampProp::CampRoll: {  // spread out along x, the pillow end at 0
+      const Color wool{124, 74, 58, 255}, straw{186, 168, 124, 255};
+      S.box({-0.18f, -0.03f, -0.36f}, {1.86f, 0.05f, 0.36f}, 0, straw);
+      S.box({0.55f, 0.04f, -0.38f}, {1.88f, 0.09f, 0.38f}, 0, wool);
+      S.box({0.50f, 0.05f, -0.385f}, {0.72f, 0.105f, 0.385f}, 0, shade(wool, 1.25f));  // the blanket, turned back
+      S.ball({0.02f, 0.10f, 0}, {0.15f, 0.07f, 0.26f}, 0, shade(straw, 1.1f), 7);
+    } break;
+    case CampProp::RopeLine: S.spike({0, 0, 0}, {1, 0, 0}, 0.017f, 0.017f, 0, {206, 180, 122, 255}, 5); break;
+    case CampProp::Stake:
+      S.spike({0, -0.25f, 0}, {-0.12f, 0.42f, 0}, 0.030f, 0.040f, 0, kIron, 6);
+      for (float y : {0.16f, 0.21f, 0.26f}) S.ball({-0.07f, y, 0}, {0.065f, 0.028f, 0.065f}, 0, {206, 180, 122, 255}, 7);
+      break;
     case CampProp::Totem: {
       S.spike({0, -0.2f, 0}, {0, 2.5f, 0}, 0.085f, 0.060f, 0, kWood, 7);
       for (int k = 0; k < 3; ++k) {  // skulls
@@ -823,6 +896,22 @@ void CreatureRenderer::prop(CampProp what, const Vector3& pos, float yaw, float 
   q.distance = d;
   q.visible = d < 8.f || at.x * fwd_.x + at.z * fwd_.z > -4.f;
   q.bones[0] = MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(-yaw)), MatrixTranslate(at.x, at.y, at.z));
+  queue_.push_back(q);
+}
+
+void CreatureRenderer::span(CampProp what, const Vector3& from, const Vector3& to) {
+  const Vector3 at = Vector3Subtract(from, cam_), d = Vector3Subtract(to, from);
+  const float away = std::sqrt(at.x * at.x + at.z * at.z), len = Vector3Length(d);
+  if (away > radius || len < 1e-3f) return;
+  const Vector3 x = Vector3Scale(d, 1.f / len), z = Vector3Normalize(Vector3CrossProduct(x, std::fabs(x.y) > 0.98f ? Vector3{1, 0, 0} : Vector3{0, 1, 0})), y = Vector3CrossProduct(z, x);
+  Queued q;
+  q.mesh = &props_[(int)what];
+  q.boneCount = 1;
+  q.distance = away;
+  q.visible = away < 8.f || at.x * fwd_.x + at.z * fwd_.z > -4.f;
+  Matrix m = MatrixIdentity();
+  m.m0 = d.x, m.m1 = d.y, m.m2 = d.z, m.m4 = y.x, m.m5 = y.y, m.m6 = y.z, m.m8 = z.x, m.m9 = z.y, m.m10 = z.z, m.m12 = at.x, m.m13 = at.y, m.m14 = at.z;
+  q.bones[0] = m;
   queue_.push_back(q);
 }
 

@@ -38,6 +38,12 @@ Held heldBy(const Sim& sim, const Agent& a, const Body& body) {
       if (!sim.dairy.milkingNow(body.agent) || body.walking) h.model = FigureRenderer::toolIndex("pail"), h.carry = 2;
       return h;
     }
+    if (const Expeditions::Member* m = sim.expeditions.memberOf(a)) {
+      if (body.climbing()) h.model = FigureRenderer::toolIndex("climbing hooks");
+      else if (body.arrived && !body.walking && (m->deed == Expeditions::Digs || (m->deed == Expeditions::Searches && Outfitters::carries(a, Outfitters::gearOf(sim, "spade"))))) h.model = FigureRenderer::toolIndex("spade");
+      else if (body.arrived && !body.walking && m->deed == Expeditions::Pitches) h.model = FigureRenderer::toolIndex("tools");
+      return h;
+    }
     if (sim.rustlers.fighting(a)) {
       h.model = FigureRenderer::toolIndex("weapons"), h.carry = 1;
       return h;

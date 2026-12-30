@@ -104,7 +104,7 @@ class WorldRenderer {
   };
   // How somebody on screen has been moving, to carry their pose from frame to frame.
   struct Motion {
-    float x = 0, z = 0, yaw = 0, face = 0, stride = 0, speed = 0;
+    float x = 0, y = 0, z = 0, yaw = 0, face = 0, stride = 0, speed = 0;
     bool seen = false;
     FigurePose pose;
   };

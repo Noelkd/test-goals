@@ -405,6 +405,13 @@ void Crowd::plan(const Sim& sim, Body& b) {
   if (clock_ < b.waitUntil || clock_ < b.chatUntil) return;
 
   b.next = b.outFrom = b.outTo = 0;
+  b.face = -1;
+  if (const Expeditions::Party* p = b.building < 0 ? sim.expeditions.onTheTrail(a) : nullptr; p && Expeditions::route(w, *p, b.pos, dest, b.route, b.face)) {
+    b.toInside = b.settingOff = false;
+    b.outTo = (int)b.route.size();
+    b.faceYaw = Expeditions::facing(w, *p), b.facePace = sim.expeditions.climbPace(w, *p);
+    return;
+  }
   b.toInside = destB >= 0;
   if (destB >= 0 && destB == b.building) {  // to another room
     w.indoorRoute(w.buildings[(size_t)destB], b.pos, dest, b.route, b.floor, destFloor);
@@ -491,7 +498,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.chatWith = -1;
   const bool nearPlayer = dist2(b.pos, player_.pos) < kCareRadius * kCareRadius;
   if (b.route.empty()) {
-    if (b.arrived && (a.onStage || a.serveAt > sim.minute())) b.yaw = a.yaw;
+    if (b.arrived && (a.onStage || a.serveAt > sim.minute() || sim.expeditions.inPlace(a))) b.yaw = a.yaw;
     else if (b.arrived && a.listening >= 0 && a.activity == ACT_listen) {
       const Agent& p = sim.agents[(size_t)a.listening];
       const Body* seen = bodyOf(a.listening);
@@ -516,17 +523,18 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   const bool slide = nearPlayer && metres < 0.8f && b.next > b.outFrom && b.next + 1 < b.outTo;
   const float reach = metres;
   // when time runs fast a step takes them past each other anyway
-  if (nearPlayer && metres < 0.8f && !onStairs(sim.world, b) && stepAround(sim.world, b, metres, minutes, a.lying || a.lampAt >= 0)) metres = 0.f;
+  if (b.next != b.face && nearPlayer && metres < 0.8f && !onStairs(sim.world, b) && stepAround(sim.world, b, metres, minutes, a.lying || a.lampAt >= 0)) metres = 0.f;
   while (metres > 0.f && b.next < (int)b.route.size()) {
     const Vec2 t = b.route[(size_t)b.next];
     const float dx = t.x - b.pos.x, dy = t.y - b.pos.y, d = std::sqrt(dx * dx + dy * dy);
-    if (d > 1e-4f) b.yaw = std::atan2(dy, dx);
-    if (d <= metres) {
+    const float drag = b.next == b.face ? pace((uint32_t)b.agent) / b.facePace : 1.f;  // so much slower in the rock
+    if (d > 1e-4f) b.yaw = b.next == b.face ? b.faceYaw : std::atan2(dy, dx);
+    if (d * drag <= metres) {
       b.pos = t;
-      metres -= d;
+      metres -= d * drag;
       ++b.next;
     } else {
-      b.pos = {b.pos.x + dx / d * metres, b.pos.y + dy / d * metres};
+      b.pos = {b.pos.x + dx / d * metres / drag, b.pos.y + dy / d * metres / drag};
       metres = 0.f;
     }
     if (reach < 0.8f && startedIn && indoors()) roundStairs(sim.world, b, was);
@@ -539,7 +547,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   if (b.building < 0) b.room = -1, b.floor = 0;
   if (b.next < (int)b.route.size()) return;
   b.route.clear();
-  b.noWayRound = -1;
+  b.face = b.noWayRound = -1;
   b.place = end;
   b.squeeze = 0;
   if (a.lampAt < 0 && a.serveAt == 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
@@ -562,9 +570,9 @@ void Crowd::chats(const Sim& sim) {
   for (size_t i = 0; i < bodies_.size(); ++i) {
     Body& b = bodies_[i];
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (b.held || a.lampAt >= 0 || a.listening >= 0 || a.onStage || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
-    const bool sociable = b.arrived ? (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep
-                                    : !b.route.empty() && b.building < 0 && !nearDoor(b);
+    if (b.held || b.climbing() || a.lampAt >= 0 || a.listening >= 0 || a.onStage || clock_ < b.chatUntil || clock_ < b.chatAgainAt) continue;
+    const bool sociable = b.arrived ? sim.expeditions.sociable(a) || ((a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep)
+                                    : b.face < 0 && !b.route.empty() && b.building < 0 && !nearDoor(b);
     if (!sociable) continue;
     const int cx = cellOf(b.pos.x), cy = cellOf(b.pos.y);
     int with = -1, about = 0;

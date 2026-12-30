@@ -21,6 +21,7 @@
 #include "sim/dialogue.h"
 #include "sim/diplomacy.h"
 #include "sim/economy.h"
+#include "sim/expeditions.h"
 #include "sim/family.h"
 #include "sim/farming.h"
 #include "sim/fishing.h"
@@ -106,6 +107,9 @@ struct Agent {
   std::vector<Vec2> path;
   int pathIdx = 0;
   bool moving = false;
+  int faceLeg = -1;         // the way to path[faceLeg] goes over a rock face, on hooks and rope (sim/expeditions.h), or -1
+  float faceDrag = 1;       // and there they are so many times slower
+  bool onRock() const { return moving && pathIdx == faceLeg; }
   uint8_t moveTo = LOC_none;
   int moveBuilding = -1;
   int8_t travelDest = -1;
@@ -183,7 +187,7 @@ struct Agent {
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers), or in the mountains for some days (Expeditions); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
@@ -474,6 +478,7 @@ class Sim {
   Dairy dairy;                       // dairymaids, milkmen and their rounds
   Outfitters outfitters;             // the adventurers' shop, and what they carry
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
+  Expeditions expeditions;           // adventurers who camp in the mountains, and climb
   Harbour harbour;                   // the spice ship, and the mint
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
@@ -491,6 +496,7 @@ class Sim {
   friend class Debts;
   friend class Outfitters;
   friend class Rustlers;
+  friend class Expeditions;
   friend class Foraging;
   friend class Harbour;
   friend class Feuds;

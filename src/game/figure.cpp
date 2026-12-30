@@ -546,7 +546,8 @@ void buildBody(Builder& B, const BodySpec& s) {
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
                                   "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins",
-                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool", "flask"};
+                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool", "flask",
+                                  "spade", "climbing hooks", "backpack"};
 
 // A mug standing along +x with its foot at c; drink 0 ale (wood), 1 beer (pewter), 2 wine (a cup on a stem).
 void buildMug(Builder& B, Vector3 c, int drink, bool handle) {
@@ -749,6 +750,31 @@ void buildTool(Builder& B, const std::string& t) {
     }
   } else if (t == "seed basket") {
     B.rod(lt(0.02f, -0.02f, 0.02f), lt(0.02f, 0.13f, 0.02f), 0.13f, 0.17f, L, S_wood, T_wood, 9);
+  } else if (t == "spade") {
+    B.rod(at(-0.42f), at(0.62f), 0.015f, 0.015f, R, S_wood, T_wood);
+    B.rod(at(-0.42f, 0.f, -0.06f), at(-0.42f, 0.f, 0.06f), 0.014f, 0.014f, R, S_wood, T_wood);
+    B.rod(at(0.54f), at(0.66f), 0.020f, 0.024f, R, S_steel, T_plain, 6);
+    B.rod(at(0.64f), at(0.90f), 0.100f, 0.070f, R, S_steel, T_plain, 6, 0.14f);
+  } else if (t == "climbing hooks") {  // a grip across each fist, and a claw that goes on from the forearm and bends into the rock
+    for (int s = 0; s < 2; ++s) {
+      const int b = s ? L : R;
+      auto h = [&](float x, float y) { return s ? lt(x, y) : at(x, y); };
+      B.rod(h(-0.06f, 0.f), h(0.09f, 0.f), 0.013f, 0.013f, b, S_wood, T_wood);
+      B.rod(h(0.075f, 0.f), h(0.055f, -0.17f), 0.012f, 0.012f, b, S_steel, T_plain, 6);
+      B.rod(h(0.055f, -0.165f), h(-0.04f, -0.235f), 0.013f, 0.010f, b, S_steel, T_plain, 6);
+      B.rod(h(-0.04f, -0.235f), h(-0.14f, -0.225f), 0.011f, 0.002f, b, S_steel, T_plain, 6);
+    }
+  } else if (t == "backpack") {
+    B.ball({-0.215f, 1.23f, 0.f}, {0.105f, 0.190f, 0.150f}, FB_chest, S_wood, T_leather, 9);
+    B.box({-0.32f, 1.04f, -0.135f}, {-0.135f, 1.32f, 0.135f}, FB_chest, S_wood, T_leather);
+    B.box({-0.345f, 1.09f, -0.08f}, {-0.30f, 1.20f, 0.08f}, FB_chest, S_dark, T_leather);
+    B.rod({-0.20f, 1.455f, -0.25f}, {-0.20f, 1.455f, 0.25f}, 0.072f, 0.072f, FB_chest, S_straw, T_cloth, 9);  // the camp roll
+    for (float z : {-0.14f, 0.14f}) {
+      B.rod({-0.20f, 1.455f, z - 0.012f}, {-0.20f, 1.455f, z + 0.012f}, 0.077f, 0.077f, FB_chest, S_dark, T_leather, 9);
+      B.rod({-0.15f, 1.40f, z * 0.8f}, {0.05f, 1.475f, z * 0.8f}, 0.013f, 0.013f, FB_chest, S_dark, T_leather, 5);  // over the shoulders
+      B.rod({0.05f, 1.475f, z * 0.8f}, {0.135f, 1.33f, z * 0.85f}, 0.013f, 0.013f, FB_chest, S_dark, T_leather, 5);
+      B.rod({0.135f, 1.33f, z * 0.85f}, {0.02f, 1.14f, z * 1.28f}, 0.013f, 0.013f, FB_chest, S_dark, T_leather, 5);
+    }
   } else if (t == "hoe") {
     B.rod(at(-0.80f), at(0.80f), 0.014f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.79f, 0.02f), at(0.74f, -0.17f), 0.014f, 0.060f, R, S_steel, T_plain, 6, 0.15f);
@@ -1082,6 +1108,24 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_thighL].side = j[FB_thighR].side = 0.30f;
       j[FB_pelvis].swing = 0.10f, j[FB_chest] = {0.30f, 0.f, 0.f}, j[FB_head] = {0.12f, 0.f, 0.22f};
     } break;
+    case FigureAct::Climb: {  // one hand and the other foot go up, take hold, and pull
+      for (int s = 0; s < 2; ++s) {
+        const float c = std::sin(m.stride + (s ? PI : 0.f)), up = 0.5f + 0.5f * c, off = std::max(0.f, std::cos(m.stride + (s ? PI : 0.f)));  // off: on its way
+        arm(s, 1.75f + 0.95f * up - 0.10f * off, 0.95f - 0.75f * up + 0.25f * off, 0.16f, 0.f, 0.10f - 0.45f * off);
+        const int th = s ? FB_thighR : FB_thighL;  // the other side
+        j[th] = {0.42f + 0.95f * up, 0.34f, 0.42f};
+        j[th + 1].swing = -(0.70f + 0.85f * up) - 0.15f * off;
+        j[th + 2].swing = 0.20f;
+      }
+      j[FB_pelvis] = {0.02f, 0.07f * std::sin(m.stride), 0.f}, j[FB_chest] = {0.04f, -0.09f * std::sin(m.stride), 0.10f * std::sin(m.stride)};
+      j[FB_head] = {-0.42f, 0.f, 0.20f * std::sin(t * 0.7f)};
+    } break;
+    case FigureAct::Dig: {
+      const float c = t * 0.42f - std::floor(t * 0.42f), in = c < 0.22f ? ease(c / 0.22f) : (c < 0.42f ? 1.f : (c < 0.62f ? 1.f - ease((c - 0.42f) / 0.20f) : 0.f)), cast = c > 0.45f && c < 0.95f ? std::sin((c - 0.45f) / 0.50f * PI) : 0.f;
+      arm(false, 0.62f - 0.10f * in + 0.35f * cast, 0.75f - 0.25f * in, 0.06f, 0.20f, -1.55f + 0.55f * cast), arm(true, 0.80f + 0.35f * cast, 0.62f - 0.20f * in, 0.04f, 0.42f);
+      j[FB_pelvis] = {0.20f + 0.10f * in, 0.f, 0.f}, j[FB_chest] = {0.34f + 0.16f * in - 0.20f * cast, 0.f, 0.55f * cast}, j[FB_head] = {0.12f, 0.f, -0.20f * cast};
+      j[FB_thighL].swing = 0.50f + 0.10f * in, j[FB_shinL].swing = -0.62f, j[FB_thighR].swing = -0.02f, j[FB_shinR].swing = -0.42f;
+    } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
       j[FB_head].swing = -0.30f, j[FB_chest].swing = -0.05f;
@@ -1131,6 +1175,17 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_footL].swing = 0.05f, j[FB_footR].swing = 0.35f;
     } break;
     default: carryPose(); break;
+  }
+  if (m.legs == 1) {
+    for (int s = 0; s < 2; ++s) {
+      const int th = s ? FB_thighL : FB_thighR;
+      j[th] = {2.02f + 0.12f * (float)s, 0.20f, 0.10f}, j[th + 1].swing = -2.10f + 0.20f * (float)s, j[th + 2].swing = 0.08f;
+    }
+    j[FB_pelvis].swing = -0.10f, j[FB_chest].swing += 0.26f;
+    if (m.act == FigureAct::Stand) arm(false, 0.95f, 0.45f + 0.03f * breathe, 0.10f, 0.22f), arm(true, 0.98f, 0.48f, 0.10f, 0.22f);  // the hands to the fire
+  } else if (m.legs == 2) {
+    for (int th : {FB_thighL, FB_thighR}) j[th].swing = 0.10f, j[th + 1].swing = -1.56f, j[th + 2].swing = -0.9f;
+    j[FB_pelvis].swing = 0.06f;
   }
   if (m.drunk > 0.f) {  // unsteady: the whole body goes round over the feet, the head after it
     const float d = m.drunk;
@@ -1218,6 +1273,7 @@ bool FigureRenderer::init(std::string* err) {
     Builder b;
     buildTool(b, t);
     if (std::string(t) == "lanterns") lanternTool_ = (int)tools_.size();
+    if (std::string(t) == "backpack") packTool_ = (int)tools_.size();
     tools_.push_back(b.toMesh());
   }
   setLooks({});
@@ -1274,6 +1330,7 @@ FigureAct FigureRenderer::toolUse(const std::string& tool) {
   if (tool == "scythe") return FigureAct::Mow;
   if (tool == "flail") return FigureAct::Thresh;
   if (tool == "rake") return FigureAct::Rake;
+  if (tool == "spade") return FigureAct::Dig;
   if (tool == "seed basket") return FigureAct::Sow;
   if (tool == "line" || tool == "eel basket") return FigureAct::Haul;
   if (tool == "tar brush") return FigureAct::Stir;
@@ -1401,6 +1458,7 @@ Vector3 FigureRenderer::add(const Person& p) {
   q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
   const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? (p.tool >= 0 ? p.tool : o.tool) : -1);
   q.tool = tool >= 0 && p.distance < 160.f ? &tools_[(size_t)tool] : nullptr;
+  q.pack = p.pack && p.distance < 160.f ? &tools_[(size_t)packTool_] : nullptr;
   q.visible = p.visible, q.indoors = p.indoors, q.distance = p.distance;
   std::copy(std::begin(d.pal), std::end(d.pal), q.pal);
 
@@ -1423,8 +1481,9 @@ Vector3 FigureRenderer::add(const Person& p) {
     w.m8 = -s * scale, w.m10 = c * scale;  // z
     w.m12 = at.x + c * 1.66f * scale, w.m13 = at.y, w.m14 = at.z + s * 1.66f * scale;
   } else {
-    w.m0 = c * scale, w.m2 = s * scale;
-    w.m5 = scale;
+    const float lc = std::cos(p.lean), ls = std::sin(p.lean);
+    w.m0 = c * lc * scale, w.m1 = -ls * scale, w.m2 = s * lc * scale;
+    w.m4 = c * ls * scale, w.m5 = lc * scale, w.m6 = s * ls * scale;
     w.m8 = -s * scale, w.m10 = c * scale;
     w.m12 = at.x, w.m13 = at.y, w.m14 = at.z;
   }
@@ -1459,6 +1518,7 @@ void FigureRenderer::drawList(LitShader& sh, int cascade) {
     }
     DrawMesh(*q.body, mat_, MatrixIdentity());
     if (q.tool) DrawMesh(*q.tool, mat_, MatrixIdentity());
+    if (q.pack) DrawMesh(*q.pack, mat_, MatrixIdentity());
   }
 }
 

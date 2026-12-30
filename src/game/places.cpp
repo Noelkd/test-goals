@@ -9,6 +9,7 @@
 #include "game/ui.h"
 #include "game/wares.h"
 #include "raymath.h"
+#include "world/climbs.h"
 #include "sim/belongings.h"
 #include "world/signs.h"
 
@@ -77,7 +78,7 @@ std::vector<Lookout> overlooks(const World& w) {
 }
 }  // namespace
 
-// --at kitchen|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at kitchen|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -223,6 +224,62 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.pos = {to.x + std::cos(a) * d, to.y + std::sin(a) * d};
       pl.yaw = facing(to), pl.pitch = -0.06f;
     }
+  } else if (what == "camp" || what.rfind("climb", 0) == 0) {
+    // by the fire of an expedition, or where one sees somebody in the rock; with a jump in time that day is lived through
+    using P = Expeditions::Party;
+    const bool camp = what == "camp";
+    if (skipTime) {
+      const int until = opt_.hour >= 0 ? opt_.hour : (camp ? 20 : 13);
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(8);
+      sim_.advance(std::max(1, (until > 8 ? until - 8 : until + 16) * 60));
+    }
+    found = false;
+    const Agent* who = nullptr;
+    const P* party = nullptr;
+    for (int wait = 0; wait < (skipTime ? 240 : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      float best = 1e30f;
+      for (const P& p : sim_.expeditions.parties) {
+        const ClimbSite& c = w.climbs[(size_t)p.site];
+        if (camp) {
+          const float worth = dist(c.camp, home) - 20000.f * (float)p.who.size() + (dist(c.camp, home) < 200.f ? 1e6f : 0.f);
+          if (p.stage >= P::Setting && p.stage < P::Packing && worth < best) best = worth, party = &p, found = true;
+          continue;
+        }
+        if ((what == "climb:gorge" && !c.gorge) || (what == "climb:peak" && c.gorge)) continue;
+        for (const Expeditions::Member& m : p.who) {
+          const Agent& a = sim_.agents[(size_t)m.agent];
+          const float up = (w.surfaceAt(a.x, a.y) - w.surfaceAt(c.foot.x, c.foot.y)) / c.rise, worth = dist(c.camp, home) + (dist(c.camp, home) < 200.f ? 1e6f : 0.f);
+          if (a.onRock() && (!skipTime || (up > 0.12f && up < 0.5f)) && worth < best) best = worth, party = &p, who = &a, found = true;
+        }
+      }
+    }
+    if (found && camp) {
+      const Vec2 fire = party->trail[party->camp], tent = Expeditions::tentAt(w, *party, 0);
+      const float out = std::atan2(fire.y - tent.y, fire.x - tent.x) + 0.75f;
+      pl.pos = {fire.x + std::cos(out) * 6.f, fire.y + std::sin(out) * 6.f};
+      pl.yaw = facing(fire + (tent - fire) * 0.4f), pl.pitch = -0.14f, pl.thirdPerson = false;
+    } else if (found) {
+      const Vec2 at{who->x, who->y};
+      const float y = w.surfaceAt(at.x, at.y) + 0.8f, in = Expeditions::facing(w, *party);
+      float best = -1e30f;
+      for (int k = 0; k < 400; ++k) {
+        const float a = (float)k * 2.399963f, d = 7.f + 0.07f * (float)k;
+        const Vec2 q{at.x + std::cos(a) * d, at.y + std::sin(a) * d};
+        const float h = w.surfaceAt(q.x, q.y), eye = h + 1.7f;
+        if (h < 0.3f || std::fabs(eye - y) > d * 1.1f) continue;
+        bool seen = true;
+        for (float t = 0.05f; t < 0.97f && seen; t += 0.03f) seen = w.surfaceAt(q.x + (at.x - q.x) * t, q.y + (at.y - q.y) * t) < eye + (y - eye) * t - 0.1f;
+        const float side = std::fabs(std::sin(std::atan2(at.y - q.y, at.x - q.x) - in));  // 1: along the rock
+        const float worth = (seen ? 0.f : -1000.f) - 1.3f * d - 14.f * std::fabs(side - 0.8f) - 6.f * climbs::uneven(w, q, 1.f);
+        if (worth > best) best = worth, pl.pos = q;
+      }
+      pl.yaw = facing(at);
+      pl.pitch = std::atan2(y - w.surfaceAt(pl.pos.x, pl.pos.y) - 1.7f, dist(at, pl.pos)), pl.thirdPerson = false;
+    }
+    if (found) pl.settlement = party->town;
+    else toast(camp ? "Nobody camps in the mountains at the moment." : "Nobody is climbing at the moment.", 1);
   } else if (what == "ship") {
     // the spice ship from the shore beside the dock; with a jump in time, on the day of her next visit
     const Harbour& hb = sim_.harbour;
@@ -804,7 +861,7 @@ void App::travelTo(Vec2 to) {
 
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
-  static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"},
+  static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"}, {"camp", "Adventurers' camp"}, {"climb", "Climbers in the rock"},
                                           {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);

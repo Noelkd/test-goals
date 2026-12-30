@@ -401,6 +401,9 @@ int main(int argc, char** argv) {
       std::printf("Adventurers' shop: till %.0f, keeper %s earns %.1f a day; %d visits, %d sold there and %d sent to other towns for %.0f coins; %d orders to makers, %d things made, %d orders given up, makers were paid %.0f; %d trips\n",
                   o.shop.till, o.shop.keeper >= 0 ? sim.agents[(size_t)o.shop.keeper].name.c_str() : "(nobody)", o.shop.keeper >= 0 ? sim.agents[(size_t)o.shop.keeper].income : 0.f, t.visits, t.sold, t.shipped,
                   t.takings, t.ordered, t.made, t.givenUp, t.paid, t.trips);
+      const Expeditions::Tally& e = sim.expeditions.tally;
+      std::printf("Expeditions: %zu climbing places; %d parties of %.1f people, %d nights in a tent, %d climbs, %.0f m of rock, %.0f things found; %d came home, %d did not come as far, %zu parties are out now\n",
+                  sim.world.climbs.size(), e.parties, (double)e.people / std::max(1, e.parties), e.nights, e.climbs, e.metres, e.finds, e.home, e.lost, sim.expeditions.parties.size());
       for (size_t g = 0; g < o.shop.shelves.size(); ++g) {
         const Outfitters::Shelf& s = o.shop.shelves[g];
         int have = 0, want = 0;

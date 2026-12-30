@@ -126,6 +126,11 @@
     <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>
     <line if="guarding" priority="4">Stay where I can see your hands. I am {doing}, and I am paid until dawn.</line>
     <line if="guarding" priority="4">I am {doing}. A cold night's work, but somebody has to, and the watch never comes out this far.</line>
+    <line if="to_the_mountains" priority="4">I am {doing}. Hooks, rope, a tent and something to eat. The rest is luck.</line>
+    <line if="to_the_mountains" priority="4">Never go up there alone, and never in winter. I am {doing}.</line>
+    <line if="camping" priority="4">We sleep out here tonight. Dig the pit first, then the fire, then the pot. In that order, or you sit in the dark.</line>
+    <line if="camping" priority="4">There are old graves where no cart ever comes, and nobody has looked there in a hundred years. That is what the hooks are for.</line>
+    <line if="camping" priority="4">Look at that rock. One goes ahead with the hooks and leaves the rope, and the next one has it easier.</line>
     <line if="rustling" priority="4">You saw nobody. I was never here, and neither were they.</line>
     <line if="rustling" priority="4">Keep your voice down and walk on. This is no business of yours.</line>
     <line if="robbed" priority="2">Rustlers came for my beasts by night. The watch saw nothing, so it does nothing. Now I pay a sellsword.</line>

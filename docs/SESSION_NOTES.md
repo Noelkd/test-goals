@@ -101,6 +101,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/debts.{h,cpp}` | Small loans to villagers, the collectors' rounds, who loses home and trade (§5g-2). |
 | `src/sim/grudges.{h,cpp}` | Quarrels between villagers, and what they refuse each other afterwards (§5g-3). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
+| `src/sim/expeditions.{h,cpp}`, `src/world/climbs.{h,cpp}`, `src/game/camp_view.cpp` | Adventurers' camps, the rock faces they climb, and how both are drawn (§5g-5). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/world/sightline.{h,cpp}`, `src/game/shade.{h,cpp}` | What can be seen from a place; the shade of mountains and clouds (§6b). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -391,6 +392,21 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 - A gang that meets a guard slinks off or fights for three minutes; the losers run, and may be hurt or killed.
 
 Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_more_and_wears_out`, `rustlers_drive_off_real_beasts_and_farmers_hire_guards`, `the_watch_stops_only_rustlers_it_sees`, `guards_frighten_rustlers_or_fight_them`. `test_goals_sim --days 30 --market` prints both tallies.
+
+### 5g-5. Camps and climbing
+
+`src/world/climbs.{h,cpp}` fills `World::climbs` at the end of world generation: up to 48 steep faces on mountains and gorge walls (rise 32 to 110 m, steeper than 0.85), each with a level place for a camp near one end, a way on foot from the camp to the rock, and a place beyond it. **Nobody climbs anywhere else**, the player nowhere. `climbs::trail` finds the way there from a town: a coarse grid for far places, a fine one where that fails.
+
+`src/sim/expeditions.{h,cpp}` (`Sim::expeditions`). At 9:40 and 10:40, outside winter, adventurers whose task is a trip form parties of up to three that have a tent, a spade and a tinderbox between them (`equipped`). As many as there are notices for a guard stay at home.
+
+- `Party::trail` is one line from the gate through the camp and over the face. Agents and bodies both follow it (`Expeditions::route`), so **a body that is hours behind its agent still climbs the face** and never walks up it. `Agent::faceLeg` and `Body::face` are the leg of the way that is in the rock; there they move at `climbPace`.
+- Stages: Meeting, Going, Setting (tent, pit and wood, each done by whoever is free), Outing, Evening, Night, Morning, then another Outing, Packing and Returning. A party whose members all have full food packs stays two nights.
+- Climbers need hooks of their own and one rope for the party; the others search near the camp. What they find goes into their store like on any trip, at `rules.finds`, and gear wears as on any trip.
+- Gear matters: without a camp roll or a place in the tent they sleep badly, with a pot they eat what they gathered (otherwise their packs), without a waterskin they are thirsty.
+- `Agent::fetching` is set while they are out. Setting the clock sends everybody home; a trade that ends while they are out ends after they are back.
+- Drawn in `App::drawExpeditions` (tents, pit, flames, pot, camp rolls, rope) and `poseCamper` in `render.cpp`; `FigureAct::Climb` and `Dig`, `FigureMotion::legs` (sit, kneel) and `Person::lean` (parallel to the rock) are new. No plants grow within 16 m of a camp site.
+
+Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_come_home`, `climbers_are_seen_on_the_rock`. `test_goals_sim --market` prints the tally.
 
 ### 5h. Villages and empty plots
 

@@ -2570,7 +2570,13 @@ void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m
     const float v = jumped ? 0.f : std::min(step / dt, 8.f);
     a.speed += (v - a.speed) * std::min(1.f, dt * 12.f);
   }
-  if (a.speed > 0.25f) m.act = FigureAct::Walk;
+  if (m.act == FigureAct::Climb) {  // hand over hand; backwards on the way down
+    const float up = p.pos.y - a.y, along = std::sqrt(step * step + up * up);
+    if (!jumped) a.stride = std::fmod(a.stride + (up < 0.f ? -1.f : 1.f) * along * 2.f * PI / 1.25f, 2.f * PI);
+  } else if (a.speed > 0.25f) {
+    m.act = FigureAct::Walk;
+  }
+  a.y = p.pos.y;
   float face = yaw, dir = 1.f;
   if (m.act == FigureAct::Walk) {
     if (!jumped && step > 0.002f) {
@@ -2602,6 +2608,35 @@ Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const
   poseSwordArm(p.pose, f.hand, f.turn, a.speed <= 0.25f);
   f.drawn = p.visible;
   return f.grip = figures_.add(p);
+}
+
+// What somebody does on an expedition (sim/expeditions.h).
+static void poseCamper(const Sim& sim, const Agent& a, const Body& body, const Expeditions::Member& who, FigureMotion& m, FigureRenderer::Person& p) {
+  const Expeditions::Party& party = *sim.expeditions.of(a);
+  const bool camped = party.stage >= Expeditions::Party::Setting && party.stage < Expeditions::Party::Returning;
+  p.pack = Outfitters::carries(a, Outfitters::gearOf(sim, "backpack")) && (!camped || who.deed == Expeditions::Waits);  // else it lies in the tent
+  if (body.climbing()) {
+    m.act = FigureAct::Climb;
+    // parallel to the rock, and a little way off it
+    const World& w = sim.world;
+    const float c = std::cos(body.yaw), s = std::sin(body.yaw), px = body.pos.x, pz = body.pos.y;
+    const float rise = (w.surfaceAt(px + c * 0.9f, pz + s * 0.9f) - w.surfaceAt(px - c * 0.6f, pz - s * 0.6f)) / 1.5f, slope = std::atan(std::max(0.f, rise));
+    p.lean = 0.92f * (PI * 0.5f - slope);
+    p.pos.x -= std::sin(slope) * 0.30f * c, p.pos.y += std::cos(slope) * 0.30f, p.pos.z -= std::sin(slope) * 0.30f * s;
+    return;
+  }
+  if (!body.arrived || body.walking) return;
+  switch (who.deed) {
+    case Expeditions::Digs: m.act = FigureAct::Dig; break;
+    case Expeditions::Searches: m.act = p.toolInHand ? FigureAct::Dig : FigureAct::Reap; break;
+    case Expeditions::Gathers: case Expeditions::Packs: m.act = FigureAct::Reap; break;
+    case Expeditions::Pitches: m.act = FigureAct::Hammer, m.legs = 2; break;
+    case Expeditions::Lights: m.act = FigureAct::Fine, m.legs = 2; break;
+    case Expeditions::Cooks: m.act = FigureAct::Stir, m.legs = 2; break;
+    case Expeditions::Eats: m.act = FigureAct::Eat, m.legs = 1; break;
+    case Expeditions::Sits: m.act = FigureAct::Stand, m.legs = 1; break;
+    default: break;
+  }
 }
 
 // Who they are, rather than what they do: sex, age and what they have from their parents.
@@ -2883,7 +2918,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       if (a.inCombat && a.lying) continue;  // knocked out in a fight: one of `downed`
       if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
       const bool indoors = body.building >= 0;
-      if (body.lying && !indoors) continue;
+      const Expeditions::Member* camper = a.fetching && !indoors ? sim.expeditions.memberOf(a) : nullptr;  // on an expedition
+      if (body.lying && !indoors && (!camper || d2 > FigureRenderer::kPlain * FigureRenderer::kPlain)) continue;
       if (indoors && d2 > tune.interiorRadius * tune.interiorRadius) continue;  // hidden by the walls
       if (body.floor > 0 && !upstairsShown(w.buildings[(size_t)body.building], cam.position)) continue;
       if ((int)a.occ >= figures_.lookCount()) continue;
@@ -2953,6 +2989,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         p.toolInHand = held.model >= 0;
         if (p.toolInHand) p.tool = held.model, m.carry = held.carry;
         if (a.loc == LOC_work) m.act = FigureAct::Stand;
+        if (camper) poseCamper(sim, a, body, *camper, m, p);
         if (const Foraging::Trip* t = a.fetching ? sim.foraging.of(a) : nullptr; t && t->until && body.arrived && !body.walking) m.act = FigureAct::Reap;  // bent over the plants
         if (a.fetching && sim.dairy.roundOf(body.agent) && !body.walking) m.act = FigureAct::Stand;
         if (body.arrived && sim.rustlers.fighting(a)) m.act = FigureAct::Drill;
@@ -2985,7 +3022,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         m.act = FigureAct::Call;  // a hand up for whoever carries the tray
       }
       if (a.deskUntil > sim.minute() && a.deskWith == a.id && body.arrived && !body.walking) m.act = FigureAct::Fine, p.toolInHand = true, p.tool = FigureRenderer::toolIndex("quills");  // writes what they agree on
-      if (body.lying) {
+      if (body.lying && camper) {
+        m.act = FigureAct::Lie, m.carry = 0;
+        p.lying = p.sprawled = true, p.toolInHand = p.pack = false;
+        p.pos.y = ground + 0.20f;
+        p.yaw = body.yaw;
+      } else if (body.lying) {
         // on the back under the covers, with the feet towards the middle of the room
         const Building& b = w.buildings[(size_t)body.building];
         const Room& rm = b.rooms[(size_t)std::clamp(body.room, 0, (int)b.rooms.size() - 1)];

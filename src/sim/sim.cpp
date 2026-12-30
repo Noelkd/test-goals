@@ -599,6 +599,7 @@ void Sim::spawnAgents() {
   dairy.found(*this);
   outfitters.found(*this);
   rustlers.found();
+  expeditions.found(*this);
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -1953,6 +1954,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   const int fromVillage = out ? out->village : world.villageNear(sid, {a.x, a.y});
   int fromNode = out ? out->doorNode : -1;
   if (fromNode < 0) fromNode = nearestStreetNode(world.place(sid, fromVillage), a.x, a.y);
+  a.faceLeg = -1;
   a.path.clear();
   a.path.push_back({a.x, a.y});
   if (a.room >= 0 && a.locBuilding >= 0) {  // out through the front door
@@ -2012,6 +2014,7 @@ bool Sim::startTravel(Agent& a, int destSettlement) {
   std::vector<int> pathEdges;
   for (int c = destSettlement; c != from; c = prev[(size_t)c]) pathEdges.push_back(prevEdge[(size_t)c]);
   std::reverse(pathEdges.begin(), pathEdges.end());
+  a.faceLeg = -1;
   a.path.clear();
   a.path.push_back({a.x, a.y});
   if (const int v = world.villageNear(from, {a.x, a.y}); v >= 0) world.way(from, v, nearestStreetNode(world.villages[(size_t)v], a.x, a.y), -1, 0, a.path);
@@ -2046,14 +2049,15 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
     Vec2 target = a.path[(size_t)a.pathIdx];
     float dx = target.x - a.x, dy = target.y - a.y;
     float d = std::sqrt(dx * dx + dy * dy);
-    if (d <= remaining) {
+    const float drag = a.pathIdx == a.faceLeg ? a.faceDrag : 1.f;
+    if (d * drag <= remaining) {
       a.x = target.x;
       a.y = target.y;
-      remaining -= d;
+      remaining -= d * drag;
       a.pathIdx++;
     } else {
-      a.x += dx / d * remaining;
-      a.y += dy / d * remaining;
+      a.x += dx / d * remaining / drag;
+      a.y += dy / d * remaining / drag;
       a.yaw = std::atan2(dy, dx);
       remaining = 0.f;
     }
@@ -2063,6 +2067,7 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
   a.moving = false;
   a.path.clear();
   a.pathIdx = 0;
+  a.faceLeg = -1;
   if (a.moveTo == LOC_travel) {
     if (a.travelPhase == 0) {
       // reached the far town: look around for a while
@@ -2341,7 +2346,7 @@ void Sim::streetChats(int32_t m) {
       const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
       if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
     }
-    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.chatUntil > m || a.listening >= 0 || a.onStage) continue;
+    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.chatUntil > m || a.listening >= 0 || a.onStage || a.onRock()) continue;
     const bool walking = a.moving && (a.activity == ACT_walk || a.activity == ACT_social);
     const bool atSquare = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep;
     if (!walking && !atSquare) continue;
@@ -2480,6 +2485,7 @@ void Sim::tick() {
   foraging.minute(*this);
   outfitters.minute(*this);
   rustlers.minute(*this);
+  expeditions.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
@@ -2554,6 +2560,7 @@ void Sim::finishDay() {
   for (Agent& a : agents)
     if (a.alive) giveProgram(a, false);  // some have come of age
   planWork();
+  expeditions.night(*this);
   planning.placeBuilders(*this);
   d.tradeChanges = dayTradeChanges_;
   d.goodsSold = (float)daySold_;

@@ -28,6 +28,7 @@
 #include "wild/herds.h"
 #include "wild/town_animals.h"
 #include "wild/wildlife.h"
+#include "world/climbs.h"
 #include "world/doorway.h"
 #include "world/sightline.h"
 #include "world/signs.h"
@@ -8438,6 +8439,164 @@ TEST(coins_hold_steady_over_a_year) {
   for (auto& a : sim.agents)
     if (a.alive && sim.jobs.occ(a.occ).imports) ++dealers, broke += a.coin < 1.f;
   CHECK(dealers > 0 && broke * 2 <= dealers);
+}
+
+// ============================================================ camps and climbing
+
+TEST(there_are_rocks_to_climb_on_every_island) {
+  for (uint32_t seed : {777u, 4242u}) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim, seed));
+    const World& w = sim.world;
+    int gorges = 0, near = 0;
+    for (const ClimbSite& c : w.climbs) {
+      gorges += c.gorge;
+      const float low = w.surfaceAt(c.foot.x, c.foot.y), high = w.surfaceAt(c.top.x, c.top.y);
+      CHECK(high - low > 25.f);
+      CHECK(high - low > 0.8f * dist(c.foot, c.top));
+      CHECK(climbs::uneven(w, c.camp, 6.f) < 2.5f);
+      CHECK(w.heightAt(c.camp.x, c.camp.y) > 0.5f && w.heightAt(c.foot.x, c.foot.y) > 0.f);
+      CHECK(!c.way.empty() && dist(c.way.front(), c.camp) < 2.f);
+      // on foot one gets to one end of it, and beyond the other
+      CHECK(dist(c.beyond, c.gorge ? c.foot : c.top) < 40.f);
+      for (auto& s : w.settlements)
+        if (std::vector<Vec2> way; dist(s.center, c.camp) < 6000.f && climbs::trail(w, s.center, c.camp, 9500.f, way)) {
+          ++near;
+          CHECK(dist(way.front(), s.center) < 1.f && dist(way.back(), c.camp) < 1.f);
+          float all = 0;
+          int steps = 0, steep = 0, wet = 0;
+          for (size_t i = 1; i < way.size(); ++i) {
+            const float leg = dist(way[i - 1], way[i]);
+            all += leg;
+            for (float d = 0; d + 12.f < leg; d += 12.f, ++steps) {
+              const Vec2 a = way[i - 1] + (way[i] - way[i - 1]) * (d / leg), b = way[i - 1] + (way[i] - way[i - 1]) * ((d + 12.f) / leg);
+              steep += std::fabs(w.surfaceAt(a.x, a.y) - w.surfaceAt(b.x, b.y)) > 12.f;
+              wet += w.surfaceAt(a.x, a.y) < 0.f;
+            }
+          }
+          CHECK(all < 9500.f);
+          if (steep * 50 > steps || wet * 50 > steps) std::printf("    %d of %d steps steep, %d wet\n", steep, steps, wet);
+          CHECK(steep * 50 <= steps && wet * 50 <= steps);
+          break;
+        }
+    }
+    std::printf("    seed %u: %zu places to climb, %d in gorges, %d within a morning's walk\n", seed, w.climbs.size(), gorges, near);
+    CHECK(w.climbs.size() >= 8 && gorges >= 2 && (int)w.climbs.size() - gorges >= 2);
+    CHECK(near >= 3);
+  }
+}
+
+TEST(adventurers_camp_climb_and_come_home) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Expeditions& x = sim.expeditions;
+  using P = Expeditions::Party;
+  const int tents = Outfitters::gearOf(sim, "tents");
+  std::set<int> stages, deeds;
+  std::map<uint32_t, float> worn;  // person -> days left in their tent when they set out
+  int stuck = 0, wide = 0, restless = 0, slept = 0, hungry = 0, wore = 0, idle = 0;
+  float lowest = 1e9f, highest = -1e9f;
+  for (int m = 0; m < 4 * 1440; ++m) {
+    sim.tick();
+    for (const P& p : x.parties) {
+      stages.insert(p.stage);
+      stuck += sim.minute() - p.began > 4 * 1440;
+      CHECK(p.who.size() >= 1 && p.who.size() <= x.rules.most);
+      for (size_t i = 0; i < p.who.size(); ++i) {
+        const Agent& a = sim.agents[(size_t)p.who[i].agent];
+        deeds.insert(p.who[i].deed);
+        idle += !a.fetching;
+        if (p.stage == P::Meeting && p.began + 1 == sim.minute() && a.kit[(size_t)tents]) worn[a.person] = (float)a.kit[(size_t)tents];
+        if (p.stage == P::Morning && p.since + 1 == sim.minute()) {
+          ++slept;
+          restless += a.fatigue > 45.f;
+          if (worn.count(a.person)) wore += (float)a.kit[(size_t)tents] < worn[a.person];
+        }
+        if (p.stage == P::Packing) hungry += a.hunger > 85.f;
+        if (!a.onRock()) continue;
+        wide += !Expeditions::inFace(p, sim.world, {a.x, a.y}) && dist({a.x, a.y}, p.trail[p.near]) > 4.f && dist({a.x, a.y}, p.trail[p.near + 1]) > 4.f;
+        CHECK(Outfitters::carries(a, Outfitters::gearOf(sim, "climbing_hooks")));
+        const ClimbSite& c = sim.world.climbs[(size_t)p.site];
+        const float up = (sim.world.surfaceAt(a.x, a.y) - sim.world.surfaceAt(c.foot.x, c.foot.y)) / c.rise;
+        lowest = std::min(lowest, up), highest = std::max(highest, up);
+      }
+    }
+  }
+  std::printf("    %d parties of %d people, %d nights, %d climbs, %.0f m of rock, %.0f finds, %d home, %d lost; %d tents a little older\n", x.tally.parties, x.tally.people, x.tally.nights, x.tally.climbs, x.tally.metres, x.tally.finds, x.tally.home, x.tally.lost, wore);
+  CHECK(x.tally.parties >= 2 && x.tally.nights >= 4 && x.tally.home >= 4 && x.tally.finds > 1.0);
+  CHECK(x.tally.climbs >= 2 && lowest < 0.15f && highest > 0.85f);  // all the way
+  CHECK_EQ((int)stages.size(), 9);
+  for (int d : {Expeditions::Pitches, Expeditions::Digs, Expeditions::Gathers, Expeditions::Lights, Expeditions::Sits, Expeditions::Eats, Expeditions::Sleeps, Expeditions::Climbs, Expeditions::Searches, Expeditions::Packs}) CHECK(deeds.count(d) > 0);
+  CHECK_EQ(stuck, 0);
+  CHECK_EQ(wide, 0);
+  CHECK_EQ(idle, 0);
+  CHECK(slept > 0 && restless * 5 <= slept);
+  CHECK_EQ(hungry, 0);
+  CHECK(wore > 0);
+  CHECK(!x.pits.empty());  // where they were
+  // whoever dies out there leaves the party; and when the clock is set, everybody is at home again
+  for (int m = 0; m < 1440 && (x.parties.empty() || x.parties[0].stage < P::Setting); ++m) sim.tick();
+  CHECK(!x.parties.empty());
+  if (x.parties.empty()) return;
+  std::vector<int> all;
+  for (const P& p : x.parties)
+    for (auto& k : p.who) all.push_back(k.agent);
+  const int first = x.parties[0].who[0].agent;
+  sim.killAgent(sim.agents[(size_t)first]);
+  sim.tick();
+  for (const P& p : x.parties)
+    for (auto& k : p.who) CHECK(k.agent != first || k.was == sim.agents[(size_t)first].person);
+  sim.setHour((sim.hour() + 5) % 24);
+  sim.tick();
+  CHECK(x.parties.empty() || x.parties[0].began + 1 == sim.minute());
+  for (int i : all) CHECK(!sim.agents[(size_t)i].onRock());
+}
+
+TEST(climbers_are_seen_on_the_rock) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Expeditions& x = sim.expeditions;
+  const Expeditions::Party* p = nullptr;
+  for (int m = 0; m < 3 * 1440 && !p; ++m) {
+    sim.tick();
+    for (auto& q : x.parties)
+      for (auto& k : q.who)
+        if (q.stage == Expeditions::Party::Setting && k.climber && sim.hour() < 13) p = &q;
+  }
+  CHECK(p != nullptr);
+  if (!p) return;
+  const Vec2 near = p->trail[p->near], far = p->trail[p->near + 1];
+  sim.player.pos = near;
+  Crowd crowd;
+  crowd.reset(sim);
+  int climbing = 0, walked = 0, fast = 0, chats = 0;
+  std::map<int, Vec2> last;
+  for (int m = 0; m < 300; ++m) {
+    sim.tick();
+    if (sim.expeditions.parties.empty()) break;
+    for (int f = 0; f < 10; ++f) {
+      crowd.update(sim, 0.1f);
+      for (const Body& b : crowd.bodies()) {
+        const Expeditions::Party* q = x.of(sim.agents[(size_t)b.agent]);
+        if (!q || q->trail[q->near].x != near.x) continue;
+        const bool in = Expeditions::inFace(*q, sim.world, b.pos);
+        climbing += b.climbing();
+        walked += in && b.walking && !b.climbing() && dist(b.pos, near) > 3.f && dist(b.pos, far) > 3.f;
+        chats += in && b.chatWith >= 0;
+        if (b.climbing() && last.count(b.agent)) {
+          const Vec2 was = last[b.agent];
+          const float along = std::hypot(dist(was, b.pos), sim.world.surfaceAt(was.x, was.y) - sim.world.surfaceAt(b.pos.x, b.pos.y));
+          fast += along > 0.4f;  // in a tenth of a second
+        }
+        last[b.agent] = b.pos;
+      }
+    }
+  }
+  std::printf("    somebody in the rock in %d frames of 3000, %d of them on their feet, %d too fast\n", climbing, walked, fast);
+  CHECK(climbing > 300);
+  CHECK_EQ(walked, 0);
+  CHECK_EQ(chats, 0);
+  CHECK(fast * 50 < climbing);
 }
 
 int main(int argc, char** argv) {

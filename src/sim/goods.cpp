@@ -196,6 +196,7 @@ std::string Sim::fetchText(const Agent& a) const {
   }
   if (const std::string s = dairy.workText(*this, a); !s.empty()) return s;
   if (const std::string s = rustlers.text(*this, a); !s.empty()) return s;
+  if (const std::string s = expeditions.text(*this, a); !s.empty()) return s;
   if (const std::string s = outfitters.text(*this, a); !s.empty()) return s;
   const Order* o = orderFetchedBy(a);
   if (!o) {

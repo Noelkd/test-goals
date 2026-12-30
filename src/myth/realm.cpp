@@ -113,6 +113,7 @@ bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
     }
     return most;
   };
+  auto adventurers = [&](Vec2 p) { return std::any_of(w.climbs.begin(), w.climbs.end(), [&](const ClimbSite& c) { return dist(p, c.camp) < 150.f; }); };  // they have their own camps there
   if (r == RC_goblin || r == RC_orc) {  // at the mouth of a cave, if there is one to spare
     for (const Cave& c : w.caves) {
       Vec2 p;
@@ -124,7 +125,7 @@ bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
           const float f = rough(q) + 0.02f * out;
           if (f < flat) flat = f, p = q;
         }
-      if (flat > 6.f || !dry(w, p) || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
+      if (flat > 6.f || !dry(w, p) || w.buildingAt(p.x, p.y, 30.f) >= 0 || adventurers(p)) continue;
       float town = 1e9f, other = 1e9f;
       for (const Settlement* s : w.places()) town = std::min(town, dist(p, s->center) - s->radius);
       for (const Band& b : bands_) other = std::min(other, dist(p, b.home));
@@ -138,7 +139,7 @@ bool Realm::findSite(const World& w, Race r, Vec2* at, std::string* name) {
     const Vec2 p{rng_.range(0.04f, 0.96f) * size, rng_.range(0.04f, 0.96f) * size};
     const uint8_t bio = w.biomeAt(p.x, p.y);
     const float h = w.heightAt(p.x, p.y), slope = w.slopeAt(w.toCell(p.x), w.toCell(p.y));
-    if (h < 2.f || w.buildingAt(p.x, p.y, 30.f) >= 0) continue;
+    if (h < 2.f || w.buildingAt(p.x, p.y, 30.f) >= 0 || adventurers(p)) continue;
     float town = 1e9f, other = 1e9f;
     for (const Settlement* s : w.places()) town = std::min(town, dist(p, s->center) - s->radius);
     // evil and good keep well apart, and so do two camps of one kind
