@@ -14,6 +14,7 @@
 #include "core/rng.h"
 #include "core/thread_pool.h"
 #include "core/util.h"
+#include "sim/contracts.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
 #include "sim/dialogue.h"
@@ -52,7 +53,7 @@ int needIdFromName(const std::string& s);  // -1 unknown
 enum Loc : uint8_t {
   LOC_none = 0, LOC_home, LOC_work, LOC_market, LOC_guild, LOC_plaza, LOC_tavern,
   LOC_healer, LOC_temple, LOC_well, LOC_travel,
-  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders); or out for a debt (sim/debts.h)
+  LOC_errand  // fetching materials: at the shop, or back with them (Sim::runOrders); or out for a debt (sim/debts.h), or to sign something (sim/contracts.h)
 };
 const char* locName(uint8_t loc);
 
@@ -165,9 +166,12 @@ struct Agent {
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
   int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy) or for wild food (Foraging); the daily round waits
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), or to sign something (Contracts::Visit); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
+  int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
+  uint32_t deskWith = 0;    // at the desk of this agent
+  uint8_t deskSeat = 0;     // 0 the writer, then those who sign, and the witnesses
   bool shortOf = false;     // no work for want of materials
   float offered = 0;        // days of service offered today
   float earned = 0;         // coin from sales today, less what was paid for materials
@@ -437,6 +441,7 @@ class Sim {
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
+  Contracts contracts;               // what is written down: loans, warrants, marriages, guild books
   Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
@@ -452,6 +457,7 @@ class Sim {
   void feedChildren();                   // part of familyNight
 
  private:
+  friend class Contracts;
   friend class Dairy;
   friend class Debts;
   friend class Foraging;
@@ -605,6 +611,7 @@ class Sim {
   int roomFor(const Agent& a, const Building& b) const;
   int bedOf(const Agent& a, const Building& b) const;  // index into b.furniture, or -1
   void placeIndoors(Agent& a);
+  Vec2 seatAt(const Agent& a, const Building& b, int room) const;  // round the desk, or before the altar
   const Building* publicBuilding(int sid, const std::string& structureId, int village = -1) const;
   Vec2 locPoint(const Agent& a, uint8_t loc, int* buildingIdx) const;
   bool startMove(Agent& a, uint8_t loc, int buildingIdx);

@@ -23,10 +23,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         # The long simulations get machines of their own (labels in CMakeLists.txt).
         # "rest" is everything without such a label, so a new test always runs somewhere.
-        part: [long-1, long-2, rest]
+        part: [long-1, long-2, long-3, rest]
         include:
           - { part: long-1, select: -L ^long-1$ }
           - { part: long-2, select: -L ^long-2$ }
+          - { part: long-3, select: -L ^long-3$ }
           - { part: rest, select: -LE ^long- }
     runs-on: ${{ matrix.os }}
     env:

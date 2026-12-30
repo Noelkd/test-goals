@@ -9,7 +9,7 @@
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
-                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor)
+                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays)
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
@@ -113,7 +113,9 @@
     <line if="unsold makes" priority="1">My store is full of {makes} and nobody is buying. I only eat when somebody does.</line>
     <line if="collecting" priority="4">I collect for the bank, and I am {doing}. Nobody is ever pleased to see me.</line>
     <line if="collector !collecting" priority="1">I collect for the bank. When somebody misses a payment I get the name, and I go and find them.</line>
-    <line if="collector !collecting" priority="1">First I ask for coin. The second time I bring a sack for their belongings. I do not like the fourth time.</line>
+    <line if="collector !collecting" priority="1">First I ask for coin, and anybody may ask. To go in and take things I need a warrant, on vellum, with two names under it.</line>
+    <line if="collector !collecting" priority="1">The second time I bring a warrant and a sack for their belongings. I do not like the fourth time.</line>
+    <line if="signing" priority="3">I am {doing}. These days nothing counts unless it is written down.</line>
     <line if="beggar" priority="3">Work? You are looking at it. I hold out my hand and the square walks by.</line>
     <line if="fallen" priority="4">I was {was}, with a roof and a door of my own. Then I borrowed from the bank.</line>
     <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>

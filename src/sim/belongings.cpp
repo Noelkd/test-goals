@@ -298,6 +298,58 @@ void stockShop(const Sim& sim, const std::vector<int>& keepers, const Room4& p, 
   }
 }
 
+// Contracts, as Contracts has them: private copies on top in the owner's chest, records on the shelves of the office. Where
+// one lies follows from its key, so it stays there while others come and go. The book of a guild or a temple lies on a table.
+void layPapers(const Sim& sim, const Building& b, const People& who, const Room4& p, Inside& in) {
+  const int lines = sim.contracts.bookLines(b.id);
+  if (lines > 0) {
+    int best = -1;
+    auto rank = [&](int i) {  // what one would open it on
+      const uint8_t f = b.furniture[(size_t)i].type;
+      return f == FU_desk ? 3 : f == FU_table ? 2 : f == FU_counter ? 1 : 0;
+    };
+    for (int i = 0; i < (int)b.furniture.size(); ++i)
+      if (b.furniture[(size_t)i].room < b.rooms.size() && rank(i) > (best < 0 ? 0 : rank(best))) best = i;
+    Thing t;
+    t.kind = Thing::Book, t.at = Kept::Table, t.there = true;
+    if (best >= 0) {
+      const Furniture& f = b.furniture[(size_t)best];
+      t.furniture = (int16_t)best, t.floor = b.rooms[f.room].floor, t.y = f.type == FU_counter ? 1.01f : f.type == FU_desk ? 0.80f : 0.79f, t.size = 1.8f;
+      t.u = f.u + (f.w > f.d ? f.w * 0.29f : 0.f), t.v = f.v + (f.w > f.d ? 0.f : f.d * 0.29f);  // beside the sheet somebody is writing on
+      in.things.push_back(t);
+    } else if (!p.shelf.empty()) {
+      const Cell& c = p.shelf.back();
+      t.furniture = (int16_t)c.furniture, t.floor = (uint8_t)c.floor, t.u = c.u, t.v = c.v, t.y = c.y, t.turn = c.turn, t.at = Kept::Shelf;
+      in.things.push_back(t);
+    } else ++in.unseen;
+  }
+  std::unordered_map<int, int> high;  // papers on each place
+  const bool stocked = !who.keep.empty() || !who.live.empty();
+  for (const Contracts::Lying& l : sim.contracts.lyingIn(b.id)) {
+    Thing t;
+    t.kind = Thing::Paper, t.paper = l.key, t.there = true;
+    const Cells* at = stocked || p.shelf.empty() ? &p.under : &p.shelf;
+    int place = 0;
+    if (!l.record()) {
+      size_t nth = 0;
+      while (nth < who.live.size() && sim.agents[(size_t)who.live[nth]].person != l.owner) ++nth;
+      if (nth < who.live.size()) t.owner = who.live[nth];
+      if (!p.chests.empty()) place = (int)(nth % p.chests.size()), at = &p.chests[(size_t)place], ++place;
+    }
+    if (at->empty()) at = !p.shelf.empty() ? &p.shelf : &p.bench;
+    if (at->empty()) {
+      ++in.unseen;
+      continue;
+    }
+    const int cell = (int)(hash64(l.key) % at->size()), n = high[place * 4096 + cell]++;
+    const Cell& c = (*at)[(size_t)cell];
+    t.at = place ? Kept::Chest : Kept::Shelf;
+    t.furniture = (int16_t)c.furniture, t.floor = (uint8_t)c.floor, t.u = c.u, t.v = c.v, t.turn = c.turn + 0.6f * (hashFloat((int)l.key, 0, 9207) - 0.5f);
+    t.y = c.y + (place ? 0.18f : 0.f) + 0.035f * (float)std::min(n, 9);
+    in.things.push_back(t);
+  }
+}
+
 int stallsSelling(const Sim& sim, const Building& b) {
   int n = 0;
   for (int s : sim.world.settlements[(size_t)b.settlement].marketStalls)
@@ -358,10 +410,11 @@ std::vector<Inside> lookInto(const Sim& sim, const std::vector<int>& buildings) 
       if (b.structureId == "granary") in.level = (uint8_t)std::clamp((int)std::ceil(sim.foodDays(b.settlement) / 5.f), 0, 8);
       if (home || !who[i].live.empty()) furnishHome(sim, b, who[i], p, shop, in);
       if (shop) stockShop(sim, who[i].keep, p, !who[i].live.empty(), in);
+      layPapers(sim, b, who[i], p, in);
     }
     uint64_t h = hash64((uint64_t)in.level * 31u + in.things.size());
     for (uint8_t c : in.covers) h = hash64(h + c);
-    for (const Thing& t : in.things) h = hash64(h ^ ((uint64_t)(uint16_t)t.res << 40 ^ (uint64_t)(uint32_t)t.owner << 3 ^ (uint64_t)t.there ^ (t.kind == Thing::Coin ? (uint64_t)t.unit << 1 : 0)));
+    for (const Thing& t : in.things) h = hash64(h ^ ((uint64_t)(uint16_t)t.res << 40 ^ (uint64_t)(uint32_t)t.owner << 3 ^ (uint64_t)t.there ^ (uint64_t)t.paper << 20 ^ (t.kind == Thing::Coin ? (uint64_t)t.unit << 1 : 0)));
     in.look = h;
   }
   return out;
@@ -375,6 +428,11 @@ Ware take(Sim& sim, int building, const Thing& t) {
     Sim::stow(a, t.res, -q);
     got = {t.res, q};
   };
+  if (t.kind == Thing::Book) return got;
+  if (t.kind == Thing::Paper) {
+    got.qty = sim.contracts.lose(t.paper) ? 1.f : 0.f;
+    return got;
+  }
   if (t.kind == Thing::OnSale) {
     float& stock = sim.world.settlements[(size_t)sim.world.buildings[(size_t)building].settlement].marketStock[(size_t)t.res];
     const float q = std::min(1.f, std::max(0.f, stock));

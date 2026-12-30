@@ -13,7 +13,7 @@
 #include "world/signs.h"
 
 namespace {
-struct Lookout { Vec2 pos; float yaw = 0, worth = 0; };
+struct Lookout { Vec2 pos; float yaw = 0, worth = 0, pitch = 0; };
 
 // Where one sees the most of the island from high up: one place to a mountain, the best first.
 std::vector<Lookout> lookouts(const World& w) {
@@ -49,9 +49,35 @@ std::vector<Lookout> lookouts(const World& w) {
   std::sort(out.begin(), out.end(), [](const Lookout& a, const Lookout& b) { return a.worth > b.worth; });
   return out;
 }
+
+// For each town and village a height a few kilometres off with a clear view down on it, the best first.
+std::vector<Lookout> overlooks(const World& w) {
+  std::vector<Lookout> out;
+  for (const Settlement* s : w.places()) {
+    const Vec2 to = s->center;
+    const float low = w.heightAt(to.x, to.y);
+    Lookout best;
+    for (float r = 3000.f + s->radius; r < 7000.f; r += 100.f)
+      for (int k = 0; k < 96; ++k) {
+        const float a = (float)k * 2.f * PI / 96.f, size = std::sqrt(s->radius);
+        const Vec2 p{to.x + std::cos(a) * r, to.y + std::sin(a) * r};
+        const float eye = w.surfaceAt(p.x, p.y) + 1.6f, down = (eye - low) / r;
+        if (down * size <= best.worth || w.heightAt(p.x, p.y) < 1.f) continue;
+        bool clear = true;
+        for (float side : {0.f, -1.f, 1.f}) {
+          const Vec2 e{to.x - std::sin(a) * s->radius * side, to.y + std::cos(a) * s->radius * side};
+          for (float t = 0.0015f; t < 0.96f && clear; t += 0.004f) clear = w.surfaceAt(Lerp(p.x, e.x, t), Lerp(p.y, e.y, t)) < Lerp(eye, low + 2.f, t) - 0.3f;
+        }
+        if (clear) best = {p, std::atan2(to.y - p.y, to.x - p.x), down * size, -std::atan(down)};
+      }
+    if (best.worth > 0.f) out.push_back(best);
+  }
+  std::sort(out.begin(), out.end(), [](const Lookout& a, const Lookout& b) { return a.worth > b.worth; });
+  return out;
+}
 }  // namespace
 
-// --at kitchen|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at kitchen|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -75,6 +101,14 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     if (found) {
       const Lookout& l = all[std::min(n, all.size() - 1)];
       pl.pos = l.pos, pl.yaw = l.yaw, pl.pitch = -0.14f, pl.thirdPerson = false;
+    }
+  } else if (what.rfind("overlook", 0) == 0) {
+    const std::vector<Lookout> all = overlooks(w);
+    const size_t n = what.size() > 9 ? (size_t)std::max(0, std::atoi(what.c_str() + 9) - 1) : 0;
+    found = !all.empty();
+    if (found) {
+      const Lookout& l = all[std::min(n, all.size() - 1)];
+      pl.pos = l.pos, pl.yaw = l.yaw, pl.pitch = l.pitch, pl.thirdPerson = false;
     }
   } else if ((what == "mountain" || what == "summit") && !w.peaks.empty()) {
     std::vector<Vec2> high;
@@ -386,6 +420,50 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
     }
     found = at != nullptr;
+  } else if (what == "signing" || what == "wedding") {
+    // somebody at the desk of an official or a priest, seen from across the room
+    if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    if (skipTime && opt_.days <= 0) sim_.advance(2 * Sim::kMinutesPerDay);
+    found = false;
+    for (int wait = 0; wait < (skipTime ? 3 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      for (const Contracts::Visit& v : sim_.contracts.visits) {
+        if (found || v.stage != Contracts::Visit::Writing || v.until - sim_.minute() < 8 || v.kind != (what == "wedding" ? Contracts::Marriage : Contracts::Loan)) continue;
+        const Agent &a = sim_.agents[(size_t)v.writer], &o = sim_.agents[(size_t)sim_.families.person(v.a).agent];
+        if (a.room < 0 || a.room != o.room || a.locBuilding != o.locBuilding) continue;
+        const Building& b = w.buildings[(size_t)a.locBuilding];
+        const int floor = b.rooms[(size_t)a.room].floor;
+        const Vec2 mid{(a.x + o.x) * 0.5f, (a.y + o.y) * 0.5f};
+        float best = 0;
+        for (uint32_t k = 0; k < 40; ++k) {
+          const Vec2 p = w.roomSpot(b, a.room, 900u + k);
+          const float d = dist(p, mid);
+          if (d > best && d < 5.f && !w.blocked(p.x, p.y, 0.3f, true, floor)) best = d, pl.pos = p;
+        }
+        if (best < 2.f) continue;
+        found = true;
+        pl.y = floorLevel(b, floor), pl.settlement = a.settlement, pl.thirdPerson = false;
+        pl.yaw = facing(mid), pl.pitch = -0.12f, inside = true;
+      }
+    }
+  } else if (what.rfind("papers", 0) == 0) {
+    // reading what lies in the bank's chest in the town hall; papers:home a home, papers:temple the temple
+    if (skipTime) sim_.advance(std::max(1, opt_.days > 0 ? 1 : 12 * Sim::kMinutesPerDay));
+    int b = sim_.townHall(pl.settlement);
+    if (what == "papers:temple")
+      if (const Building* t = w.findPublic(pl.settlement, "temple")) b = t->id;
+    if (what == "papers:home")
+      for (const Debts::Debt& d : sim_.debts.debts)
+        if (sim_.contracts.of(Contracts::Marriage, d.who)) b = sim_.families.person(d.who).home;
+    found = b >= 0;
+    if (found) {
+      const Building& at = w.buildings[(size_t)b];
+      pl.pos = at.toWorld(0, at.d * 0.5f - 1.2f), pl.yaw = at.rot + PI, pl.y = at.floorY, inside = true;
+      openPapers(b);
+      if (opt_.shot.empty()) closeModal();
+      for (const Contracts::Lying& l : sim_.contracts.lyingIn(b))
+        if (const Contracts::Contract* c = sim_.contracts.find(l.contract); c->kind == Contracts::Warrant || (!paper_ && c->kind == Contracts::Loan)) paper_ = c->id;
+    }
   } else if (what == "tavern") {
     // in a full taproom, with a tray of drinks on its way between the tables
     if (skipTime) {
@@ -425,7 +503,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.y = floorLevel(b, 0), inside = true;
     }
   } else if (what == "kitchen" || what == "chest" || what == "stall" || what.rfind("shelf:", 0) == 0) {
-    // before the shelf or an open chest of a full house, a stall on the market, or the shelf of a place of work (shelf:bakers_workshop)
+    // before the shelf or an open chest of a full house, a stall on the market, or the shelf (or the desk with the book) of a place of work (shelf:bakers_workshop)
     if (skipTime) {
       if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
       sim_.setHour(5);
@@ -449,16 +527,16 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
       for (size_t i = 0; i < b.furniture.size(); ++i) {
         const Furniture& f = b.furniture[i];
-        if (f.type != (what == "chest" ? FU_chest : FU_shelf) || b.rooms[f.room].floor > 0 || (float)here[i + 1] <= best) continue;
+        if ((what == "chest" ? f.type != FU_chest : f.type != FU_shelf && (id.empty() || f.type != FU_desk)) || b.rooms[f.room].floor > 0 || (float)here[i + 1] <= best) continue;
         const Room& r = b.rooms[f.room];
         const bool alongU = f.w > f.d;
-        const float away = what == "chest" ? 1.1f : 1.7f;
-        for (float side : {-0.5f, 0.5f, 0.f}) {
+        for (int k = 0; k < 9; ++k) {
+          const float side = k % 3 == 2 ? 0.f : (float)(k % 3) - 0.5f, away = what == "chest" ? 1.1f : (f.type == FU_desk ? 0.9f + 0.3f * (float)(k / 3) : 1.7f);
           const float u = alongU ? f.u + side : f.u + (f.u < (r.u0 + r.u1) * 0.5f ? away : -away), v = alongU ? f.v + (f.v < (r.v0 + r.v1) * 0.5f ? away : -away) : f.v + side;
           const Vec2 q = b.toWorld(u, v);
           if (w.onStairs(q.x, q.y) || w.blocked(q.x, q.y, 0.3f, true, r.floor)) continue;
-          if (!w.clearLine(q, b.toWorld(alongU ? u : f.u + (u > f.u ? 0.4f : -0.4f), alongU ? f.v + (v > f.v ? 0.4f : -0.4f) : v))) continue;
-          best = (float)here[i + 1], pl.pos = q, pl.yaw = facing(b.toWorld(f.u, f.v)), pl.pitch = what == "chest" ? -0.75f : -0.32f, pl.y = floorLevel(b, r.floor), inside = true;
+          if (!w.clearLine(q, b.toWorld(alongU ? u : f.u + (u > f.u ? 0.5f : -0.5f), alongU ? f.v + (v > f.v ? 0.5f : -0.5f) : v))) continue;
+          best = (float)here[i + 1], pl.pos = q, pl.yaw = facing(b.toWorld(f.u, f.v)), pl.pitch = what == "chest" ? -0.75f : (f.type == FU_desk ? -0.5f : -0.32f), pl.y = floorLevel(b, r.floor), inside = true;
         }
       }
     }
@@ -556,6 +634,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
+    else if (what == "signing" || what == "wedding") toast("Nobody is at the writer's desk now. Try again in the morning.", 1);
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "milking") toast("Nobody is milking now. Try again early in the morning.", 1);
@@ -565,7 +644,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     return;
   }
   static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
-  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("lookout", 0) == 0)) {
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("lookout", 0) == 0 || what.rfind("overlook", 0) == 0)) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

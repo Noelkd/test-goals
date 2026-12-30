@@ -3,8 +3,9 @@
 //
 // The bank of a town lends villagers a few coins for a tool, for materials or over a bad month, out of the same chest
 // as the loans for buildings (Planning::Vault). They pay it back in parts. Whoever cannot pay on the day gets a visit:
-// a collector walks to where they are, takes what coin there is, the second time belongings as well, and carries it
-// all to the town hall. The third time the bank wants the whole loan back, and who has not found it by the fourth loses
+// a collector walks to where they are, takes what coin there is, and carries it to the town hall. Asking for money needs
+// no paper, but to go in and take belongings, as from the second visit, they need a warrant from a royal official
+// (sim/contracts.h). One warrant is good for the whole debt. The third time the bank wants the whole loan back, and who has not found it by the fourth loses
 // home and trade, and begs until better days.
 // Everything runs on the main thread: minute() after the agents have moved, night() in Sim::finishDay.
 #include <cstdint>
@@ -47,6 +48,7 @@ class Debts {
     float lent = 0, left = 0, part = 0;  // left with the interest; part: of each payment
     float overdue = 0;                 // of `left`, what should have been paid by now
     int given = 0, visits = 0, nextVisit = 0;  // days; visits since they last paid on the day
+    uint32_t note = 0, warrant = 0;    // in Sim::contracts; warrant 0: none yet
   };
   // A collector out after one debtor, and back to the town hall with what they got.
   struct Round {
@@ -59,6 +61,7 @@ class Debts {
     int32_t began = 0, until = 0;
     float coin = 0, worth = 0;         // worth: what the goods were taken for
     std::vector<Ware> goods;
+    uint32_t warrant = 0;              // in the collector's pocket
   };
   struct Fallen {                      // lost home and trade
     PersonId who = kNoPerson;
@@ -66,8 +69,8 @@ class Debts {
   };
   struct Tally {
     int called = 0;                    // loans the bank wanted back all at once
-    int lent = 0, repaid = 0, missed = 0, visits = 0, notFound = 0, seizures = 0, fallen = 0, risen = 0;
-    double lentCoin = 0, collected = 0, goodsWorth = 0, lost = 0, alms = 0;  // lost: what the banks never saw again
+    int lent = 0, repaid = 0, missed = 0, visits = 0, notFound = 0, seizures = 0, unwarranted = 0, fallen = 0, risen = 0;
+    double lentCoin = 0, collected = 0, goodsWorth = 0, lost = 0, alms = 0;  // unwarranted: visits that would have ended with belongings; lost: what the banks never saw again
   };
 
   DebtRules rules;
@@ -82,7 +85,10 @@ class Debts {
   void settleRounds(Sim& sim);         // at midnight: whoever is still out hands in what they have
   float settleEstate(Sim& sim, PersonId who, float coin);  // pays what the dead owed as far as it goes; returns what is left
 
-  bool lend(Sim& sim, Agent& a, Purpose why, float coin);  // false if the bank will not
+  // Pays out a loan and has the note written, by this agent or by the town. False if the bank will not, or there is nothing
+  // to write on. The bank pays the writer, and adds it to the loan.
+  bool lend(Sim& sim, Agent& a, Purpose why, float coin, int writer = -1, bool haveSheet = false);
+  bool warranted(Sim& sim, PersonId who, int town, int writer, int second);  // a warrant is signed; the fee goes on top of the debt
   const Debt* of(PersonId who) const;
   const Fallen* fellOn(PersonId who) const;     // when they lost everything, if they still beg
   const Round* roundOf(int collector) const;
@@ -94,6 +100,8 @@ class Debts {
   void putOut(Sim& sim, Agent& a);     // takes home and trade
 
  private:
+  bool mayLend(const Sim& sim, const Agent& a, float coin, double promised) const;
+  bool needsWarrant(const Debt& d) const { return d.visits + 1 >= rules.takesGoods; }  // to do what the next visit is for
   void dispatch(Sim& sim);
   void walk(Sim& sim, Round& r, Agent& c);     // towards the debtor
   void bringBack(Sim& sim, Round& r, Agent& c);

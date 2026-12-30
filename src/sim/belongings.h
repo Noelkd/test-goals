@@ -29,13 +29,14 @@ Kept keptAt(const Sim& sim, int res);
 bool standsOpen(const Building& b, const Furniture& f);  // a chest in a home or a bedroom, not one in an office
 
 struct Thing {
-  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale };
+  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale, Paper, Book };
   uint8_t kind = Owned;
   bool there = false;      // false: its place is empty, for it is worn out, sold, taken or on its way home
-  int16_t res = -1;        // Economy resource; -1 for coin
-  int32_t owner = -1;      // agent; -1 for what the workshop or the market has
+  int16_t res = -1;        // Economy resource; -1 for coin, a contract or a book of them
+  int32_t owner = -1;      // agent; -1 for what the workshop, the market or an office has
   int16_t want = -1;       // Owned: index into Economy::wants and Agent::wear
   int16_t unit = 0;        // Store, OnSale: the nth of its kind that has a place here
+  uint32_t paper = 0;      // Paper: Contracts::Lying::key
   Kept at = Kept::Nowhere;
   int16_t furniture = -1;  // of Building::furniture, -1 for the counter of a stall
   uint8_t floor = 0;
@@ -56,7 +57,8 @@ struct Inside {
 std::vector<Inside> lookInto(const Sim& sim, const std::vector<int>& buildings);  // one pass over the agents for all of them
 
 // Takes one thing away from its owner, or as much of it as there is. Nothing (res -1, qty 0) if it is not there any
-// more. Coin comes back as qty with res -1. The owner will want to buy another.
+// more. Coin comes back as qty with res -1, a contract as qty 1 (it is then lost, see Contracts), and a book stays where
+// it is. The owner will want to buy another.
 Ware take(Sim& sim, int building, const Thing& t);
 
 }  // namespace belongings
