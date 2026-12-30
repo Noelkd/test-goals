@@ -26,6 +26,8 @@ Place roomAt(uint8_t at) {
     default: return {3, 2.2f};  // a street corner
   }
 }
+constexpr float kHerdsApart = 60.f;  // metres between the middles of two herds of different kinds; each is up to 17 m from middle to edge
+constexpr float kHerdWalk = 1500.f;  // metres from the farm to which a keeper goes for that
 constexpr int kGraves = 24;
 constexpr uint8_t kWeir = AT_COUNT;  // a kind of place of its own
 constexpr float kSquareStep = 2.4f;  // on the square between the stalls; people stand about 4 m apart
@@ -208,6 +210,11 @@ void Sim::setWorkplace(Agent& a) {
   a.postB = a.workB = -1;
   a.workAt = elsewhere ? task->place.at : oc.at;
   a.hallDay = false;
+  // A farm has one kind of animal, so nobody brings another kind to it while there are farms to choose from.
+  std::vector<int> others;
+  if (oc.herd != SK_none)
+    for (const Agent& o : agents)
+      if (o.alive && o.id != a.id && o.workB >= 0 && jobs.occ(o.occ).herd != SK_none && jobs.occ(o.occ).herd != oc.herd) others.push_back(o.workB);
   // The one with the most room of those with room, or the one they are used to; with `cram`, room or not.
   auto join = [&](const std::vector<int>& there, uint8_t at, bool cram) {
     if (there.empty()) return false;
@@ -215,6 +222,7 @@ void Sim::setWorkplace(Agent& a) {
     const size_t from = hash64(a.id * 31u + a.occ) % there.size();
     for (size_t k = 0; k < there.size(); ++k) {
       const int b = there[(from + k) % there.size()], left = spotsIn(world.buildings[(size_t)b]) - posts_[(size_t)b];
+      if (std::find(others.begin(), others.end(), b) != others.end()) continue;
       if (b == post && left > 0) { best = b; break; }
       if ((left > 0 || cram) && (best < 0 || left > bestLeft)) best = b, bestLeft = left;
     }
@@ -237,8 +245,12 @@ void Sim::setWorkplace(Agent& a) {
   };
   auto sitesOf = [&](int k) -> const std::vector<int>& { return sites_[(size_t)a.settlement * jobs.sites.size() + (size_t)k]; };
   const std::vector<int>& sites = elsewhere ? task->place.sites : oc.sites;
-  for (int k : sites)
-    if (join(close(sitesOf(k)), AT_workshop, false) || join(sitesOf(k), AT_workshop, false)) return;
+  for (;;) {
+    for (int k : sites)
+      if (join(close(sitesOf(k)), AT_workshop, false) || join(sitesOf(k), AT_workshop, false)) return;
+    if (others.empty()) break;
+    others.clear();  // no such farm: share one
+  }
   // All full. Who can work out of doors or in some other house does that; the watch and the like squeeze in.
   const uint8_t at = a.workAt;
   if (at == AT_workshop)
@@ -277,7 +289,9 @@ void Sim::setWorkplace(Agent& a) {
 // ============================================================ on the farm
 
 // Each piece of land has room for kFieldSpots. Who finds the piece in hand full goes to the next of that field, then to
-// the same work on another farm of the town. Work at the farmstead is done in the barn and at spots round the house.
+// the same work on another farm of the town. A herd keeps kHerdsApart from those of other kinds, or it would look like
+// one herd of all sorts: its keeper goes to the nearest land where that is so, if there is any not too far away.
+// Work at the farmstead is done in the barn and at spots round the house.
 void Sim::giveFarmSpots() {
   std::unordered_map<int, uint8_t> on;                       // cell -> how many
   std::vector<int> barn(farmland.farms.size(), 0), yard(farmland.farms.size(), 0);
@@ -295,6 +309,20 @@ void Sim::giveFarmSpots() {
       if (yards[f].size() < (size_t)kYardSpots) yards[f].push_back(p);
     }
   }
+  struct Grazing { Vec2 at; uint8_t kind; };
+  std::vector<Grazing> grazing;
+  auto toLand = [&](const Agent& a) {
+    const Task* t = a.alive && !a.hallDay ? taskOf(a) : nullptr;
+    return t && t->on != LU_none && a.workB >= 0 && farmland.farmAt(a.workB) >= 0;
+  };
+  for (const Agent& a : agents)  // the herds that stay in the yard today
+    if (const uint8_t kind = jobs.occ(a.occ).herd; kind != SK_none && a.alive && a.workB >= 0 && !toLand(a)) {
+      const Building& b = world.buildings[(size_t)a.workB];
+      grazing.push_back({{b.x, b.y}, kind});
+    }
+  auto apart = [&](Vec2 p, uint8_t kind) {
+    return std::none_of(grazing.begin(), grazing.end(), [&](const Grazing& g) { return g.kind != kind && dist2(g.at, p) < kHerdsApart * kHerdsApart; });
+  };
   for (const bool herds : {true, false})  // a herd needs a piece of land to itself, so its keeper is seen to first
     for (Agent& a : agents) {
       if (herds != (jobs.occ(a.occ).herd != SK_none)) continue;
@@ -304,6 +332,29 @@ void Sim::giveFarmSpots() {
       const int farm = t && a.workB >= 0 ? farmland.farmAt(a.workB) : -1;
       if (farm >= 0 && t->on != LU_none) {
         const std::vector<int>& near = of[(size_t)farmland.farms[(size_t)farm].settlement];
+        if (herds) {
+          const uint8_t kind = jobs.occ(a.occ).herd;
+          const Building& home = world.buildings[(size_t)a.workB];
+          int best = -1;
+          float bestD = kHerdWalk * kHerdWalk;
+          for (size_t k = 0; k <= near.size() && (k != 1 || best < 0); ++k) {  // their own farm first, then all of them
+            size_t start = 0;
+            const std::vector<int>& land = farmland.landFor(farmland.farms[(size_t)(k == 0 ? farm : near[k - 1])], *t, a.id + (uint32_t)day() / 3u, &start);
+            for (size_t i = 0; i < land.size(); ++i) {
+              const int cell = land[(start + i) % land.size()];
+              const Vec2 p = world.cellCenter(cell % world.S, cell / world.S);
+              const float d = dist2(p, {home.x, home.y});
+              if ((k > 0 && d >= bestD) || on.count(cell) || !apart(p, kind)) continue;
+              best = cell, bestD = d;
+              if (k == 0) break;
+            }
+          }
+          if (best >= 0) {
+            on[best] = kFieldSpots;
+            a.crewSlot = 1, a.afield = true;
+            a.pitch = world.cellCenter(best % world.S, best / world.S);
+          }
+        }
         const size_t at = (size_t)(std::find(near.begin(), near.end(), farm) - near.begin());
         for (size_t k = 0; k < near.size() && !a.afield; ++k) {
           size_t start = 0;
@@ -325,6 +376,7 @@ void Sim::giveFarmSpots() {
         if ((t->step == LS_thresh && in < kBarnSpots) || full) ++in;
         else a.afield = a.inYard = true, a.pitch = yards[(size_t)farm][(size_t)out++];
       }
+      if (herds && a.afield && !a.inYard) grazing.push_back({a.pitch, jobs.occ(a.occ).herd});
       if ((was || a.afield) && a.loc == LOC_work) a.loc = LOC_none;  // off to another place
     }
 }

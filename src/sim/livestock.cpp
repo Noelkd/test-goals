@@ -233,16 +233,27 @@ Vec2 Sim::placeOfHerd(const Herd& h, bool* yard) const {
   if (out) return world.cellCenter(world.toCell(k->pitch.x), world.toCell(k->pitch.y));
   if (h.farm < 0) return {};
   const Building& b = world.buildings[(size_t)h.farm];
-  // whichever side of the house has room; two herds of one farm take different sides
-  static constexpr float kSide[4][2] = {{0, -1}, {1, 0}, {-1, 0}, {0, 1}};
-  Vec2 best = b.toWorld(0, -b.d * 0.5f - 12.f);
-  for (uint32_t i = 0; i < 4; ++i) {
-    const float* s = kSide[(i + h.id) % 4];
-    const Vec2 p = b.toWorld(s[0] * (b.w * 0.5f + 12.f), s[1] * (b.d * 0.5f + 12.f));
-    if (world.blocked(p.x, p.y, 5.f) || world.isWaterCell(world.toCell(p.x), world.toCell(p.y))) continue;
-    return p;
+  // the sides of the house that have room; the herds of one farm take different ones, away from other kinds next door
+  size_t before = 0;
+  std::vector<Vec2> next;
+  for (const Herd& o : livestock.herds) {
+    if (o.farm == h.farm) before += o.id < h.id;
+    else if (o.farm >= 0 && o.kind != h.kind)
+      if (const Building& n = world.buildings[(size_t)o.farm]; dist2({n.x, n.y}, {b.x, b.y}) < 80.f * 80.f) next.push_back({n.x, n.y});
   }
-  return best;
+  static constexpr float kSide[4][2] = {{0, -1}, {1, 0}, {-1, 0}, {0, 1}};
+  Vec2 room[4];
+  size_t sides = 0;
+  for (const bool near : {false, true})
+    for (uint32_t i = 0; i < 4; ++i) {
+      const float* s = kSide[(i + (uint32_t)h.farm) % 4];
+      const Vec2 p = b.toWorld(s[0] * (b.w * 0.5f + 12.f), s[1] * (b.d * 0.5f + 12.f));
+      if (std::any_of(next.begin(), next.end(), [&](Vec2 n) { return dist2(n, p) < 40.f * 40.f; }) != near) continue;
+      if (world.blocked(p.x, p.y, 5.f) || world.isWaterCell(world.toCell(p.x), world.toCell(p.y))) continue;
+      room[sides++] = p;
+      if (sides > before) return p;
+    }
+  return sides ? room[before % sides] : b.toWorld(0, -b.d * 0.5f - 12.f);
 }
 
 // ============================================================ to the butcher

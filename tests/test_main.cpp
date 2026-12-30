@@ -7604,6 +7604,44 @@ TEST(herds_through_the_year) {
   for (int k = 0; k < SK_COUNT; ++k) CHECK(end[(size_t)k] > start[(size_t)k] * 7 / 10 && end[(size_t)k] < start[(size_t)k] * 14 / 10);
 }
 
+// What one sees as a herd is of one kind, that of its keeper: no other kind on the same farm, or grazing in among them.
+TEST(herds_are_of_one_kind) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK(sim.createWorld(WorldParams{}, &err));  // the island of the game: a small one has hardly any neighbours
+  const std::vector<Herd>& herds = sim.livestock.herds;
+  auto look = [&](const char* when) {
+    std::map<int, uint8_t> kinds;
+    int shared = 0, wrong = 0, mixed = 0, out = 0;
+    float closest = 1e9f;
+    for (const Herd& h : herds) {
+      if (h.keeper >= 0) wrong += sim.jobs.occ(sim.agents[(size_t)h.keeper].occ).herd != h.kind;
+      shared += kinds.emplace(h.farm, h.kind).first->second != h.kind;
+    }
+    for (size_t i = 0; i < herds.size(); ++i) {
+      bool yard = false, yard2 = false;
+      const Vec2 at = sim.placeOfHerd(herds[i], &yard);
+      out += !yard;
+      for (size_t k = 0; k < i; ++k) {
+        if (herds[i].kind == herds[k].kind) continue;
+        const float gap = dist(at, sim.placeOfHerd(herds[k], &yard2)) - wild::Herds::spreadOf(herds[i], yard) - wild::Herds::spreadOf(herds[k], yard2);
+        closest = std::min(closest, gap), mixed += gap < 0.f;
+      }
+    }
+    std::printf("    %s: %d herds, %d out on the land; %d farms with several kinds; %.0f m between the nearest two of different kinds\n", when, (int)herds.size(), out, shared, closest);
+    CHECK_EQ(wrong, 0);
+    CHECK_EQ(shared, 0);
+    CHECK_EQ(mixed, 0);
+    return closest;
+  };
+  sim.setHour(10), sim.advance(30);
+  CHECK(look("on the grass") > 10.f);
+  for (Agent& a : sim.agents)  // as in winter
+    if (sim.jobs.occ(a.occ).herd != SK_none) a.afield = false;
+  look("in the yards");
+}
+
 TEST(beasts_are_driven_to_the_butcher) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
