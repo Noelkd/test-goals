@@ -5739,6 +5739,44 @@ struct TheftScene {
   }
 };
 
+// With the watch after the player, a bystander can be struck too, but not by accident.
+TEST(bystanders_in_a_fight) {
+  using namespace combat;
+  TheftScene s;
+  CHECK(s.start(777));
+  const int guard = s.someone("police"), other = s.someone("farm");
+  CHECK(guard >= 0 && other >= 0);
+  if (guard < 0 || other < 0) return;
+  Player& pl = s.sim.player;
+  // one blow to the east; true when it met the bystander
+  auto blow = [&](Vec2 guardAt, Vec2 otherAt, Dir dir) {
+    s.sk.endAll(s.sim, s.crowd);
+    s.sk.reset(s.sim);
+    s.put(guard, guardAt), s.put(other, otherAt);
+    s.sim.agents[(size_t)guard].health = s.sim.agents[(size_t)other].health = 100.f;
+    s.crowd.reset(s.sim);
+    pl.pos = s.at, pl.yaw = 0, pl.health = 100, pl.bounty = 10;
+    pl.weapon = WP_cudgel, pl.weaponDrawn = true;
+    CHECK(s.sk.engage(s.sim, s.crowd, guard, kPlayer) != nullptr);
+    CHECK_EQ(s.sk.threats(), 1);
+    for (int i = 0; i < 30; ++i) {
+      PlayerInput in;
+      in.dir = dir;
+      in.attackPressed = i == 0;
+      s.sk.update(s.sim, s.crowd, in, 1.f / 30.f);
+    }
+    return s.sk.find(other) != nullptr;
+  };
+  const Vec2 a = s.at;
+  CHECK(blow({a.x + 9.f, a.y}, {a.x + 1.2f, a.y}, DIR_over));  // the watch is still running up
+  CHECK(pl.bounty > 10.f);                                     // and it is one more crime
+  CHECK(s.sk.find(other) && s.sk.find(other)->fleeing);
+  CHECK(blow({a.x - 1.5f, a.y}, {a.x + 1.2f, a.y}, DIR_over));  // the watch is at one's back
+  // aimed at the watchman, a wide swing passes over whoever stands beside him
+  for (Dir d : {DIR_right, DIR_left}) CHECK(!blow({a.x + 1.4f, a.y}, {a.x + 0.8f, a.y + (d == DIR_right ? 0.9f : -0.9f)}, d));
+  CHECK_EQ(pl.bounty, 10.f);
+}
+
 TEST(who_sees_a_theft) {
   TheftScene s;
   CHECK(s.start(777));

@@ -106,6 +106,8 @@ class Skirmish {
   void clash(const Fighter& from, const Fighter& to, int victim, const Blow& b);
   void mauled(Sim& sim, int agent, const std::string& by, bool killed);
   int threats() const;      // people and animals fighting the player right now
+  // Would hitting somebody here be an accident? Yes if a foe in reach of the player is nearer to where they aim.
+  bool byAccident(Vec2 at) const;
   float playerSpeed() const;  // share of the walking speed left while fighting
   // Nearest outlaw lying in wait outside the towns, or -1.
   int lurkingOutlaw(const Sim& sim, const Crowd& crowd, float maxDist, Vec2* at = nullptr) const;

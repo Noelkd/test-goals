@@ -131,6 +131,22 @@ int Skirmish::threats() const {
   return n;
 }
 
+bool Skirmish::byAccident(Vec2 at) const {
+  auto off = [&](Vec2 p) { return std::fabs(wrapAngle(std::atan2(p.y - me_.pos.y, p.x - me_.pos.x) - me_.yaw)); };
+  const float aim = off(at), near = weapon(me_.weapon).reach + 1.f;  // a foe one step away counts as in reach
+  auto foe = [&](const Fighter* f) { return f && f->phase != PH_down && dist(f->pos, me_.pos) < near && off(f->pos) <= aim; };
+  for (const Combatant& c : them_) {
+    if (c.f.phase == PH_down) continue;
+    if (c.target == kPlayer && !c.fleeing && foe(&c.f)) return true;
+    if (c.target <= kBeast && foe(fighterOf(c.target))) return true;  // an animal one saves somebody from
+  }
+  for (const Beasts* k : beasts_) {
+    const int who = k->hunterOf(kPlayer, me_.pos);
+    if (who != kNobody && foe(k->fighter(who))) return true;
+  }
+  return false;
+}
+
 float Skirmish::playerSpeed() const {
   switch (me_.phase) {
     case PH_block: return 0.55f;
@@ -599,10 +615,6 @@ void Skirmish::layLow(Sim& sim, Combatant& v, bool blunt) {
 }
 
 void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
-  // among enemies nobody else is hit by accident
-  bool fighting = threats() > 0;
-  for (const Combatant& c : them_)  // nor those one comes to save from an animal
-    fighting = fighting || (c.target <= kBeast && c.f.phase != PH_down && dist(c.f.pos, me_.pos) < 12.f);
   int hit = kNobody;
   float bd = 1e9f;
   for (const Body& b : crowd.bodies()) {
@@ -610,8 +622,10 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
     const Combatant* c = find(b.agent);
     if (c && c->f.phase == PH_down) continue;
     const bool enemy = c && (c->target == kPlayer || c->side == SIDE_outlaw);
-    if (!enemy && (fighting || (c && c->side == SIDE_law))) continue;
+    // never the watch that helps, nor those one comes to save from an animal
+    if (!enemy && c && (c->side == SIDE_law || c->target <= kBeast)) continue;
     const Vec2 p = c ? c->f.pos : b.pos;
+    if (!enemy && byAccident(p)) continue;
     if (dist(p, me_.pos) < bd && sweeps(me_, t0, t1, p) && clearLine(sim.world, me_.pos, p, me_.floor, c ? c->f.floor : b.floor)) bd = dist(p, me_.pos), hit = b.agent;
   }
   for (Beasts* k : beasts_)
