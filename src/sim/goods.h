@@ -26,6 +26,8 @@ struct Order {
   int res = -1;
   float qty = 0, coin = 0, fee = 0;
   int from = -1, to = -1;        // buildings
+  bool forShop = false;          // for the shelves of the adventurers' shop, out of its till (sim/outfitters.h)
   bool picked = false;           // on the way back with it
+  bool ship = false;             // bought on the dock, from the spice ship (sim/harbour.h)
   int32_t placed = 0, waitUntil = 0;
 };

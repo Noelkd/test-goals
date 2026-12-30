@@ -9,8 +9,9 @@
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
-                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor)
-                 sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays)
+                 debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one)
+                 sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays) |
+                 alcoholic (see agents/drunk.xml) | in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
@@ -36,6 +37,10 @@
     <line if="drunk" priority="1">Ah! My friend! My very good friend. What was your name?</line>
     <line if="drunk" priority="1">Hold still, will you? There are two of you, and I only know the one.</line>
     <line if="drunk at:tavern on_shift" priority="1">Shh. I am at work. Do I look at work?</line>
+    <line if="alcoholic morning" priority="2">Do not look at me like that. It is only the one, to steady my hands.</line>
+    <line if="alcoholic at:workshop on_shift merry" priority="2">You saw nothing. It is water. It is mostly water.</line>
+    <line if="alcoholic on_shift drinking" priority="2">Keep your voice down, will you? The others think it is for my cough.</line>
+    <line if="alcoholic evening sober" priority="2">You would not have a coin to spare? Only until tomorrow. I am as dry as a bone.</line>
     <line if="merry evening">Evening! Pull up a stool, there is room for one more.</line>
     <line if="merry">Good day, good day! And it is a good one, is it not?</line>
     <line if="drinking sober">Your health! What can I do for you?</line>
@@ -113,12 +118,32 @@
     <line if="unsold makes" priority="1">My store is full of {makes} and nobody is buying. I only eat when somebody does.</line>
     <line if="collecting" priority="4">I collect for the bank, and I am {doing}. Nobody is ever pleased to see me.</line>
     <line if="collector !collecting" priority="1">I collect for the bank. When somebody misses a payment I get the name, and I go and find them.</line>
-    <line if="collector !collecting" priority="1">First I ask for coin. The second time I bring a sack for their belongings. I do not like the fourth time.</line>
+    <line if="collector !collecting" priority="1">First I ask for coin, and anybody may ask. To go in and take things I need a warrant, on vellum, with two names under it.</line>
+    <line if="collector !collecting" priority="1">The second time I bring a warrant and a sack for their belongings. I do not like the fourth time.</line>
+    <line if="signing" priority="3">I am {doing}. These days nothing counts unless it is written down.</line>
     <line if="beggar" priority="3">Work? You are looking at it. I hold out my hand and the square walks by.</line>
     <line if="fallen" priority="4">I was {was}, with a roof and a door of my own. Then I borrowed from the bank.</line>
     <line if="fallen" priority="4">I was {was} not long ago. If somebody had work for me I would start this minute.</line>
+    <line if="guarding" priority="4">Stay where I can see your hands. I am {doing}, and I am paid until dawn.</line>
+    <line if="guarding" priority="4">I am {doing}. A cold night's work, but somebody has to, and the watch never comes out this far.</line>
+    <line if="to_the_mountains" priority="4">I am {doing}. Hooks, rope, a tent and something to eat. The rest is luck.</line>
+    <line if="to_the_mountains" priority="4">Never go up there alone, and never in winter. I am {doing}.</line>
+    <line if="camping" priority="4">We sleep out here tonight. Dig the pit first, then the fire, then the pot. In that order, or you sit in the dark.</line>
+    <line if="camping" priority="4">There are old graves where no cart ever comes, and nobody has looked there in a hundred years. That is what the hooks are for.</line>
+    <line if="camping" priority="4">Look at that rock. One goes ahead with the hooks and leaves the rope, and the next one has it easier.</line>
+    <line if="rustling" priority="4">You saw nobody. I was never here, and neither were they.</line>
+    <line if="rustling" priority="4">Keep your voice down and walk on. This is no business of yours.</line>
+    <line if="robbed" priority="2">Rustlers came for my beasts by night. The watch saw nothing, so it does nothing. Now I pay a sellsword.</line>
+    <line if="robbed" priority="2">I have put up a notice in the Adventurers' Hall. Whoever comes for my beasts again will meet somebody with a sword.</line>
+    <line if="outfitter on_shift" priority="3">Rope, packs, spades, lanterns: what you do not take with you, you will miss out there. Most of it is made to order.</line>
+    <line if="outfitter" priority="2">I keep the shop at the Adventurers' Hall. When a shelf runs empty I send to whoever makes the thing.</line>
+    <line if="bespoke" priority="2">I am {doing}. They pay for the iron and the leather ahead, which is more than most do.</line>
     <line if="fetching" priority="3">I cannot stand about. I am {doing}.</line>
     <line if="foraging" priority="3">I am {doing}. The hedges ask no coin, and I have none.</line>
+    <line if="in_rags" priority="1">I am {a_trade}, and you can see daylight through my coat. As soon as I have the coin I will get another, second-hand if need be.</line>
+    <line if="second_hand !in_rags">I am {a_trade}. This coat was somebody else's before it was mine, but the mending is good.</line>
+    <line if="mends_clothes !no_materials" priority="1">I am {a_trade}. Bring me the coat you are tired of. I mend it, or it goes for rags, and the mill turns those into paper.</line>
+    <line if="papermaker !no_materials" priority="1">I am {a_trade}. Old shirts go into the vat and come out as sheets. Nobody writes to me on one, though.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
     <line if="master">I hold the rank of {rank} in the {guild}. That took me years.</line>
@@ -176,6 +201,10 @@
     <line if="content food:high">Very well. The granary is full and so am I.</line>
     <line if="need:hunger" priority="1">I am famished. I could eat the thatch off a roof.</line>
     <line if="need:hunger" priority="1">Hungry, since you ask. I have not had a proper meal today.</line>
+    <line if="alcoholic sober" priority="2">My hands shake until I have had something. It passes. It always passes.</line>
+    <line if="alcoholic overdue" priority="3">The bank wants {owes} coins. I had them, too, on my way home. Then I came past the tavern.</line>
+    <line if="alcoholic fallen" priority="3">I was {was} once, and a good one. I drank it, coin by coin.</line>
+    <line if="alcoholic !sober" priority="2">I could stop tomorrow, you know. I have done it many times.</line>
     <line if="drunk" priority="2">Never better. One more, and then I go home. That is what I said the last time, too.</line>
     <line if="drunk" priority="2">The floor is not as level as it was this afternoon.</line>
     <line if="need:thirst" priority="1">Parched. I need the well, or better, the tavern.</line>

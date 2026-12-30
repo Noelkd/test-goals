@@ -43,6 +43,9 @@ struct Body {
   int noWayRound = -1;          // the point of the route to which a house bars the way: they go straight there
   int outFrom = 0, outTo = 0;   // while next is after outFrom and before outTo they are out in the streets
   bool toInside = false;        // the walk ends in a building
+  int face = -1;                // the point of the route that is reached over a rock face, on hooks and rope (sim/expeditions.h)
+  float faceYaw = 0, facePace = 1;  // the way they look while they climb it, and metres on the map in a minute
+  bool climbing() const { return walking && face >= 0 && next == face; }
   bool settingOff = false;      // about to leave: not everybody walks out on the same stroke of the clock
   double waitUntil = 0;         // they stay where they are for a moment after a walk
   double chatUntil = 0, chatAgainAt = 0;

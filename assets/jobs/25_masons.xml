@@ -21,7 +21,7 @@
   </structures>
   <occupations>
     <occupation id="mason" name="Mason" at="street" site="building_site" headcount="0.291" tool="tools" inputs="stone:1.5,lime:1.5" outputs="building:0.6"/>
-    <occupation id="quarryman" name="Quarryman" at="forest" site="quarry" headcount="1.073" tool="tools" outputs="stone:4.5"/>
+    <occupation id="quarryman" name="Quarryman" at="forest" site="quarry" headcount="1.073" tool="tools" outputs="stone:4.5" finds="flint:1"/>
     <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" headcount="0.364" tool="tools" outputs="clay:9"/>
     <occupation id="marbler" name="Marbler" at="home" site="masons_workshop" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>
     <occupation id="imager" name="Imager" at="home" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>

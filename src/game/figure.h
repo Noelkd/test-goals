@@ -68,6 +68,8 @@ enum class FigureAct : uint8_t {
   Milk,    // on a low stool, both hands at the udder in turn
   Drink,   // a mug in the right hand, lifted to the lips every now and then
   Call,    // an arm up, to be served
+  Climb,   // up or down a rock face with a hook in either hand; `stride` moves the limbs
+  Dig,     // drive a spade in, and throw the earth aside
 };
 
 struct FigureMotion {
@@ -76,6 +78,7 @@ struct FigureMotion {
   float stride = 0;  // walk cycle, radians; grows with the distance covered
   float speed = 0;   // metres per second
   float drunk = 0;   // 0..1: how unsteady they are
+  uint8_t legs = 0;  // whatever the arms do: 1 sits on the ground, 2 kneels
   int carry = 0;     // 0 empty hands, 1 upright pole in the right hand, 2 load hanging from the right hand, 3 load held before the chest, 4 a tray on the right palm
 };
 
@@ -95,8 +98,11 @@ class FigureRenderer {
     int look = -1;           // index into the looks given to setLooks; -1 = the player
     uint32_t seed = 0;       // picks body, face, hair and colours
     uint32_t livery = 0;     // 0xRRGGBB: clothes in the colours of a noble house, 0 = those of the trade
+    float shabby = 0;        // 0 new clothes .. 1 in rags: the colours have gone
     Vector3 pos{};           // where the feet stand (for Lie: where the head rests)
     float yaw = 0;
+    float lean = 0;          // the whole figure tips forward by this angle, to lie along a rock face
+    bool pack = false;       // a backpack, with a camp roll on top
     FigurePose pose;
     bool lying = false;
     bool sprawled = false;   // lying in the open: the whole body shows, not just the head above the covers
@@ -121,6 +127,8 @@ class FigureRenderer {
   FigureAct workAct(int look) const { return outfit(look).work; }
   int carry(int look) const { return outfit(look).carry; }
   static int toolIndex(const std::string& name);         // -1 unknown
+  void setWares(const std::vector<std::string>& ids);    // by Economy resource: what may be carried about
+  static int wareIndex(int res, bool armful);            // the tool that is this ware before the chest (FigureMotion::carry 3)
   static FigureAct toolUse(const std::string& name);     // how somebody works with it
 
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(), plain_.clear(); }
@@ -148,6 +156,7 @@ class FigureRenderer {
     Vector3 pal[8];
     const Mesh* body = nullptr;
     const Mesh* tool = nullptr;
+    const Mesh* pack = nullptr;
     bool visible = true, indoors = false;
     float distance = 0;
   };
@@ -170,7 +179,7 @@ class FigureRenderer {
   LitShader plainShader_;
   std::unordered_map<uint32_t, Mesh> bodies_;
   std::vector<Mesh> tools_;
-  int lanternTool_ = -1;
+  int lanternTool_ = -1, packTool_ = -1;
   Texture2D tex_{};
   Material mat_{};
   LitShader lit_, depth_;

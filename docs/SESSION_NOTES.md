@@ -82,9 +82,12 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/needs.{h,cpp}` | Loads `assets/needs/maslow.xml`: 5 levels, deficit/growth needs, goal mappings (also per-job variants like `<goal job="adventurer">explore</goal>`), thresholds. |
 | `src/sim/sim.{h,cpp}` (~2050 lines) | The whole living world. `Sim` owns `World`, `agents`, jobs/economy/needs copies, `Player`, day stats, hot-reload watcher thread. Key parts: `createWorld`, `startPlayer`, `minute_` tick (see §4), `agentTick` (percept → needs → rules → program → verbs → movement → patrol), `execVerb` (V_go_\*, V_work, V_eat, V_eat_out, V_buy_food, V_socialize, V_train, V_heal, V_drink, V_patrol hooks…), `advanceMovement`/`startMove`/`locPoint` (street graph A\* paths), `doWork`/`doBuyFood`/`doEat`, `streetChats`/`acquainted`, `pickStall`/`startPatrolLeg`/`policePatrolTick`, guild/progression (`playerJoinGuild`, `promotionBlocker`, `playerCommission`, `guildHallNearPlayer`), player market (`playerBuy` stall / `playerBuyResource` bulk, `playerEat`, `Player::goods` pack tally), jobs board (`playerAcceptJob`, `playerFinishJob`, `playerAbandonJob`, `activePosting`), hot reload (`watcherLoop` 600 ms mtime poll → `applyReload` → `pollReload()` at tick start). |
 | `src/sim/goods.{h,cpp}` | What makers keep in store, order, fetch, sell and are paid (§5a). |
+| `src/sim/harbour.{h,cpp}` | The spice ship, what she brings and buys, and how much coin the mint strikes (§5a). |
 | `src/sim/farming.{h,cpp}`, `fishing.{h,cpp}` | Trades with a working year: `planWork` hands out tasks each night; fields, barns, boats, weirs and rough sea (`docs/PROFESSIONS.md`). |
 | `src/sim/taverns.*` | Who keeps the taverns and lives there, trays, orders, drunkenness and going home (`docs/PROFESSIONS.md`). |
+| `src/sim/habit.*`, `assets/agents/drunk.xml` | Rules that some people follow on top of their trade: the alcoholics, how many and who they are (`docs/PROFESSIONS.md`). |
 | `src/game/held.*` | `heldBy`: what somebody has in their hands instead of their tool, worked out from the sim every frame. |
+| `src/sim/belongings.*`, `src/game/wares.*` | Where the things lie that people own, make and sell, and what each kind looks like (§5a, Things to be seen). |
 | `src/sim/foraging.{h,cpp}` | The poor who look for food in the wild, and the names of wild plants (`docs/PROFESSIONS.md`). |
 | `src/sim/shows.*` | Performers, the crowd round them and the tips (`docs/PROFESSIONS.md`). |
 | `src/sim/workspots.cpp` | Work spots in buildings, on farms and out of doors, and people on call (`docs/PROFESSIONS.md`). |
@@ -98,6 +101,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/debts.{h,cpp}` | Small loans to villagers, the collectors' rounds, who loses home and trade (§5g-2). |
 | `src/sim/grudges.{h,cpp}` | Quarrels between villagers, and what they refuse each other afterwards (§5g-3). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
+| `src/sim/expeditions.{h,cpp}`, `src/world/climbs.{h,cpp}`, `src/game/camp_view.cpp` | Adventurers' camps, the rock faces they climb, and how both are drawn (§5g-5). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/world/sightline.{h,cpp}`, `src/game/shade.{h,cpp}` | What can be seen from a place; the shade of mountains and clouds (§6b). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -152,6 +156,13 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * **Each night** (`finishDay`): `settlePrices` (price multiplier 0.4–3 from demand average against stock; food against the granary target), `tradeBetweenTowns` (needs `haulage`), `changeTrades` (a few villagers move to better-paying trades; the last of a craft in the city stays; farmers leave only in October and November, and few do).
 * **Goods** (`src/sim/goods.{h,cpp}`): each maker keeps materials and unsold wares in `Agent::store`, which lies in the building `storeB`; the store of a workshop is the sum (`Sim::storeOf`, `storeLevels` for how full it looks).
   `doWork` takes inputs from the store and puts wares into it, and pays makers nothing; with 8 days of wares unsold (farms 40) they stop. Services go to the market's stock and are shared out at night by hours offered.
+* **Things to be seen** (`src/sim/belongings.{h,cpp}`): there is no second list. `belongings::lookInto(sim, buildings)` works out from `Agent::wear`, `Agent::store`, the purse and `marketStock`
+  what lies in a building or on a stall, and where: on shelves, tables and walls, in chests, under tables. A place is kept for what is worn out, sold or away, so nothing else moves when one thing goes.
+  `belongings::take` removes one thing from its owner and from sight (nobody calls it in the game yet; it is there for burglars). `Agent::bought` is what somebody carries home from the market; it lies at home when they are there.
+  Where a good is kept: `places()` in belongings.cpp. What it looks like: `looks()` in `src/game/wares.cpp` (boxes, rods and balls in the colours of `Dye`; the same shape on the shelf and in the hand). A new resource
+  without an entry goes on a shelf as a small crate. The renderer keeps one mesh per building near the player (`goods_`, `refreshGoods`), looks once a game minute and rebuilds a mesh only when `Inside::look` changed, two a frame at most.
+  Written contracts come from `Contracts::lyingIn`: private copies in the owner's chest, records on the shelves of the office, a book on its desk or table. `take` on one calls `Contracts::lose`.
+  Other halls and offices where nobody keeps goods have bare shelves.
 * **Orders**: `placeOrders` (hourly, 6 to 16) orders whatever would not last a day, from the nearest maker who has it at 95 % of the price, else from the market. A free porter or the buyer fetches it (`Agent::fetching`, `LOC_errand`, `runOrders` each minute). The buyer's coin is set aside with the order and the seller gets it at the pickup. `settleOrders` closes what is open at midnight.
 * **Where raw materials come from**: hay and hens from the farms (`Farm::stack`, `hens`), charcoal from the colliers, who buy the wood for it, gems from miners' lucky finds, wild food from the fruiterers and from the poor themselves (`src/sim/foraging.{h,cpp}`). Dealers only sell what they bought. How to write all this down in XML is in `docs/PROFESSIONS.md`.
 * `Occupation::inputs` is not the whole story any more: a task can have its own (`Sim::inputsOf`, `outputsOf`), and an input can have alternatives (`daysIn` counts them all). `Occupation::wares` is everything somebody may ever sell.
@@ -166,6 +177,10 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * **To the butcher**: `placeDrives` (hourly, 6 to 15 o'clock) lets the butchers of one building share the price of a beast, `runDrives` sends a drover or one of them for it (`LOC_errand`), the keeper is paid on leaving, and the units of `livestock` go to the buyers' stores on arrival. A cow is 8 units, a calf 3, a sheep or a goat 2.
 * **Hides and skins**: the hide comes off in `arriveWith`, by the kind of beast (`Recipe::Item::given`: the butcher's work does not make it): `hides` of cattle, `skins` of sheep and goats (and of the hunter's deer), `calfskins`. A third of the bull calves go young (`Livestock::vealAge`, at 20 to 105 days).
   hides → tanner → `tanned` → currier → `leather` for shoes, saddles and belts. skins → fellmonger → `pelts` (and wool) → tawyers → `white_leather` for gloves, purses and hose, or → parchment maker → `parchment`. calfskins → parchment maker → `vellum` for limners and scribes. Skinners and tawyers of furs take skins with the wool on.
+* **Old clothes and paper** (`src/sim/clothes.*`): `wearOut` brings `garments` to 0, `doShop` buys new ones or, for want of coin, `ResourceDef::second` (`old_clothes`, which nobody wants for their own sake).
+  `Clothes::renew` puts the old ones into `Agent::bundle` as `cast_offs` (can be mended) or `rags`. It runs in the parallel part of the tick and touches nobody else; `minute` hands bundles to the dealers, `night` sends to the market what no dealer took.
+  Demand is counted when clothes wear out, for the kind they can pay for then, and again in `doShop` if they end up with the other kind (`Agent::looksForSecond`); otherwise tailors look less wanted than they are.
+  rags → papermaker (one post in the city, at the `paper_mill`) → `paper`, which scriveners, court-hand writers, clerks, filazers and printers take instead of parchment. Contracts, books by hand and the lawyers stay with parchment and vellum. The island uses 5 to 15 sheets a day, work for one to three people.
 * **The pits**: `soak-days="10"` on the tanner. What is made lies in `Agent::pits` until `Sim::liftPits` puts it into the store ten nights later. The world begins with full pits. Somebody new to the trade gets more on the slate, and waits as long before looking for another.
 * **Side work**: `<side inputs outputs share>` in an occupation is finer work done instead of the usual whenever the materials are there. They buy a day's worth once the last is sold and the price is fair. `share` is only an average for whoever plans ahead (`Recipe::Item::side`).
 * **Milk** (`src/sim/dairy.{h,cpp}`, `Sim::dairy`): `StockDef::milk` is what each breeding female gives a day, the one number to balance. Occupations with
@@ -178,6 +193,15 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   Villages have no milkman and buy at the market. `changeTrades` never hands out either trade: `Dairy::night` hires maids from the farmers' families by the size of the herds, but none from farms of fewer than `kFarmKeeps` and, while three quarters of them are there, none during the harvest, and milkmen by the number of homes.
   The player's own door is not knocked at yet. `test_goals_sim --days N` prints a summary that starts with "Milk:".
 * **What one sees** (`src/wild/herds.{h,cpp}`): `Sim::placeOfHerd` is the middle of a herd. A drover's `Body` walks much slower than the agent in the simulation, so sold beasts stay with that body as a `Party` until it gets in at a door, long after the `Drive` is over.
+* **The spice ship** (`src/sim/harbour.{h,cpp}`, `Sim::harbour`): a resource with `import="true"` (spices, dyestuffs, silk) comes with her and from nowhere else, about every seven days, later if the sea is rough.
+  She sights the port at 5:30, sells from 8 to 15 o'clock and sails the next day at 11. Her cargo is what the island is short of (`neededOf`: 15 days of use, plus half a week, less what lies in every store), and at least two fifths of what it uses in a week.
+  Dealers (`Occupation::imports`: pepperers, spicers, dealers in cloth and silk) pay `dock-price` of the market price; those of the port fetch it themselves (`Order::ship`), the others get it by cart (`Harbour::loads`).
+  What they lack the stallkeepers advance (`Agent::slate`). Of a sale only the margin counts as earned, the rest goes back to the slate first (`Sim::takeFor`).
+  The takings are spent in the port: harbour dues to the treasury, unloading, the taverns, repairs and stores (`<ship>` in `economy.xml`); only `profit` leaves the island.
+* **The mint**: `Harbour::coinage` is the coin there was at the start. Each night the moneyers get a `quota`: what is missing, spread over seven days and over all of them. They strike it from silver (`precious`) straight into their purses.
+  `coinage` is never sold. So coin holds steady without a limit on anybody's purse; `test_goals_sim` prints lines that start with "Spice ship:" and "Mint:", and the test `coins_hold_steady_over_a_year` watches it.
+* **Peppers**: grown by pepper growers (`05_farm.xml`: sown in March under cover, picked from August to October), ground to `red_pepper` by pepperers as side work, used by cooks and at home in place of spices.
+* **At the dock**: `World::pierLength` says how far out a ship floats; the pier is drawn with the dock (`render.cpp`), the ship, her cargo and her crew each frame (`App::drawFishing`, `WorldRenderer::drawSailors`). `--at ship` goes to the day of her next visit.
 
 ### 5b. Streets and rooms
 
@@ -349,6 +373,42 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Crowd shows a quarrel between two bodies within 5 m (`Body::quarrel`: red bubbles, `FigureAct::Scold`). `test_goals --play --at quarrel` finds one.
   `test_goals_sim` prints the tally; `--no-grudges` runs without, which gives the same island as before they existed.
 
+### 5g-4. Gear, the adventurers' shop, and rustlers
+
+`src/sim/outfitters.{h,cpp}` (`Sim::outfitters`). **Gear** is every resource with `trip-days` in `economy.xml` (`trip-finds`: what it adds to a day's finds). `sold="shop"` keeps it out of the trade between towns: only the shop has it made. An occupation with `kit="..."` carries it (`Agent::kit`, 250 = new, 0 = none, 1 = the market of another town knows that it is wanted), and it wears on every task with `trip="true"`.
+
+- One shop, in the Adventurers' Hall of the city. An occupation with `shop="true"` keeps it (never taken up or left through `changeTrades`; `Outfitters::assign` finds the next one). Shelves and till belong to the guild. `Outfitters::target` is the average asked for in a day times `stockDays`, so nothing has a fixed amount.
+- `<makes item days inputs>` in a trade means that it makes the thing **only to order**. The shop pays for materials ahead (`Commission::ahead`), the maker sends for what is not in their store with the usual orders, `Agent::bespoke` is the work left on it and comes before their other work, and the rest is paid when it is fetched. Lanterns, rope, tents and pots are bought from makers who have them, else from the market.
+- It never sells below what a thing cost it (`Outfitters::price`, `Shelf::cost`), and part of what the till holds beyond its need goes to the guild's chest (`rules.guild`).
+- What is on the shelves lies on the tables of the hall (`stockShop` in `src/sim/belongings.cpp`), and `belongings::take` takes it from there.
+- `Order::forShop`: the goods land on the shop's shelves, not in the keeper's store.
+- People in the city walk to the shop (`Visit`, `Agent::fetching`, `LOC_errand`). The other towns are sent what they ask for, for sale in their market.
+
+`src/sim/rustlers.{h,cpp}` (`Sim::rustlers`). An occupation with `rustles="true"` earns nothing by working. At 20:20 and 21:20 the poorer ones set out in gangs, for a crooked butcher who can use the beasts and a herd that is near and, as far as they know, unguarded. The beasts leave the herd and become a `Drive` with `stolen`, so they are never copied and nothing appears from nowhere; `Drive::fee` is what the butcher pays, about half the price.
+
+- The watch does **nothing** unless a watchman on shift is within `sees` metres with a clear line. Then the beasts go back, the coin goes back, and the gang is fined and lies low.
+- Otherwise there is a `Request`: the farmer walks to the hall in the morning, and from dusk on pays a sellsword (`Guard`) a night at a time. The offer rises with every evening on which nobody comes; after two, one of the poorest of the town takes up the sword (`recruit`).
+- Hunger makes new ones: where unguarded herds are plenty, one of the poorest now and then turns to it (`tempt`).
+- A gang that meets a guard slinks off or fights for three minutes; the losers run, and may be hurt or killed.
+
+Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_more_and_wears_out`, `rustlers_drive_off_real_beasts_and_farmers_hire_guards`, `the_watch_stops_only_rustlers_it_sees`, `guards_frighten_rustlers_or_fight_them`. `test_goals_sim --days 30 --market` prints both tallies.
+
+### 5g-5. Camps and climbing
+
+`src/world/climbs.{h,cpp}` fills `World::climbs` at the end of world generation: up to 48 steep faces on mountains and gorge walls (rise 32 to 110 m, steeper than 0.85), each with a level place for a camp near one end, a way on foot from the camp to the rock, and a place beyond it. **Nobody climbs anywhere else**, the player nowhere. `climbs::trail` finds the way there from a town: a coarse grid for far places, a fine one where that fails.
+
+`src/sim/expeditions.{h,cpp}` (`Sim::expeditions`). At 9:40 and 10:40, outside winter, adventurers whose task is a trip form parties of up to three that have a tent, a spade and a tinderbox between them (`equipped`). As many as there are farmers robbed by rustlers stay at home, and a party goes home a day early when there is one.
+- Measured over 60 days on six test-size islands, before makers fetched enough for an order in one go (`Outfitters::gather`): poor relief 18.1 a day with expeditions and 17.7 without (within chance), beasts stolen about 43 against 35. **The cause of the extra thefts is not known**: guards are paid for about as many nights, and keeping sellswords at home made no difference.
+
+- `Party::trail` is one line from the gate through the camp and over the face. Agents and bodies both follow it (`Expeditions::route`), so **a body that is hours behind its agent still climbs the face** and never walks up it. `Agent::faceLeg` and `Body::face` are the leg of the way that is in the rock; there they move at `climbPace`.
+- Stages: Meeting, Going, Setting (tent, pit and wood, each done by whoever is free), Outing, Evening, Night, Morning, then another Outing, Packing and Returning. A party whose members all have full food packs stays two nights.
+- Climbers need hooks of their own and one rope for the party; the others search near the camp. What they find goes into their store like on any trip, at `rules.finds`, and gear wears as on any trip.
+- Gear matters: without a camp roll or a place in the tent they sleep badly, with a pot they eat what they gathered (otherwise their packs), without a waterskin they are thirsty.
+- `Agent::fetching` is set while they are out. Setting the clock sends everybody home; a trade that ends while they are out ends after they are back.
+- Drawn in `App::drawExpeditions` (tents, pit, flames, pot, camp rolls, rope) and `poseCamper` in `render.cpp`; `FigureAct::Climb` and `Dig`, `FigureMotion::legs` (sit, kneel) and `Person::lean` (parallel to the rock) are new. No plants grow within 16 m of a camp site.
+
+Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_come_home`, `climbers_are_seen_on_the_rock`. `test_goals_sim --market` prints the tally.
+
 ### 5h. Villages and empty plots
 
 * `World::villages` holds the villages (`Settlement` with `town` = the town it belongs to). They are **not** in `World::settlements`,
@@ -480,14 +540,36 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
     the terrain shader paints from `canopyTex_`. The pictures are taken of the simple meshes at start-up, from three heights
     (`paintPictures`). Woods are sown once per 560 m square (`growGroves`), also those behind the next hill, and cost the CPU nothing after.
   * Ground: `Chunk::mesh` has four levels; the coarsest one whose error stays under `landPixels` is drawn, with hanging edges against gaps.
-  * Houses: beyond 2.5 km `ZoneMesh::block`, walls and roof only; their walls glow at night while somebody is up.
+  * Houses: beyond 2.5 km `ZoneMesh::block` (`addBlock`): the same footprint, height, roof shape and colours, and what stands out over
+    the roofs (mills, forge chimneys, turrets, awnings, ships, houses going up). Made anew with the near meshes in `buildBuildings`.
+    Their walls glow at night while somebody is up. A new kind of building with a shape of its own needs a case there too.
+  * Streets and squares: paved meshes near by; from 500 to 850 m beyond the edge of a place they go over into `Plan`, one picture of
+    the lanes and the square per town or village on a sheet that follows the ground (`drawPlans`). It is drawn 1 % nearer than it is and leaves
+    no depth, so what stands on it must be drawn after it (`town(true)`).
+* **Smooth edges:** `SmoothScene` (`smooth.*`) draws the 3D scene with four samples to a pixel; the interface goes straight to the window.
+  After drawing into another buffer in the middle of the scene, go back to `smooth.target()`, not to 0. Cut-out leaves are not smoothed.
 * **Light:** `LandShade` (`shade.*`) keeps the shade of mountains as a map of 36 km around the camera that holds the height up to which
   the ground is in shade. It is swept away from the sun over four frames and faded in. Clouds are a drifting picture. Both are in
   `shadowAt`, so everything lit gets them. Texture slots: 5, 6 shade, 7 canopy, 8 clouds.
 * `--at lookout` (`lookout:2` ...) starts at the best views; `--spin` with it turns round once and prints frame times.
+* `--at kitchen|chest|stall|shelf:PLACE|shopper|fetching` show things people own, make, sell and carry; `TEST_GOALS_TRACE=1` prints their triangles (`goods=`).
+* `--at overlook` (`overlook:2` ...) looks down on a town or village from a few kilometres off, and `--zoom 8` enlarges it: houses and streets
+  keep the detail of their distance, so far and near can be compared.
 * All of this costs by what is in sight, not by the size of the map. On a much bigger map `groundTex_`, `splatTex_` and
   `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
   pieces that come and go.
+
+### 5z. Written contracts (`sim/contracts.*`)
+
+* `Sim::contracts` is the only place that knows which documents exist and where each copy lies. Ask with `of(kind, person)`,
+  `find(id)`, `lyingIn(building)` and `bookLines(building)`.
+* A new kind: an entry in `assets/economy/contracts.xml` (paper, copies, place, writers, fee, time), one in
+  `Contracts::Kind` and `kIds`, a case in `text()`, `pointless()` and, when signing it brings something about, `sign()`.
+  Whoever needs it pushes a `Visit`; walking there, waiting, writing, fees, copies, loss and throwing away are shared.
+* `Visit` uses `Agent::fetching` and `LOC_errand` like orders and debt rounds; `deskUntil`/`deskWith`/`deskSeat` put
+  the people round the writer's desk (`Sim::seatAt`). Everybody is let go at midnight (`settle`).
+* `waitDays(town, kind)` and `oldest()` say how a town keeps up: the sign for the rule by which the number of writers will
+  settle on what a town needs.
 
 ### 6a. Lamps, candles and fires
 

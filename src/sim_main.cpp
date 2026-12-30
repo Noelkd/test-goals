@@ -347,6 +347,20 @@ int main(int argc, char** argv) {
       std::printf("  %d loans called in; %d lost home and trade, %d of them have found work again; beggars were given %.0f coins\n", t.called, t.fallen, t.risen, t.alms);
     }
     {
+      const Contracts& c = sim.contracts;
+      const Contracts::Tally& t = c.tally;
+      std::printf("Contracts: %d in all; %.1f sheets of parchment and %.1f of vellum used, %.0f coins in fees; %d papers lost, %d copied, %d agreements without any proof left; %d times nothing to write on; %d collectors turned away at the door without a warrant\n", (int)c.all().size(),
+                  t.parchment, t.vellum, t.fees, t.lost, t.copies, t.unproven, t.noSheet, sim.debts.tally.unwarranted);
+      for (uint8_t k = 0; k < Contracts::KIND_COUNT; ++k) {
+        int waiting = 0;
+        for (auto& v : c.visits) waiting += v.kind == k;
+        std::printf("  %-14s %5d written, %d of them without the parties, %d dropped, %d waiting now; days from asking to signing, on average and by town: %.1f |", c.rules.kinds[k].name.c_str(), t.written[k], t.absent[k], t.dropped[k], waiting,
+                    t.waited[k] / std::max(1, t.written[k] - t.absent[k]));
+        for (auto& s : sim.world.settlements) std::printf(" %.1f", c.waitDays(s.id, k));
+        std::printf("\n");
+      }
+    }
+    {
       const Dairy& y = sim.dairy;
       const Dairy::Tally &t = y.all, &l = y.yesterday;
       int men = 0, homes = 0, maids = 0, wanted = 0;
@@ -362,6 +376,14 @@ int main(int argc, char** argv) {
                   manIncome / std::max(1, men), homes, t.delivered, t.takings, l.delivered, l.visits, l.knocks, l.nobodyIn, l.sales, l.won, l.lost);
     }
     {
+      const Clothes::Tally& t = sim.clothes.tally;
+      int ragged = 0, second = 0, waiting = 0, all = 0;
+      for (auto& a : sim.agents)
+        if (a.alive) ++all, ragged += sim.clothes.inRags(sim, a), second += a.secondHand, waiting += !a.bundle.empty();
+      std::printf("Clothes: %d of %d people in rags, %d in second-hand clothes; %d bundles of old ones sold for %.0f coins (%d waiting): %.0f to be mended, %.0f rags; %.0f torn up unmended, %.0f thrown away\n", ragged, all, second,
+                  t.bundles, t.paid, waiting, t.mendable, t.rags, t.torn, t.thrown);
+    }
+    {
       const Grudges& g = sim.grudges;
       std::map<PersonId, int> who, against;
       for (auto& [id, x] : g.all()) ++who[x.who], ++against[x.against];
@@ -372,6 +394,50 @@ int main(int argc, char** argv) {
       std::printf("  refused:");
       for (int k = 0; k < Grudges::ASK_COUNT; ++k) std::printf(" %s %d,", Grudges::askName((uint8_t)k), g.tally.refused[k]);
       std::printf(" and %d times nobody else had the materials\n", g.tally.without);
+    }
+    {
+      const Outfitters& o = sim.outfitters;
+      const Outfitters::Tally& t = o.tally;
+      std::printf("Adventurers' shop: till %.0f, keeper %s earns %.1f a day; %d visits, %d sold there and %d sent to other towns for %.0f coins; %d orders to makers, %d things made, %d orders given up, makers were paid %.0f; %d trips\n",
+                  o.shop.till, o.shop.keeper >= 0 ? sim.agents[(size_t)o.shop.keeper].name.c_str() : "(nobody)", o.shop.keeper >= 0 ? sim.agents[(size_t)o.shop.keeper].income : 0.f, t.visits, t.sold, t.shipped,
+                  t.takings, t.ordered, t.made, t.givenUp, t.paid, t.trips);
+      const Expeditions::Tally& e = sim.expeditions.tally;
+      std::printf("Expeditions: %zu climbing places; %d parties of %.1f people, %d nights in a tent, %d climbs, %.0f m of rock, %.0f things found; %d came home, %d did not come as far, %zu parties are out now\n",
+                  sim.world.climbs.size(), e.parties, (double)e.people / std::max(1, e.parties), e.nights, e.climbs, e.metres, e.finds, e.home, e.lost, sim.expeditions.parties.size());
+      for (size_t g = 0; g < o.shop.shelves.size(); ++g) {
+        const Outfitters::Shelf& s = o.shop.shelves[g];
+        int have = 0, want = 0;
+        for (auto& a : sim.agents) {
+          const auto& kit = sim.jobs.occ(a.occ).kit;
+          if (a.alive && std::find(kit.begin(), kit.end(), (int)g) != kit.end()) ++want, have += Outfitters::carries(a, (int)g);
+        }
+        std::printf("  %-16s %4.0f on the shelf (likes %d), %.2f asked for a day, %d sold, %d times not there, %d orders given up; %d of %d who go out have one\n", sim.econ.def(sim.econ.gear()[g]).name.c_str(), s.have, o.target(sim, (int)g), s.asked, s.sold, s.missed, s.unmade, have, want);
+      }
+      const Rustlers::Tally& r = sim.rustlers.tally;
+      int rustlers = 0;
+      double income = 0;
+      for (auto& a : sim.agents)
+        if (a.alive && sim.jobs.occ(a.occ).rustles) ++rustlers, income += a.income;
+      std::printf("Rustlers: %d who earn %.1f a day; %d raids, %d beasts stolen for %.0f coins; caught by the watch %d times, %d beasts saved; %d gangs frightened off, %d fights, %d won by the guards and %d lost, %d killed\n", rustlers,
+                  income / std::max(1, rustlers), r.raids, r.stolen, r.sold, r.caught, r.saved, r.frightened, r.fights, r.beaten, r.guardsBeaten, r.killed);
+      std::printf("  %d requests by farmers, %d nights of guard for %.0f coins; %d open now; %d took up the sword for it\n", r.requests, r.nights, r.wages, (int)sim.rustlers.requests.size(), r.recruits);
+    }
+    {
+      const Harbour& h = sim.harbour;
+      const Harbour::Tally& t = h.tally;
+      int dealers = 0, broke = 0, minters = 0, growers = 0;
+      double income = 0, slate = 0, struck = 0;
+      const int grower = sim.jobs.occIndex("pepper_grower");
+      for (auto& a : sim.agents) {
+        if (!a.alive) continue;
+        const Occupation& oc = sim.jobs.occ(a.occ);
+        if (oc.imports) ++dealers, broke += a.coin < 2.f, income += a.income, slate += a.slate;
+        if (sim.mints(oc)) ++minters, struck += a.income;
+        growers += a.occ == grower;
+      }
+      std::printf("Spice ship: %d visits, took %.0f coins, spent %.0f in the port and kept %.0f; %d dealers who earn %.1f a day, %d of them broke, %.0f coins on the slate\n", t.visits, t.takings, t.spent, t.kept, dealers,
+                  income / std::max(1, dealers), broke, slate);
+      std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, sim.coinOnIsland(), h.coinage, growers);
     }
     std::printf("Wild food: %d trips by people short of coin, %.0f food units brought home\n", sim.foraging.outings, sim.foraging.fed);
     if (!noMyth) {

@@ -224,6 +224,17 @@ struct Settlement {
   int outNode = 0, townNode = 0;  // the ends of the lane in both street graphs
 };
 
+// A face that adventurers climb (world/climbs.h). They walk from the camp along `way`, whose end is a few steps from the
+// face, up it (or down, into a gorge) in a straight line, and look round at `beyond`.
+struct ClimbSite {
+  bool gorge = false;        // the camp is at the top, and they go down first
+  Vec2 foot, top;
+  float rise = 0;            // metres
+  Vec2 camp;                 // the middle of level ground, where the fire is
+  std::vector<Vec2> way;
+  Vec2 beyond;
+};
+
 struct World {
   WorldParams params;
   int S = 0;           // cells per side
@@ -237,6 +248,7 @@ struct World {
   int cityIndex = -1, portIndex = -1;
   std::vector<Vec2> peaks;   // summits, the highest first
   std::vector<Cave> caves;
+  std::vector<ClimbSite> climbs;
   std::vector<Vec2> gorges;  // places on the bed of a river that runs in a gorge
 
   // spatial index over buildings (buckets of bgBucket cells)
@@ -259,6 +271,7 @@ struct World {
   // the floor or the stairs inside a building, the ground outside. `floor` is the one they are on, here and below:
   // 0 on the ground floor and outdoors, 1 upstairs.
   float surfaceAt(float wx, float wy) const;
+  float pierLength(const Building& dock) const;  // from the edge of a dock to where a ship floats; 0 = no such water near
   float groundAt(float wx, float wy, int floor = 0) const;
   // For somebody at height y, who may be in a cave under the hill: the ground they stand on, or would fall to.
   // `cave` gets the cave when there is rock overhead, else -1.

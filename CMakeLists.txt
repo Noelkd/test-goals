@@ -23,15 +23,23 @@ add_library(goalsim STATIC
   src/sim/economy.cpp
   src/sim/farming.cpp
   src/sim/goods.cpp
+  src/sim/belongings.cpp
   src/sim/livestock.cpp
+  src/sim/clothes.cpp
+  src/sim/contracts.cpp
   src/sim/dairy.cpp
   src/sim/debts.cpp
   src/sim/grudges.cpp
+  src/sim/harbour.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
+  src/sim/outfitters.cpp
+  src/sim/rustlers.cpp
+  src/sim/expeditions.cpp
   src/sim/workspots.cpp
   src/sim/shows.cpp
   src/sim/taverns.cpp
+  src/sim/habit.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp
@@ -41,6 +49,7 @@ add_library(goalsim STATIC
   src/world/signs.cpp
   src/world/sightline.cpp
   src/world/caves.cpp
+  src/world/climbs.cpp
   src/sim/sim.cpp
   src/sim/family.cpp
   src/sim/bloodlines.cpp
@@ -96,7 +105,12 @@ if(TEST_GOALS_BUILD_TESTS)
   set_tests_properties(economy_sustainability PROPERTIES COST 100 LABELS long-1)
   set_tests_properties(villagers_change_trades the_farming_year_goes_round PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(tools_wear_out_and_are_replaced PROPERTIES COST 30 LABELS long-2)
-  set_tests_properties(underworld prices_follow_want_and_plenty fishers_go_out_in_boats PROPERTIES COST 30)
+  set_tests_properties(coins_hold_steady_over_a_year PROPERTIES COST 60 LABELS long-2)
+  set_tests_properties(herds_through_the_year fishers_go_out_in_boats PROPERTIES COST 60 LABELS long-3)
+  set_tests_properties(battles_and_prisoners commoners_rise_to_free_seats the_player_becomes_a_lord the_crown_speaks_for_all_humans
+    noble_houses_are_families prices_follow_want_and_plenty myth_villagers_and_woods_survive underworld PROPERTIES COST 30 LABELS long-3)
+  set_tests_properties(myth_trade_only_in_peace hides_soak_in_the_pits vellum_needs_calves no_beasts_no_meat
+    farmers_work_their_fields the_player_marries milkmen_walk_their_rounds PROPERTIES COST 30)
 endif()
 
 if(TEST_GOALS_BUILD_GAME)
@@ -120,14 +134,16 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/family_view.cpp
     src/game/court_view.cpp
     src/game/planning_view.cpp
+    src/game/papers_view.cpp
     src/game/sound_view.cpp
     src/game/render.cpp
     src/game/sprites.cpp
     src/game/sign_art.cpp
     src/game/lighting.cpp
-    src/game/shade.cpp
+    src/game/shade.cpp src/game/smooth.cpp
     src/game/figure.cpp
     src/game/held.cpp
+    src/game/wares.cpp
     src/game/foliage.cpp
     src/game/beast.cpp
     src/game/creature.cpp
@@ -136,6 +152,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/pet_view.cpp
     src/game/myth_view.cpp
     src/game/fishing_view.cpp
+    src/game/camp_view.cpp
     src/game/places.cpp
     src/game/cave_view.cpp
     src/game/lamps.cpp

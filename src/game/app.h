@@ -39,6 +39,7 @@ struct AppOptions {
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
   int dayOfYear = -1;         // to start on, 0 = the first of March
+  float zoom = 1;             // a spyglass: how much larger things look
   bool spin = false;          // turn round once, print how long the frames took and exit
   std::string shot;           // take a picture there, write it to this file and exit
   int width = 1440, height = 860;
@@ -56,7 +57,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet, Papers };
 
   struct GenJob {
     std::thread thread;
@@ -159,6 +160,13 @@ class App {
   int planTown_ = -1, planGuild_ = -1, planLevel_ = 0;
   std::string planMsg_;
   int buildingsSeen_ = 0;    // Planning::revision when the meshes were made
+  // contracts and books (papers_view.cpp)
+  int papersHere() const;
+  std::string papersLine(int building) const;
+  void openPapers(int building);
+  void drawPapersPanel(ScreenSize screen);
+  int papersAt_ = -1, paperPage_ = 0;
+  uint32_t paper_ = 0;       // the contract that is being read
   void drawBoardPanel(ScreenSize screen);
   int stallNearPlayer();
   int marketStall_ = -1;
@@ -206,6 +214,7 @@ class App {
   void startAtAnimal(const std::string& kind);
   // goblins, orcs, dwarves and beasts (myth_view.cpp)
   void drawFishing();         // boats, nets and weirs, likewise; after drawMyth
+  void drawExpeditions();     // the camps of adventurers, and their ropes in the rock, likewise
   void drawMyth();            // hands them and their camps to the renderer; after poseFighters, before drawWorld
   bool startParley();
   void updateParley();

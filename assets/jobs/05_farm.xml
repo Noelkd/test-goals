@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="farm" name="Farmer" colour="#8fbf5a" share="0.4252" wage="6" civic="true" steady="true" leave-months="oct-nov"
+<job id="farm" name="Farmer" colour="#8fbf5a" share="0.4264" wage="6" civic="true" steady="true" leave-months="oct-nov"
      description="Grows grain and vegetables, fishes the coast and rivers, and raises livestock in the farm belt.">
   <guild id="growers_union" name="Growers' Union" join-fee="4" commission-item="grain" commission-qty="3" commission-standing="6"
          hall-sprite="guild_hall">
@@ -52,6 +52,17 @@
       <task id="tend"  name="tending the orchard beds" on="garden" months="mar-aug" tool="hoe"/>
       <task id="pick"  name="picking fruit" on="garden" months="jul-oct" tool="baskets"/>
       <task id="store" name="laying fruit up for the winter" months="oct-feb" tool="baskets"/>
+    </occupation>
+    <!-- Hot peppers want a long warm summer: sown in beds of warm dung under cover, planted out once the frosts are over, and picked
+         until October. Strung up they keep, so the harvest is sold all through the year. Vegetables fill the other months. -->
+    <occupation id="pepper_grower" name="Pepper Grower" at="workshop" headcount="1.2" tool="tools" outputs="vegetables:1.6,peppers:0.5">
+      <task id="sow"   name="sowing peppers in warm beds of dung" on="garden" months="mar" tool="seed basket" outputs="vegetables:2"/>
+      <task id="cover" name="covering the pepper seedlings against the frost" on="garden" months="apr" tool="seed basket" outputs="vegetables:2"/>
+      <task id="plant" name="planting the peppers out against a sunny wall" on="garden" months="may" tool="seed basket" outputs="vegetables:2"/>
+      <task id="water" name="weeding and watering the peppers" on="garden" months="jun-jul" tool="hoe" outputs="vegetables:2"/>
+      <task id="pick"  name="picking hot red peppers" on="garden" months="aug-oct" often="3" tool="baskets" outputs="peppers:2.4"/>
+      <task id="string" name="stringing peppers up to dry" months="aug-nov" tool="baskets" outputs="vegetables:1.4,peppers:0.4"/>
+      <task id="dig"   name="digging over the vegetable beds" on="garden" months="nov-feb" tool="hoe" outputs="vegetables:2"/>
     </occupation>
     <!-- Keepers of a herd: src/sim/livestock.cpp says what a herd gives. The outputs here are only what a day of it is worth;
          of the milk that is the fee the dairymaids pay (src/sim/dairy.h). -->

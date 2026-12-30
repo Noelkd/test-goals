@@ -256,12 +256,15 @@ void Taverns::minute(Sim& sim) {
   if (houses.empty()) return;
   const int32_t m = sim.minute();
   std::vector<std::vector<Agent*>> asking(houses.size()), serving(houses.size());
+  std::vector<std::pair<int, Agent*>> flasks;
   for (Agent& a : sim.agents) {
     const bool in = a.alive && !a.moving && a.loc == LOC_tavern && a.locBuilding >= 0;
     if (!in) {
-      a.drink = a.asks = -1, a.served = false;
+      if (!a.alive || !a.nips || m >= a.drinkUntil || a.drinkUntil > m + 60) a.drink = -1, a.nips = false;  // a mug stays in the tavern, a flask does not
+      a.asks = -1, a.served = false, a.wantsFlask = false;
       if (a.tavern >= 0) {
         const bool works = a.alive && a.loc == LOC_work && !a.moving && a.workB == houses[(size_t)a.tavern].building && a.locBuilding == a.workB && sim.onShift(a) && !a.fetching && !a.inCombat && !a.spell && a.busyUntil <= m;
+        if (works && a.alcoholic && a.flask == 0 && houses[(size_t)a.tavern].keeper >= 0) fillFlask(sim, houses[(size_t)a.tavern], a);  // nobody is closer to the barrel
         if (works && a.chatUntil <= m) serving[(size_t)a.tavern].push_back(&a);
         else if (!works) putBack(sim, a);
       }
@@ -270,8 +273,9 @@ void Taverns::minute(Sim& sim) {
     const int k = a.locBuilding < (int)of_.size() ? of_[(size_t)a.locBuilding] : -1;
     if (k < 0 || a.inCombat || a.spell) continue;
     House& h = houses[(size_t)k];
+    if (a.wantsFlask) flasks.push_back({k, &a}), a.wantsFlask = false;
     if (a.drink >= 0 && m >= a.drinkUntil) {
-      a.drink = -1;
+      a.drink = -1, a.nips = false;
       a.nextDrink = m + 2 + (int32_t)(a.rng.next() % 12u);
     }
     if (a.nextDrink > m + 60) a.nextDrink = m;  // the clock was set back
@@ -283,7 +287,7 @@ void Taverns::minute(Sim& sim) {
       float best = 0;
       for (int r : h.drinks) {
         const float price = mugPrice(sim, h.town, r);
-        if (Sim::stored(keeper, r) < sim.econ.def(r).mug || a.coin < kPurse + 3.f * price) continue;
+        if (Sim::stored(keeper, r) < sim.econ.def(r).mug || a.coin < (a.alcoholic ? sim.drunks.purse + price : kPurse + 3.f * price)) continue;
         const float v = hashFloat((int)a.id, r, 8105u + (uint32_t)sim.day() / 2u) * std::min(1.f, a.coin / (30.f * price)) + 0.05f;
         if (v > best) best = v, a.asks = (int16_t)r, a.askedAt = m, a.served = false;
       }
@@ -291,6 +295,8 @@ void Taverns::minute(Sim& sim) {
     }
     if (a.asks >= 0) asking[(size_t)k].push_back(&a);
   }
+  for (auto& [k, a] : flasks)
+    if (houses[(size_t)k].keeper >= 0 && !serving[(size_t)k].empty()) fillFlask(sim, houses[(size_t)k], *a);
   for (size_t k = 0; k < houses.size(); ++k) {
     House& h = houses[k];
     const size_t hands = serving[k].size();
@@ -313,6 +319,39 @@ void Taverns::putBack(Sim& sim, Agent& s) {
   s.serveAt = 0;
 }
 
+void Taverns::goesDown(const ResourceDef& drink, Agent& a) {
+  a.drunk = std::min(100.f, a.drunk + drink.strength * (0.7f + 0.6f * hashFloat((int)a.person, 1, 8106)));
+  a.thirst = std::max(0.f, a.thirst - 25.f);
+}
+
+// As many mugs as fit, are left in the barrel and can be paid for, of whatever does most for the money.
+void Taverns::fillFlask(Sim& sim, House& h, Agent& a) {
+  Agent& keeper = sim.agents[(size_t)h.keeper];
+  int best = -1;
+  float most = 0;
+  for (int r : h.drinks) {
+    const ResourceDef& rd = sim.econ.def(r);
+    if (Sim::stored(keeper, r) < rd.mug || (a.flask > 0 && a.flaskOf != r)) continue;
+    if (const float v = rd.strength / mugPrice(sim, h.town, r); v > most) most = v, best = r;
+  }
+  if (best < 0) return;
+  const float mug = sim.econ.def(best).mug, price = mugPrice(sim, h.town, best);
+  const int n = std::min({sim.drunks.flask - (int)a.flask, (int)(Sim::stored(keeper, best) / mug + 1e-3f), (int)((a.coin - sim.drunks.purse) / price)});
+  if (n <= 0) return;
+  const float cost = (float)n * price;
+  Sim::stow(keeper, best, -(float)n * mug);
+  a.flask = (uint8_t)(a.flask + n), a.flaskOf = (int16_t)best;
+  a.coin -= cost;
+  keeper.coin += cost;
+  if (&a != &keeper) {
+    keeper.earned += cost, h.takings += cost;
+    sim.paySlate(keeper, cost * 0.4f);
+  }
+  for (size_t i = 0; i < h.drinks.size(); ++i)
+    if (h.drinks[i] == best) h.poured[i] += (float)n * mug;
+  sim.world.settlements[(size_t)h.town].demandToday[(size_t)best] += (float)n * mug;
+}
+
 // A mug goes from the tray to the guest, and the price of it to the keeper, less what the bartender keeps.
 void Taverns::pour(Sim& sim, House& h, Agent& s, Agent& g, int32_t m) {
   Agent& keeper = sim.agents[(size_t)h.keeper];
@@ -329,8 +368,8 @@ void Taverns::pour(Sim& sim, House& h, Agent& s, Agent& g, int32_t m) {
   sim.world.settlements[(size_t)h.town].demandToday[(size_t)s.trayOf] += rd.mug;
   g.drink = s.trayOf, g.asks = -1;
   g.drinkUntil = m + rules.least + (int32_t)(g.rng.next() % (uint64_t)(rules.most - rules.least + 1));
-  g.drunk = std::min(100.f, g.drunk + rd.strength * (0.7f + 0.6f * hashFloat((int)g.person, 1, 8106)));
-  g.thirst = std::max(0.f, g.thirst - 25.f);
+  g.nips = false;
+  goesDown(rd, g);
   --s.tray, ++mugs;
   if (s.tray == 0) s.trayOf = -1;
 }
@@ -421,6 +460,12 @@ bool Sim::lingers(Agent& a, int32_t m) const {
     if (a.drink >= 0) a.leaveAt = std::max(a.leaveAt, a.drinkUntil);
   }
   if (m < a.leaveAt) return true;
+  if (a.alcoholic) {  // always one more, while there is something to pay with
+    if (a.drunk >= 92.f || a.coin < drunks.purse + 0.3f) return off();
+    a.leaveAt = m + 20;
+    a.nextDrink = std::min(a.nextDrink, m + 1);
+    return true;
+  }
   // one more? Some never say no, and those with work before dawn do
   const float head = 0.5f + 0.7f * hashFloat((int)a.person, 2, 8106);
   if (a.drunk < 15.f || a.coin < 3.f || inShift(a, 5) || inShift(a, 6) || hashFloat((int)a.id, m, 8108) > std::min(0.9f, head * (a.drunk - 5.f) / 60.f)) return off();
@@ -431,10 +476,17 @@ bool Sim::lingers(Agent& a, int32_t m) const {
 
 std::string Sim::drinkText(const Agent& a) const {
   std::string s;
-  if (a.drink >= 0) s = std::string(econ.def(a.drink).name == "Wine" ? "with a cup of " : "with a mug of ") + util::lower(econ.def(a.drink).name);
+  if (a.drink >= 0 && a.nips) s = "drinking " + util::lower(econ.def(a.drink).name) + " from a flask";
+  else if (a.drink >= 0) s = std::string(econ.def(a.drink).name == "Wine" ? "with a cup of " : "with a mug of ") + util::lower(econ.def(a.drink).name);
   else if (a.asks >= 0) s = "waiting for " + util::lower(econ.def(a.asks).name);
   if (const char* how = a.drunk >= 70.f ? "very drunk" : (a.drunk >= 40.f ? "drunk" : (a.drunk >= 20.f ? "merry" : nullptr)); how) s += (s.empty() ? "" : ", ") + std::string(how);
   return s;
+}
+
+std::string Sim::flaskText(const Agent& a) const {
+  if (!a.alcoholic) return {};
+  return a.flask > 0 ? util::fmt("Drinks too much, and has %d %s of %s left in the flask", (int)a.flask, a.flask == 1 ? "mug" : "mugs", util::lower(econ.def(a.flaskOf).name).c_str())
+                     : "Drinks too much, and the flask is empty";
 }
 
 const std::vector<Recipe::Item>& Sim::materialsOf(const Agent& a) const { return taverns.runs(a) ? taverns.houseOf(a)->daily : inputsOf(a); }

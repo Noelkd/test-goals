@@ -19,7 +19,11 @@
     <structure id="charcoal_clamp" name="Charcoal Clamps" said="at the charcoal clamps" sprite="charcoal_clamp" width="14" depth="12" height="3" capacity="8" hands="2" ground="woods"/>
   </structures>
   <occupations>
-    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:2" outputs="tools:1.5" aka="blackmith,smith,ferrour"/>
+    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:2" outputs="tools:1.5" aka="blackmith,smith,ferrour">
+      <makes item="spade" days="0.4" inputs="iron:0.5,coal:1,wood:0.5"/>
+      <makes item="climbing_hooks" days="0.4" inputs="iron:0.5,coal:1.5"/>
+      <makes item="tinderbox" days="0.15" inputs="iron:0.1,coal:0.2,flint:0.5,rags:0.15"/>
+    </occupation>
     <occupation id="weaponsmith" name="Weaponsmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:2" outputs="weapons:1.25"/>
     <occupation id="iron_miner" name="Iron Miner" at="forest" site="mine" headcount="1.843" tool="tools" outputs="iron:5.5" finds="gems:0.0015"/>
     <occupation id="copper_miner" name="Copper Miner" at="forest" site="mine" headcount="1.132" tool="tools" outputs="copper:1.8" finds="gems:0.0015"/>

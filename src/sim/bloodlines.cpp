@@ -8,6 +8,7 @@ std::string Sim::householdName(int homeB) const { return families.householdName(
 
 bool Sim::suits(const Person& p, int occ) const {
   const Occupation& o = jobs.occ(occ);
+  if (o.shop) return false;  // the guild picks its keeper itself (Outfitters::assign)
   if (o.sex >= 0 && (o.sex == 1) != p.woman) return false;
   return !o.celibate || p.celibate || (p.spouse == kNoPerson && p.children.empty());
 }
@@ -686,7 +687,7 @@ void Sim::vacate(int agent, int32_t day) {
   a.spell = Agent::Free;
   a.room = -1;
   a.chatUntil = 0;
-  a.coin = a.larder = 0;
+  a.coin = a.larder = 0, a.bought = -1;
   a.vacantSince = day;
   feuds.release(*this, agent);  // whoever dies a prisoner is missed at home, not where they were held
   if (Person& p = families.person(a.person); p.agent == agent) p.agent = -1;
@@ -927,9 +928,7 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   }
   const JobDef& job = jobs.at(n.job);
   n.patrolDuty = (job.id == "police" && n.rng.f() < 0.68f) || jobs.occ(occ).shift == SHIFT_lamps;
-  n.prog = programs_[n.job];
-  n.B = n.prog->beliefs;
-  n.G = n.prog->goals;
+  giveProgram(n, true);
   a = std::move(n);
   p.agent = slot;
   p.trade = occ;

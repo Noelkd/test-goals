@@ -1,6 +1,7 @@
 #include "game/render.h"
 
 #include "game/held.h"
+#include "game/wares.h"
 
 #include "raymath.h"
 #include "rlgl.h"
@@ -42,6 +43,9 @@ const char* kWallFS =
     "  vec4 t = texture(texture0, vUv);\n"
     "  int kind = int(vColor.a * 255.0 + 0.5);\n"
     "  float on = texelFetch(uLit, ivec2(vTag & 63, vTag >> 6), 0).r;\n"
+    // far off, a light on either floor shows in all windows: the ones downstairs are too few to see
+    "  int other = vTag > 0 ? ((vTag - 1) ^ 1) + 1 : 0;\n"
+    "  float home = mix(on, max(on, texelFetch(uLit, ivec2(other & 63, other >> 6), 0).r), smoothstep(150.0, 600.0, length(vRel)));\n"
     "  vec3 n = faceNormal();\n"
     "  vec3 col = t.rgb * vColor.rgb * lightOn(n, vRel);\n"
     "  float glass = clamp((1.0 - t.a) * 2.5, 0.0, 1.0);\n"  // window panes are painted with a lower alpha
@@ -49,13 +53,24 @@ const char* kWallFS =
     "    vec3 v = normalize(vRel);\n"
     "    float shine = pow(1.0 - abs(dot(v, n)), 3.0);\n"
     "    vec3 pane = mix(t.rgb * vec3(0.24, 0.28, 0.34), uFog, 0.12 + 0.5 * shine) * (uSky + uSun * 0.25);\n"
-    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * on), glass);\n"
+    "    col = mix(col, mix(pane, t.rgb * vec3(1.10, 0.92, 0.62), smoothstep(0.25, 0.9, uNight) * home), glass);\n"
     "  }\n"
     "  if (kind == 254) col = t.rgb * vColor.rgb * (0.40 + 0.9 * on);\n"
     "  if (kind == 253) col = t.rgb * vColor.rgb * (uSky * 1.25 + uSun * 0.35);\n"
     "  if (kind == 252) col = mix(col, t.rgb * vColor.rgb * 1.35, on);\n"
-    "  if (kind == 251) col = mix(col, vec3(1.0, 0.72, 0.36), 0.75 * smoothstep(0.25, 0.9, uNight) * on);\n"  // windows too small to see one by one
+    "  if (kind == 251) {\n"  // a house far off: its windows glow, and more of the wall the smaller they get, or no light would be left of them
+    "    vec2 t = fwidth(vUv) * vec2(textureSize(texture0, 0));\n"
+    "    col = mix(col, vec3(1.0, 0.72, 0.36), max(glass, 0.5 * smoothstep(12.0, 60.0, min(t.x, t.y))) * smoothstep(0.25, 0.9, uNight) * home);\n"
+    "  }\n"
     "  finalColor = vec4(finish(col, vRel), 1.0);\n"
+    "}\n";
+
+// The streets of a town from afar, as a picture laid on the ground.
+const char* kPlanFS =
+    "uniform float uShow;\n"
+    "void main(){\n"
+    "  vec4 t = texture(texture0, vUv);\n"
+    "  finalColor = vec4(finish(t.rgb * lightOn(faceNormal(), vRel), vRel), t.a * uShow);\n"
     "}\n";
 
 const char* kSpriteFS =
@@ -224,6 +239,14 @@ inline float turnTo(float from, float to, float k) {  // the short way round
   return from + std::remainder(to - from, 2.f * PI) * std::min(1.f, k);
 }
 
+Color meanColour(const Image& im) {  // of an RGBA picture
+  const Color* px = (const Color*)im.data;
+  const long n = (long)im.width * im.height;
+  long r = 0, g = 0, b = 0;
+  for (long i = 0; i < n; ++i) r += px[i].r, g += px[i].g, b += px[i].b;
+  return {(unsigned char)(r / n), (unsigned char)(g / n), (unsigned char)(b / n), 255};
+}
+
 struct Billboard {
   float x, y, z;  // base position (metres, y world up)
   float w, h;
@@ -264,7 +287,7 @@ bool WorldRenderer::init(SpriteAtlas* atlas, std::string* err) {
   const std::string none;
   skyShader_ = LoadShaderFromMemory(kSkyVS, kSkyFS);
   if (!terrainShader_.load(kStaticVS, kTerrainFS) || !mouthShader_.load(kStaticVS, std::string("#define MOUTHS\n") + kTerrainFS) || !waterShader_.load(kStaticVS, kWaterFS) || !wallShader_.load(kStaticVS, kWallFS) ||
-      !spriteShader_.load(kStaticVS, kSpriteFS) || !depthShader_.load(kStaticVS, none) || !skyShader_.id) {
+      !spriteShader_.load(kStaticVS, kSpriteFS) || !planShader_.load(kStaticVS, kPlanFS) || !depthShader_.load(kStaticVS, none) || !skyShader_.id) {
     if (err) *err = "shader compilation failed";
     return false;
   }
@@ -373,6 +396,7 @@ bool WorldRenderer::buildSpriteMesh() {
       auto b = [](float v) { return (unsigned char)(clampf(v, 0.f, 1.f) * 255.f); };
       ((Color*)rimg.data)[y * RN + x] = {b(g * (1.f - 0.35f * moss)), b(g), b(g * (1.f - 0.5f * moss)), 255};
     }
+  roofMean_ = (float)meanColour(rimg).g / 255.f;
   roofTex_ = loadTiledTexture(rimg, false);
   SetTextureFilter(roofTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(roofTex_, TEXTURE_WRAP_REPEAT);
@@ -399,6 +423,7 @@ bool WorldRenderer::buildSpriteMesh() {
       auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
       ((Color*)pimg.data)[y * PN + x] = {b(v + warm), b(v), b(v - warm * 1.4f), 255};
     }
+  paveMean_ = meanColour(pimg);
   paveTex_ = loadTiledTexture(pimg, false);
   SetTextureFilter(paveTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(paveTex_, TEXTURE_WRAP_REPEAT);
@@ -415,12 +440,15 @@ bool WorldRenderer::buildSpriteMesh() {
       auto b = [](float q) { return (unsigned char)(clampf(q, 0.f, 1.f) * 255.f); };
       ((Color*)eimg.data)[y * RN + x] = {b(v * 1.10f), b(v * 0.98f), b(v * (0.80f + 0.16f * pebble)), 255};
     }
+  earthMean_ = meanColour(eimg);
   earthTex_ = loadTiledTexture(eimg, false);
   SetTextureFilter(earthTex_, TEXTURE_FILTER_ANISOTROPIC_8X);
   SetTextureWrap(earthTex_, TEXTURE_WRAP_REPEAT);
   earthMat_ = LoadMaterialDefault();
   earthMat_.shader = wallShader_.sh;
   earthMat_.maps[MATERIAL_MAP_DIFFUSE].texture = earthTex_;
+  planMat_ = LoadMaterialDefault();
+  planMat_.shader = planShader_.sh;
 
   spriteMat_ = LoadMaterialDefault();
   spriteMat_.shader = spriteShader_.sh;
@@ -451,6 +479,9 @@ bool WorldRenderer::buildSpriteMesh() {
 }
 
 void WorldRenderer::unload() {
+  dropPlans();
+  smooth.unload();
+  plansOf_ = nullptr;
   for (auto& c : chunks_)
     for (Mesh& m : c.mesh)
       if (m.vboId) UnloadMesh(m);
@@ -498,6 +529,7 @@ void WorldRenderer::unload() {
   for (auto& m : shut_)
     if (m.vboId) UnloadMesh(m);
   shut_.clear();
+  clearGoods();
   if (paveTex_.id) UnloadTexture(paveTex_);
   if (earthTex_.id) UnloadTexture(earthTex_);
   paveTex_ = earthTex_ = {};
@@ -516,6 +548,8 @@ void WorldRenderer::unload() {
   if (roofMat_.maps) dropMat(roofMat_);
   if (paveMat_.maps) dropMat(paveMat_);
   if (earthMat_.maps) dropMat(earthMat_);
+  if (planMat_.maps) dropMat(planMat_);
+  planShader_.unload();
   spriteShader_.unload();
   wallShader_.unload();
   depthShader_.unload();
@@ -526,6 +560,7 @@ void WorldRenderer::unload() {
 
 void WorldRenderer::setWorld(const World& w) {
   world_ = &w;
+  plansOf_ = nullptr;
   buildMapTexture();
   buildTerrain();
   sight_.setWorld(w);
@@ -1002,7 +1037,7 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
       block(0, 0, hu * 0.82f, hv * 0.82f, hu * 0.94f, hv * 0.94f, y0, y0 + 0.92f, tWood, Color{204, 166, 124, 255});
       for (float h : {0.22f, 0.66f}) box(0, 0, hu * (0.86f + 0.12f * h), hv * (0.86f + 0.12f * h), y0 + h, y0 + h + 0.06f, tFlat, iron);
       box(0, 0, hu * 0.8f, hv * 0.8f, y0 + 0.92f, y0 + 0.93f, tFlat,
-          b.spriteName == "vathouse" ? (b.structureId == "dyehouse" ? (int(f.u * 3.f) & 1 ? Color{64, 84, 140, 255} : Color{150, 52, 60, 255}) : Color{112, 82, 52, 255}) : (b.yard ? soot : Color{206, 160, 84, 255}));
+          b.spriteName == "vathouse" ? (b.structureId == "dyehouse" ? (int(f.u * 3.f) & 1 ? Color{64, 84, 140, 255} : Color{150, 52, 60, 255}) : b.structureId == "paper_mill" ? Color{222, 216, 200, 255} : Color{112, 82, 52, 255}) : (b.yard ? soot : Color{206, 160, 84, 255}));
       return true;
     case FU_oven: {
       box(0, 0, hu, hv, y0, y0 + 0.8f, tStone, Color{170, 150, 132, 255});
@@ -1210,7 +1245,7 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   const float hw = b.w * 0.5f, hd = b.d * 0.5f;
   const float y0 = ground;
   const Rectangle tSide = A->tileUv(sp.side), tFront = A->tileUv(sp.front);
-  const Rectangle tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain"), tWater = A->tileUv("water"), tSail = A->tileUv("sail"), tFlat = A->tileUv("flat");
+  const Rectangle tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain"), tWater = A->tileUv("water"), tFlat = A->tileUv("flat");
   const Color white{255, 255, 255, 255};
   auto P = [&](float u, float y, float v) { return Vector3{b.x + px * u + fx * v, y, b.y + pz * u + fz * v}; };
   auto boxSides = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c) {
@@ -1250,17 +1285,20 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
       float u = (i & 1 ? 1.f : -1.f) * (hw - 0.4f), v = (i & 2 ? 1.f : -1.f) * (hd - 0.4f);
       boxSides(u - 0.25f, u + 0.25f, v - 0.25f, v + 0.25f, -2.5f, y + 0.9f, tWood, white);
     }
+    if (const float out = w.pierLength(b); out > 0) {  // the pier, to where the spice ship lies
+      for (float v = hd; v < hd + out; v += 6.f) {
+        const float end = std::min(v + 6.f, hd + out);
+        boxSides(-1.6f, 1.6f, v, end, y - 0.30f, y, tWood, white);
+        boxTop(-1.6f, 1.6f, v, end, y, tWood, white);
+        for (float u : {-1.55f, 1.55f}) boxSides(u - 0.16f, u + 0.16f, end - 0.45f, end - 0.13f, -3.f, y + 0.8f, tWood, white);
+      }
+      boxSides(-6.f, 6.f, hd + out - 2.4f, hd + out, y - 0.30f, y, tWood, white);  // the head
+      boxTop(-6.f, 6.f, hd + out - 2.4f, hd + out, y, tWood, white);
+      for (float u : {-5.8f, 5.8f}) boxSides(u - 0.2f, u + 0.2f, hd + out - 0.4f, hd + out, -3.f, y + 0.9f, tWood, white);
+    }
     return;
   }
-  if (id == "ship" || b.spriteName == "ship") {
-    const float y = std::max(y0, 0.2f);
-    boxSides(-hw, hw, -hd, hd, y - 0.6f, y + 1.3f, tWood, white);
-    boxTop(-hw, hw, -hd, hd, y + 1.3f, tWood, white);
-    boxSides(-0.25f, 0.25f, -0.25f, 0.25f, y, y + 15.f, tWood, white);   // mast
-    rm.quad(P(-4.2f, y + 3.2f, 0.3f), P(4.2f, y + 3.2f, 0.3f), P(4.2f, y + 12.2f, 0.3f), P(-4.2f, y + 12.2f, 0.3f), tSail, white, 1.f, 1.f);
-    rm.quad(P(0.f, y + 15.0f, 0.25f), P(0.f, y + 15.0f, -2.2f), P(0.f, y + 16.4f, -2.2f), P(0.f, y + 16.4f, 0.25f), tFlat, Color{206, 166, 70, 255});
-    return;
-  }
+  if (id == "ship" || b.spriteName == "ship") return;  // only her berth: she comes and goes, see App::drawFishing
   if (b.spriteName.rfind("stall", 0) == 0) {
     Color aw = b.spriteName == "stall_gold" ? Color{206, 166, 70, 255} : (b.spriteName == "stall_green" ? Color{86, 130, 92, 255} : Color{170, 70, 60, 255});
     for (int i = 0; i < 4; ++i) {
@@ -1269,15 +1307,13 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
     }
     boxSides(-hw, hw, -hd, -hd + 0.7f, y0, y0 + 0.95f, tWood, white);   // counter
     rm.quad(P(-hw - 0.45f, y0 + 2.55f, hd + 0.55f), P(hw + 0.45f, y0 + 2.55f, hd + 0.55f), P(hw + 0.45f, y0 + 3.25f, -hd - 0.3f), P(-hw - 0.45f, y0 + 3.25f, -hd - 0.3f), {0, 0, 1, 1}, aw, 3.f, 1.5f);
-    // wares on the counter and a board painted in the colour of the goods sold
+    // a board painted in the colour of the goods sold
     static const Color kResCol[12] = {{226, 196, 110, 255}, {110, 160, 80, 255}, {150, 170, 190, 255}, {196, 96, 90, 255}, {150, 120, 90, 255},
                                       {110, 110, 120, 255}, {176, 140, 96, 255}, {120, 150, 180, 255}, {140, 110, 180, 255}, {90, 100, 96, 255},
                                       {120, 160, 130, 255}, {200, 150, 90, 255}};
     const Color rc = kResCol[(b.stallRes >= 0 ? b.stallRes : 0) % 12];
-    for (int k = 0; k < 3; ++k) {
-      const float gu = -1.6f + (float)k * 1.25f;
-      boxSides(gu, gu + 0.9f, -hd + 0.08f, -hd + 0.62f, y0 + 0.95f, y0 + 1.3f, tFlat, rc);
-    }
+    boxSides(-hw + 0.08f, hw - 0.08f, -hd + 0.06f, -hd + 0.34f, y0 + 0.95f, y0 + 1.05f, tFlat, Color{186, 148, 104, 255});  // a step for the back row; the wares are in addThings
+    boxTop(-hw + 0.08f, hw - 0.08f, -hd + 0.06f, -hd + 0.34f, y0 + 1.05f, tFlat, Color{186, 148, 104, 255});
     wm.quad(P(-1.9f, y0 + 2.05f, hd - 0.02f), P(1.9f, y0 + 2.05f, hd - 0.02f), P(1.9f, y0 + 2.5f, hd - 0.02f), P(-1.9f, y0 + 2.5f, hd - 0.02f), tFlat, rc);
     return;
   }
@@ -1431,13 +1467,13 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
       boxSides(bu - 0.4f, bu + 0.4f, hd + 0.04f, hd + 0.82f, yb - 0.28f, yb - 0.2f, tFlat, Color{84, 84, 90, 255});
     }
   }
-  if (b.spriteName == "vathouse") {  // hides or cloth on a rail
+  if (b.spriteName == "vathouse") {  // hides, cloth or paper on a rail
     for (int side = -1; side <= 1; side += 2) boxSides(hw * 0.62f + side * 1.3f - 0.06f, hw * 0.62f + side * 1.3f + 0.06f, hd + 0.5f, hd + 0.62f, gy, y0 + 2.3f, tWood, Color{120, 92, 66, 255});
     boxSides(hw * 0.62f - 1.4f, hw * 0.62f + 1.4f, hd + 0.52f, hd + 0.6f, y0 + 2.2f, y0 + 2.3f, tWood, Color{120, 92, 66, 255});
     static const Color kDyed[3] = {{150, 52, 60, 255}, {64, 84, 140, 255}, {176, 150, 70, 255}}, kHide[3] = {{150, 106, 70, 255}, {176, 136, 96, 255}, {126, 86, 58, 255}};
     for (int k = 0; k < 3; ++k) {
       const float u = hw * 0.62f - 0.85f + 0.85f * (float)k;
-      boxSides(u - 0.36f, u + 0.36f, hd + 0.54f, hd + 0.58f, y0 + 1.f, y0 + 2.24f, tFlat, id == "dyehouse" ? kDyed[k] : (id == "fulling_mill" ? Color{226, 216, 194, 255} : kHide[k]));
+      boxSides(u - 0.36f, u + 0.36f, hd + 0.54f, hd + 0.58f, y0 + 1.f, y0 + 2.24f, tFlat, id == "dyehouse" ? kDyed[k] : (id == "fulling_mill" ? Color{226, 216, 194, 255} : id == "paper_mill" ? Color{240, 236, 222, 255} : kHide[k]));
     }
   }
   if (b.spriteName == "stables") {  // hay, and a rail to tie a horse to
@@ -1501,35 +1537,88 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   }
 }
 
-// The same house from kilometres away: its walls and its roof, and nothing else.
-void addBlock(MB& m, const Building& b, float ground) {
+// The same house from kilometres away: its walls and its roof, and what stands out over the roofs.
+void addBlock(MB& m, const World& w, const Building& b, float ground, float shingles) {
   const std::string& k = b.spriteName;
-  if (b.yard || b.h < 3.f || k == "well" || k == "ship" || b.structureId == "well" || b.structureId == "cistern" || b.structureId == "dock" || k.rfind("stall", 0) == 0) return;
+  if (k == "well" || b.structureId == "well" || b.structureId == "cistern") return;
   const BSpec sp = specFor(k);
   const float fx = std::cos(b.rot), fz = std::sin(b.rot), hw = b.w * 0.5f, hd = b.d * 0.5f, o = 0.45f;
   const bool open = !b.rooms.empty();
   const float y0 = open ? b.baseY : ground, top = open ? wallTop(b) : ground + b.h * sp.tall;
   auto P = [&](float u, float y, float v) { return Vector3{b.x - fz * u + fx * v, y, b.y + fx * u + fz * v}; };
-  const Rectangle side = m.atlas->tileUv(sp.side), front = m.atlas->tileUv(sp.front), flat = m.atlas->tileUv("flat");
-  const Color white{255, 255, 255, kFarWall};
+  const Rectangle side = m.atlas->tileUv(sp.side), front = m.atlas->tileUv(sp.front), flat = m.atlas->tileUv("flat"), wood = m.atlas->tileUv("wood_plain"), stone = m.atlas->tileUv("stone_plain");
+  const Color white{255, 255, 255, kFarWall}, plain{255, 255, 255, 255};
   auto dim = [](Color c, float q) { return Color{(unsigned char)((float)c.r * q), (unsigned char)((float)c.g * q), (unsigned char)((float)c.b * q), 255}; };
-  const Color tiles = dim(sp.roof, 0.74f);  // the shingles are darker than their tint
+  const Color tiles = dim(sp.roof, shingles);
+  // four sides around (u, v), a0 x c0 at the foot and a1 x c1 (half sizes) at the top
+  auto sides = [&](float u, float v, float a0, float c0, float a1, float c1, float ya, float yb, Rectangle t, Rectangle f, Color c) {
+    m.quad(P(u - a0, ya, v + c0), P(u + a0, ya, v + c0), P(u + a1, yb, v + c1), P(u - a1, yb, v + c1), f, c);
+    m.quad(P(u + a0, ya, v - c0), P(u - a0, ya, v - c0), P(u - a1, yb, v - c1), P(u + a1, yb, v - c1), t, c);
+    m.quad(P(u - a0, ya, v - c0), P(u - a0, ya, v + c0), P(u - a1, yb, v + c1), P(u - a1, yb, v - c1), t, c);
+    m.quad(P(u + a0, ya, v + c0), P(u + a0, ya, v - c0), P(u + a1, yb, v - c1), P(u + a1, yb, v + c1), t, c);
+  };
+  auto lid = [&](float u, float v, float a, float c, float y, Rectangle t, Color col) { m.quad(P(u - a, y, v + c), P(u + a, y, v + c), P(u + a, y, v - c), P(u - a, y, v - c), t, col); };
+  auto spire = [&](float u, float v, float a, float c, float ya, float yb) { sides(u, v, a, c, 0, 0, ya, yb, flat, flat, tiles); };
   m.tag = Lamps::buildingTag(b.id);
-  m.quad(P(-hw, y0, hd), P(hw, y0, hd), P(hw, top, hd), P(-hw, top, hd), front, white);
-  m.quad(P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, top, -hd), P(hw, top, -hd), side, white);
-  m.quad(P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, top, hd), P(-hw, top, -hd), side, white);
-  m.quad(P(hw, y0, hd), P(hw, y0, -hd), P(hw, top, -hd), P(hw, top, hd), side, white);
-  if (sp.roofType == 2) {
-    m.quad(P(-hw, top, hd), P(hw, top, hd), P(hw, top, -hd), P(-hw, top, -hd), flat, Color{120, 118, 114, 255});
+
+  if (b.yard) {  // of the open-air places of work only a house going up is seen from afar
+    for (const Furniture& f : b.furniture)
+      if (f.type == FU_scaffold) {
+        const Vec2 q = b.toWorld(f.u, f.v);
+        const float y = w.surfaceAt(q.x, q.y), high = 0.4f + 2.6f * b.progress;
+        sides(f.u, f.v, f.w * 0.5f - 1.f, f.d * 0.5f - 0.8f, f.w * 0.5f - 1.f, f.d * 0.5f - 0.8f, y - 0.5f, y + high, stone, stone, Color{186, 180, 170, 255});
+        lid(f.u, f.v, f.w * 0.5f - 1.2f, f.d * 0.5f - 1.f, y + 0.2f, flat, Color{120, 104, 84, 255});
+        for (int s = -1; s <= 1; s += 2) sides(f.u, f.v + (float)s * (f.d * 0.5f - 0.38f), f.w * 0.5f, 0.32f, f.w * 0.5f, 0.32f, y + 2.05f, y + 2.2f, wood, wood, Color{196, 158, 112, 255});
+      }
     return;
   }
-  const bool spire = sp.roofType == 1;
-  const float ridge = top + (spire ? std::min(hw, hd) * sp.roofH * 1.7f + 1.6f : std::min(hw, hd) * 1.1f * sp.roofH + 1.2f), ru = spire ? 0.f : hw + o;
-  const Vector3 a = P(-ru, ridge, 0), c = P(ru, ridge, 0);
-  m.quad(P(-hw - o, top, hd + o), P(hw + o, top, hd + o), c, a, flat, tiles);
-  m.quad(P(hw + o, top, -hd - o), P(-hw - o, top, -hd - o), a, c, flat, tiles);
-  m.tri(P(-hw - o, top, -hd - o), P(-hw - o, top, hd + o), a, spire ? flat : side, spire ? tiles : white);
-  m.tri(P(hw + o, top, hd + o), P(hw + o, top, -hd - o), c, spire ? flat : side, spire ? tiles : white);
+  if (b.structureId == "dock") {
+    lid(0, 0, hw, hd, std::max(ground + 1.f, 0.9f), wood, plain);
+    return;
+  }
+  if (b.structureId == "ship" || k == "ship") {
+    const float y = std::max(ground, 0.2f);
+    sides(0, 0, hw, hd, hw, hd, y - 0.6f, y + 1.3f, wood, wood, plain);
+    lid(0, 0, hw, hd, y + 1.3f, wood, plain);
+    m.quad(P(-4.2f, y + 3.2f, 0.3f), P(4.2f, y + 3.2f, 0.3f), P(4.2f, y + 12.2f, 0.3f), P(-4.2f, y + 12.2f, 0.3f), m.atlas->tileUv("sail"), plain);
+    return;
+  }
+  if (k.rfind("stall", 0) == 0) {  // the awning
+    const Color c = k == "stall_gold" ? Color{206, 166, 70, 255} : (k == "stall_green" ? Color{86, 130, 92, 255} : Color{170, 70, 60, 255});
+    m.quad(P(-hw - o, ground + 2.55f, hd + 0.55f), P(hw + o, ground + 2.55f, hd + 0.55f), P(hw + o, ground + 3.25f, -hd - 0.3f), P(-hw - o, ground + 3.25f, -hd - 0.3f), flat, dim(c, shingles));
+    return;
+  }
+  if (k == "windmill") {
+    const float yt = ground + b.h * 1.3f, a = hw * 0.6f, c = hd * 0.6f, hub = c + 1.f, r = (hw + 3.6f) * 0.7071f, t = 0.45f, sy = yt + 0.7f;
+    sides(0, 0, hw, hd, a, c, ground, yt, side, front, white);
+    spire(0, 0, a, c, yt, yt + b.h * 0.55f);
+    for (float s : {-1.f, 1.f}) m.quad(P(-r - t * s, sy - r * s + t, hub), P(-r + t * s, sy - r * s - t, hub), P(r + t * s, sy + r * s - t, hub), P(r - t * s, sy + r * s + t, hub), flat, Color{236, 230, 214, 255});
+    return;
+  }
+
+  sides(0, 0, hw, hd, hw, hd, y0, top, side, front, white);
+  if (sp.roofType == 2) {
+    lid(0, 0, hw, hd, top + 0.95f, stone, plain);
+    sides(0, 0, hw, hd, hw, hd, top, top + 0.95f, stone, stone, plain);
+    return;
+  }
+  const float rise = std::min(hw, hd) * 1.1f * sp.roofH + 1.2f;
+  if (sp.roofType == 1) spire(0, 0, hw + o, hd + o, top, top + std::min(hw, hd) * sp.roofH * 1.7f + 1.6f);
+  else {
+    const float ou = hw + (b.kind == BK_home ? 0.02f : o), ridge = top + rise;
+    m.quad(P(-ou, top, hd + o), P(ou, top, hd + o), P(ou, ridge, 0), P(-ou, ridge, 0), flat, tiles);
+    m.quad(P(ou, top, -hd - o), P(-ou, top, -hd - o), P(-ou, ridge, 0), P(ou, ridge, 0), flat, tiles);
+    m.tri(P(-hw, top, -hd), P(-hw, top, hd), P(-hw, ridge, 0), side, white);
+    m.tri(P(hw, top, hd), P(hw, top, -hd), P(hw, ridge, 0), side, white);
+  }
+  if (k == "forge" || k == "grand_forge" || k == "engine_house") sides(-hw * 0.58f, -hd * 0.55f, 0.95f, 0.95f, 0.95f, 0.95f, top - 0.5f, top + (sp.roofType == 0 ? rise : 3.5f) + 3.7f, stone, stone, Color{112, 104, 98, 255});
+  if (k == "brewhouse" || k == "bakehouse") sides(hw * 0.6f, -hd * 0.45f, 0.55f, 0.55f, 0.55f, 0.55f, top - 0.5f, top + rise + 1.9f, stone, stone, Color{158, 112, 92, 255});
+  if (b.livery)  // the turrets of a noble house
+    for (float s : {-1.f, 1.f}) {
+      const float u = s * (hw - 0.75f), v = hd + 0.55f;
+      sides(u, v, 1.05f, 1.05f, 1.05f, 1.05f, (open ? floorLevel(b, 1) - 0.5f : ground + 3.f), top + 2.4f, stone, stone, plain);
+      spire(u, v, 1.3f, 1.3f, top + 2.4f, top + 5.1f);
+    }
 }
 
 // A street lantern on its post.
@@ -1627,7 +1716,7 @@ bool WorldRenderer::buildBuildings() {
       wall.tag = roof.tag = Lamps::buildingTag(b->id);
       const std::string job = b->job >= 0 && b->job < (int)guilds_.size() ? guilds_[(size_t)b->job] : "";
       addBuilding(wall, roof, w, *b, w.heightAt(b->x, b->y) - 0.35f, signs::forBuilding(*b, job));
-      addBlock(block, *b, w.heightAt(b->x, b->y) - 0.35f);
+      addBlock(block, w, *b, w.heightAt(b->x, b->y) - 0.35f, roofMean_);
       ++count;
       if (wall.full() || roof.full()) flush();
     }
@@ -1646,6 +1735,7 @@ bool WorldRenderer::buildBuildings() {
     if (count) flush();
   }
   buildStreets();
+  drawPlans();
   trees_.clear(), tufts_.clear(), clearFields();  // the ground may have been built on
   if (w.buildings.size() < groveHouses_) clearGroves();
   for (; groveHouses_ < w.buildings.size(); ++groveHouses_) {
@@ -1726,11 +1816,97 @@ void WorldRenderer::buildStreets() {
   }
 }
 
+// The same lanes and squares for the distance: one picture of them for each place, on a sheet that follows the ground.
+void WorldRenderer::drawPlans() {
+  const World& w = *world_;
+  const std::vector<const Settlement*> places = w.places();
+  size_t lanes = 0;
+  for (const Settlement* s : places) lanes += s->lanes.size() + s->square.size();
+  if (plansOf_ == &w && planLanes_ == lanes && plans_.size() == places.size()) return;  // houses come and go, the streets stay
+  dropPlans();
+  plansOf_ = &w, planLanes_ = lanes;
+  constexpr float kTexel = 1.5f;
+  for (const Settlement* place : places) {
+    const Settlement& s = *place;
+    const bool village = s.town >= 0;
+    Plan plan;
+    plan.cx = s.center.x, plan.cz = s.center.y, plan.radius = s.radius * 1.2f;
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    auto hold = [&](const Vec2& p, float r) { x0 = std::min(x0, p.x - r), x1 = std::max(x1, p.x + r), z0 = std::min(z0, p.y - r), z1 = std::max(z1, p.y + r); };
+    for (const StreetLane& l : s.lanes) hold(l.a, l.half + 4.f), hold(l.b, l.half + 4.f);
+    if (!village)
+      for (const Vec2& p : s.square) hold(p, 4.f);
+    if (x1 > x0) {
+      const Color mean = village ? earthMean_ : paveMean_, tint = village ? Color{226, 204, 170, 255} : Color{226, 220, 208, 255}, rim = village ? Color{176, 164, 120, 255} : Color{176, 166, 148, 255};
+      const int W = std::min(2048, (int)std::ceil((x1 - x0) / kTexel)), H = std::min(2048, (int)std::ceil((z1 - z0) / kTexel));
+      const float sx = (x1 - x0) / (float)W, sz = (z1 - z0) / (float)H;
+      auto colour = [&](float k, float a) {  // k: from the middle of the street, 0, to its edge, 1
+        auto c = [&](unsigned char m, unsigned char t, unsigned char r) { return (unsigned char)((float)m * Lerp((float)t, (float)r, k) / 255.f); };
+        return Color{c(mean.r, tint.r, rim.r), c(mean.g, tint.g, rim.g), c(mean.b, tint.b, rim.b), (unsigned char)(a * 255.f)};
+      };
+      std::vector<Color> px((size_t)W * (size_t)H, colour(0.7f, 0.f));
+      auto box = [&](float ax, float bx, float az, float bz, auto&& at) {
+        const int i0 = std::max(0, (int)((ax - x0) / sx)), i1 = std::min(W - 1, (int)((bx - x0) / sx)), j0 = std::max(0, (int)((az - z0) / sz)), j1 = std::min(H - 1, (int)((bz - z0) / sz));
+        for (int j = j0; j <= j1; ++j)
+          for (int i = i0; i <= i1; ++i) at(px[(size_t)j * (size_t)W + (size_t)i], Vec2{x0 + ((float)i + 0.5f) * sx, z0 + ((float)j + 0.5f) * sz});
+      };
+      for (const StreetLane& l : s.lanes) {
+        const Vec2 ab = l.b - l.a;
+        const float len2 = std::max(0.01f, ab.x * ab.x + ab.y * ab.y), r = l.half + kTexel;
+        box(std::min(l.a.x, l.b.x) - r, std::max(l.a.x, l.b.x) + r, std::min(l.a.y, l.b.y) - r, std::max(l.a.y, l.b.y) + r, [&](Color& c, const Vec2& p) {
+          const float t = clampf(((p.x - l.a.x) * ab.x + (p.y - l.a.y) * ab.y) / len2, 0.f, 1.f), d = dist(p, l.a + ab * t), a = clampf((l.half - d) / kTexel + 0.5f, 0.f, 1.f);
+          if (a * 255.f > (float)c.a) c = colour(std::min(1.f, d / l.half), a);
+        });
+      }
+      if (!village && s.square.size() > 2) {
+        float ax = 1e9f, bx = -1e9f, az = 1e9f, bz = -1e9f;
+        for (const Vec2& p : s.square) ax = std::min(ax, p.x), bx = std::max(bx, p.x), az = std::min(az, p.y), bz = std::max(bz, p.y);
+        box(ax, bx, az, bz, [&](Color& c, const Vec2& p) {
+          bool in = false;
+          for (size_t i = 0, j = s.square.size() - 1; i < s.square.size(); j = i++) {
+            const Vec2 &a = s.square[i], &b = s.square[j];
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) in = !in;
+          }
+          if (in) c = colour(0.f, 1.f);
+        });
+      }
+      plan.tex = LoadTextureFromImage(Image{px.data(), W, H, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
+      GenTextureMipmaps(&plan.tex);
+      SetTextureFilter(plan.tex, TEXTURE_FILTER_TRILINEAR);
+      SetTextureFilter(plan.tex, TEXTURE_FILTER_ANISOTROPIC_8X);
+      SetTextureWrap(plan.tex, TEXTURE_WRAP_CLAMP);
+      // the squares of the ground, split like those of its mesh
+      MB m;
+      const int gx0 = (int)std::floor(x0 / w.cell), gx1 = (int)std::ceil(x1 / w.cell), gz0 = (int)std::floor(z0 / w.cell), gz1 = (int)std::ceil(z1 / w.cell), n = gx1 - gx0 + 1;
+      for (int j = gz0; j <= gz1; ++j)
+        for (int i = gx0; i <= gx1; ++i) {
+          const float x = (float)i * w.cell, z = (float)j * w.cell;
+          m.vert(x, w.surfaceAt(x, z) + 0.07f, z, (x - x0) / (x1 - x0), (z - z0) / (z1 - z0), WHITE);
+        }
+      for (int j = 0; j < gz1 - gz0; ++j)
+        for (int i = 0; i < n - 1; ++i) {
+          const int a = j * n + i;
+          m.quadIdx(a + 1, a + n + 1, a + n, a);
+        }
+      plan.sheet = m.toMesh();
+    }
+    plans_.push_back(plan);
+  }
+}
+
+void WorldRenderer::dropPlans() {
+  for (Plan& p : plans_) {
+    if (p.sheet.vboId) UnloadMesh(p.sheet);
+    if (p.tex.id) UnloadTexture(p.tex);
+  }
+  plans_.clear();
+}
+
 namespace {
 
 // Floors, plaster, partitions, stairs and furniture of one building, with or without its upper floor.
-// `store`: how full the stores of the house are, 0 .. 8.
-void addInterior(MB& m, const Building& b, bool upper, int store) {
+// What lies on it and in it comes from addThings.
+void addInterior(MB& m, const Building& b, bool upper) {
   const SpriteAtlas* A = m.atlas;
   const Rectangle tFlat = A->tileUv("flat"), tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain");
   const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, dw = doorHalf(b);
@@ -1884,26 +2060,34 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
       case FU_bed: {
         const Room& r = b.rooms[f.room];
         const bool back = f.v < (r.v0 + r.v1) * 0.5f;  // head to the nearer wall
-        static const Color kCover[5] = {{150, 70, 62, 255}, {84, 104, 134, 255}, {108, 124, 78, 255}, {158, 124, 74, 255}, {120, 88, 118, 255}};
         box(u0, u1, v0, v1, y0, y0 + 0.36f, tFlat, oak);
         const float hv0 = back ? v0 + 0.05f : v1 - 0.45f, cv0 = back ? v0 + 0.55f : v0 + 0.04f;
         box(u0 + 0.05f, u1 - 0.05f, hv0, hv0 + 0.4f, y0 + 0.36f, y0 + 0.5f, tFlat, Color{232, 224, 204, 255});
-        box(u0 + 0.02f, u1 - 0.02f, cv0, cv0 + f.d - 0.59f, y0 + 0.36f, y0 + 0.56f, tFlat, kCover[(b.id + k) % 5]);
+        box(u0 + 0.04f, u1 - 0.04f, cv0, cv0 + f.d - 0.61f, y0 + 0.36f, y0 + 0.42f, tFlat, Color{204, 184, 132, 255});  // straw, under the covers
         box(u0, u1, back ? v0 : v1 - 0.05f, back ? v0 + 0.05f : v1, y0, y0 + 0.85f, tFlat, oak);
       } break;
       case FU_table:
         legs(0.72f);
         box(u0, u1, v0, v1, y0 + 0.72f, y0 + 0.79f, tFlat, pale);
-        box(f.u - 0.3f, f.u - 0.08f, f.v - 0.1f, f.v + 0.12f, y0 + 0.79f, y0 + 0.84f, tFlat, Color{198, 170, 128, 255});
-        box(f.u + 0.15f, f.u + 0.25f, f.v - 0.05f, f.v + 0.05f, y0 + 0.79f, y0 + 0.95f, tFlat, Color{120, 110, 100, 255});
         break;
       case FU_bench:
         legs(0.42f);
         box(u0, u1, v0, v1, y0 + 0.42f, y0 + 0.48f, tFlat, oak);
         break;
       case FU_chest:
-        box(u0, u1, v0, v1, y0, y0 + 0.52f, tFlat, oak);
-        box(u0 - 0.01f, u1 + 0.01f, v0 - 0.01f, v1 + 0.01f, y0 + 0.32f, y0 + 0.36f, tFlat, Color{84, 84, 90, 255});
+        if (belongings::standsOpen(b, f)) {
+          const Room& r = b.rooms[f.room];
+          const bool alongU = f.w > f.d;
+          const float t = 0.03f, yl = y0 + 0.50f, s = alongU ? (f.v < (r.v0 + r.v1) * 0.5f ? -1.f : 1.f) : (f.u < (r.u0 + r.u1) * 0.5f ? -1.f : 1.f);  // the lid leans on the wall
+          box(u0, u1, v0, v1, y0, y0 + 0.28f, tFlat, oak);
+          box(u0, u1, v0, v0 + t, y0 + 0.28f, yl, tFlat, oak), box(u0, u1, v1 - t, v1, y0 + 0.28f, yl, tFlat, oak);
+          box(u0, u0 + t, v0 + t, v1 - t, y0 + 0.28f, yl, tFlat, oak), box(u1 - t, u1, v0 + t, v1 - t, y0 + 0.28f, yl, tFlat, oak);
+          if (alongU) box(u0, u1, s < 0 ? v0 : v1 - t, s < 0 ? v0 + t : v1, yl, yl + 0.44f, tFlat, shade(oak, 0.8f));
+          else box(s < 0 ? u0 : u1 - t, s < 0 ? u0 + t : u1, v0, v1, yl, yl + 0.44f, tFlat, shade(oak, 0.8f));
+        } else {
+          box(u0, u1, v0, v1, y0, y0 + 0.52f, tFlat, oak);
+        }
+        box(u0 - 0.01f, u1 + 0.01f, v0 - 0.01f, v1 + 0.01f, y0 + 0.24f, y0 + 0.28f, tFlat, Color{84, 84, 90, 255}, false);
         break;
       case FU_hearth: {
         box(u0, u1, v0, v1, y0, y0 + 0.3f, tStone, Color{170, 160, 150, 255});
@@ -1913,36 +2097,9 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
           box(f.u + (float)q * 0.24f - 0.05f, f.u + (float)q * 0.24f + 0.05f, v0 + iv * 0.8f, v1 - iv * 0.8f, y0 + 0.47f, y0 + 0.57f, tWood, Color{70, 52, 42, 255});
         box(u0, u1, v0, v1, y0 + 1.5f, y1, tStone, Color{150, 142, 134, 255}, false);  // hood
       } break;
-      case FU_barrel: case FU_sack: {  // as many as there are goods, up to three on top of each other
-        const int here = (store * 3 + (k * 5) % 8) / 8;  // they do not all fill at once
-        if (here == 0) {  // the boards they stand on
-          box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v0 + 0.16f, y0, y0 + 0.06f, tWood, oak);
-          box(u0 + 0.04f, u1 - 0.04f, v1 - 0.16f, v1 - 0.04f, y0, y0 + 0.06f, tWood, oak);
-        }
-        for (int q = 0; q < here; ++q) {
-          if (f.type == FU_barrel) {
-            const float y = y0 + 0.66f * (float)q, in = 0.04f + 0.02f * (float)q;
-            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.65f, tWood, Color{220, 180, 140, 255});
-            for (float h : {0.13f, 0.47f}) box(u0 + in - 0.02f, u1 - in + 0.02f, v0 + in - 0.02f, v1 - in + 0.02f, y + h, y + h + 0.06f, tFlat, Color{90, 90, 96, 255}, false);
-          } else {
-            const float y = y0 + 0.44f * (float)q, in = 0.05f + 0.03f * (float)((q + k) & 1);
-            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.43f, tFlat, (q + k) & 1 ? Color{198, 178, 136, 255} : Color{206, 188, 148, 255});
-          }
-        }
-      } break;
-      case FU_shelf: {
-        static const Color kWare[5] = {{176, 84, 66, 255}, {104, 132, 96, 255}, {196, 164, 96, 255}, {106, 120, 150, 255}, {214, 200, 172, 255}};
-        for (int s = 0; s < 4; ++s) box(u0, u1, v0, v1, y0 + 0.12f + 0.5f * s, y0 + 0.16f + 0.5f * s, tFlat, oak);
-        const bool alongU = f.w > f.d;
-        const int n = (int)((alongU ? f.w : f.d) / 0.28f);
-        for (int s = 0; s < 3; ++s)
-          for (int q = 0; q < n; ++q) {
-            if (hashFloat(b.id * 13 + k, s * 17 + q, 404) >= 0.05f + 0.12f * (float)store) continue;
-            const float c = (alongU ? u0 : v0) + 0.16f + 0.28f * q, h = 0.16f + 0.16f * hashFloat(b.id + k, s * 5 + q, 405);
-            const float cu = alongU ? c : f.u, cv = alongU ? f.v : c;
-            box(cu - 0.09f, cu + 0.09f, cv - 0.09f, cv + 0.09f, y0 + 0.16f + 0.5f * s, y0 + 0.16f + 0.5f * s + h, tFlat, kWare[(q + s + k) % 5]);
-          }
-      } break;
+      case FU_shelf:
+        for (int q = 0; q < 4; ++q) box(u0, u1, v0, v1, y0 + 0.12f + 0.5f * (float)q, y0 + 0.16f + 0.5f * (float)q, tFlat, oak);
+        break;
       case FU_counter:
         box(u0, u1, v0, v1, y0, y0 + 0.95f, tWood, Color{216, 178, 138, 255});
         box(u0 - 0.04f, u1 + 0.04f, v0 - 0.04f, v1 + 0.04f, y0 + 0.95f, y0 + 1.01f, tFlat, pale);
@@ -1950,8 +2107,6 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
       case FU_workbench:
         legs(0.8f);
         box(u0, u1, v0, v1, y0 + 0.8f, y0 + 0.92f, tFlat, pale);
-        box(f.u - 0.35f, f.u - 0.05f, f.v - 0.06f, f.v + 0.04f, y0 + 0.92f, y0 + 0.98f, tFlat, Color{96, 100, 110, 255});
-        box(f.u + 0.1f, f.u + 0.34f, f.v - 0.12f, f.v + 0.12f, y0 + 0.92f, y0 + 1.1f, tFlat, Color{170, 116, 78, 255});
         break;
       case FU_desk:
         legs(0.74f);
@@ -1980,18 +2135,167 @@ void addInterior(MB& m, const Building& b, bool upper, int store) {
   }
 }
 
+// What lies about in a building or on a stall, the barrels and sacks, and the covers of the beds.
+// `ground`: the foot of a stall. `flush` is called when the mesh is full.
+template <class Flush>
+void addThings(MB& m, const Building& b, const belongings::Inside& in, bool upper, float ground, const std::vector<std::string>& wares, Flush&& flush) {
+  const Rectangle tFlat = m.atlas->tileUv("flat"), tWood = m.atlas->tileUv("wood_plain");
+  auto P = [&](float u, float y, float v) {
+    const Vec2 q = b.toWorld(u, v);
+    return Vector3{q.x, y, q.y};
+  };
+  auto shade = [](Color c, float f) { return Color{(unsigned char)std::min(255.f, c.r * f), (unsigned char)std::min(255.f, c.g * f), (unsigned char)std::min(255.f, c.b * f), c.a}; };
+  auto box = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c, bool top = true) {
+    m.quad(P(u0, ya, v1), P(u1, ya, v1), P(u1, yb, v1), P(u0, yb, v1), t, c);
+    m.quad(P(u1, ya, v0), P(u0, ya, v0), P(u0, yb, v0), P(u1, yb, v0), t, c);
+    m.quad(P(u0, ya, v0), P(u0, ya, v1), P(u0, yb, v1), P(u0, yb, v0), t, shade(c, 0.86f));
+    m.quad(P(u1, ya, v1), P(u1, ya, v0), P(u1, yb, v0), P(u1, yb, v1), t, shade(c, 0.86f));
+    if (top) m.quad(P(u0, yb, v1), P(u1, yb, v1), P(u1, yb, v0), P(u0, yb, v0), t, shade(c, 1.12f));
+  };
+  m.tag = Lamps::buildingTag(b.id, 0);
+  const Color oak{150, 112, 78, 255};
+  int k = 0, bed = 0;
+  for (auto& f : b.furniture) {
+    ++k;
+    const int cover = f.type == FU_bed ? bed++ : -1;
+    if (b.yard || b.rooms.empty() || (b.rooms[f.room].floor > 0 && !upper)) continue;
+    const float u0 = f.u - f.w * 0.5f, u1 = f.u + f.w * 0.5f, v0 = f.v - f.d * 0.5f, v1 = f.v + f.d * 0.5f, y0 = floorLevel(b, b.rooms[f.room].floor);
+    m.tag = Lamps::buildingTag(b.id, b.rooms[f.room].floor);
+    switch (f.type) {
+      case FU_bed: {
+        if (cover >= (int)in.covers.size() || !in.covers[(size_t)cover]) break;
+        static const Color kCover[5] = {{150, 70, 62, 255}, {84, 104, 134, 255}, {108, 124, 78, 255}, {158, 124, 74, 255}, {120, 88, 118, 255}};
+        const Room& r = b.rooms[f.room];
+        const float cv0 = f.v < (r.v0 + r.v1) * 0.5f ? v0 + 0.55f : v0 + 0.04f;
+        box(u0 + 0.02f, u1 - 0.02f, cv0, cv0 + f.d - 0.59f, y0 + 0.36f, y0 + 0.56f, tFlat, kCover[(b.id + k) % 5]);
+      } break;
+      case FU_barrel: case FU_sack: {  // as many as there are goods, up to three on top of each other
+        const int here = ((int)in.level * 3 + (k * 5) % 8) / 8;  // they do not all fill at once
+        if (here == 0) {  // the boards they stand on
+          box(u0 + 0.04f, u1 - 0.04f, v0 + 0.04f, v0 + 0.16f, y0, y0 + 0.06f, tWood, oak);
+          box(u0 + 0.04f, u1 - 0.04f, v1 - 0.16f, v1 - 0.04f, y0, y0 + 0.06f, tWood, oak);
+        }
+        for (int q = 0; q < here; ++q) {
+          if (f.type == FU_barrel) {
+            const float y = y0 + 0.66f * (float)q, in = 0.04f + 0.02f * (float)q;
+            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.65f, tWood, Color{220, 180, 140, 255});
+            for (float h : {0.13f, 0.47f}) box(u0 + in - 0.02f, u1 - in + 0.02f, v0 + in - 0.02f, v1 - in + 0.02f, y + h, y + h + 0.06f, tFlat, Color{90, 90, 96, 255}, false);
+          } else {
+            const float y = y0 + 0.44f * (float)q, in = 0.05f + 0.03f * (float)((q + k) & 1);
+            box(u0 + in, u1 - in, v0 + in, v1 - in, y, y + 0.43f, tFlat, (q + k) & 1 ? Color{198, 178, 136, 255} : Color{206, 188, 148, 255});
+          }
+        }
+      } break;
+      default: break;
+    }
+  }
+  std::unordered_map<int, std::vector<WarePart>> parts;  // of each kind that is here
+  for (const belongings::Thing& t : in.things) {
+    if (!t.there || (t.furniture < 0 && b.kind != BK_stall) || (t.floor > 0 && !upper)) continue;
+    const int key = t.kind == belongings::Thing::Coin ? -1 - t.unit : t.kind == belongings::Thing::Paper ? -100 : t.kind == belongings::Thing::Book ? -101 : t.res;
+    auto [it, fresh] = parts.try_emplace(key);
+    if (fresh) it->second = warePartsOf(key == -100 ? "roll" : key == -101 ? "books" : key < 0 ? "coins " + std::to_string(t.unit) : (size_t)key < wares.size() ? wares[(size_t)key] : std::string());
+    if (m.v.size() / 3 > 55000) flush();
+    m.tag = Lamps::buildingTag(b.id, t.floor);
+    const float y0 = (b.kind == BK_stall ? ground : floorLevel(b, t.floor)) + t.y, c = std::cos(t.turn), s = std::sin(t.turn);
+    const float size = b.kind == BK_stall ? 1.5f : (t.at == belongings::Kept::Chest || t.at == belongings::Kept::Floor || t.at == belongings::Kept::Table ? 1.2f : 1.f) * t.size;
+    auto at = [&](const Vector3& q) { return P(t.u + size * (q.x * c + q.z * s), y0 + size * q.y, t.v + size * (q.z * c - q.x * s)); };
+    // four corners in any order round, to be seen from the side `out` points to
+    auto face = [&](const Vector3& p, const Vector3& q, const Vector3& r, const Vector3& w, const Vector3& out, Color col) {
+      const Vector3 n = Vector3CrossProduct(Vector3Subtract(r, p), Vector3Subtract(w, q));
+      if (Vector3DotProduct(n, out) >= 0.f) m.quad(at(p), at(q), at(r), at(w), tFlat, col);
+      else m.quad(at(w), at(r), at(q), at(p), tFlat, col);
+    };
+    for (const WarePart& w : it->second) {
+      const Vector3 d = dyeColor(w.dye);
+      // no two of a kind are quite the same colour
+      const float tone = 0.90f + 0.20f * hashFloat(t.owner * 7 + t.unit, t.res, 9205);
+      const Color col = shade(Color{(unsigned char)(d.x * 255.f), (unsigned char)(d.y * 255.f), (unsigned char)(d.z * 255.f), 255}, tone);
+      const int n = w.sides;
+      if (w.kind == WarePart::Box) {
+        const Vector3 lo = Vector3Subtract(w.a, w.b), hi = Vector3Add(w.a, w.b);
+        face({lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}, {0, 0, 1}, col);
+        face({lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z}, {0, 0, -1}, col);
+        face({lo.x, lo.y, lo.z}, {lo.x, lo.y, hi.z}, {lo.x, hi.y, hi.z}, {lo.x, hi.y, lo.z}, {-1, 0, 0}, shade(col, 0.88f));
+        face({hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {hi.x, hi.y, lo.z}, {1, 0, 0}, shade(col, 0.88f));
+        face({lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}, {0, 1, 0}, shade(col, 1.08f));
+      } else if (w.kind == WarePart::Rod) {
+        const Vector3 dir = Vector3Normalize(Vector3Subtract(w.b, w.a));
+        const Vector3 e = Vector3Normalize(Vector3CrossProduct(dir, std::fabs(dir.y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0})), f = Vector3CrossProduct(dir, e);
+        auto rim = [&](int i, bool end) {
+          const float a = 2.f * PI * (float)i / (float)n, r = end ? w.r1 : w.r0;
+          return Vector3Add(end ? w.b : w.a, Vector3Add(Vector3Scale(e, r * std::cos(a)), Vector3Scale(f, r * std::sin(a))));
+        };
+        for (int i = 0; i < n; ++i) {
+          const float a = 2.f * PI * ((float)i + 0.5f) / (float)n;
+          face(rim(i, false), rim(i + 1, false), rim(i + 1, true), rim(i, true), Vector3Add(Vector3Scale(e, std::cos(a)), Vector3Scale(f, std::sin(a))), i & 1 ? shade(col, 0.94f) : col);
+        }
+        for (int i = 1; i + 1 < n; i += 2) {  // the ends, two triangles at a time
+          if (w.r1 > 0.004f) face(rim(0, true), rim(i, true), rim(i + 1, true), rim(std::min(i + 2, n), true), dir, shade(col, 1.06f));
+          if (w.r0 > 0.004f && dir.y < 0.9f) face(rim(0, false), rim(i, false), rim(i + 1, false), rim(std::min(i + 2, n), false), Vector3Negate(dir), shade(col, 0.95f));
+        }
+      } else {
+        constexpr int kRings = 4;
+        auto on = [&](int ring, int i) {
+          const float t = PI * ((float)ring / (float)kRings - 0.5f), a = 2.f * PI * (float)i / (float)n;
+          return Vector3{std::cos(t) * std::cos(a), std::sin(t), std::cos(t) * std::sin(a)};
+        };
+        auto out = [&](const Vector3& q) { return Vector3Add(w.a, Vector3Multiply(q, w.b)); };
+        for (int r = 0; r < kRings; ++r)
+          for (int i = 0; i < n; ++i) {
+            const Vector3 p = on(r, i), q = on(r, i + 1), x = on(r + 1, i + 1), y = on(r + 1, i);
+            face(out(p), out(q), out(x), out(y), Vector3Add(Vector3Add(p, q), Vector3Add(x, y)), shade(col, 0.92f + 0.05f * (float)r));
+          }
+      }
+    }
+  }
+}
+
 }  // namespace
 
-void WorldRenderer::refreshStores(const Sim& sim, const Vector3& cam) {
-  constexpr int kEvery = 10;  // minutes
-  if (storesAt_ >= 0 && std::abs(sim.minute() - storesAt_) < kEvery && !stores_.empty()) return;
-  storesAt_ = sim.minute();
-  std::vector<uint8_t> now = sim.storeLevels();
-  std::vector<int> ids;
-  world_->buildingsNear(cam.x, cam.z, tune.interiorRadius, ids);
-  for (int b : ids)
-    if ((size_t)b >= stores_.size() || (size_t)b >= now.size() || stores_[(size_t)b] != now[(size_t)b]) nearAt_ = {1e9f, 0, 0};
-  stores_ = std::move(now);
+void WorldRenderer::clearGoods() {
+  for (auto& [b, g] : goods_)
+    for (Mesh& m : g.mesh) UnloadMesh(m);
+  goods_.clear(), insides_.clear(), goodsAt_ = -1;
+}
+
+// People come home with things, sell them and wear them out: whatever looks different is made anew, the nearest first
+// and a little in each frame.
+void WorldRenderer::refreshGoods(const Sim& sim, const Vector3& cam) {
+  const Vec2 at{cam.x, cam.z};
+  const double now = GetTime();
+  if ((goodsAt_ != sim.minute() && now - goodsTime_ > 0.2) || dist(at, goodsFrom_) > 4.f) {
+    goodsAt_ = sim.minute(), goodsTime_ = now, goodsFrom_ = at;
+    std::vector<int> ids, want;
+    world_->buildingsNear(at.x, at.y, std::max(tune.goodsRadius, tune.stallRadius), ids);
+    for (int bi : ids) {
+      const Building& b = world_->buildings[(size_t)bi];
+      if (b.kind == BK_stall ? b.stallRes >= 0 && dist({b.x, b.y}, at) < tune.stallRadius : !b.rooms.empty() && dist({b.x, b.y}, at) < tune.goodsRadius) want.push_back(bi);
+    }
+    std::sort(want.begin(), want.end(), [&](int x, int y) { return dist2({world_->buildings[(size_t)x].x, world_->buildings[(size_t)x].y}, at) < dist2({world_->buildings[(size_t)y].x, world_->buildings[(size_t)y].y}, at); });
+    insides_ = belongings::lookInto(sim, want);
+    for (auto it = goods_.begin(); it != goods_.end();) {
+      if (std::find(want.begin(), want.end(), it->first) != want.end()) { ++it; continue; }
+      for (Mesh& m : it->second.mesh) UnloadMesh(m);
+      it = goods_.erase(it);
+    }
+  }
+  int left = 2;
+  for (const belongings::Inside& in : insides_) {
+    const Building& b = world_->buildings[(size_t)in.building];
+    const bool upper = !b.rooms.empty() && upstairsShown(b, cam);
+    auto it = goods_.find(in.building);
+    if (it != goods_.end() && it->second.look == in.look && it->second.upper == upper) continue;
+    if (left-- == 0) break;
+    Goods& g = goods_[in.building];
+    for (Mesh& m : g.mesh) UnloadMesh(m);
+    g.mesh.clear();
+    g.look = in.look, g.upper = upper;
+    MB m;
+    m.atlas = atlas_;
+    addThings(m, b, in, upper, b.kind == BK_stall ? world_->heightAt(b.x, b.y) - 0.35f : 0.f, wares_, [&] { g.mesh.push_back(m.toMesh()), m = MB{}, m.atlas = atlas_; });
+    if (!m.idx.empty()) g.mesh.push_back(m.toMesh());
+  }
 }
 
 void WorldRenderer::buildNear(const Vector3& cam) {
@@ -2014,7 +2318,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
     if (d < tune.interiorRadius) {
-      addInterior(m, b, upstairsShown(b, cam), (size_t)bi < stores_.size() && stores_[(size_t)bi] <= 8 ? stores_[(size_t)bi] : 5);
+      addInterior(m, b, upstairsShown(b, cam));
     } else if (!doors.full()) {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
       const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
@@ -2030,7 +2334,7 @@ void WorldRenderer::buildNear(const Vector3& cam) {
   if (!doors.idx.empty()) shut_.push_back(doors.toMesh());
 }
 
-void WorldRenderer::rebuildBuildings() { buildBuildings(); }
+void WorldRenderer::rebuildBuildings() { clearGoods(), buildBuildings(); }
 
 // ---------------------------------------------------------------- plants
 
@@ -2266,7 +2570,13 @@ void WorldRenderer::animate(Motion& a, FigureRenderer::Person& p, FigureMotion m
     const float v = jumped ? 0.f : std::min(step / dt, 8.f);
     a.speed += (v - a.speed) * std::min(1.f, dt * 12.f);
   }
-  if (a.speed > 0.25f) m.act = FigureAct::Walk;
+  if (m.act == FigureAct::Climb) {  // hand over hand; backwards on the way down
+    const float up = p.pos.y - a.y, along = std::sqrt(step * step + up * up);
+    if (!jumped) a.stride = std::fmod(a.stride + (up < 0.f ? -1.f : 1.f) * along * 2.f * PI / 1.25f, 2.f * PI);
+  } else if (a.speed > 0.25f) {
+    m.act = FigureAct::Walk;
+  }
+  a.y = p.pos.y;
   float face = yaw, dir = 1.f;
   if (m.act == FigureAct::Walk) {
     if (!jumped && step > 0.002f) {
@@ -2298,6 +2608,35 @@ Vector3 WorldRenderer::addFighter(FigureRenderer::Person& p, FightPose& f, const
   poseSwordArm(p.pose, f.hand, f.turn, a.speed <= 0.25f);
   f.drawn = p.visible;
   return f.grip = figures_.add(p);
+}
+
+// What somebody does on an expedition (sim/expeditions.h).
+static void poseCamper(const Sim& sim, const Agent& a, const Body& body, const Expeditions::Member& who, FigureMotion& m, FigureRenderer::Person& p) {
+  const Expeditions::Party& party = *sim.expeditions.of(a);
+  const bool camped = party.stage >= Expeditions::Party::Setting && party.stage < Expeditions::Party::Returning;
+  p.pack = Outfitters::carries(a, Outfitters::gearOf(sim, "backpack")) && (!camped || who.deed == Expeditions::Waits);  // else it lies in the tent
+  if (body.climbing()) {
+    m.act = FigureAct::Climb;
+    // parallel to the rock, and a little way off it
+    const World& w = sim.world;
+    const float c = std::cos(body.yaw), s = std::sin(body.yaw), px = body.pos.x, pz = body.pos.y;
+    const float rise = (w.surfaceAt(px + c * 0.9f, pz + s * 0.9f) - w.surfaceAt(px - c * 0.6f, pz - s * 0.6f)) / 1.5f, slope = std::atan(std::max(0.f, rise));
+    p.lean = 0.92f * (PI * 0.5f - slope);
+    p.pos.x -= std::sin(slope) * 0.30f * c, p.pos.y += std::cos(slope) * 0.30f, p.pos.z -= std::sin(slope) * 0.30f * s;
+    return;
+  }
+  if (!body.arrived || body.walking) return;
+  switch (who.deed) {
+    case Expeditions::Digs: m.act = FigureAct::Dig; break;
+    case Expeditions::Searches: m.act = p.toolInHand ? FigureAct::Dig : FigureAct::Reap; break;
+    case Expeditions::Gathers: case Expeditions::Packs: m.act = FigureAct::Reap; break;
+    case Expeditions::Pitches: m.act = FigureAct::Hammer, m.legs = 2; break;
+    case Expeditions::Lights: m.act = FigureAct::Fine, m.legs = 2; break;
+    case Expeditions::Cooks: m.act = FigureAct::Stir, m.legs = 2; break;
+    case Expeditions::Eats: m.act = FigureAct::Eat, m.legs = 1; break;
+    case Expeditions::Sits: m.act = FigureAct::Stand, m.legs = 1; break;
+    default: break;
+  }
 }
 
 // Who they are, rather than what they do: sex, age and what they have from their parents.
@@ -2348,6 +2687,34 @@ void WorldRenderer::drawCrews(const Sim& sim, const Camera3D& cam, float timeSec
       ++npcsDrawn;
     }
     if (night > 0.25f) lamps_.carry({at.pos.x + std::cos(at.yaw) * 2.3f, water + 1.35f, at.pos.y + std::sin(at.yaw) * 2.3f});  // a lantern at the mast
+  }
+}
+
+// Some of the crew of the spice ship, on deck. They belong to no town and have no Agent.
+void WorldRenderer::drawSailors(const Sim& sim, const Camera3D& cam, float timeSec) {
+  const Harbour::Place at = sim.harbour.where((float)(sim.minute() - sim.minute() % Sim::kMinutesPerDay) + minuteOfDay);
+  const int look = sim.jobs.occIndex("mariner");
+  if (!at.here || look < 0 || look >= figures_.lookCount() || dist(at.pos, {cam.position.x, cam.position.z}) > creatures.radius) return;
+  struct Spot { float x, y, z, turn; };
+  static const Spot kSpots[] = {{-9.2f, 3.77f, 0.3f, 0.f}, {-6.6f, 3.77f, -1.5f, -1.5f}, {8.0f, 3.37f, 0.6f, 0.2f}, {3.6f, 1.27f, 1.9f, 1.5f}, {-2.2f, 1.27f, -1.8f, -1.6f}, {2.4f, 1.27f, -1.2f, 2.6f}, {-1.9f, 1.27f, 1.3f, 0.8f}};
+  const float c = std::cos(at.yaw), s = std::sin(at.yaw);
+  for (size_t i = 0; i < std::size(kSpots); ++i) {
+    const Spot& q = kSpots[i];
+    FigureRenderer::Person p;
+    p.look = look;
+    p.seed = (uint32_t)(90001 + 37 * i);
+    p.age = 22.f + 5.f * (float)i;
+    p.skin = 0.5f + (float)(i % 4);
+    p.pos = {at.pos.x + c * q.x - s * q.z, q.y, at.pos.y + s * q.x + c * q.z};
+    p.distance = dist({p.pos.x, p.pos.z}, {cam.position.x, cam.position.z});
+    p.yaw = at.yaw + q.turn;
+    FigureMotion m;
+    m.time = timeSec + 3.7f * (float)i;
+    m.act = at.sailing && i > 2 ? FigureAct::Haul : FigureAct::Stand;
+    p.pose = poseFor(m);
+    if (p.distance > FigureRenderer::kPlain) figures_.addPlain(p, 0.f);
+    else figures_.add(p);
+    ++npcsDrawn;
   }
 }
 
@@ -2551,7 +2918,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       if (a.inCombat && a.lying) continue;  // knocked out in a fight: one of `downed`
       if (body.arrived && a.activity == ACT_sleep && !body.lying) continue;
       const bool indoors = body.building >= 0;
-      if (body.lying && !indoors) continue;
+      const Expeditions::Member* camper = a.fetching && !indoors ? sim.expeditions.memberOf(a) : nullptr;  // on an expedition
+      if (body.lying && !indoors && (!camper || d2 > FigureRenderer::kPlain * FigureRenderer::kPlain)) continue;
       if (indoors && d2 > tune.interiorRadius * tune.interiorRadius) continue;  // hidden by the walls
       if (body.floor > 0 && !upstairsShown(w.buildings[(size_t)body.building], cam.position)) continue;
       if ((int)a.occ >= figures_.lookCount()) continue;
@@ -2564,11 +2932,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       setKin(p, sim, a.person);
       const int house = sim.nobility.houseOf(sim, a);
       if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
+      p.shabby = std::min(1.f, sim.clothes.worn(sim, a) * (a.secondHand ? 0.7f : 0.55f) + (a.secondHand ? 0.3f : 0.f));
       p.pos = {px, ground, pz};
       p.distance = std::sqrt(d2);
       p.visible = d2 < 9.f || inView({dx, ground + 1.f - cam.position.y, dz}, 2.5f);
       if (!p.visible && d2 > 40.f * 40.f) continue;
-      const bool carriesLight = light.night > 0.4f && a.patrolDuty && sim.onShift(a);  // which may shine where they are not seen
+      const bool guard = light.night > 0.4f && a.fetching && sim.rustlers.guardOf(a) && Outfitters::carries(a, Outfitters::gearOf(sim, "lanterns"));  // a sellsword by a herd
+      const bool carriesLight = guard || (light.night > 0.4f && a.patrolDuty && sim.onShift(a));  // which may shine where they are not seen
       if (!carriesLight && !fighting.count(body.agent)) {
         const Doorway::P3 middle{px, ground + 1.f, pz};
         if (!throughDoors(body.building, middle, 2.5f, {cast.x, cast.y, cast.z})) continue;
@@ -2578,7 +2948,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       p.indoors = indoors;
       if (p.distance > FigureRenderer::kPlain && !fighting.count(body.agent)) {
         p.yaw = body.yaw;
-        p.lantern = light.night > 0.4f && a.patrolDuty && sim.onShift(a) && sim.jobs.occ(a.occ).shift != SHIFT_lamps;
+        p.lantern = carriesLight && sim.jobs.occ(a.occ).shift != SHIFT_lamps;
         figures_.addPlain(p, body.walking ? timeSec * 6.f + (float)(a.id % 63) * 0.1f : 0.f);
         if (p.lantern) lamps_.carry({px, ground + 0.75f, pz});
         ++npcsDrawn;
@@ -2619,8 +2989,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         p.toolInHand = held.model >= 0;
         if (p.toolInHand) p.tool = held.model, m.carry = held.carry;
         if (a.loc == LOC_work) m.act = FigureAct::Stand;
+        if (camper) poseCamper(sim, a, body, *camper, m, p);
         if (const Foraging::Trip* t = a.fetching ? sim.foraging.of(a) : nullptr; t && t->until && body.arrived && !body.walking) m.act = FigureAct::Reap;  // bent over the plants
         if (a.fetching && sim.dairy.roundOf(body.agent) && !body.walking) m.act = FigureAct::Stand;
+        if (body.arrived && sim.rustlers.fighting(a)) m.act = FigureAct::Drill;
+        else if (guard) p.lantern = p.toolInHand = true, m.carry = 0;
         if (a.fetching && body.arrived && !body.walking && !indoors && sim.dairy.milkingNow(body.agent)) m.act = FigureAct::Milk;
       }
       const bool begs = sim.jobs.occ(a.occ).begs && a.loc == LOC_work && body.arrived && !body.walking && !indoors;
@@ -2648,7 +3021,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       } else if (a.asks >= 0 && body.arrived && !chatting && std::fmod(m.time, 9.f) < 3.5f) {
         m.act = FigureAct::Call;  // a hand up for whoever carries the tray
       }
-      if (body.lying) {
+      if (a.deskUntil > sim.minute() && a.deskWith == a.id && body.arrived && !body.walking) m.act = FigureAct::Fine, p.toolInHand = true, p.tool = FigureRenderer::toolIndex("quills");  // writes what they agree on
+      if (body.lying && camper) {
+        m.act = FigureAct::Lie, m.carry = 0;
+        p.lying = p.sprawled = true, p.toolInHand = p.pack = false;
+        p.pos.y = ground + 0.20f;
+        p.yaw = body.yaw;
+      } else if (body.lying) {
         // on the back under the covers, with the feet towards the middle of the room
         const Building& b = w.buildings[(size_t)body.building];
         const Room& rm = b.rooms[(size_t)std::clamp(body.room, 0, (int)b.rooms.size() - 1)];
@@ -2779,6 +3158,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
 
   drawCrews(sim, cam, timeSec, light.night);
+  drawSailors(sim, cam, timeSec);
 
   // the player, seen from behind; in first person only the shadow
   {
@@ -2847,7 +3227,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   rlDrawRenderBatchActive();
   rlDisableBackfaceCulling();
   rlEnableDepthTest();
-  refreshStores(sim, cam.position);
+  refreshGoods(sim, cam.position);
   buildNear(cam.position);
 
   // ---- shadow maps: the scene as the sun sees it
@@ -2873,6 +3253,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
+    rlEnableFramebuffer(smooth.target());
   }
   shadows_.bindTextures();
   shade_.bindTextures();
@@ -2921,11 +3302,32 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
     return d <= z.radius + 200.f || (!hazy(least, 40.f) && sight_.seesAny(z.cx, z.cz, z.radius));
   };
 
+  // The streets from afar. They are drawn a little nearer than they are, since a coarse mesh of the ground may lie over them,
+  // and leave no depth, so that whatever is drawn after them covers them.
+  auto plans = [&](const SceneLight& l, float nearZ, float farZ, float from, float to) {
+    Matrix proj = MatrixPerspective(cam.fovy * DEG2RAD, aspect, nearZ, farZ);
+    proj.m14 *= 1.01f;
+    SceneLight lifted = l;
+    lifted.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), proj);
+    planShader_.use(lifted);
+    rlDisableDepthMask();
+    for (const Plan& p : plans_) {
+      const float dx = p.cx - camx, dz = p.cz - camz, d = std::sqrt(dx * dx + dz * dz), least = std::max(0.f, d - p.radius), show = clampf((least - kStreetsFade) / (kStreetsFar - kStreetsFade), 0.f, 1.f);
+      if (!p.sheet.vboId || show <= 0.f || least > to || d + p.radius < from || hazy(least, 40.f)) continue;
+      if (!inView({dx, w.heightAt(p.cx, p.cz) - cam.position.y, dz}, p.radius + 60.f) || !sight_.seesAny(p.cx, p.cz, p.radius)) continue;
+      rlSetUniform(planShader_.loc("uShow"), &show, SHADER_UNIFORM_FLOAT, 1);
+      planMat_.maps[MATERIAL_MAP_DIFFUSE].texture = p.tex;
+      DrawMesh(p.sheet, planMat_, MatrixIdentity());
+    }
+    rlEnableDepthMask();
+  };
+
   // ---- the far land first, then forget its depth
   if (!camInside && !inCave_) {
     SceneLight far = light;
     far.viewProj = MatrixMultiply(MatrixLookAt({0, 0, 0}, fwd, cam.up), MatrixPerspective(cam.fovy * DEG2RAD, aspect, kFarSceneNear * 0.5f, 70000.f));
     land(far, kFarSceneNear, tune.landFar);
+    plans(far, kFarSceneNear * 0.5f, 70000.f, kFarSceneNear, tune.landFar);
     wallShader_.use(far);
     for (auto& z : zones_)
       if (z.block.vboId && houses(z, kFarSceneNear, tune.landFar)) DrawMesh(z.block, wallMat_, MatrixIdentity());
@@ -2937,28 +3339,47 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
 
   // ---- what is near and tall goes first, so that the ground and the rooms behind it cost nothing
+  goodsDrawn = 0;
+  auto things = [&](bool stalls) {
+    for (auto& [bi, g] : goods_) {
+      const Building& b = w.buildings[(size_t)bi];
+      if ((b.kind == BK_stall) != stalls) continue;
+      const Vector3 mid{b.x, stalls ? w.heightAt(b.x, b.y) + 1.f : b.floorY + b.h * 0.4f, b.y};
+      const float r = 0.5f * std::sqrt(b.w * b.w + b.d * b.d + (stalls ? 4.f : b.h * b.h));
+      if (bi != camBuilding && (!inView(Vector3Subtract(mid, cam.position), r) || !throughDoors(stalls ? -1 : bi, {mid.x, mid.y, mid.z}, r, {0, 0, 0}))) continue;
+      for (const Mesh& m : g.mesh) DrawMesh(m, wallMat_, MatrixIdentity()), goodsDrawn += m.triangleCount;
+    }
+  };
   auto rooms = [&] {
     wallShader_.use(light, -1, true);
     for (auto& m : near_) DrawMesh(m, wallMat_, MatrixIdentity());
+    things(false);
   };
   if (camInside) rooms();
   wallShader_.use(light);
   for (auto& m : shut_) DrawMesh(m, wallMat_, MatrixIdentity());
-  for (auto& z : zones_) {
-    if (!houses(z, 0.f, kNearSceneFar)) continue;
-    if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
-    if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
-    buildingsDrawn += z.count;
-  }
+  auto town = [&](bool beyond) {  // houses far off stand on the plan of their streets, so they wait for it
+    wallShader_.use(light);
+    for (auto& z : zones_) {
+      if ((std::hypot(z.cx - camx, z.cz - camz) - z.radius > kStreetsFade * 0.6f) != beyond || !houses(z, 0.f, kNearSceneFar)) continue;
+      if (z.wall.vboId) DrawMesh(z.wall, wallMat_, MatrixIdentity());
+      if (z.roof.vboId) DrawMesh(z.roof, roofMat_, MatrixIdentity());
+      buildingsDrawn += z.count;
+    }
+  };
+  town(false);
   if (!camInside) rooms();
   wallShader_.use(light);
+  things(true);
   for (auto& z : streets_) {
-    const float dx = z.cx - camx, dz = z.cz - camz, lim = tune.buildingRadius + z.radius;
+    const float dx = z.cx - camx, dz = z.cz - camz, lim = kStreetsFar + z.radius;
     if (dx * dx + dz * dz < lim * lim) DrawMesh(z.wall, z.earth ? earthMat_ : paveMat_, MatrixIdentity());
   }
 
   caves_.draw(light, cam.position);
   land(light, 0.f, kNearSceneFar);
+  if (!camInside && !inCave_) plans(light, 0.4f, kNearSceneFar, 0.f, kNearSceneFar);
+  town(true);
 
   figures_.draw(light);
   beasts.draw(light);
@@ -3017,7 +3438,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
   static int traceFrame = 0;
   if (std::getenv("TEST_GOALS_TRACE") && (++traceFrame % 120) == 0)
-    std::fprintf(stderr, "[trace] draw: squares=%d chunks=%d woods=%d buildings=%d sprites=%d trees=%d npcs=%d billboards=%zu\n", squaresSeen, chunksDrawn, woodsDrawn, buildingsDrawn, spritesDrawn, treesDrawn, npcsDrawn, bb.size());
+    std::fprintf(stderr, "[trace] draw: squares=%d chunks=%d woods=%d buildings=%d sprites=%d trees=%d npcs=%d billboards=%zu goods=%d\n", squaresSeen, chunksDrawn, woodsDrawn, buildingsDrawn, spritesDrawn, treesDrawn, npcsDrawn, bb.size(), goodsDrawn);
   rlEnableDepthTest();
   rlEnableDepthMask();
   rlEnableBackfaceCulling();

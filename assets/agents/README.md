@@ -15,4 +15,7 @@ Sections:
 - `<program>` — action selection, first applicable line wins; role lines come first, then
   `../common/program.xml`.
 
+`drunk.xml` is not a guild but a `<habit>`: its sections are added to the program of whoever is an alcoholic, whatever
+their trade. Its program lines are asked before all others, its rules run after them. Its head says how many people it is for.
+
 `<include file="…"/>` is expanded by the loader relative to the including file.

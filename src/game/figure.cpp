@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "core/rng.h"
+#include "game/wares.h"
 #include "raymath.h"
 #include "rlgl.h"
 
@@ -32,7 +33,7 @@ float ease(float t) { return t * t * (3.f - 2.f * t); }
 // ---------------------------------------------------------------- mesh building
 
 // Palette slots; a vertex names its slot and the shader looks up the colour, so one mesh serves many people.
-enum Slot { S_skin = 0, S_hair, S_cloth, S_legs, S_hat, S_leather, S_accent, S_trim, S_wood, S_steel, S_dark, S_paper, S_straw, S_glow, S_red, S_blue, S_COUNT };
+enum Slot { S_skin = 0, S_hair, S_cloth, S_legs, S_hat, S_leather, S_accent, S_trim, S_wood, S_steel, S_dark, S_paper, S_straw, S_glow, S_red, S_blue, S_COUNT = D_END };  // from S_wood on they are the dyes of wares.h
 enum Tile { T_plain = 0, T_cloth, T_leather, T_hair, T_mail, T_wood, T_straw, T_face };  // T_face + 0..7 are faces
 constexpr int kTiles = 4, kTilePx = 256;
 
@@ -545,7 +546,8 @@ void buildBody(Builder& B, const BodySpec& s) {
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
                                   "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins",
-                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool"};
+                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool", "flask",
+                                  "spade", "climbing hooks", "backpack"};
 
 // A mug standing along +x with its foot at c; drink 0 ale (wood), 1 beer (pewter), 2 wine (a cup on a stem).
 void buildMug(Builder& B, Vector3 c, int drink, bool handle) {
@@ -588,6 +590,10 @@ void buildTool(Builder& B, const std::string& t) {
       const float a = (float)k * PI * 0.5f + 0.6f;
       buildMug(B, {c.x + 0.015f, c.y + 0.105f * std::cos(a), c.z + 0.105f * std::sin(a)}, drink, true);
     }
+  } else if (t == "flask") {  // of leather, upright in the fist, stoppered on a cord
+    B.ball(at(0.f, -0.012f), {0.070f, 0.034f, 0.056f}, R, S_dark, T_plain, 10);
+    B.rod(at(0.055f, -0.012f), at(0.098f, -0.012f), 0.019f, 0.014f, R, S_dark, T_plain, 8);
+    B.rod(at(0.098f, -0.012f), at(0.112f, -0.012f), 0.017f, 0.017f, R, S_accent, T_plain, 8);
   } else if (t == "axe") {
     B.rod(at(-0.12f), at(0.42f), 0.013f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.37f, 0.01f), at(0.36f, -0.13f), 0.030f, 0.075f, R, S_steel, T_plain, 6, 0.22f);
@@ -744,11 +750,59 @@ void buildTool(Builder& B, const std::string& t) {
     }
   } else if (t == "seed basket") {
     B.rod(lt(0.02f, -0.02f, 0.02f), lt(0.02f, 0.13f, 0.02f), 0.13f, 0.17f, L, S_wood, T_wood, 9);
+  } else if (t == "spade") {
+    B.rod(at(-0.42f), at(0.62f), 0.015f, 0.015f, R, S_wood, T_wood);
+    B.rod(at(-0.42f, 0.f, -0.06f), at(-0.42f, 0.f, 0.06f), 0.014f, 0.014f, R, S_wood, T_wood);
+    B.rod(at(0.54f), at(0.66f), 0.020f, 0.024f, R, S_steel, T_plain, 6);
+    B.rod(at(0.64f), at(0.90f), 0.100f, 0.070f, R, S_steel, T_plain, 6, 0.14f);
+  } else if (t == "climbing hooks") {  // a grip across each fist, and a claw that goes on from the forearm and bends into the rock
+    for (int s = 0; s < 2; ++s) {
+      const int b = s ? L : R;
+      auto h = [&](float x, float y) { return s ? lt(x, y) : at(x, y); };
+      B.rod(h(-0.06f, 0.f), h(0.09f, 0.f), 0.013f, 0.013f, b, S_wood, T_wood);
+      B.rod(h(0.075f, 0.f), h(0.055f, -0.17f), 0.012f, 0.012f, b, S_steel, T_plain, 6);
+      B.rod(h(0.055f, -0.165f), h(-0.04f, -0.235f), 0.013f, 0.010f, b, S_steel, T_plain, 6);
+      B.rod(h(-0.04f, -0.235f), h(-0.14f, -0.225f), 0.011f, 0.002f, b, S_steel, T_plain, 6);
+    }
+  } else if (t == "backpack") {
+    B.ball({-0.215f, 1.23f, 0.f}, {0.105f, 0.190f, 0.150f}, FB_chest, S_wood, T_leather, 9);
+    B.box({-0.32f, 1.04f, -0.135f}, {-0.135f, 1.32f, 0.135f}, FB_chest, S_wood, T_leather);
+    B.box({-0.345f, 1.09f, -0.08f}, {-0.30f, 1.20f, 0.08f}, FB_chest, S_dark, T_leather);
+    B.rod({-0.20f, 1.455f, -0.25f}, {-0.20f, 1.455f, 0.25f}, 0.072f, 0.072f, FB_chest, S_straw, T_cloth, 9);  // the camp roll
+    for (float z : {-0.14f, 0.14f}) {
+      B.rod({-0.20f, 1.455f, z - 0.012f}, {-0.20f, 1.455f, z + 0.012f}, 0.077f, 0.077f, FB_chest, S_dark, T_leather, 9);
+      B.rod({-0.15f, 1.40f, z * 0.8f}, {0.05f, 1.475f, z * 0.8f}, 0.013f, 0.013f, FB_chest, S_dark, T_leather, 5);  // over the shoulders
+      B.rod({0.05f, 1.475f, z * 0.8f}, {0.135f, 1.33f, z * 0.85f}, 0.013f, 0.013f, FB_chest, S_dark, T_leather, 5);
+      B.rod({0.135f, 1.33f, z * 0.85f}, {0.02f, 1.14f, z * 1.28f}, 0.013f, 0.013f, FB_chest, S_dark, T_leather, 5);
+    }
   } else if (t == "hoe") {
     B.rod(at(-0.80f), at(0.80f), 0.014f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.79f, 0.02f), at(0.74f, -0.17f), 0.014f, 0.060f, R, S_steel, T_plain, 6, 0.15f);
   }
 }
+
+// A ware carried before the chest, or three of them.
+void buildWare(Builder& B, const std::string& id, bool armful) {
+  const std::vector<WarePart> parts = warePartsOf(id);
+  float wide = 0.01f, high = 0.01f;
+  for (const WarePart& p : parts) {
+    if (p.kind == WarePart::Rod) wide = std::max({wide, std::fabs(p.a.x) + p.r0, std::fabs(p.b.x) + p.r1}), high = std::max({high, p.a.y, p.b.y});
+    else wide = std::max(wide, std::fabs(p.a.x) + p.b.x), high = std::max(high, p.a.y + p.b.y);
+  }
+  const float k = std::min(1.7f, (armful ? 0.115f : 0.20f) / wide);
+  for (int i = 0; i < (armful ? 3 : 1); ++i) {
+    const Vector3 at{0.27f, std::max(1.02f, 1.13f - high * k * 0.5f) + (i == 2 ? high * k * 0.85f : 0.f), armful && i < 2 ? (i ? 0.10f : -0.10f) : 0.f};
+    auto to = [&](const Vector3& v) { return Vector3{at.x + v.z * k, at.y + v.y * k, at.z + v.x * k}; };
+    for (const WarePart& p : parts) {
+      const Vector3 a = to(p.a);
+      if (p.kind == WarePart::Box) B.box({a.x - p.b.z * k, a.y - p.b.y * k, a.z - p.b.x * k}, {a.x + p.b.z * k, a.y + p.b.y * k, a.z + p.b.x * k}, FB_chest, p.dye, T_plain);
+      else if (p.kind == WarePart::Ball) B.ball(a, {p.b.z * k, p.b.y * k, p.b.x * k}, FB_chest, p.dye, T_plain, p.sides);
+      else B.rod(a, to(p.b), p.r0 * k, p.r1 * k, FB_chest, p.dye, T_plain, p.sides);
+    }
+  }
+}
+
+std::vector<std::string> gWares;  // by resource; each has two models behind those of kToolNames
 
 // ---------------------------------------------------------------- shaders
 
@@ -769,7 +823,7 @@ const char* kFigureVS =
 
 const char* kFigureFS =
     "flat in int vSlot;\n"
-    "uniform vec3 uPal[16];\n"
+    "uniform vec3 uPal[32];\n"
     "void main(){\n"
     "  vec4 t = texture(texture0, vUv);\n"
     "  vec3 base = uPal[vSlot];\n"
@@ -851,7 +905,6 @@ Mesh plainMesh() {
 
 Vector3 rgb(int r, int g, int b) { return {(float)r / 255.f, (float)g / 255.f, (float)b / 255.f}; }
 
-const Vector3 kFixed[S_COUNT - 8] = {rgb(132, 98, 66), rgb(158, 162, 170), rgb(62, 46, 36), rgb(226, 214, 184), rgb(204, 172, 108), rgb(255, 214, 120), rgb(138, 58, 48), rgb(64, 92, 142)};
 
 }  // namespace
 
@@ -1055,6 +1108,24 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_thighL].side = j[FB_thighR].side = 0.30f;
       j[FB_pelvis].swing = 0.10f, j[FB_chest] = {0.30f, 0.f, 0.f}, j[FB_head] = {0.12f, 0.f, 0.22f};
     } break;
+    case FigureAct::Climb: {  // one hand and the other foot go up, take hold, and pull
+      for (int s = 0; s < 2; ++s) {
+        const float c = std::sin(m.stride + (s ? PI : 0.f)), up = 0.5f + 0.5f * c, off = std::max(0.f, std::cos(m.stride + (s ? PI : 0.f)));  // off: on its way
+        arm(s, 1.75f + 0.95f * up - 0.10f * off, 0.95f - 0.75f * up + 0.25f * off, 0.16f, 0.f, 0.10f - 0.45f * off);
+        const int th = s ? FB_thighR : FB_thighL;  // the other side
+        j[th] = {0.42f + 0.95f * up, 0.34f, 0.42f};
+        j[th + 1].swing = -(0.70f + 0.85f * up) - 0.15f * off;
+        j[th + 2].swing = 0.20f;
+      }
+      j[FB_pelvis] = {0.02f, 0.07f * std::sin(m.stride), 0.f}, j[FB_chest] = {0.04f, -0.09f * std::sin(m.stride), 0.10f * std::sin(m.stride)};
+      j[FB_head] = {-0.42f, 0.f, 0.20f * std::sin(t * 0.7f)};
+    } break;
+    case FigureAct::Dig: {
+      const float c = t * 0.42f - std::floor(t * 0.42f), in = c < 0.22f ? ease(c / 0.22f) : (c < 0.42f ? 1.f : (c < 0.62f ? 1.f - ease((c - 0.42f) / 0.20f) : 0.f)), cast = c > 0.45f && c < 0.95f ? std::sin((c - 0.45f) / 0.50f * PI) : 0.f;
+      arm(false, 0.62f - 0.10f * in + 0.35f * cast, 0.75f - 0.25f * in, 0.06f, 0.20f, -1.55f + 0.55f * cast), arm(true, 0.80f + 0.35f * cast, 0.62f - 0.20f * in, 0.04f, 0.42f);
+      j[FB_pelvis] = {0.20f + 0.10f * in, 0.f, 0.f}, j[FB_chest] = {0.34f + 0.16f * in - 0.20f * cast, 0.f, 0.55f * cast}, j[FB_head] = {0.12f, 0.f, -0.20f * cast};
+      j[FB_thighL].swing = 0.50f + 0.10f * in, j[FB_shinL].swing = -0.62f, j[FB_thighR].swing = -0.02f, j[FB_shinR].swing = -0.42f;
+    } break;
     case FigureAct::Reach:
       arm(false, 1.75f + 0.04f * std::sin(t * 2.1f), 0.25f, 0.10f, 0.f, -0.55f);
       j[FB_head].swing = -0.30f, j[FB_chest].swing = -0.05f;
@@ -1104,6 +1175,17 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_footL].swing = 0.05f, j[FB_footR].swing = 0.35f;
     } break;
     default: carryPose(); break;
+  }
+  if (m.legs == 1) {
+    for (int s = 0; s < 2; ++s) {
+      const int th = s ? FB_thighL : FB_thighR;
+      j[th] = {2.02f + 0.12f * (float)s, 0.20f, 0.10f}, j[th + 1].swing = -2.10f + 0.20f * (float)s, j[th + 2].swing = 0.08f;
+    }
+    j[FB_pelvis].swing = -0.10f, j[FB_chest].swing += 0.26f;
+    if (m.act == FigureAct::Stand) arm(false, 0.95f, 0.45f + 0.03f * breathe, 0.10f, 0.22f), arm(true, 0.98f, 0.48f, 0.10f, 0.22f);  // the hands to the fire
+  } else if (m.legs == 2) {
+    for (int th : {FB_thighL, FB_thighR}) j[th].swing = 0.10f, j[th + 1].swing = -1.56f, j[th + 2].swing = -0.9f;
+    j[FB_pelvis].swing = 0.06f;
   }
   if (m.drunk > 0.f) {  // unsteady: the whole body goes round over the feet, the head after it
     const float d = m.drunk;
@@ -1191,10 +1273,27 @@ bool FigureRenderer::init(std::string* err) {
     Builder b;
     buildTool(b, t);
     if (std::string(t) == "lanterns") lanternTool_ = (int)tools_.size();
+    if (std::string(t) == "backpack") packTool_ = (int)tools_.size();
     tools_.push_back(b.toMesh());
   }
   setLooks({});
   return true;
+}
+
+void FigureRenderer::setWares(const std::vector<std::string>& ids) {
+  for (size_t i = std::size(kToolNames); i < tools_.size(); ++i) UnloadMesh(tools_[i]);
+  tools_.resize(std::size(kToolNames));
+  gWares = ids;
+  for (const std::string& id : ids)
+    for (bool armful : {false, true}) {
+      Builder b;
+      buildWare(b, id, armful);
+      tools_.push_back(b.toMesh());
+    }
+}
+
+int FigureRenderer::wareIndex(int res, bool armful) {
+  return res >= 0 && res < (int)gWares.size() ? (int)std::size(kToolNames) + res * 2 + armful : -1;
 }
 
 void FigureRenderer::unload() {
@@ -1231,6 +1330,7 @@ FigureAct FigureRenderer::toolUse(const std::string& tool) {
   if (tool == "scythe") return FigureAct::Mow;
   if (tool == "flail") return FigureAct::Thresh;
   if (tool == "rake") return FigureAct::Rake;
+  if (tool == "spade") return FigureAct::Dig;
   if (tool == "seed basket") return FigureAct::Sow;
   if (tool == "line" || tool == "eel basket") return FigureAct::Haul;
   if (tool == "tar brush") return FigureAct::Stir;
@@ -1278,6 +1378,8 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (l.guild == "explorer") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(76, 116, 100), o.hatCol = rgb(98, 82, 56);
     else if (l.guild == "adventurer") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = o.cape = true, o.apron = false, tool = "weapons", o.cloth = rgb(134, 96, 62), o.hatCol = rgb(96, 60, 46);
     if (l.id == "lamplighter") o.body = 0, o.hat = H_brim, o.cape = o.boots = true, o.apron = false, tool = "lamp pole", o.cloth = rgb(92, 84, 72), o.hatCol = rgb(52, 46, 42);
+    if (l.id == "outfitter") o.body = 0, o.sword = o.pauldrons = o.cape = false, o.apron = true, tool.clear(), o.cloth = rgb(112, 92, 70), o.trim = rgb(96, 70, 50);
+    if (l.id == "cattle_rustler") o.body = 0, o.hat = H_hood, o.cape = o.boots = true, o.apron = false, o.cloth = rgb(66, 60, 56), o.hatCol = rgb(50, 46, 44);
     if (l.id == "beggar") o.body = 0, o.hat = H_hood, o.boots = o.apron = false, tool.clear(), o.cloth = rgb(98, 86, 70), o.legs = rgb(82, 72, 60), o.hatCol = rgb(84, 74, 62), o.trim = rgb(70, 60, 50);
     o.tool = toolIndex(tool);
     o.work = l.guild == "nobility" && tool.empty() ? (l.id == "house_knight" ? FigureAct::Stand : FigureAct::Talk) : toolUse(tool);
@@ -1328,6 +1430,8 @@ FigureRenderer::Dress FigureRenderer::dress(const Person& p) const {
   const float wear = player ? 1.f : 0.86f + 0.24f * (float)((h >> 24) & 63) / 63.f;  // nobody's clothes are quite the same
   d.pal[S_cloth] = p.livery ? Vector3Scale(rgb((p.livery >> 16) & 255, (p.livery >> 8) & 255, p.livery & 255), 0.94f + 0.12f * (wear - 0.86f)) : Vector3Scale(child ? Vector3Lerp(outfit(p.look).cloth, rgb(178, 158, 126), 0.45f) : o.cloth, wear), d.pal[S_legs] = o.legs, d.pal[S_hat] = o.hatCol;
   d.pal[S_leather] = rgb(88, 62, 44), d.pal[S_accent] = o.accent, d.pal[S_trim] = o.trim;
+  if (!p.livery && !player)
+    for (int s : {S_cloth, S_legs, S_trim}) d.pal[s] = Vector3Lerp(d.pal[s], rgb(132, 122, 106), 0.65f * p.shabby * p.shabby);
   d.scale = player ? 1.02f : (d.woman ? 0.94f : 1.f) * p.build;
   if (child) d.scale = p.build * (0.44f + 0.034f * p.age);  // a metre or less at three, nearly grown at fourteen
   return d;
@@ -1354,6 +1458,7 @@ Vector3 FigureRenderer::add(const Person& p) {
   q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
   const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? (p.tool >= 0 ? p.tool : o.tool) : -1);
   q.tool = tool >= 0 && p.distance < 160.f ? &tools_[(size_t)tool] : nullptr;
+  q.pack = p.pack && p.distance < 160.f ? &tools_[(size_t)packTool_] : nullptr;
   q.visible = p.visible, q.indoors = p.indoors, q.distance = p.distance;
   std::copy(std::begin(d.pal), std::end(d.pal), q.pal);
 
@@ -1376,8 +1481,9 @@ Vector3 FigureRenderer::add(const Person& p) {
     w.m8 = -s * scale, w.m10 = c * scale;  // z
     w.m12 = at.x + c * 1.66f * scale, w.m13 = at.y, w.m14 = at.z + s * 1.66f * scale;
   } else {
-    w.m0 = c * scale, w.m2 = s * scale;
-    w.m5 = scale;
+    const float lc = std::cos(p.lean), ls = std::sin(p.lean);
+    w.m0 = c * lc * scale, w.m1 = -ls * scale, w.m2 = s * lc * scale;
+    w.m4 = c * ls * scale, w.m5 = lc * scale, w.m6 = s * ls * scale;
     w.m8 = -s * scale, w.m10 = c * scale;
     w.m12 = at.x, w.m13 = at.y, w.m14 = at.z;
   }
@@ -1412,6 +1518,7 @@ void FigureRenderer::drawList(LitShader& sh, int cascade) {
     }
     DrawMesh(*q.body, mat_, MatrixIdentity());
     if (q.tool) DrawMesh(*q.tool, mat_, MatrixIdentity());
+    if (q.pack) DrawMesh(*q.pack, mat_, MatrixIdentity());
   }
 }
 
@@ -1424,7 +1531,7 @@ void FigureRenderer::draw(const SceneLight& s) {
   lit_.use(s);
   insideLoc_ = lit_.inside, inside_ = s.inside;
   Vector3 pal[S_COUNT] = {};
-  for (int i = 8; i < S_COUNT; ++i) pal[i] = kFixed[i - 8];
+  for (int i = S_wood; i < S_COUNT; ++i) pal[i] = dyeColor(i);
   rlSetUniform(palLoc_, pal, SHADER_UNIFORM_VEC3, S_COUNT);
   drawList(lit_);
 
