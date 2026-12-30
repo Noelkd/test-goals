@@ -605,6 +605,14 @@ Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_c
 * Fog has two parts: distance (`fogNear` .. `terrainFar`) and a morning mist on the ground (`SceneLight::mist`). The
   glow of a low sun (`dusk`) is in both the fog and the sky shader; change `airTowards` and `kSkyFS` together.
 
+### 5z-2. Records: births, deaths, seals and sales (`sim/contracts.*`, `sim/sales.*`)
+
+* `Contracts::Birth` and `Death` are records: never `over()`, asked for in `night()` from `Families::news()`, told by `Contract::told`. The court is the town's `courthouse`, else the town hall. Everybody alive, and who died in the last ten years, is in the books from the start (`found`); after ten years the dead go out of them, so they do not grow without end. The loose birth lines are carried home by the parent, then belong to the child, and go into the grave with them.
+* A visit to a notary is a `Visit` with `copy` and `seal` set, about a paper there is already. `write()` only notes the new paper in `fresh_`; `toNotary` makes the visits at the end of `minute()`, because `write()` runs while `visits` is walked through.
+* The notary's entry is one more line `Paper`, always the last, so the contract stays proven when all copies are lost.
+* `Sales::sold` has to be called wherever something is sold, on the main thread. What people buy at the stalls happens in the worker threads and is only counted there (`ThreadDelta::retail`), so a stall's book has one line a day for each ware.
+* `Contracts::version()` changes when anything in the books does; the reading panel lists the papers anew only then.
+
 ## 7. Demo harness (`--demo DIR`)
 
 State machine `demoStep_` in `App::update()` with `demoReal_` timer, `shot(name)` sets `pendingShot_`/`pendingShotT_ = 0.14 s` (frame-lag: 0.02 s captured the pre-teleport frame); the PNG is taken after `EndDrawing()` when `pendingShotGo_`. Screenshots are written to the cwd and moved into `demoDir_` at the end (`ChangeDirectory` is called at init so raylib's storage path is the demo dir).

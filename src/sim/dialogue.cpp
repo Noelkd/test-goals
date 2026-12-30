@@ -813,6 +813,7 @@ void Sim::talkChoose(Conversation& c, size_t option) {
       s.demandToday[(size_t)o.res] += 1.f;
       player.coin -= price;
       a.coin += price, a.earned += price;
+      sales.sold(*this, a, o.res, 1.f, price, Sales::Someone, player.person);
       if (econ.def(o.res).food) player.meals += 1;
       else player.goods[(size_t)o.res] += 1;
       say(talkLine(c, "trade_bought", {{"ware", ware}, {"price", coins(price)}}));

@@ -490,10 +490,12 @@ void Sim::pickUp(Order& o) {
   if (o.ship) return harbour.earn(o.coin);
   if (o.seller < 0) {
     world.settlements[(size_t)o.town].marketCoin += o.coin;
+    sales.sold(*this, -1, o.from, o.res, o.qty, o.coin, Sales::Someone, o.buyerWas);
     return;
   }
   Agent& s = agents[(size_t)o.seller];
   dayMakerSales_ += o.coin;
+  sales.sold(*this, (int)s.id, o.from, o.res, o.qty, o.coin, Sales::Someone, o.buyerWas);
   if (s.person == o.sellerWas) takeFor(s, o.res, o.coin);
   else world.settlements[(size_t)o.town].treasury += o.coin;  // the seller is gone and the estate settled
 }
@@ -657,16 +659,17 @@ void Sim::sellToMarket() {
     for (Agent* a : makers[t]) {
       for (const int res : jobs.occ(a->occ).wares) {
         const size_t r = (size_t)res;
-        float coin;
+        float coin, q;
         if (econ.def(res).service) {
-          coin = (float)(perUnit[r] * servedBy(*a, res));
+          q = servedBy(*a, res), coin = (float)(perUnit[r] * q);
         } else {
-          const float q = forTheStalls(*a, res) * part[r] * can;
+          q = forTheStalls(*a, res) * part[r] * can;
           coin = q * priceOf((int)t, res) * kMarketPrice;
           stow(*a, res, -q);
           s.marketStock[r] += q, s.marketCoin -= coin;
         }
         takeFor(*a, res, coin);
+        sales.sold(*this, *a, res, q, coin, econ.def(res).service ? Sales::Townsfolk : Sales::Stalls);
         dayMakerSales_ += coin;
       }
     }

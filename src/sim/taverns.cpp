@@ -345,6 +345,7 @@ void Taverns::fillFlask(Sim& sim, House& h, Agent& a) {
   keeper.coin += cost;
   if (&a != &keeper) {
     keeper.earned += cost, h.takings += cost;
+    sim.sales.sold(sim, (int)keeper.id, h.building, best, (float)n * mug, cost, Sales::Guests);
     sim.paySlate(keeper, cost * 0.4f);
   }
   for (size_t i = 0; i < h.drinks.size(); ++i)
@@ -363,6 +364,7 @@ void Taverns::pour(Sim& sim, House& h, Agent& s, Agent& g, int32_t m) {
   keeper.coin += price - mine, keeper.earned += price - mine;
   sim.paySlate(keeper, (price - mine) * 0.4f);
   h.takings += price;
+  sim.sales.sold(sim, (int)keeper.id, h.building, s.trayOf, rd.mug, price, Sales::Guests);
   for (size_t i = 0; i < h.drinks.size(); ++i)
     if (h.drinks[i] == s.trayOf) h.poured[i] += rd.mug;
   sim.world.settlements[(size_t)h.town].demandToday[(size_t)s.trayOf] += rd.mug;

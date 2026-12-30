@@ -315,7 +315,7 @@ void stockShop(const Sim& sim, const std::vector<int>& keepers, const Room4& p, 
 // Contracts, as Contracts has them: private copies on top in the owner's chest, records on the shelves of the office. Where
 // one lies follows from its key, so it stays there while others come and go. The book of a guild or a temple lies on a table.
 void layPapers(const Sim& sim, const Building& b, const People& who, const Room4& p, Inside& in) {
-  const int lines = sim.contracts.bookLines(b.id);
+  const int lines = sim.contracts.bookLines(b.id) + sim.sales.booksIn(b.id);
   if (lines > 0) {
     int best = -1;
     auto rank = [&](int i) {  // what one would open it on

@@ -110,7 +110,7 @@ void App::pointAtItem() {
   if (best > -1.f) pl.yaw = std::atan2(at.z, at.x), pl.pitch = std::atan2(at.y, std::hypot(at.x, at.z));
 }
 
-// --at kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|birth|notary|papers|papers:court|papers:deaths|papers:notary|papers:sales|papers:guild|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -657,7 +657,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
     }
     found = at != nullptr;
-  } else if (what == "signing" || what == "wedding") {
+  } else if (what == "signing" || what == "wedding" || what == "birth" || what == "notary") {
     // somebody at the desk of an official or a priest, seen from across the room
     if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     if (skipTime && opt_.days <= 0) sim_.advance(2 * Sim::kMinutesPerDay);
@@ -665,8 +665,8 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     for (int wait = 0; wait < (skipTime ? 3 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
       if (wait) sim_.advance(1);
       for (const Contracts::Visit& v : sim_.contracts.visits) {
-        if (found || v.stage != Contracts::Visit::Writing || v.until - sim_.minute() < 8 || v.kind != (what == "wedding" ? Contracts::Marriage : Contracts::Loan)) continue;
-        const Agent &a = sim_.agents[(size_t)v.writer], &o = sim_.agents[(size_t)sim_.families.person(v.a).agent];
+        if (found || v.stage != Contracts::Visit::Writing || v.until - sim_.minute() < (v.seal ? 5 : 8) || v.seal != (what == "notary") || (!v.seal && v.kind != (what == "wedding" ? Contracts::Marriage : what == "birth" ? Contracts::Birth : Contracts::Loan))) continue;
+        const Agent &a = sim_.agents[(size_t)v.writer], &o = sim_.agents[(size_t)sim_.families.person(v.coming.empty() ? v.a : v.coming[0]).agent];
         if (a.room < 0 || a.room != o.room || a.locBuilding != o.locBuilding) continue;
         const Building& b = w.buildings[(size_t)a.locBuilding];
         const int floor = b.rooms[(size_t)a.room].floor;
@@ -689,6 +689,17 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     int b = sim_.townHall(pl.settlement);
     if (what == "papers:temple")
       if (const Building* t = w.findPublic(pl.settlement, "temple")) b = t->id;
+    if (what == "papers:court" || what == "papers:deaths" || what == "papers:notary") {
+      if (const Building* t = w.findPublic(pl.settlement, "courthouse")) b = t->id;
+      if (what == "papers:notary")
+        for (auto& [id, c] : sim_.contracts.all())
+          if (c.notary && c.kind == Contracts::Marriage && c.town == pl.settlement && c.papers[0].where == Contracts::Paper::Kept) b = c.papers[0].building;
+    }
+    if (what == "papers:sales" || what == "papers:guild") {
+      size_t most = 0;
+      for (const Building& at : w.buildings)
+        if (const Sales::Book* k = what == "papers:guild" ? sim_.sales.ofGuild(at.id) : sim_.sales.of(at.id); k && at.settlement == pl.settlement && at.kind != BK_stall && k->lines.size() > most) most = k->lines.size(), b = at.id;
+    }
     if (what == "papers:home")
       for (const Debts::Debt& d : sim_.debts.debts)
         if (sim_.contracts.of(Contracts::Marriage, d.who)) b = sim_.families.person(d.who).home;
@@ -698,8 +709,10 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.pos = at.toWorld(0, at.d * 0.5f - 1.2f), pl.yaw = at.rot + PI, pl.y = at.floorY, inside = true;
       openPapers(b);
       if (opt_.shot.empty()) closeModal();
+      if (what == "papers:deaths") paperTab_ = Contracts::Death;
+      if (what == "papers:sales" || what == "papers:guild") salesBook_ = what == "papers:guild" ? 2 : 1;
       for (const Contracts::Lying& l : sim_.contracts.lyingIn(b))
-        if (const Contracts::Contract* c = sim_.contracts.find(l.contract); c->kind == Contracts::Warrant || (!paper_ && c->kind == Contracts::Loan)) paper_ = c->id;
+        if (const Contracts::Contract* c = sim_.contracts.find(l.contract); what == "papers:notary" ? c->notary != kNoPerson : c->kind == Contracts::Warrant || (!paper_ && c->kind == Contracts::Loan)) paper_ = c->id;
     }
   } else if (what == "tavern") {
     // in a full taproom, with a tray of drinks on its way between the tables
@@ -878,7 +891,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
-    else if (what == "signing" || what == "wedding") toast("Nobody is at the writer's desk now. Try again in the morning.", 1);
+    else if (what == "signing" || what == "wedding" || what == "birth" || what == "notary") toast("Nobody is at the writer's desk now. Try again in the morning.", 1);
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drinker") toast("Nobody has a flask at their lips out of doors now. Try again in a while.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);

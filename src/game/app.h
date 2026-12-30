@@ -179,8 +179,15 @@ class App {
   void drawPapersPanel(ScreenSize screen);
   int papersAt_ = -1, paperPage_ = 0;
   uint32_t paper_ = 0;       // the contract that is being read
+  int paperTab_ = -1;        // a kind of contract, or -1: all of them
+  int salesBook_ = 0, salesPage_ = 0;  // 1: that of the business there is open, 2: that of the guild
+  std::vector<std::pair<uint32_t, bool>> paperList_;  // contracts to choose from; true: a line in the book
+  int paperKinds_[Contracts::KIND_COUNT] = {};
+  uint32_t paperSeen_ = 0;   // Contracts::version of the list, and one more
+  void listPapers();
+  void drawSalesBook(const Sales::Book& book, Rectangle s);
   void drawBoardPanel(ScreenSize screen);
-  int stallNearPlayer();
+  int stallNearPlayer(float within = 9.f) const;
   int marketStall_ = -1;
   int marketPage_ = 0;
   std::string marketMsg_;

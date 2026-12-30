@@ -371,6 +371,10 @@ namespace {
 void payKeeper(Sim& sim, Drive& d) {
   d.picked = true;
   Agent& k = sim.agents[(size_t)d.keeper];
+  float all = 0;
+  for (const Drive::Share& s : d.shares) all += s.units;
+  if (!d.stolen && all > 0)
+    for (const Drive::Share& s : d.shares) sim.sales.sold(sim, (int)k.id, d.from, sim.econ.livestock, s.units, d.coin * s.units / all, Sales::Someone, s.buyerWas);
   if (k.alive && k.person == d.keeperWas) k.coin += d.coin, k.earned += d.coin;
   else sim.world.settlements[(size_t)d.town].treasury += d.coin;
 }

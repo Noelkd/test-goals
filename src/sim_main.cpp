@@ -359,6 +359,11 @@ int main(int argc, char** argv) {
         for (auto& s : sim.world.settlements) std::printf(" %.1f", c.waitDays(s.id, k));
         std::printf("\n");
       }
+      int notaries = 0;
+      for (auto& a : sim.agents) notaries += a.alive && std::find(c.rules.notaries.begin(), c.rules.notaries.end(), a.occ) != c.rules.notaries.end();
+      std::printf("  %d papers with the seal of a notary; %d notaries\n", t.sealed, notaries);
+      const Sales::Tally& w = sim.sales.tally;
+      std::printf("Books of sales: %ld sales on %ld lines, %d of them still kept, for %.0f coins; %.0f new sheets, %d times none to be had\n", w.sales, w.lines, (int)sim.sales.linesKept(), w.coin, w.sheets, w.noSheet);
     }
     {
       const Dairy& y = sim.dairy;

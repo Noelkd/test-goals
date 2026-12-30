@@ -737,9 +737,9 @@ void App::closeModal() {
   modal_ = Modal::None;
 }
 
-int App::stallNearPlayer() {
+int App::stallNearPlayer(float within) const {
   int best = -1;
-  float bd = 9.f;
+  float bd = within;
   for (auto& b : sim_.world.buildings) {
     if (b.kind != BK_stall || b.stallRes < 0) continue;
     float d = dist(sim_.player.pos, b.doorX != 0 || b.doorY != 0 ? Vec2{b.doorX, b.doorY} : Vec2{b.x, b.y});
@@ -1365,6 +1365,8 @@ void App::drawHud() {
     if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who || pet ? "     [F]" : "[E]", hall->name.c_str());
     else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who || pet ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if ((who || pet) && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";
+    if (prompt.empty())
+      if (const int at = papersHere(); at >= 0 && sim_.world.buildings[(size_t)at].kind == BK_stall) prompt = "[E]  Market stall     [C]  Its book of sales";
     if (prompt.empty() && other < 0) prompt = noticeText();
     if (!prompt.empty()) {
       float tw = ui::textW(prompt.c_str(), 20) + 40;
@@ -1965,7 +1967,7 @@ void App::drawHelp(ScreenSize screen) {
       "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
       "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
       "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n"
-      "  C  read the papers in a house or hall: loan notes, warrants, marriage lines, and the books of the guilds and the temple.\n"
+      "  C  read the papers in a house or hall: loan notes, warrants, birth and marriage lines, and the\n      books of the guilds, the temple and the court (births, deaths). Shops, taverns and stalls have a book of what they sell.\n"
       "  Point at a thing on a shelf, a stall or in a chest: G take it (or steal it), B buy it, P put it back.  I what you carry.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
