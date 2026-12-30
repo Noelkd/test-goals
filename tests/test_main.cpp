@@ -4496,9 +4496,15 @@ TEST(no_belongings_without_a_warrant) {
   const int town = a->settlement;
   const PersonId who = a->person;
   CHECK(b.lend(sim, *a, Debts::Tool, 12));
+  auto penniless = [&] {  // husband or wife, who would pay for them, as well
+    a->coin = 0;
+    const PersonId with = sim.families.spouseOf(who);
+    for (Agent& s : sim.agents)
+      if (with && s.person == with) s.coin = 0;
+  };
   auto behind = [&] {
     b.debts[0].overdue = std::max(b.debts[0].overdue, b.debts[0].part), b.debts[0].nextVisit = 0;
-    a->coin = 0;
+    penniless();
     a->store.clear();
     Sim::stow(*a, sim.econ.index("bread"), 100);
   };
@@ -4511,7 +4517,7 @@ TEST(no_belongings_without_a_warrant) {
   for (int day = 0; day < 3; ++day) {
     for (int m = 0; m < Sim::kMinutesPerDay; ++m) {
       sim.world.settlements[(size_t)town].marketStock[vellum] = 0;
-      a->coin = 0;
+      penniless();
       if (Sim::stored(*a, sim.econ.index("bread")) < bread) Sim::stow(*a, sim.econ.index("bread"), bread - Sim::stored(*a, sim.econ.index("bread")));
       sim.advance(1);
       talked |= b.visitTo(who) != nullptr;
@@ -4530,7 +4536,7 @@ TEST(no_belongings_without_a_warrant) {
   bool carried = false;
   for (int m = 0; m < 3 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {
     sim.world.settlements[(size_t)town].marketStock[vellum] = 5;
-    a->coin = 0;
+    penniless();
     sim.advance(1);
     if (const Contracts::Contract* w = b.of(who) ? c.find(b.of(who)->warrant) : nullptr) carried |= w->papers[0].where == Contracts::Paper::Carried;
   }
@@ -7251,7 +7257,8 @@ TEST(herds_graze_and_follow) {
   }
   CHECK(d != nullptr);
   if (!d) return;
-  const int driver = d->driver, count = (int)d->beasts.size();
+  const int driver = d->driver, count = (int)d->beasts.size(), shop = d->to;
+  bool delivered = false;  // after that the drover goes about other business, without beasts
   sim.player.pos = {sim.agents[(size_t)driver].x + 5.f, sim.agents[(size_t)driver].y};
   crowd.reset(sim), herds.reset(sim, crowd);
   jumps = 0;
@@ -7260,7 +7267,8 @@ TEST(herds_graze_and_follow) {
   Vec2 last = crowd.bodyOf(driver)->pos;
   live(40, [&] {
     const Body* b = crowd.bodyOf(driver);
-    if (!b || b->building >= 0) return;
+    delivered |= b && b->building == shop;
+    if (!b || b->building >= 0 || delivered) return;
     way += dist(b->pos, last), last = b->pos;
     sim.player.pos = b->pos + Vec2{6.f, 0.f};
     int n = 0;
@@ -7468,7 +7476,7 @@ TEST(tavern_drinks_are_carried_paid_and_drunk) {
       const Taverns::House* h = t.houseOf(a);  // only what this house pours, and only while at work there
       wrong += !h || a.loc != LOC_work || a.locBuilding != h->building || std::find(h->drinks.begin(), h->drinks.end(), a.trayOf) == h->drinks.end() || a.tray > t.rules.tray;
     }
-    if (a.drink >= 0) ++drinking, wrong += a.loc != LOC_tavern || a.moving || a.drunk <= 0.f;
+    if (a.drink >= 0 && !(a.alcoholic && a.nips)) ++drinking, wrong += a.loc != LOC_tavern || a.moving || a.drunk <= 0.f;  // their flask goes with them
   }
   std::printf("    %ld mugs by twenty past eight, %d trays about, %d with a mug\n", t.mugs, trays, drinking);
   CHECK(trays > 0 && drinking > 10);
@@ -7490,7 +7498,7 @@ TEST(tavern_drinks_are_carried_paid_and_drunk) {
   CHECK(std::fabs(allCoin(sim) - coin) < 0.5);
   // when the house closes the full mugs go back into the barrel
   sim.advance(4 * 60);
-  for (const Agent& a : sim.agents) CHECK(a.tray == 0 && a.drink < 0 && a.asks < 0);
+  for (const Agent& a : sim.agents) CHECK(a.tray == 0 && (a.drink < 0 || (a.alcoholic && a.nips)) && a.asks < 0);
 }
 
 TEST(tavern_guests_leave_a_few_at_a_time) {
