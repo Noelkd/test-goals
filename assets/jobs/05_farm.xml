@@ -55,7 +55,7 @@
     </occupation>
     <!-- Keepers of a herd: src/sim/livestock.cpp says what a herd gives. The outputs here are only what a day of it is worth;
          of the milk that is the fee the dairymaids pay (src/sim/dairy.h). -->
-    <occupation id="livestock_farmer" name="Cowherd" herd="cattle" at="workshop" headcount="9" tool="tools" inputs="hay:3" outputs="livestock:0.55,milk:0.9">
+    <occupation id="livestock_farmer" name="Cowherd" herd="cattle" at="workshop" headcount="9" tool="tools" inputs="hay:3" outputs="livestock:0.55,milk:1.5">
       <task id="graze"  name="minding the cattle on the meadow" on="meadow" months="mar-may,aug-sep" tool="staff"/>
       <task id="summer" name="minding the cows on the summer grass" on="meadow" months="jun-jul" tool="staff"/>
       <task id="stubble" name="turning the cattle out on the stubble" on="spring_corn" months="oct-nov" tool="staff"/>
@@ -67,7 +67,7 @@
       <task id="shear" name="shearing the sheep" on="meadow" months="jun-jul" tool="knives"/>
       <task id="shed"  name="feeding hay to the sheep in the yard" months="nov-feb" tool="rake"/>
     </occupation>
-    <occupation id="goatherd" name="Goatherd" herd="goats" at="workshop" headcount="5.4" tool="tools" inputs="hay:2" outputs="livestock:0.35,milk:1.3">
+    <occupation id="goatherd" name="Goatherd" herd="goats" at="workshop" headcount="5.4" tool="tools" inputs="hay:2" outputs="livestock:0.35,milk:2.2">
       <task id="kids"  name="seeing to the kids" on="meadow" months="mar-apr" tool="staff"/>
       <task id="graze" name="minding the goats on the meadow" on="meadow" months="may-oct" tool="staff"/>
       <task id="shed"  name="feeding hay to the goats in the yard" months="nov-feb" tool="rake"/>
@@ -79,7 +79,7 @@
       <task id="break" name="breaking and combing flax" months="sep-mar" tool="flail"/>
     </occupation>
     <!-- They milk the cows and goats at dawn, pay the keeper a fee and own the milk (src/sim/dairy.h). The output is a day's milk less the fee. -->
-    <occupation id="dairymaid" name="Dairymaid" aka="milkmaid" dairy="milks" at="workshop" site="farmhouse" shift="early" headcount="8.138" tool="cauldron" outputs="milk:5.5">
+    <occupation id="dairymaid" name="Dairymaid" aka="milkmaid" dairy="milks" at="workshop" site="farmhouse" shift="early" headcount="8.138" tool="cauldron" outputs="milk:7">
       <task id="strain" name="straining the milk and scalding the pails" tool="cauldron"/>
     </occupation>
     <occupation id="haymaker" name="Haymaker" at="workshop" headcount="5.289" tool="tools" outputs="hay:9">

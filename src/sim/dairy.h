@@ -27,7 +27,7 @@ class Dairy {
   static constexpr int kAnimals = 20;      // that one maid milks in a morning, and kMostAnimals where there are too few maids
   static constexpr int kMostAnimals = 26;
   static constexpr int kRegulars = 90;     // households on one round
-  static constexpr float kFee = 0.25f;     // of the milk's price, to the keeper of the herd
+  static constexpr float kFee = 0.30f;     // of the milk's price, to the keeper of the herd
   static constexpr float kDoorPrice = 1.3f;  // of the market's price, for milk brought to the house
 
   // A maid's morning.

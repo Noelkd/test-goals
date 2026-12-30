@@ -11,9 +11,9 @@
 namespace {
 // GUESS: herds and yields are first guesses that feed the island about as well as before there were animals.
 const StockDef kStock[SK_COUNT] = {
-    {"cattle", "a cow", "cattle", "cow", "bull", "calf", 9, 0.92f, 8.f, 0.50f, 0.f},
+    {"cattle", "a cow", "cattle", "cow", "bull", "calf", 9, 0.92f, 8.f, 0.55f, 0.f},
     {"sheep", "a sheep", "sheep", "ewe", "ram", "lamb", 22, 1.45f, 2.f, 0.f, 3.5f},
-    {"goats", "a goat", "goats", "nanny goat", "billy goat", "kid", 15, 1.5f, 2.f, 0.44f, 0.f},
+    {"goats", "a goat", "goats", "nanny goat", "billy goat", "kid", 15, 1.5f, 2.f, 0.48f, 0.f},
 };
 constexpr int kBirthDays = 20;      // the first of the year: March and April
 constexpr int kOld = 720;           // days after which a female is sold with the others
