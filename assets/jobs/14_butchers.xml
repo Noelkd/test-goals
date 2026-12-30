@@ -20,7 +20,10 @@
     <occupation id="drover" name="Drover" at="road" headcount="5" outputs="haulage:2"/>
     <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="hens:1.88" outputs="poultry:1.88,feathers:3.75"/>
     <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="9.5" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
-    <occupation id="milkman" name="Milkman" at="doors" headcount="1.338" tool="cauldron" inputs="milk:6" outputs="milk:6,retail:2"/>
+    <!-- Fetches milk from the dairymaids and takes it round to the houses (src/sim/dairy.h). The output is what he earns by it. -->
+    <occupation id="milkman" name="Milkman" dairy="delivers" at="doors" headcount="1.338" tool="cauldron" outputs="milk:5">
+      <task id="round" name="taking milk round to the houses" hours="8-18" tool="cauldron"/>
+    </occupation>
     <occupation id="feathermonger" name="Feathermonger" at="market" headcount="0.291" tool="sacks" inputs="poultry:1.5" outputs="feathers:7.5"/>
     <occupation id="hunter" name="Hunter" at="forest" headcount="0.929" tool="bows" inputs="arrows:6" outputs="furs:0.625,skins:3.5"/>
   </occupations>

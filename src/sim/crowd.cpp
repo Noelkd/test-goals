@@ -182,6 +182,19 @@ static bool onStairs(const World& w, const Body& b) {
   return b.building >= 0 && w.buildings[(size_t)b.building].stairs.holds(w.buildings[(size_t)b.building].toLocal(b.pos.x, b.pos.y));
 }
 
+// Nobody steps on to the middle of the stairs from beside or behind them. Whoever was pushed off their way there goes round:
+// along the banister to the foot of the stairs, or to the head of them upstairs, and from behind them out into the room.
+static void roundStairs(const World& w, Body& b, Vec2 was) {
+  if (b.building < 0) return;
+  const Building& in = w.buildings[(size_t)b.building];
+  const Stairs& s = in.stairs;
+  const Vec2 from = in.toLocal(was.x, was.y), to = in.toLocal(b.pos.x, b.pos.y);
+  if (!s.holds(to) || s.holds(from) || (b.floor ? s.climbed(to) > 0.8f : s.climbed(to) < 0.2f)) return;
+  const float step = std::max(0.05f, dist(was, b.pos)), side = (float)s.side;
+  const bool beside = (from.x - s.inner()) * side < 0.f;
+  b.pos = beside ? in.toWorld(s.inner() - 0.08f * side, from.y + (b.floor ? -step : step)) : in.toWorld(from.x - side * step, from.y);
+}
+
 bool Crowd::canStand(const World& w, const Body& b, Vec2 p) {
   if (b.building >= 0) {  // stay inside; the way out is for those who leave
     const Building& in = w.buildings[(size_t)b.building];
@@ -478,7 +491,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.chatWith = -1;
   const bool nearPlayer = dist2(b.pos, player_.pos) < kCareRadius * kCareRadius;
   if (b.route.empty()) {
-    if (b.arrived && a.onStage) b.yaw = a.yaw;
+    if (b.arrived && (a.onStage || a.serveAt > sim.minute())) b.yaw = a.yaw;
     else if (b.arrived && a.listening >= 0 && a.activity == ACT_listen) {
       const Agent& p = sim.agents[(size_t)a.listening];
       const Body* seen = bodyOf(a.listening);
@@ -516,8 +529,10 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
       b.pos = {b.pos.x + dx / d * metres, b.pos.y + dy / d * metres};
       metres = 0.f;
     }
+    if (reach < 0.8f && startedIn && indoors()) roundStairs(sim.world, b, was);
     if (indoors()) b.floor = sim.world.floorAt(b.pos.x, b.pos.y, b.floor);
   }
+  if (reach < 0.8f && startedIn && indoors()) roundStairs(sim.world, b, was);  // stepAround moves them, too
   if (slide) slideAlongHouse(sim.world, b, was, reach, minutes);
   if (indoors()) b.floor = sim.world.floorAt(b.pos.x, b.pos.y, b.floor);
   b.building = indoors() ? sim.world.insideOf(b.pos.x, b.pos.y, &b.room, b.floor) : -1;
@@ -527,7 +542,7 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.noWayRound = -1;
   b.place = end;
   b.squeeze = 0;
-  if (a.lampAt < 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
+  if (a.lampAt < 0 && a.serveAt == 0) b.waitUntil = clock_ + 2.f + 3.f * hashFloat(b.agent, minute_, 4412);
 }
 
 // On the way out of or into a house, and still in front of it: no place to stop, others want to get through.

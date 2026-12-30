@@ -48,7 +48,7 @@ void App::drawTalkPanel(ScreenSize screen) {
   if (!talk_.open || talk_.agent >= sim_.agents.size()) return;
   const Agent& a = sim_.agents[talk_.agent];
   const JobDef& jd = sim_.jobs.at(a.job);
-  const std::string who = util::fmt("%s  ·  %s, %s", sim_.jobs.occ(a.occ).name.c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
+  const std::string who = util::fmt("%s  ·  %s, %s", sim_.tradeOf(a).c_str(), jd.guildName.c_str(), jd.guild.ranks[(size_t)a.rank].name.c_str());
   std::vector<TalkLine> log;
   for (const Conversation::Said& s : talk_.log) log.push_back({s.player, s.text});
   std::vector<TalkChoice> choices;

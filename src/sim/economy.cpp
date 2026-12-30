@@ -37,6 +37,8 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.want = std::strtof(r->attr("want", "0").c_str(), nullptr);
     d.toolDays = std::strtof(r->attr("tool-days", "0").c_str(), nullptr);
     d.larder = std::strtof(r->attr("larder", "0").c_str(), nullptr);
+    d.mug = std::strtof(r->attr("mug", "0").c_str(), nullptr);
+    d.strength = std::strtof(r->attr("strength", "0").c_str(), nullptr);
     d.grows = r->attr("grows");
     for (auto& part : util::split(r->attr("plants"), ',')) {
       const auto kv = util::split(util::trim(part), ':');

@@ -61,7 +61,7 @@ void Herds::sync(const Sim& sim, const Crowd& crowd, bool fresh) {
       n.a.id = 0xD0000000u + b.id;
       n.a.species = speciesOfStock(kind);
       n.a.f.yaw = 2.f * kPi * rng_.f();
-      n.until = clock_ + 20.0 * rng_.f();
+      n.until = clock_ + 20.0 * rng_.f(), n.met = clock_;
       n.a.mood = Wildlife::night(sim) ? MD_lie : (rng_.chance(0.8f) ? MD_graze : MD_alert);
       all_.push_back(n);
     }
@@ -213,6 +213,32 @@ void Herds::walk(HerdAnimal& h, float pace, float minutes) {
   }
 }
 
+// Before every dairymaid who is milking stands one beast of the herd, another every few minutes.
+void Herds::milking(const Sim& sim, const Crowd& crowd) {
+  std::vector<Milked> now;
+  for (const Dairy::Milking& k : sim.dairy.milkings) {
+    const Body* b = k.out && k.until > 0 && k.at < k.stops.size() ? crowd.bodyOf(k.maid) : nullptr;
+    if (!b || !b->arrived || b->walking || b->building >= 0) continue;
+    Milked n;
+    n.herd = k.stops[k.at].herd, n.maid = k.maid, n.at = b->pos, n.yaw = b->yaw, n.turn = (k.until - sim.minute()) / 5;
+    for (const Milked& was : milked_)
+      if (was.maid == k.maid && was.herd == n.herd && was.turn == n.turn) n.beast = was.beast;
+    if (!n.beast) {
+      std::vector<std::pair<float, uint32_t>> free;
+      for (const HerdAnimal& h : all_) {
+        if (h.herd != n.herd || h.a.male || h.a.size < 0.9f) continue;
+        const bool taken = std::any_of(now.begin(), now.end(), [&](const Milked& o) { return o.beast == h.beast; }) || std::any_of(milked_.begin(), milked_.end(), [&](const Milked& o) { return o.beast == h.beast; });
+        if (!taken) free.push_back({dist2(h.a.f.pos, n.at), h.beast});
+      }
+      if (free.empty()) continue;
+      std::sort(free.begin(), free.end());
+      n.beast = free[std::min<size_t>(free.size() - 1, (size_t)(n.turn < 0 ? 0 : n.turn % 3))].second;
+    }
+    now.push_back(n);
+  }
+  milked_ = std::move(now);
+}
+
 void Herds::update(const Sim& sim, const Crowd& crowd, float minutes) {
   if (minutes <= 0.f) return;
   clock_ += minutes;
@@ -220,9 +246,21 @@ void Herds::update(const Sim& sim, const Crowd& crowd, float minutes) {
   parties(sim, crowd);
   if (sim.minute() != minute_ || dist2(from_, player_) > 8.f * 8.f) sync(sim, crowd, false);
 
+  milking(sim, crowd);
   const bool night = Wildlife::night(sim);
   for (HerdAnimal& h : all_) {
     const Kind& k = kind(h.a.species);
+    if (const auto m = std::find_if(milked_.begin(), milked_.end(), [&](const Milked& x) { return x.beast == h.beast; }); m != milked_.end() && !h.party) {
+      // side on to her, with the flank within reach
+      const float off = k.bodyHalf * (h.a.species == SP_cow ? 0.75f : 0.9f) + 0.35f;
+      h.goal = m->at + Vec2{std::cos(m->yaw), std::sin(m->yaw)} * off + Vec2{-std::sin(m->yaw), std::cos(m->yaw)} * (k.bodyHalf * 0.5f);  // the udder is behind the middle
+      if (clock_ - h.met < 0.5) h.a.f.pos = h.goal, h.a.f.yaw = m->yaw + kPi * 0.5f;  // she was milking it before anybody saw them
+      const float d = dist(h.a.f.pos, h.goal);
+      h.going = d > 0.4f || (h.going && d > 0.03f);
+      walk(h, k.walk, minutes);
+      if (!h.going) h.a.f.yaw = turnTo(h.a.f.yaw, m->yaw + kPi * 0.5f, 2.f * minutes), h.a.mood = MD_alert, h.until = clock_ + 2.0;
+      continue;
+    }
     if (h.party) {
       const Party* p = party(h.party);
       if (!p || !p->collected || p->steps.empty()) {

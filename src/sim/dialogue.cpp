@@ -88,7 +88,8 @@ bool knownTag(const std::string& t) {
       "other:hunger", "other:health", "other:tool",
       "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
-      "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day"};
+      "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day",
+      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:stack", "task:other"};
   if (steps.count(t)) return true;
@@ -318,6 +319,10 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   else if (a.fetching) t.insert(foraging.of(a) ? "foraging" : "fetching");
   if (oc.collects) t.insert("collector");
   if (oc.begs) t.insert("beggar");
+  t.insert(a.drunk >= 40.f ? "drunk" : (a.drunk >= 20.f ? "merry" : "sober"));
+  if (a.drink >= 0) t.insert("drinking");
+  if (a.asks >= 0) t.insert("waiting");
+  if (const Taverns::House* h = taverns.houseOf(a)) t.insert(h->keeper == (int)a.id ? "keeper" : "bartender");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");
   if (debts.fellOn(a.person)) t.insert("fallen");
   if (grudges.of(a.person)) t.insert("grudge");
@@ -377,7 +382,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
 TalkVars Sim::talkVars(const Agent& a) const {
   const JobDef& jd = jobs.at(a.job);
   const Occupation& oc = jobs.occ(a.occ);
-  const std::string trade = util::lower(oc.name);
+  const std::string trade = util::lower(tradeOf(a));
   TalkVars v = {{"name", a.name}, {"trade", trade}, {"a_trade", withArticle(trade)}, {"guild", jd.guildName},
                 {"town", world.settlements[a.settlement].name}, {"rank", util::lower(jd.guild.ranks[a.rank].name)},
                 {"place", workPlaceText(a)}, {"doing", workText(a)}, {"days", util::fmt("%.0f", foodDays(a.settlement))}};

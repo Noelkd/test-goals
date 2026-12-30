@@ -25,7 +25,7 @@
     and carting fill the rest.
   -->
   <occupations>
-    <occupation id="farmer" name="Farmer" at="workshop" headcount="292.5" tool="tools" outputs="grain:2.1" hens="2">
+    <occupation id="farmer" name="Farmer" at="workshop" headcount="285.7" tool="tools" outputs="grain:2.1" hens="2">
       <task id="thresh"        name="threshing corn in the barn" step="thresh" tool="flail" outputs="grain:7.8"/>
       <task id="reap_winter"   name="reaping the winter corn" on="winter_corn" step="reap" months="aug-sep" days="9" rush="true" hours="6-18" tool="sickle"/>
       <task id="reap_spring"   name="reaping the spring corn" on="spring_corn" step="reap" months="sep-oct" days="8" rush="true" hours="6-18" tool="sickle"/>
@@ -53,10 +53,11 @@
       <task id="pick"  name="picking fruit" on="garden" months="jul-oct" tool="baskets"/>
       <task id="store" name="laying fruit up for the winter" months="oct-feb" tool="baskets"/>
     </occupation>
-    <!-- Keepers of a herd: src/sim/livestock.cpp says what a herd gives. The outputs here are only what a day of it is worth. -->
-    <occupation id="livestock_farmer" name="Cowherd" herd="cattle" at="workshop" headcount="9" tool="tools" inputs="hay:3" outputs="livestock:0.55,milk:3.6">
+    <!-- Keepers of a herd: src/sim/livestock.cpp says what a herd gives. The outputs here are only what a day of it is worth;
+         of the milk that is the fee the dairymaids pay (src/sim/dairy.h). -->
+    <occupation id="livestock_farmer" name="Cowherd" herd="cattle" at="workshop" headcount="9" tool="tools" inputs="hay:3" outputs="livestock:0.55,milk:1.5">
       <task id="graze"  name="minding the cattle on the meadow" on="meadow" months="mar-may,aug-sep" tool="staff"/>
-      <task id="summer" name="milking the cows on the meadow" on="meadow" months="jun-jul" tool="staff"/>
+      <task id="summer" name="minding the cows on the summer grass" on="meadow" months="jun-jul" tool="staff"/>
       <task id="stubble" name="turning the cattle out on the stubble" on="spring_corn" months="oct-nov" tool="staff"/>
       <task id="feed"   name="feeding hay to the cattle in the yard" months="dec-feb" tool="rake"/>
     </occupation>
@@ -66,7 +67,7 @@
       <task id="shear" name="shearing the sheep" on="meadow" months="jun-jul" tool="knives"/>
       <task id="shed"  name="feeding hay to the sheep in the yard" months="nov-feb" tool="rake"/>
     </occupation>
-    <occupation id="goatherd" name="Goatherd" herd="goats" at="workshop" headcount="5.4" tool="tools" inputs="hay:2" outputs="livestock:0.35,milk:5.2">
+    <occupation id="goatherd" name="Goatherd" herd="goats" at="workshop" headcount="5.4" tool="tools" inputs="hay:2" outputs="livestock:0.35,milk:2.2">
       <task id="kids"  name="seeing to the kids" on="meadow" months="mar-apr" tool="staff"/>
       <task id="graze" name="minding the goats on the meadow" on="meadow" months="may-oct" tool="staff"/>
       <task id="shed"  name="feeding hay to the goats in the yard" months="nov-feb" tool="rake"/>
@@ -77,7 +78,10 @@
       <task id="pull"  name="pulling the flax" on="garden" months="jul-sep" tool="sickle"/>
       <task id="break" name="breaking and combing flax" months="sep-mar" tool="flail"/>
     </occupation>
-    <occupation id="dairymaid" name="Dairymaid" at="home" site="farmhouse" headcount="1.338" tool="cauldron" inputs="milk:4,salt:0.5" outputs="cheese:4"/>
+    <!-- They milk the cows and goats at dawn, pay the keeper a fee and own the milk (src/sim/dairy.h). The output is a day's milk less the fee. -->
+    <occupation id="dairymaid" name="Dairymaid" aka="milkmaid" dairy="milks" at="workshop" site="farmhouse" shift="early" headcount="8.138" tool="cauldron" outputs="milk:7">
+      <task id="strain" name="straining the milk and scalding the pails" tool="cauldron"/>
+    </occupation>
     <occupation id="haymaker" name="Haymaker" at="workshop" headcount="5.289" tool="tools" outputs="hay:9">
       <task id="mow"    name="mowing the meadow" on="meadow" months="jun-jul" hours="6-16" tool="scythe"/>
       <task id="turn"   name="turning and cocking the hay" on="meadow" months="jun-aug" tool="rake"/>

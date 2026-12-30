@@ -68,6 +68,7 @@ senior members on duty there (`Agent::hallDay`). Everybody else works where the 
 | `at` | where, when the town has none of these or they are full: `home`, `market`, `street`, `water`, `forest`, `gate`, `road`, `wilds`, `doors` (from door to door), `household` (in service in a big house), `churchyard`, `patients`, `stage` (on the square or at a crossing, with room for a crowd), ... |
 | `gear` | what they put up in their own house to work there: `still`, `oven`, `loom`, `vat` |
 | `later` | where the work goes on from eleven o'clock: physicians and surgeons stand on the square in the morning, then go to the sick (`later="patients"`, `Sim::changePlaces`) |
+| `dairy` | `milks` (goes out to the herds at dawn) or `delivers` (takes milk from house to house): `src/sim/dairy.cpp` says what they do, and the `outputs` only what a day of it is worth |
 | `performs` | `lute`, `pipe`, `drum`, `juggle` or `story`: draws a crowd at a `stage` or in a tavern, see below |
 
 A `<task>` can have `at` and `site` as well, for work that is somewhere else on some days. On the `<structure>`:
@@ -106,6 +107,21 @@ entertainment is the trade's output, as for any other.
 A new kind of show needs an entry in `Performance` and `kPerforms` (`jobs.h`, `jobs.cpp`), words in `Sim::workText`, a movement and
 a tool in `kActs` (`render.cpp`) and a sound in `Soundscape::shows`.
 
+### Taverns
+
+`src/sim/taverns.cpp`, once a minute on the main thread, and `night` for the staff. `tavern="keeper"` on an `<occupation>` runs a
+house and lives in it (`Taverns::moveIn`), `tavern="server"` carries the trays. `Taverns::staff` gives every tavern of a town or
+village a keeper before any gets a bartender, and takes somebody from another trade when nobody in this one is free. What a
+house pours are the resources with a `mug` (units in one) and `strength` in `economy.xml`; the keeper orders them like any maker's
+materials (`Sim::materialsOf`), and they lie in the keeper's store. A guest `asks`, a server fills a tray at the barrel, walks
+over, and everybody at that table who wants the same is served; the price goes to the keeper, a fifth of it to the bartender.
+`TavernRules` has all the numbers.
+
+Drinks raise `Agent::drunk` (0 to 100, 6 an hour go away). Whoever would leave a tavern first asks `Sim::lingers`: up to 50 minutes
+pass, and at the end of them the drunk may have one more. Hunger, thirst, the cold, a shift and closing time (23:45) end it at once.
+
+What people hold in their hands instead of their tool comes from `heldBy` (`src/game/held.cpp`): goods on the way, a tray, a mug.
+
 `on-call="2"` on an `<occupation>` means two hours of duty in a shift. For the rest of it they are free, as after work, and
 paid by the town (`Sim::onCall`, `onCallWage`). Soldiers are all on duty while their town is at war. Doctors are on call whenever
 nobody is ill or old enough to need them.
@@ -127,7 +143,7 @@ Beggars are not `salaried`.
    `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
-   For the fishers there are `boats`, `beach` and `weir`, for the herds `cattle`, `sheep`, `goats` and `drover`. Any place of work can be named by its id: `--at quarry`,
+   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the herds `cattle`, `sheep`, `goats` and `drover`, for the milk `milking` and `milkman`. Any place of work can be named by its id: `--at quarry`,
    `--at in:brewers_workshop` for the inside, `--at patient` for a physician's visit.
 
 ## How the farms work

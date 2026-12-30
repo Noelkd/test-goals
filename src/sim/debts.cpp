@@ -432,7 +432,7 @@ void Debts::minute(Sim& sim) {
       c.coin += wage, sim.world.settlements[c.settlement].treasury -= wage;
     }
     ++i;
-    if (c.inCombat || c.spell || c.moving) continue;
+    if (c.inCombat || c.spell || c.moving || (c.chatWith == 0 && c.chatUntil > m)) continue;  // or the player is talking to them
     Agent* d = agentOf(sim, r.debtor);
     if (r.stage == Round::Seek) {
       if (const Debt* owes = of(r.debtor); !d || !owes || d->settlement != c.settlement || r.tries >= kMostTries) {

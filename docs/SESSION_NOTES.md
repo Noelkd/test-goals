@@ -83,6 +83,8 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/sim.{h,cpp}` (~2050 lines) | The whole living world. `Sim` owns `World`, `agents`, jobs/economy/needs copies, `Player`, day stats, hot-reload watcher thread. Key parts: `createWorld`, `startPlayer`, `minute_` tick (see §4), `agentTick` (percept → needs → rules → program → verbs → movement → patrol), `execVerb` (V_go_\*, V_work, V_eat, V_eat_out, V_buy_food, V_socialize, V_train, V_heal, V_drink, V_patrol hooks…), `advanceMovement`/`startMove`/`locPoint` (street graph A\* paths), `doWork`/`doBuyFood`/`doEat`, `streetChats`/`acquainted`, `pickStall`/`startPatrolLeg`/`policePatrolTick`, guild/progression (`playerJoinGuild`, `promotionBlocker`, `playerCommission`, `guildHallNearPlayer`), player market (`playerBuy` stall / `playerBuyResource` bulk, `playerEat`, `Player::goods` pack tally), jobs board (`playerAcceptJob`, `playerFinishJob`, `playerAbandonJob`, `activePosting`), hot reload (`watcherLoop` 600 ms mtime poll → `applyReload` → `pollReload()` at tick start). |
 | `src/sim/goods.{h,cpp}` | What makers keep in store, order, fetch, sell and are paid (§5a). |
 | `src/sim/farming.{h,cpp}`, `fishing.{h,cpp}` | Trades with a working year: `planWork` hands out tasks each night; fields, barns, boats, weirs and rough sea (`docs/PROFESSIONS.md`). |
+| `src/sim/taverns.*` | Who keeps the taverns and lives there, trays, orders, drunkenness and going home (`docs/PROFESSIONS.md`). |
+| `src/game/held.*` | `heldBy`: what somebody has in their hands instead of their tool, worked out from the sim every frame. |
 | `src/sim/foraging.{h,cpp}` | The poor who look for food in the wild, and the names of wild plants (`docs/PROFESSIONS.md`). |
 | `src/sim/shows.*` | Performers, the crowd round them and the tips (`docs/PROFESSIONS.md`). |
 | `src/sim/workspots.cpp` | Work spots in buildings, on farms and out of doors, and people on call (`docs/PROFESSIONS.md`). |
@@ -97,6 +99,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/grudges.{h,cpp}` | Quarrels between villagers, and what they refuse each other afterwards (§5g-3). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
+| `src/world/sightline.{h,cpp}`, `src/game/shade.{h,cpp}` | What can be seen from a place; the shade of mountains and clouds (§6b). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
 | `src/game/ui.{h,cpp}` | Immediate-mode widgets in the game's pixel theme: `panel`, `panelTitle`, `button`, `label`, `labelf`, `bar`, `wrapText`, `dim`, theme colours `ui::th.*`. Widgets take real screen-space Rectangles; `App::draw*` overlays take `ScreenSize{w,h}`. |
 | `src/game/sprites.{h,cpp}` | Billboards (smoke, bubbles) and the painted facade tiles. |
@@ -159,12 +162,21 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * Each occupation is dressed by `NpcLook` / `FigureRenderer::setLooks`: guild colour, dress from a hash of the id, tool from `buildTool`.
 * See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
 * Adding or removing trades or resources needs a restart; changing their numbers hot-reloads.
-* **Livestock** (`src/sim/livestock.{h,cpp}`): `Sim::livestock.herds` holds every animal (`Beast`). A herd belongs to one keeper, somebody whose trade has `herd="cattle|sheep|goats"` in `05_farm.xml`; what that trade lists as `outputs` only tells the planner how many keepers are wanted, the goods themselves come from the animals. `Livestock::night` does milk, shearing (June and July), births (the first 20 days of the year), losses, and `assign`, which finds a keeper for a herd that lost its own. `changeTrades` never hands out these trades.
+* **Livestock** (`src/sim/livestock.{h,cpp}`): `Sim::livestock.herds` holds every animal (`Beast`). A herd belongs to one keeper, somebody whose trade has `herd="cattle|sheep|goats"` in `05_farm.xml`; what that trade lists as `outputs` only tells the planner how many keepers are wanted, the goods themselves come from the animals. `Livestock::night` puts the day's milk on the herd (`Herd::milk`), and does shearing (June and July), births (the first 20 days of the year), losses, and `assign`, which finds a keeper for a herd that lost its own. `changeTrades` never hands out these trades.
 * **To the butcher**: `placeDrives` (hourly, 6 to 15 o'clock) lets the butchers of one building share the price of a beast, `runDrives` sends a drover or one of them for it (`LOC_errand`), the keeper is paid on leaving, and the units of `livestock` go to the buyers' stores on arrival. A cow is 8 units, a calf 3, a sheep or a goat 2.
 * **Hides and skins**: the hide comes off in `arriveWith`, by the kind of beast (`Recipe::Item::given`: the butcher's work does not make it): `hides` of cattle, `skins` of sheep and goats (and of the hunter's deer), `calfskins`. A third of the bull calves go young (`Livestock::vealAge`, at 20 to 105 days).
   hides → tanner → `tanned` → currier → `leather` for shoes, saddles and belts. skins → fellmonger → `pelts` (and wool) → tawyers → `white_leather` for gloves, purses and hose, or → parchment maker → `parchment`. calfskins → parchment maker → `vellum` for limners and scribes. Skinners and tawyers of furs take skins with the wool on.
 * **The pits**: `soak-days="10"` on the tanner. What is made lies in `Agent::pits` until `Sim::liftPits` puts it into the store ten nights later. The world begins with full pits. Somebody new to the trade gets more on the slate, and waits as long before looking for another.
 * **Side work**: `<side inputs outputs share>` in an occupation is finer work done instead of the usual whenever the materials are there. They buy a day's worth once the last is sold and the price is fair. `share` is only an average for whoever plans ahead (`Recipe::Item::side`).
+* **Milk** (`src/sim/dairy.{h,cpp}`, `Sim::dairy`): `StockDef::milk` is what each breeding female gives a day, the one number to balance. Occupations with
+  `dairy="milks"` (dairymaids) and `dairy="delivers"` (milkmen) are run by `Dairy::minute`, not by `doWork`; `Agent::fetching` is set while they are out.
+  `shareHerds` gives each maid about `kAnimals` beasts near her farm at five in the morning. She pays the keeper `kFee` of the price, in milk if she has no coin, and owns the rest.
+  Milk that nobody came for by the night is lost (`Tally::spilt`). The maids sell to cheesemongers, milkmen and, at night, the market.
+  Buyers go to the maid with most milk, not to the nearest: otherwise the same few sell everything and the others have to live on poor relief. What is not sold turns sour, a tenth of it a night.
+* **Milk rounds**: a `Dairy::Round` has up to `kRegulars` homes and outlives its milkman; `Dairy::night` finds the next one. He fills his can at one to three farms, tops up everybody
+  in the house who drinks milk (`Agent::wear`) for `kDoorPrice` times the market's price, then knocks at the nearest doors that are on nobody's round, and again from four o'clock, when people are home.
+  Villages have no milkman and buy at the market. `changeTrades` never hands out either trade: `Dairy::night` hires maids from the farmers' families by the size of the herds, but none from farms of fewer than `kFarmKeeps` and, while three quarters of them are there, none during the harvest, and milkmen by the number of homes.
+  The player's own door is not knocked at yet. `test_goals_sim --days N` prints a summary that starts with "Milk:".
 * **What one sees** (`src/wild/herds.{h,cpp}`): `Sim::placeOfHerd` is the middle of a herd. A drover's `Body` walks much slower than the agent in the simulation, so sold beasts stay with that body as a `Party` until it gets in at a door, long after the `Drive` is over.
 
 ### 5b. Streets and rooms
@@ -399,8 +411,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   Only the player goes into caves so far.
 * `CaveRenderer` makes the walls from `Cave::hollow`; the terrain shader (`MOUTHS`) cuts the mouth out of the hill with
   the same shape.
-* The land is seen for 14 km. One depth buffer cannot hold that, so `drawWorld` first draws the far land, clears the
-  depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m.
+* The land is seen for 34 km (§6b). One depth buffer cannot hold that, so `drawWorld` first draws the far land, clears the
+  depth, and then draws the near scene (`kNearSceneFar`, `kFarSceneNear`). Haze thins with height above 50 m (`airThickness`).
 * Tests: `land_has_plains_hills_mountains_and_gorges`, `caves_can_be_walked`.
 
 ### 5f. Other peoples and beasts
@@ -436,9 +448,10 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `WorldRenderer::animate` keeps a `Motion` per person on screen: walking speed, stride and facing come from how far they moved
   since the last frame, and poses are blended. Positions, facing and beds come from the `Crowd` bodies;
   what the agent does is only shown once `Body::arrived`. A step of over 3 m in a frame (20 m for walkers) counts as a teleport.
-* Draw distances are all in `RenderTuning` (`render.h`). Everything that stands still reaches 1750 m, the end of the fog; people
-  1000 m, animals up to 600 m (`BeastRenderer::radius`, woken at `Wildlife::kWake`). Each kind has a simpler far version:
-  * trees: `FoliageRenderer::kNear` (200 m), with a dither dissolve over `kBlend` metres in which both shapes are drawn;
+* Draw distances are all in `RenderTuning` (`render.h`). Near the sea everything that stands still reaches 1750 m, the end of the fog, and
+  from the hills much further (§6b); people 1000 m, animals up to 600 m (`BeastRenderer::radius`, woken at `Wildlife::kWake`). Each kind has a simpler far version:
+  * trees: `FoliageRenderer::kNear` (200 m), with a dither dissolve over `kBlend` metres in which both shapes are drawn, and pictures
+    of trees from `kFlat` (420 m) on (§6b);
   * grass and corn: single plants thin out from 40 m to `grassRadius`, and cards a few metres wide (`FoliageRenderer::Card`) grow in
     their place, out to `fieldRadius`. `sowField` makes them once per 280 m square, a few squares per frame; its density and tints
     follow `plantTufts`, and the ground under corn has the colour of corn (`buildMapTexture`), so keep the three in step;
@@ -455,6 +468,26 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   before setting a uniform.
 * `sprites.*` still draws the smoke and speech bubbles (billboards, `spriteMesh_`) and paints the wall tiles.
 * Smoke: keep the chimney offsets in `addBuilding` in sync with the emitters in `drawWorld`.
+
+### 6b. Far views
+
+* **What is in sight:** `Sightline` (`src/world/sightline.*`, tested) goes outwards from the eye over squares of 8 x 8 cells and
+  marks those that no nearer ground hides, for all directions at once. It is done anew after 2 m of walking, never for turning.
+  Patches of trees, fields, woods, houses and ground that are not in sight are skipped. It may keep too much, never too little.
+* **At what detail:** by size on the screen. `WorldRenderer::pixels_` is how many pixels a metre covers a metre away, so window
+  size and angle of view count. `RenderTuning::treePixels`, `landPixels` and `gridPixels` are the limits.
+  * Trees: mesh, simple mesh (200 m), one picture each (420 m, `drawWoods`), and when lower than `treePixels` the canopy that
+    the terrain shader paints from `canopyTex_`. The pictures are taken of the simple meshes at start-up, from three heights
+    (`paintPictures`). Woods are sown once per 560 m square (`growGroves`), also those behind the next hill, and cost the CPU nothing after.
+  * Ground: `Chunk::mesh` has four levels; the coarsest one whose error stays under `landPixels` is drawn, with hanging edges against gaps.
+  * Houses: beyond 2.5 km `ZoneMesh::block`, walls and roof only; their walls glow at night while somebody is up.
+* **Light:** `LandShade` (`shade.*`) keeps the shade of mountains as a map of 36 km around the camera that holds the height up to which
+  the ground is in shade. It is swept away from the sun over four frames and faded in. Clouds are a drifting picture. Both are in
+  `shadowAt`, so everything lit gets them. Texture slots: 5, 6 shade, 7 canopy, 8 clouds.
+* `--at lookout` (`lookout:2` ...) starts at the best views; `--spin` with it turns round once and prints frame times.
+* All of this costs by what is in sight, not by the size of the map. On a much bigger map `groundTex_`, `splatTex_` and
+  `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
+  pieces that come and go.
 
 ### 6a. Lamps, candles and fires
 

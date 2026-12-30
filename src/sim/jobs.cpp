@@ -398,7 +398,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         }
         occSeen[o.id] = path;
-        static const char* kShift[] = {"day", "early", "late", "night", "rota", "lamps"};
+        static const char* kShift[] = {"day", "early", "late", "night", "rota", "lamps", "tavern"};
         auto pick = [&](const char* attr, const char* def, const char* const* names, int n, uint8_t& dst) {
           const std::string v = od->attr(attr, def);
           for (int i = 0; i < n; ++i)
@@ -406,9 +406,11 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " has unknown " + attr + "=\"" + v + "\"";
           return false;
         };
-        if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, 6, o.shift)) return false;
+        if (!pick("at", "workshop", kAt, AT_COUNT, o.at) || !pick("shift", "day", kShift, (int)std::size(kShift), o.shift)) return false;
         static const char* kPerforms[PF_COUNT] = {"", "lute", "pipe", "drum", "juggle", "story"};
         if (!pick("performs", "", kPerforms, PF_COUNT, o.performs)) return false;
+        static const char* kTavern[] = {"", "keeper", "server"};
+        if (!pick("tavern", "", kTavern, 3, o.tavern)) return false;
         if (od->hasAttr("herd")) {
           for (o.herd = 0; o.herd < SK_COUNT && od->attr("herd") != stock(o.herd).id;) ++o.herd;
           if (o.herd == SK_COUNT) {
@@ -416,6 +418,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             return false;
           }
         }
+        static const char* kDairy[] = {"", "milks", "delivers"};
+        if (!pick("dairy", "", kDairy, 3, o.dairy)) return false;
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {

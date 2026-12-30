@@ -65,6 +65,9 @@ enum class FigureAct : uint8_t {
   Clap,
   Beg,     // on the knees, a hand held out
   Reach,   // hold something up high, to a lantern
+  Milk,    // on a low stool, both hands at the udder in turn
+  Drink,   // a mug in the right hand, lifted to the lips every now and then
+  Call,    // an arm up, to be served
 };
 
 struct FigureMotion {
@@ -72,7 +75,8 @@ struct FigureMotion {
   float time = 0;    // seconds, offset per person so that nobody moves in step
   float stride = 0;  // walk cycle, radians; grows with the distance covered
   float speed = 0;   // metres per second
-  int carry = 0;     // 0 empty hands, 1 upright pole in the right hand, 2 load hanging from the right hand, 3 load held before the chest
+  float drunk = 0;   // 0..1: how unsteady they are
+  int carry = 0;     // 0 empty hands, 1 upright pole in the right hand, 2 load hanging from the right hand, 3 load held before the chest, 4 a tray on the right palm
 };
 
 // Where ball k of three is (model space) for FigureAct::Juggle at the same time.

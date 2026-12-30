@@ -25,12 +25,14 @@ add_library(goalsim STATIC
   src/sim/goods.cpp
   src/sim/livestock.cpp
   src/sim/contracts.cpp
+  src/sim/dairy.cpp
   src/sim/debts.cpp
   src/sim/grudges.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
   src/sim/workspots.cpp
   src/sim/shows.cpp
+  src/sim/taverns.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
   src/world/world.cpp
@@ -38,6 +40,7 @@ add_library(goalsim STATIC
   src/world/town.cpp
   src/world/landforms.cpp
   src/world/signs.cpp
+  src/world/sightline.cpp
   src/world/caves.cpp
   src/sim/sim.cpp
   src/sim/family.cpp
@@ -124,7 +127,9 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/sprites.cpp
     src/game/sign_art.cpp
     src/game/lighting.cpp
+    src/game/shade.cpp
     src/game/figure.cpp
+    src/game/held.cpp
     src/game/foliage.cpp
     src/game/beast.cpp
     src/game/creature.cpp

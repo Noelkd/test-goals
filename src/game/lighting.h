@@ -12,6 +12,7 @@ constexpr int kLamps = 16;           // lamps that light each surface properly, 
 constexpr float kGlowSpan = 256.f;   // metres covered by the glow map, which holds the light of all the others
 constexpr int kGlowSize = 128;
 constexpr int kLitSlot = 10, kGlowSlot = 11;  // texture slots
+constexpr int kShadeSlot = 5, kCloudSlot = 8;   // game/shade.h: 5 and 6 are the shade of the mountains
 
 struct SceneLight {
   Vector3 cam{};
@@ -32,17 +33,24 @@ struct SceneLight {
   Vector4 lampAt[2 * kLamps]{};
   int lampCount[2]{};
   Vector2 glowAt{};                // middle of the glow map from the camera
+  // The shade of mountains and clouds (game/shade.h).
+  Vector4 shadeAt{};               // where the camera is on the older and on the newer shade map
+  Vector4 shadeBy{};               // map widths per metre, share of the newer map, strength of the clouds, sky widths per metre
+  Vector2 cloudAt{};               // where the camera is on the picture of the clouds
   float night = 0;                 // 0 day .. 1 night: windows are lit
   float time = 0;
 
   static SceneLight forHour(float hour, float dayFactor);
 };
 
+// How much haze a line of sight between two heights goes through, against one that stays near the sea; as in the shaders.
+float airThickness(float from, float to);
+
 // A shader that includes the common lighting code, with the locations of the shared uniforms.
 struct LitShader {
   Shader sh{};
   int vp = -1, cam = -1, sunDir = -1, sun = -1, sky = -1, ground = -1, fog = -1, fogRange = -1, inside = -1, night = -1, time = -1, shadow = -1;
-  int dusk = -1, mist = -1, lampPos = -1, lampCol = -1, lampRoom = -1, lampAt = -1, lampCount = -1, glowAt = -1;
+  int dusk = -1, mist = -1, lampPos = -1, lampCol = -1, lampRoom = -1, lampAt = -1, lampCount = -1, glowAt = -1, shadeAt = -1, shadeBy = -1, cloudAt = -1;
 
   // `vs` and `fs` are the parts after the common code; an empty `fs` makes a depth-only shader.
   bool load(const std::string& vs, const std::string& fs);

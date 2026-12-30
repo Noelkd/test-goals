@@ -530,6 +530,13 @@ void drawSprite(const std::string& name, Art& a, Rng& rng) {
     const int lit = (name == "bubble_d1") ? 1 : (name == "bubble_d2" ? 2 : 3);
     const Color on = Cc(42, 46, 60), off = Cc(178, 184, 198);
     for (int k = 0; k < 3; ++k) a.Circ(32 + k * 16, 54, 5, k < lit ? on : off);
+  } else if (name == "bubble_mug") {  // a drink, please
+    drawSprite("bubble", a, rng);
+    const Color wood = Cc(150, 100, 54), band = Cc(84, 62, 44), foam = Cc(250, 240, 214), rim = Cc(214, 196, 158);
+    a.R(58, 44, 13, 24, wood); a.R(58, 49, 8, 14, Cc(255, 255, 255));  // the handle
+    a.R(30, 40, 30, 34, wood); a.R(30, 47, 30, 3, band); a.R(30, 66, 30, 3, band);
+    for (int k = 0; k < 4; ++k) a.Circ(33 + k * 8, 38, 6, rim);
+    for (int k = 0; k < 4; ++k) a.Circ(33 + k * 8, 38, 5, foam);
   } else if (name == "smoke1" || name == "smoke2") {
     const bool b = name == "smoke2";
     const Color lo = Cc(178, 180, 186), hi = Cc(214, 216, 220);
@@ -550,7 +557,7 @@ const char* kSpriteNames[] = {
     "wizard_tower", "library", "academy", "crypt", "ossuary", "dark_spire", "watchtower", "citadel", "barracks", "armory",
     "watch_house", "jail", "fire_station", "engine_house", "lodge", "map_room", "adventurers_hall", "trophy_hall", "training_yard", "cistern",
     "well", "stall_red", "stall_gold", "stall_green", "dock", "ship", "lighthouse", "smoke1", "smoke2",
-    "bubble", "bubble_d1", "bubble_d2", "bubble_d3"};
+    "bubble", "bubble_d1", "bubble_d2", "bubble_d3", "bubble_mug"};
 
 }  // namespace
 
