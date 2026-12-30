@@ -517,6 +517,28 @@ void Rustlers::recruit(Sim& sim) {
   }
 }
 
+// Hunger makes rustlers, where there are more herds than those who are at it already can visit.
+void Rustlers::tempt(Sim& sim) {
+  int trade = -1;
+  for (int o = 0; o < sim.jobs.occCount(); ++o)
+    if (sim.jobs.occ(o).rustles) trade = o;
+  if (trade < 0) return;
+  for (size_t t = 0; t < sim.world.settlements.size(); ++t) {
+    int herds = 0;
+    for (const Herd& h : sim.livestock.herds) herds += h.town == (int)t && h.keeper >= 0 && !guarded(h.id);
+    if ((float)(sim.world.settlements[t].occCounts[(size_t)trade] + 1) * rules.herdsEach > (float)herds || hashFloat((int)t, sim.day(), 9609) > rules.tempted) continue;
+    Agent* worst = nullptr;
+    for (Agent& a : sim.agents) {
+      const Occupation& oc = sim.jobs.occ(a.occ);
+      const JobDef& g = sim.jobs.at(a.job);
+      if (!free(sim, a) || a.settlement != (int)t || a.coin > 4.f || a.income > 1.5f || a.health < 60.f || g.appointed || g.closed || oc.shop || oc.steady || oc.herd != SK_none || oc.dairy || a.occ == trade) continue;
+      if (sim.day() - a.tradeSince < 6 || a.bespoke > 0 || !sim.suits(sim.families.person(a.person), trade) || sim.isBuilder(a)) continue;
+      if (!worst || a.coin + a.income < worst->coin + worst->income) worst = &a;
+    }
+    if (worst) sim.changeTrade(*worst, trade);
+  }
+}
+
 void Rustlers::keepWatch(Sim& sim) {
   const int32_t m = sim.minute();
   for (size_t i = 0; i < guards.size();) {
@@ -599,4 +621,5 @@ void Rustlers::settle(Sim& sim) {
   }
   raids.clear();
   recruit(sim);
+  tempt(sim);
 }

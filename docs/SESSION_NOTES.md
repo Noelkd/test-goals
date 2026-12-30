@@ -362,6 +362,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 - The watch does **nothing** unless a watchman on shift is within `sees` metres with a clear line. Then the beasts go back, the coin goes back, and the gang is fined and lies low.
 - Otherwise there is a `Request`: the farmer walks to the hall in the morning, and from dusk on pays a sellsword (`Guard`) a night at a time. The offer rises with every evening on which nobody comes; after two, one of the poorest of the town takes up the sword (`recruit`).
+- Hunger makes new ones: where unguarded herds are plenty, one of the poorest now and then turns to it (`tempt`).
 - A gang that meets a guard slinks off or fights for three minutes; the losers run, and may be hurt or killed.
 
 Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_more_and_wears_out`, `rustlers_drive_off_real_beasts_and_farmers_hire_guards`, `the_watch_stops_only_rustlers_it_sees`, `guards_frighten_rustlers_or_fight_them`. `test_goals_sim --days 30 --market` prints both tallies.

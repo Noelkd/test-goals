@@ -20,7 +20,7 @@
     <occupation id="highwayman" name="Highwayman" at="road" headcount="1.047" tool="horses" inputs="hay:1.5" loot="9" shift="night"/>
     <occupation id="brigand" name="Brigand" at="road" headcount="1.047" tool="weapons" loot="7" shift="night"/>
     <occupation id="outlaw" name="Outlaw" at="forest" headcount="1.047" tool="bows" inputs="arrows:1.5" loot="6" shift="night"/>
-    <occupation id="cattle_rustler" name="Cattle Rustler" at="road" headcount="1.047" tool="rope" shift="night" rustles="true" outputs="livestock:0.8"/>
+    <occupation id="cattle_rustler" name="Cattle Rustler" at="road" headcount="1.047" tool="rope" shift="night" rustles="true" outputs="livestock:0.5"/>
   </occupations>
   <board>
     <posting id="bandits_supplies" title="Weapons wanted" item="weapons" qty="1" reward-coin="20" reward-standing="5"

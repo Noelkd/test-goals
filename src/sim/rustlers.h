@@ -33,6 +33,8 @@ struct RustlerRules {
   float again = 0.4f;                  // of the way it seems to a herd where it went well before
   float scouted = 0.6f;                // chance that they know of a guard before they set out
   float bold = 0.45f;                  // chance that a gang which is a match for the guards fights
+  float herdsEach = 8;                 // herds without a guard that one rustler lives from
+  float tempted = 0.12f;               // chance a night that hunger drives somebody to it, in a town with room for one more
   int layLow = 10;                     // days after they were caught or beaten
   float fine = 0.5f;                   // of their coin, to the town
   float haste = 0.3f;                  // more is offered after every evening on which nobody came
@@ -115,6 +117,7 @@ class Rustlers {
   void farmers(Sim& sim);
   void hire(Sim& sim);
   void recruit(Sim& sim);
+  void tempt(Sim& sim);
   void keepWatch(Sim& sim);
   void tell(Sim& sim, const std::string& text);
   Request* find(uint32_t herd);

@@ -8,6 +8,7 @@ std::string Sim::householdName(int homeB) const { return families.householdName(
 
 bool Sim::suits(const Person& p, int occ) const {
   const Occupation& o = jobs.occ(occ);
+  if (o.shop) return false;  // the guild picks its keeper itself (Outfitters::assign)
   if (o.sex >= 0 && (o.sex == 1) != p.woman) return false;
   return !o.celibate || p.celibate || (p.spouse == kNoPerson && p.children.empty());
 }
