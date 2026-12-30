@@ -15,6 +15,7 @@
 #include "game/lamps.h"
 #include "game/lighting.h"
 #include "game/shade.h"
+#include "game/smooth.h"
 #include "game/sprites.h"
 #include "raylib.h"
 #include "sim/crowd.h"
@@ -88,6 +89,7 @@ class WorldRenderer {
   int spritesDrawn = 0, chunksDrawn = 0, treesDrawn = 0, buildingsDrawn = 0, npcsDrawn = 0;
   int woodsDrawn = 0, squaresSeen = 0;
   RenderTuning tune;
+  SmoothScene smooth;
 
  private:
   static constexpr int kLandLevels = 4;  // each with half the points of the one before along a side
@@ -197,7 +199,7 @@ class WorldRenderer {
   Motion playerMotion_;
   float lastTime_ = 0;
   int idxSmoke_[2] = {-1, -1};
-  int idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
+  int idxBubbleMug_ = -1, idxBubble_ = -1, idxBubbleDots_[3] = {-1, -1, -1};
   bool spriteCapWarned_ = false;
   bool ready_ = false;
 };

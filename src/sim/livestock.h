@@ -3,7 +3,8 @@
 //
 // Each herd has a keeper (an occupation with herd="..." in assets/jobs/05_farm.xml) and stands where the keeper works that
 // day. Young are born in spring and grown by the next. A keeper keeps the best females for breeding and sells the rest over
-// the year, evenly, as the corn is threshed. Cows and goats give milk every day, sheep are shorn in June and July.
+// the year, evenly, as the corn is threshed. Cows and goats give milk every day, which dairymaids come for (sim/dairy.h);
+// sheep are shorn in June and July.
 //
 // Butchers buy whole animals. Those who share a shambles share a beast, and a drover walks it in from the farm (Drive).
 // In the butcher's store it is so many units of the resource "livestock", which his work turns into meat, tallow and horn.
@@ -47,6 +48,9 @@ struct Herd {
   float due = 0;                   // how many the keeper is ready to sell by now
   float care = 0.85f;              // how well it has been looked after and fed of late, 0..1
   std::vector<Beast> beasts;
+  float milk = 0;                  // that nobody has come for yet today
+  float fresh = 0;                 // that they gave in all today,
+  int milkers = 0;                 // from so many females
 };
 
 // Beasts on their way to the butcher. Whoever drives them pays on leaving the farm with the coin of the buyers.

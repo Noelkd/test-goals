@@ -445,11 +445,13 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   promotionsTotal_ = 0;
   resetDayAccumulators();
   nobility.raise(*this);
+  taverns.houses.clear();  // of the world before
   spawnAgents();
   nobility.found(*this);
   feuds.found(*this);
   planning.found(*this);
   debts.found(*this);
+  taverns.found(*this);
   grudges.found();
   diplomacy.reset(world.params.seed);
   tidings.clear();
@@ -578,6 +580,7 @@ void Sim::spawnAgents() {
   startFarms();
   stockWorkshops();
   livestock.found(*this);
+  dairy.found(*this);
   shareLanterns();
   settleLanterns();
   chunkDeltas_.clear();
@@ -896,6 +899,7 @@ bool Sim::inShift(const Agent& a, int hour) const {
     case SHIFT_early: return hour >= 5 && hour < 13;
     case SHIFT_late: return hour >= 13 && hour < 21;
     case SHIFT_night: return hour >= 19 || hour < 3;
+    case SHIFT_tavern: return hour >= 14;  // until the last guest has gone
     case SHIFT_lamps: return (hour >= 17 && hour < 23) || (hour >= 4 && hour < 10);
     default: break;
   }
@@ -957,6 +961,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   if (a.hunger >= 96.f) a.health -= dm * 0.03f;
   if (a.warmth >= 92.f) a.health -= dm * 0.015f;
   if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f) a.health += dm * 0.03f;
+  a.drunk = std::max(0.f, a.drunk - dm * taverns.rules.soberUp);
   a.belonging -= dm * 0.016f;
   a.belonging += dm * 0.004f;  // guild & family ties
   a.purpose -= dm * 0.008f;
@@ -1071,7 +1076,7 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   const Occupation& oc = jobs.occ(a.occ);
   const bool own = a.locBuilding == a.homeB;
   if (a.calledOn > minute_) return 0;  // at the door, with a debt collector
-  if (oc.performs != PF_none && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
+  if ((oc.performs != PF_none || oc.tavern != TR_none) && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
     if (own) {  // everyone has a bed of their own or shares one
       int bed = bedOf(a, b);
@@ -1439,7 +1444,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     if (!waiting) a.offered += flow;
     for (auto& out : outputs) {
-      if (waiting || oc.herd != SK_none) break;  // milk, wool and beasts come from the herd (sim/livestock.h)
+      if (waiting || oc.herd != SK_none || oc.dairy) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h)
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
       const float q = out.qty * flow;
@@ -1490,6 +1495,11 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
 }
 
 void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift) {
+  if (a.loc == LOC_tavern && !a.moving) {
+    const bool leaves = verb == V_go_home || verb == V_go_plaza || verb == V_go_guild || verb == V_go_temple;
+    if (leaves && lingers(a, m)) verb = V_socialize;
+    else if (!leaves) a.leaveAt = 0;
+  }
   switch (verb) {
     case V_go_home: startMove(a, LOC_home, a.homeB); break;
     case V_go_work:
@@ -1582,11 +1592,7 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       if ((a.loc == LOC_plaza || a.loc == LOC_tavern) && !a.moving) {
         a.belonging = std::min(100.f, a.belonging + (a.loc == LOC_tavern ? 1.0f : 0.8f));
         a.purpose = std::min(100.f, a.purpose + 0.04f);
-        a.activity = ACT_social;
-        if (a.loc == LOC_tavern && a.coin > 0.2f) {
-          a.coin -= 0.02f;
-          td.marketCoin[a.settlement] += 0.02f;
-        }
+        a.activity = ACT_social;  // what they drink there they pay for: sim/taverns.h
       }
       break;
     case V_visit_family:
@@ -1811,6 +1817,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   if (a.loc == loc && !a.moving) return false;       // already there
   if (a.moving && a.moveTo == loc) return false;     // already on the way
   if (a.travelPhase != 0) return false;
+  if (!a.moving && a.chatWith == 0 && a.chatUntil > minute_) return false;  // not while the player talks to them
   // Home trades: the workshop is the front room, so starting and stopping work is not a walk.
   if (!a.moving && (loc == LOC_work || loc == LOC_home) && (a.loc == LOC_work || a.loc == LOC_home) && a.workB >= 0 && a.workB == a.homeB) {
     a.loc = loc;
@@ -1818,6 +1825,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
     return true;
   }
   a.listening = -1, a.seated = false;
+  a.leaveAt = 0;
   // Setting off ends a conversation the agent was having while standing still; otherwise the
   // movement step below would pause them mid-street until chatUntil (up to 8 sim minutes).
   if (!a.moving) {
@@ -2349,12 +2357,14 @@ void Sim::tick() {
 
   admitVisitors(m);
   shows.minute(*this);
+  taverns.minute(*this);
   movePitches();
   sailBoats();
   if (m % 60 == 0) changePlaces();
   if (m % 60 == 0) placeOrders(m), placeDrives(m);
   runOrders(m);
   runDrives(m);
+  dairy.minute(*this);
   foraging.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
@@ -2377,6 +2387,7 @@ void Sim::finishDay() {
   settleOrders();
   settleDrives();
   debts.settleRounds(*this);
+  dairy.settle(*this);
   foraging.settle(*this);
   familyNight(d);
   grudges.night(*this);
@@ -2409,6 +2420,7 @@ void Sim::finishDay() {
   feuds.night(*this);
   planning.night(*this);
   livestock.night(*this);
+  dairy.night(*this);
   liftPits();
   sellToMarket();
   debts.night(*this);
@@ -2416,6 +2428,7 @@ void Sim::finishDay() {
   settlePrices();
   tradeBetweenTowns();
   changeTrades();
+  taverns.night(*this);
   planWork();
   planning.placeBuilders(*this);
   d.tradeChanges = dayTradeChanges_;
@@ -2666,6 +2679,7 @@ void Sim::changeTrades() {
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
+      if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
       if (s.isCity && s.occCounts[a.occ] < 2 && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
@@ -2686,7 +2700,7 @@ void Sim::changeTrades() {
         if (o == a.occ || oc.begs || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
         if (g.underworld && !desperate && a.rng.f() > 0.05f) continue;  // most people would rather not
         if (caught && g.underworld) continue;
-        if (oc.herd != SK_none) continue;  // every herd has its keeper
+        if (oc.herd != SK_none || oc.dairy) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first
@@ -2718,6 +2732,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   }
   a.skill = std::max(10.f, a.skill * 0.6f);
   a.tradeSince = minute_ / kMinutesPerDay;
+  if (a.tavern >= 0 && to.tavern == TR_none) taverns.leaves(a);
   a.task = -1, a.afield = false, a.labour = 0, a.boat = -1;  // planWork finds them something for tomorrow
   families.person(a.person).trade = occ;
   families.person(a.person).celibate = to.celibate;
@@ -2866,7 +2881,7 @@ void Sim::callToHalls() {
   const size_t J = (size_t)jobs.count();
   std::vector<std::vector<Agent*>> members(world.settlements.size() * J);
   for (auto& a : agents)
-    if (a.alive && a.boat < 0 && !a.patrolDuty && !a.spell && a.settlement < world.settlements.size() && !feuds.prisoner(a)) members[(size_t)a.settlement * J + a.job].push_back(&a);
+    if (a.alive && a.boat < 0 && !a.patrolDuty && jobs.occ(a.occ).tavern == TR_none && !a.spell && a.settlement < world.settlements.size() && !feuds.prisoner(a)) members[(size_t)a.settlement * J + a.job].push_back(&a);
   for (size_t k = 0; k < members.size(); ++k) {
     std::vector<Agent*>& m = members[k];
     const int hall = world.settlements[k / J].guildHall[k % J];

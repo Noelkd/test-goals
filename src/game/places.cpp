@@ -74,7 +74,7 @@ std::vector<Lookout> overlooks(const World& w) {
 }
 }  // namespace
 
-// --at lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -300,6 +300,32 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         if (h.kind == kind && !h.beasts.empty() && d < best) best = d, beside(at, wild::Herds::spreadOf(h, yard) * 0.8f + 1.f);
       }
     }
+  } else if (what == "milking" || what == "milkman") {
+    // a dairymaid beside a cow or a goat, or a milkman at a door on his round
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.advance(((29 - sim_.hour()) % 24) * 60);  // at five in the morning they set out
+    }
+    found = false;
+    const bool milks = what == "milking";
+    for (int wait = 0; wait < (skipTime ? 600 : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      if (skipTime && milks && sim_.hour() < 7) continue;  // by daylight
+      for (const Agent& a : sim_.agents) {
+        if (found || a.moving || a.room >= 0 || !(milks ? sim_.dairy.milkingNow((int)a.id) : sim_.dairy.atDoor((int)a.id))) continue;
+        if (milks)
+          if (const Dairy::Milking* k = sim_.dairy.milkingOf((int)a.id); k->until - sim_.minute() < 20) continue;
+        for (float side : {-1.9f, 1.9f, 0.9f, -0.9f}) {
+          const float dir = a.yaw + (milks ? side : 3.14159f + side * 0.6f);
+          const Vec2 p{a.x + std::cos(dir) * (milks ? 4.f : 4.5f), a.y + std::sin(dir) * (milks ? 4.f : 4.5f)};
+          if (w.blocked(p.x, p.y, 0.5f) || !w.clearLine(p, {a.x, a.y})) continue;
+          pl.pos = p, pl.settlement = a.settlement, pl.thirdPerson = false;
+          pl.yaw = facing({a.x, a.y}), pl.pitch = -0.12f;
+          found = true;
+          break;
+        }
+      }
+    }
   } else if (what == "debt" || what == "belongings" || what == "beggar" || what == "forager" || what == "quarrel") {
     // a collector talking to a debtor out of doors, one on the way back with a sack, a beggar on the square, somebody poor picking wild food, or two people falling out
     if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
@@ -365,6 +391,44 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
     }
     found = at != nullptr;
+  } else if (what == "tavern") {
+    // in a full taproom, with a tray of drinks on its way between the tables
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(12);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 20) - 12) * 60 + 25));
+    }
+    const Agent* tray = nullptr;
+    int most = 0;
+    for (const Agent& s : sim_.agents) {
+      const Taverns::House* h = s.alive && s.tray > 0 && s.loc == LOC_work ? sim_.taverns.houseOf(s) : nullptr;
+      if (!h) continue;
+      int n = 0;
+      for (const Agent& a : sim_.agents)
+        if (a.alive && a.loc == LOC_tavern && !a.moving && a.locBuilding == h->building) n += 1 + 2 * (a.drink >= 0 && dist2({a.x, a.y}, {s.x, s.y}) < 16.f);
+      if (n > most) most = n, tray = &s;
+    }
+    found = tray != nullptr;
+    if (found) {
+      const Building& b = w.buildings[(size_t)sim_.taverns.houseOf(*tray)->building];
+      const Room& r = b.rooms[0];
+      const Vec2 at{tray->x, tray->y};
+      float best = -1e9f;
+      for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
+        for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f) {
+          const Vec2 q = b.toWorld(u, v);
+          if (w.onStairs(q.x, q.y) || w.blocked(q.x, q.y, 0.3f, true, 0)) continue;
+          const Vec2 mid = b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f), in = mid - q, to = at - q;
+          if (!w.clearLine(q, at)) continue;
+          float worth = -std::fabs(dist(q, at) - 2.6f) + 2.f * (in.x * to.x + in.y * to.y) / std::max(0.1f, dist(mid, q) * dist(at, q)) - 2.f * (std::cos(tray->yaw) * to.x + std::sin(tray->yaw) * to.y) / std::max(0.1f, dist(at, q));
+          for (const Agent& a : sim_.agents)
+            if (a.alive && a.room == 0 && !a.moving && a.locBuilding == b.id && dist2({a.x, a.y}, q) < 1.2f * 1.2f) worth -= 1.f;
+          if (worth > best) best = worth, pl.pos = q;
+        }
+      pl.yaw = facing(at), pl.pitch = -0.10f, pl.thirdPerson = false;
+      pl.settlement = b.settlement;
+      pl.y = floorLevel(b, 0), inside = true;
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {
@@ -458,7 +522,10 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
+    else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
+    else if (what == "milking") toast("Nobody is milking now. Try again early in the morning.", 1);
+    else if (what == "milkman") toast("No milkman is at a door now. Try again in the morning.", 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
     else toast("There is no " + what + " on this island.", 1);
     return;
@@ -510,7 +577,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
   const float x = r.x + 12, width = r.width - 24;

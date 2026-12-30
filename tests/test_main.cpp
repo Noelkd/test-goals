@@ -868,9 +868,16 @@ TEST(crowd_walks_without_jumps) {
   held.chatYaw = 1.25f;
   crowd.update(sim, 0.f);
   CHECK_EQ(crowd.bodyOf(who)->yaw, 1.25f);
+  std::vector<int> all;  // nor does anybody else, on their way or about to set off
+  for (auto& b : crowd.bodies())
+    if (b.walking) all.push_back(b.agent);
+  for (int i : all) sim.agents[(size_t)i].chatUntil = sim.minute() + 5, sim.agents[(size_t)i].chatWith = 0;
   sim.advance(2);
   crowd.update(sim, 2.f);
   CHECK(held.chatUntil > sim.minute());
+  int left = 0;
+  for (int i : all) left += sim.agents[(size_t)i].chatUntil <= sim.minute();
+  CHECK_EQ(left, 0);
   CHECK(crowd.bodyOf(who) && dist(crowd.bodyOf(who)->pos, stood) < 1e-4f && !crowd.bodyOf(who)->walking);
   // by the small hours everybody has caught up with their agent
   while (sim.hour() != 3) {
@@ -6786,7 +6793,7 @@ TEST(beasts_are_driven_to_the_butcher) {
   float units = 0;
   for (const Drive::Share& s : d.shares) {
     units += s.units;
-    CHECK_EQ(sim.agents[(size_t)s.buyer].workB, d.to);
+    CHECK_EQ(sim.agents[(size_t)s.buyer].storeB, d.to);  // their shop, even on a day at the guild hall
   }
   float inThem = 0;
   for (const Beast& b : d.beasts) inThem += sim.livestock.unitsOf(d.kind, b, sim.day());
@@ -7043,6 +7050,257 @@ TEST(herds_graze_and_follow) {
   CHECK_EQ(least, count);
   CHECK(way > 30.f);
   CHECK(worst < 9.f);
+}
+
+// ============================================================ milk
+
+// At dawn the dairymaids walk out to the herds, milk each beast once, pay the keeper and carry the milk home.
+TEST(dairymaids_milk_the_herds) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int milk = sim.econ.index("milk");
+  while (sim.day() < 1 || sim.hour() < 5) sim.tick();
+  double fresh = 0;
+  for (const Herd& h : sim.livestock.herds) fresh += h.fresh;
+  sim.tick();
+  CHECK(!sim.dairy.milkings.empty());
+  if (sim.dairy.milkings.empty()) return;
+  std::map<uint32_t, int> booked;
+  for (const Dairy::Milking& k : sim.dairy.milkings) {
+    int n = 0;
+    CHECK_EQ((int)sim.jobs.occ(sim.agents[(size_t)k.maid].occ).dairy, (int)DW_milks);
+    for (const Dairy::Milking::Stop& s : k.stops) n += s.animals, booked[s.herd] += s.animals;
+    CHECK(n > 0 && n <= Dairy::kMostAnimals);
+  }
+  int twice = 0, forgotten = 0;
+  for (const Herd& h : sim.livestock.herds) twice += booked[h.id] > h.milkers, forgotten += booked[h.id] < h.milkers;
+  CHECK_EQ(twice, 0);
+  CHECK_EQ(forgotten, 0);
+  // follow one of them
+  const Dairy::Milking first = sim.dairy.milkings[0];
+  const Agent& maid = sim.agents[(size_t)first.maid];
+  bool beside = false, paid = false, said = false;
+  const float had = Sim::stored(maid, milk);
+  float most = had;
+  for (int m = 0; m < 7 * 60; ++m) {
+    const Dairy::Milking* k = sim.dairy.milkingOf(first.maid);
+    const Herd* herd = nullptr;
+    for (const Herd& h : sim.livestock.herds)
+      if (k && k->at < k->stops.size() && h.id == k->stops[k->at].herd) herd = &h;
+    if (sim.dairy.milkingNow(first.maid) && herd) {
+      beside |= dist({maid.x, maid.y}, sim.placeOfHerd(*herd)) < 8.f && maid.fetching && maid.activity == ACT_work;
+      said |= sim.workText(maid).rfind("milking the ", 0) == 0;
+      if (k->until == sim.minute() && herd->keeper >= 0) {
+        const float purse = sim.agents[(size_t)herd->keeper].coin, share = Sim::stored(sim.agents[(size_t)herd->keeper], milk);
+        sim.tick();
+        paid |= sim.agents[(size_t)herd->keeper].coin > purse || Sim::stored(sim.agents[(size_t)herd->keeper], milk) > share;
+        most = std::max(most, Sim::stored(maid, milk));
+        continue;
+      }
+    }
+    sim.tick();
+    most = std::max(most, Sim::stored(maid, milk));
+  }
+  CHECK(beside);
+  CHECK(said);
+  CHECK(paid);
+  CHECK(most > had + 2.f);
+  const Dairy::Tally& t = sim.dairy.today;
+  std::printf("    %d maids, %.0f of %.0f milk by noon, %.0f coins for the keepers\n", (int)sim.dairy.milkings.size(), t.milked, fresh, t.fees);
+  CHECK(t.milked > fresh * 0.95 && t.milked < fresh * 1.001);
+  CHECK(t.fees > 0);
+  for (const Dairy::Milking& k : sim.dairy.milkings) CHECK(!k.out && !sim.agents[(size_t)k.maid].fetching);
+  sim.advance(2 * 1440);
+  CHECK(sim.dairy.all.spilt < 0.1 * sim.dairy.all.milked);
+}
+
+// Milk is fetched from the maids and brought to the regulars; then the milkman asks elsewhere. No coin is made or lost.
+TEST(milkmen_walk_their_rounds) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int milk = sim.econ.index("milk"), man = sim.jobs.occIndex("milkman");
+  int want = -1;
+  for (size_t k = 0; k < sim.econ.wants().size(); ++k)
+    if (sim.econ.wants()[k] == milk) want = (int)k;
+  CHECK(want >= 0);
+  CHECK(!sim.dairy.rounds.empty());
+  if (sim.dairy.rounds.empty()) return;
+  std::set<int> homes;
+  for (const Dairy::Round& r : sim.dairy.rounds) {
+    CHECK(r.milkman >= 0 && !r.regulars.empty() && (int)r.regulars.size() <= Dairy::kRegulars);
+    for (const Dairy::Regular& g : r.regulars) CHECK(homes.insert(g.home).second);  // nobody has two milkmen
+  }
+  bool fetched = false, atDoor = false, asked = false;
+  int farStops = 0;
+  for (int m = 0; m < 3 * 1440; ++m) {
+    sim.tick();
+    for (const Dairy::Round& r : sim.dairy.rounds) {
+      if (r.stage == Dairy::Round::Rest || r.until == 0) continue;
+      const Agent& a = sim.agents[(size_t)r.milkman];
+      const Building& b = sim.world.buildings[(size_t)r.to];
+      fetched |= r.stage == Dairy::Round::Fetch && b.kind == BK_farmhouse && a.locBuilding == r.to;
+      if (r.stage == Dairy::Round::Fetch || a.moving) continue;
+      farStops += dist({a.x, a.y}, {b.doorX, b.doorY}) > 3.f;
+      atDoor |= r.stage == Dairy::Round::Deliver, asked |= r.stage == Dairy::Round::Ask;
+    }
+  }
+  CHECK(fetched);
+  CHECK(atDoor);
+  CHECK(asked);
+  CHECK_EQ(farStops, 0);
+  sim.advance(6 * 1440);
+  // whoever is on a round has milk in the house
+  int dry = 0, drink = 0, dryElsewhere = 0, elsewhere = 0;
+  homes.clear();
+  for (const Dairy::Round& r : sim.dairy.rounds)
+    for (const Dairy::Regular& g : r.regulars) homes.insert(g.home);
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.wear[(size_t)want] == Agent::kNoUse) continue;
+    if (homes.count(a.homeB)) ++drink, dry += a.wear[(size_t)want] == 0;
+    else ++elsewhere, dryElsewhere += a.wear[(size_t)want] == 0;
+  }
+  const Dairy::Tally& t = sim.dairy.all;
+  std::printf("    %d rounds with %d houses; %.0f milk in %d visits; %d knocks, %d nobody in, %d bought, %d new regulars, %d lost; %d of %d have none, %d of %d elsewhere\n", (int)sim.dairy.rounds.size(), (int)homes.size(),
+              t.delivered, t.visits, t.knocks, t.nobodyIn, t.sales, t.won, t.lost, dry, drink, dryElsewhere, elsewhere);
+  CHECK(t.visits > 50 && t.delivered > 20);
+  CHECK(t.knocks > 10 && t.sales > 0 && t.won > 0);
+  CHECK(drink > 50 && dry * 10 < drink);
+  // a round outlives the man
+  Dairy::Round* big = &sim.dairy.rounds[0];
+  for (Dairy::Round& r : sim.dairy.rounds)
+    if (r.milkman >= 0 && r.regulars.size() > big->regulars.size()) big = &r;
+  const int town = big->town, was = big->milkman, home = big->regulars[big->regulars.size() / 2].home;
+  const PersonId who = big->milkmanWas;
+  sim.killAgent(sim.agents[(size_t)was]);
+  sim.advance(5 * 1440);
+  const Dairy::Round* now = nullptr;
+  for (const Dairy::Round& r : sim.dairy.rounds)
+    for (const Dairy::Regular& g : r.regulars)
+      if (g.home == home) now = &r;
+  CHECK(now != nullptr);
+  if (now) {
+    CHECK(now->town == town && now->milkman >= 0 && now->milkmanWas != who);
+    if (now->milkman >= 0) CHECK_EQ((int)sim.agents[(size_t)now->milkman].occ, man);
+  }
+}
+
+TEST(taverns_have_a_keeper_who_lives_there) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Taverns& t = sim.taverns;
+  size_t taverns = 0;
+  for (const Settlement* s : sim.world.places()) taverns += s->taverns.size();
+  CHECK_EQ(t.houses.size(), taverns);
+  CHECK(taverns > sim.world.villages.size());
+  auto lived = [&] {
+    int bad = 0;
+    for (const Taverns::House& h : t.houses) {
+      if (h.keeper < 0) { ++bad; continue; }
+      const Agent& k = sim.agents[(size_t)h.keeper];
+      const std::string title = sim.tradeOf(k);
+      bad += !k.alive || k.homeB != h.building || k.workB != h.building || sim.families.person(k.person).home != h.building || (title != "Innkeeper" && title != "Ale Master");
+      for (PersonId id : sim.families.atHome(h.building)) {  // with nobody but their own
+        const Person &p = sim.families.person(id), &me = sim.families.person(k.person);
+        bad += id != me.id && p.spouse != me.id && sim.families.grown(id) && p.father != me.id && p.mother != me.id && p.father != me.spouse && p.mother != me.spouse;
+      }
+    }
+    return bad;
+  };
+  CHECK_EQ(lived(), 0);
+  // they sleep there
+  sim.setHour(4);
+  int upstairs = 0;
+  sim.advance(30);
+  for (const Taverns::House& h : t.houses) {
+    const Agent& k = sim.agents[(size_t)h.keeper];
+    upstairs += k.loc == LOC_home && k.locBuilding == h.building && k.room > 0;
+  }
+  CHECK(upstairs > (int)taverns * 3 / 4);
+  // one dies, and the house is taken over
+  const int old = t.houses[0].keeper;
+  sim.killAgent(sim.agents[(size_t)old]);
+  sim.advance(2 * Sim::kMinutesPerDay);
+  CHECK(t.houses[0].keeper >= 0);
+  CHECK_EQ(lived(), 0);
+}
+
+TEST(tavern_drinks_are_carried_paid_and_drunk) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Taverns& t = sim.taverns;
+  sim.setHour(12);
+  sim.advance(8 * 60 + 20);
+  CHECK(t.mugs > 100);
+  auto stock = [&] {  // in mugs: in the cellar and on the trays
+    double sum = 0;
+    for (const Taverns::House& h : t.houses)
+      if (h.keeper >= 0)
+        for (int r : h.drinks) sum += Sim::stored(sim.agents[(size_t)h.keeper], r) / sim.econ.def(r).mug;
+    for (const Agent& a : sim.agents) sum += a.tray;
+    return sum;
+  };
+  int trays = 0, drinking = 0, wrong = 0;
+  for (const Agent& a : sim.agents) {
+    if (a.tray > 0) {
+      ++trays;
+      const Taverns::House* h = t.houseOf(a);  // only what this house pours, and only while at work there
+      wrong += !h || a.loc != LOC_work || a.locBuilding != h->building || std::find(h->drinks.begin(), h->drinks.end(), a.trayOf) == h->drinks.end() || a.tray > t.rules.tray;
+    }
+    if (a.drink >= 0) ++drinking, wrong += a.loc != LOC_tavern || a.moving || a.drunk <= 0.f;
+  }
+  std::printf("    %ld mugs by twenty past eight, %d trays about, %d with a mug\n", t.mugs, trays, drinking);
+  CHECK(trays > 0 && drinking > 10);
+  CHECK_EQ(wrong, 0);
+  // the clock stands still, so that nothing else happens on the island: every mug leaves the stock once, and no coin is lost
+  const double coin = allCoin(sim), before = stock();
+  const long mugs = t.mugs;
+  for (int k = 0; k < 60; ++k) {
+    for (Agent& a : sim.agents) {
+      a.serveAt = 0;
+      if (a.loc == LOC_tavern && a.drink >= 0) a.drinkUntil = 0;
+      a.nextDrink = 0;
+    }
+    t.minute(sim);
+  }
+  const double poured = (double)(t.mugs - mugs);
+  CHECK(poured > 100);
+  CHECK(std::fabs(before - stock() - poured) < 0.02 * poured);
+  CHECK(std::fabs(allCoin(sim) - coin) < 0.5);
+  // when the house closes the full mugs go back into the barrel
+  sim.advance(4 * 60);
+  for (const Agent& a : sim.agents) CHECK(a.tray == 0 && a.drink < 0 && a.asks < 0);
+}
+
+TEST(tavern_guests_leave_a_few_at_a_time) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(12);
+  sim.advance(8 * 60);
+  std::vector<char> was(sim.agents.size(), 0);
+  int peak = 0, rush = 0, out = 0, midnight = 0;
+  double soberSum = 0, drunkSum = 0;
+  int sober = 0, drunk = 0;
+  for (int m = 0; m < 4 * 60 + 5; ++m) {
+    sim.tick();
+    if (m % 10 == 0) out = 0;
+    int in = 0;
+    for (const Agent& a : sim.agents) {
+      const bool here = a.alive && a.loc == LOC_tavern && !a.moving;
+      in += here;
+      if (was[a.id] && !here) {
+        ++out;
+        if (m >= 60) (a.drunk >= 40.f ? drunkSum : soberSum) += m, ++(a.drunk >= 40.f ? drunk : sober);
+      }
+      was[a.id] = here;
+    }
+    peak = std::max(peak, in), rush = std::max(rush, out), midnight = in;
+  }
+  std::printf("    %d guests, at most %d leave within ten minutes; the sober at 20:00 + %.0f min, the drunk + %.0f min\n", peak, rush, soberSum / std::max(1, sober), drunkSum / std::max(1, drunk));
+  CHECK(peak > 40);
+  CHECK(rush < peak * 2 / 5);  // before, all but a handful of them
+  CHECK(sober > 10 && drunk > 3);
+  CHECK(drunkSum / drunk > soberSum / sober + 15.0);
+  CHECK_EQ(midnight, 0);
 }
 
 int main(int argc, char** argv) {

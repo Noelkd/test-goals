@@ -10,6 +10,7 @@
                  stranger known friend | guildmate underworld master | on_shift off_shift
                  tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor)
+                 sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays)
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
@@ -32,6 +33,15 @@
   <section id="greeting">
     <line>Good day to you.</line>
     <line>Yes? What is it?</line>
+    <line if="drunk" priority="1">Ah! My friend! My very good friend. What was your name?</line>
+    <line if="drunk" priority="1">Hold still, will you? There are two of you, and I only know the one.</line>
+    <line if="drunk at:tavern on_shift" priority="1">Shh. I am at work. Do I look at work?</line>
+    <line if="merry evening">Evening! Pull up a stool, there is room for one more.</line>
+    <line if="merry">Good day, good day! And it is a good one, is it not?</line>
+    <line if="drinking sober">Your health! What can I do for you?</line>
+    <line if="waiting">Have you seen whoever carries the tray? I have had my hand up for an age.</line>
+    <line if="keeper indoors">Welcome in. Find a stool, put up a hand, and somebody will bring you a mug.</line>
+    <line if="bartender on_shift">Mind the tray! What will it be?</line>
     <line if="stranger">I do not know your face. New to {town}?</line>
     <line if="stranger">Well met, stranger. I am {name}.</line>
     <line if="stranger port">Fresh off a ship, are you? You still walk like it.</line>
@@ -83,6 +93,9 @@
     <line if="at:forest">I am {a_trade}. It is quiet in the woods. You learn to like it.</line>
     <line if="at:market">I am {a_trade}. Stand at the market long enough and all of {town} walks past you.</line>
     <line if="at:street">I am {a_trade}. The streets are my workshop, rain or shine.</line>
+    <line if="keeper" priority="1">I keep this house, and I sleep over it. When the last of them has gone home I bolt the door and climb the stairs.</line>
+    <line if="keeper" priority="1">Every barrel in here I have paid the brewer for. So when they ask for one more, who am I to say no?</line>
+    <line if="bartender" priority="1">I carry the trays, four mugs at a time, and keep one coin in five. They all put their hands up at once.</line>
     <line if="at:tavern">I work at the tavern, {a_trade}. You hear everything there, most of it untrue.</line>
     <line if="at:gate">I am {a_trade}. Everybody who comes to {town} walks past me first.</line>
     <line if="at:road">I am {a_trade}. My place of work is as long as the road is.</line>
@@ -163,6 +176,8 @@
     <line if="content food:high">Very well. The granary is full and so am I.</line>
     <line if="need:hunger" priority="1">I am famished. I could eat the thatch off a roof.</line>
     <line if="need:hunger" priority="1">Hungry, since you ask. I have not had a proper meal today.</line>
+    <line if="drunk" priority="2">Never better. One more, and then I go home. That is what I said the last time, too.</line>
+    <line if="drunk" priority="2">The floor is not as level as it was this afternoon.</line>
     <line if="need:thirst" priority="1">Parched. I need the well, or better, the tavern.</line>
     <line if="need:fatigue" priority="1">I am so tired that I could sleep standing up.</line>
     <line if="need:warmth" priority="1">Chilled to the bone. I want a fire and a thick blanket.</line>

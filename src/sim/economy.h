@@ -26,6 +26,8 @@ struct ResourceDef {
   float lifeDays = 0, want = 0;
   float toolDays = 0;       // working days before it wears out when used as a tool of a trade
   float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
+  float mug = 0;            // a drink sold in taverns: units in a mug (0 = not poured there)
+  float strength = 0;       // and what one does to the head, see Agent::drunk
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
   std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"

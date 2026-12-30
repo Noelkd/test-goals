@@ -1,5 +1,7 @@
 #include "game/render.h"
 
+#include "game/held.h"
+
 #include "raymath.h"
 #include "rlgl.h"
 
@@ -471,6 +473,7 @@ bool WorldRenderer::buildSpriteMesh() {
 
 void WorldRenderer::unload() {
   dropPlans();
+  smooth.unload();
   plansOf_ = nullptr;
   for (auto& c : chunks_)
     for (Mesh& m : c.mesh)
@@ -561,6 +564,7 @@ void WorldRenderer::setWorld(const World& w) {
   idxSmoke_[0] = atlas_->find("smoke1");
   idxSmoke_[1] = atlas_->find("smoke2");
   idxBubble_ = atlas_->find("bubble");
+  idxBubbleMug_ = atlas_->find("bubble_mug");
   idxBubbleDots_[0] = atlas_->find("bubble_d1");
   idxBubbleDots_[1] = atlas_->find("bubble_d2");
   idxBubbleDots_[2] = atlas_->find("bubble_d3");
@@ -2776,15 +2780,15 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       } else if (onDuty && light.night > 0.4f) {
         p.lantern = p.toolInHand = true, m.carry = 0;  // the night watch
       }
-      if (a.fetching) {  // with the goods before the chest on the way back, and empty hands before that
-        const Order* o = sim.orderFetchedBy(a);
-        const Debts::Round* r = o ? nullptr : sim.debts.roundOf(body.agent);  // or with somebody's belongings
-        p.toolInHand = r ? !r->goods.empty() : o && o->picked;
-        if (p.toolInHand) p.tool = FigureRenderer::toolIndex("sacks"), m.carry = 3;
-        if (const Foraging::Trip* t = sim.foraging.of(a)) {  // a basket on the way there, then bent over the plants
-          p.toolInHand = true, p.tool = FigureRenderer::toolIndex("baskets"), m.carry = 2;
-          if (t->until && body.arrived && !body.walking) m.act = FigureAct::Reap, p.toolInHand = false;
-        }
+      m.drunk = std::clamp((a.drunk - 25.f) / 60.f, 0.f, 1.f);
+      const Held held = heldBy(sim, a, body);
+      if (held.busy) {
+        p.toolInHand = held.model >= 0;
+        if (p.toolInHand) p.tool = held.model, m.carry = held.carry;
+        if (a.loc == LOC_work) m.act = FigureAct::Stand;
+        if (const Foraging::Trip* t = a.fetching ? sim.foraging.of(a) : nullptr; t && t->until && body.arrived && !body.walking) m.act = FigureAct::Reap;  // bent over the plants
+        if (a.fetching && sim.dairy.roundOf(body.agent) && !body.walking) m.act = FigureAct::Stand;
+        if (a.fetching && body.arrived && !body.walking && !indoors && sim.dairy.milkingNow(body.agent)) m.act = FigureAct::Milk;
       }
       const bool begs = sim.jobs.occ(a.occ).begs && a.loc == LOC_work && body.arrived && !body.walking && !indoors;
       if (begs) m.act = FigureAct::Beg, p.toolInHand = false;
@@ -2806,6 +2810,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       if (!p.toolInHand) m.carry = 0;
       const bool quarrel = body.chatWith >= 0 && body.quarrel;
       if (chatting) m.act = quarrel ? FigureAct::Scold : FigureAct::Talk;
+      if (held.sips) {
+        if (!chatting && a.activity != ACT_eat) m.act = FigureAct::Drink;
+      } else if (a.asks >= 0 && body.arrived && !chatting && std::fmod(m.time, 9.f) < 3.5f) {
+        m.act = FigureAct::Call;  // a hand up for whoever carries the tray
+      }
       if (body.lying) {
         // on the back under the covers, with the feet towards the middle of the room
         const Building& b = w.buildings[(size_t)body.building];
@@ -2823,6 +2832,12 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       else {
         const Vector3 grip = figures_.add(p);
         if (p.lantern) lamps_.carry({grip.x, grip.y - 0.22f, grip.z});
+        if (m.act == FigureAct::Milk && p.distance < 90.f) {
+          static const int kPail = FigureRenderer::toolIndex("milk pail"), kStool = FigureRenderer::toolIndex("stool");
+          const Vec2 h{px + std::cos(p.yaw) * 0.52f, pz + std::sin(p.yaw) * 0.52f}, back{px - std::cos(p.yaw) * 0.04f, pz - std::sin(p.yaw) * 0.04f};
+          figures_.addProp(kPail, {h.x, w.surfaceAt(h.x, h.y), h.y}, p);
+          figures_.addProp(kStool, {back.x, w.surfaceAt(back.x, back.y), back.y}, p);
+        }
         if (begs && p.distance < 90.f) {
           static const int kBowl = FigureRenderer::toolIndex("hat with coins");
           const Vec2 h{px + std::cos(p.yaw) * 0.75f, pz + std::sin(p.yaw) * 0.75f};
@@ -2841,6 +2856,10 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       }
       ++npcsDrawn;
       if (body.lying) continue;
+      if (idxBubbleMug_ >= 0 && a.asks >= 0 && body.arrived && body.chatWith < 0 && std::fmod(m.time, 9.f) < 3.5f) {
+        const float bh = 0.40f;
+        lamp(ground + hgt + 0.12f, bh, bh * atlas_->info(idxBubbleMug_).aspect, idxBubbleMug_, px, pz, 255, 255, 255, 40.f, 0.f);
+      }
       // speech bubble while chatting; both speakers of a conversation share one colour
       if (idxBubble_ >= 0 && body.chatWith >= 0) {
         static const unsigned char kChatCol[12][3] = {{255, 122, 122}, {255, 176, 84}, {250, 226, 104}, {150, 226, 120}, {96, 214, 190}, {110, 180, 255},
@@ -3021,6 +3040,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());
+    rlEnableFramebuffer(smooth.target());
   }
   shadows_.bindTextures();
   shade_.bindTextures();
