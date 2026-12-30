@@ -1799,6 +1799,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
   if (a.loc == loc && !a.moving) return false;       // already there
   if (a.moving && a.moveTo == loc) return false;     // already on the way
   if (a.travelPhase != 0) return false;
+  if (!a.moving && a.chatWith == 0 && a.chatUntil > minute_) return false;  // not while the player talks to them
   // Home trades: the workshop is the front room, so starting and stopping work is not a walk.
   if (!a.moving && (loc == LOC_work || loc == LOC_home) && (a.loc == LOC_work || a.loc == LOC_home) && a.workB >= 0 && a.workB == a.homeB) {
     a.loc = loc;

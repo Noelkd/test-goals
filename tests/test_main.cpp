@@ -867,9 +867,16 @@ TEST(crowd_walks_without_jumps) {
   held.chatYaw = 1.25f;
   crowd.update(sim, 0.f);
   CHECK_EQ(crowd.bodyOf(who)->yaw, 1.25f);
+  std::vector<int> all;  // nor does anybody else, on their way or about to set off
+  for (auto& b : crowd.bodies())
+    if (b.walking) all.push_back(b.agent);
+  for (int i : all) sim.agents[(size_t)i].chatUntil = sim.minute() + 5, sim.agents[(size_t)i].chatWith = 0;
   sim.advance(2);
   crowd.update(sim, 2.f);
   CHECK(held.chatUntil > sim.minute());
+  int left = 0;
+  for (int i : all) left += sim.agents[(size_t)i].chatUntil <= sim.minute();
+  CHECK_EQ(left, 0);
   CHECK(crowd.bodyOf(who) && dist(crowd.bodyOf(who)->pos, stood) < 1e-4f && !crowd.bodyOf(who)->walking);
   // by the small hours everybody has caught up with their agent
   while (sim.hour() != 3) {
