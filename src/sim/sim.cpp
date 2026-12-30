@@ -509,6 +509,7 @@ bool Sim::onFarm(int occ) const {
 void Sim::spawnAgents() {
   agents.clear();
   shows.clear();
+  tables.clear();
   foraging.clear();
   Rng rng = Rng::fromSeed(world.params.seed, 9001);
   findPitches();
@@ -1621,7 +1622,9 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       break;
     case V_go_market: {
       int stall = pickStall(a, true);
-      startMove(a, LOC_plaza, stall);  // shop at a food stall on the plaza
+      if (!startMove(a, LOC_plaza, stall) || stall < 0) break;  // shop at a food stall on the plaza
+      a.browses = tables.toLookAt(*this, a, a.path.back());     // or see what the others have
+      if (a.browses >= 0) a.path.back() = FoldTables::before(*tables.of(a.browses), a.id);
     } break;
     case V_go_plaza: visit(a, VN_square); break;
     case V_go_guild: visit(a, VN_guild); break;
@@ -1808,7 +1811,10 @@ void Sim::visit(Agent& a, uint8_t venue) {
   if (a.moving ? a.moveTo == loc : a.loc == loc) return;
   if (a.welcomeAt == venue) {
     a.welcomeAt = VN_COUNT;
-    startMove(a, loc, a.welcomeB);
+    if (startMove(a, loc, a.welcomeB) && venue == VN_square) {  // for a walk past the tables, those who sell permitting
+      a.browses = tables.toLookAt(*this, a, a.path.back());
+      if (a.browses >= 0) a.path.back() = FoldTables::before(*tables.of(a.browses), a.id);
+    }
   } else {
     a.askFor = venue;
   }
@@ -1946,7 +1952,7 @@ bool Sim::startMove(Agent& a, uint8_t loc, int buildingIdx) {
     a.locBuilding = a.homeB;
     return true;
   }
-  a.listening = -1, a.seated = false;
+  a.listening = -1, a.seated = false, a.browses = -1;
   a.leaveAt = 0;
   // Setting off ends a conversation the agent was having while standing still; otherwise the
   // movement step below would pause them mid-street until chatUntil (up to 8 sim minutes).
@@ -2491,6 +2497,7 @@ void Sim::tick() {
   shows.minute(*this);
   taverns.minute(*this);
   movePitches();
+  tables.minute(*this);
   sailBoats();
   if (m % 60 == 0) changePlaces();
   if (m % 60 == 0) placeOrders(m), placeDrives(m);
@@ -3196,6 +3203,11 @@ int Sim::sellerOf(int building, const belongings::Thing& t) const {
   if (t.kind != belongings::Thing::Store || t.res < 0) return -1;
   bool open = false;
   int from = -1;
+  if (t.table >= 0) {  // whoever stands behind the table
+    if (!tables.of(t.table)) return -1;
+    const Agent& a = agents[(size_t)t.table];
+    return a.loc == LOC_work && !a.moving && stored(a, t.res) >= 1.f ? t.table : -1;
+  }
   for (const Agent& a : agents) {
     if (!a.alive || a.storeB != building || a.moving) continue;
     if ((a.loc == LOC_work && a.workB == building) || (a.loc == LOC_home && a.homeB == building && a.activity != ACT_sleep)) {
@@ -3213,6 +3225,7 @@ bool Sim::playerBuyThing(int building, const belongings::Thing& t, std::string* 
   };
   if (building < 0 || building >= (int)world.buildings.size() || t.res < 0) return false;
   const int town = world.buildings[(size_t)building].settlement;
+  if (t.table >= 0 && (!tables.of(t.table) || agents[(size_t)t.table].loc != LOC_work || agents[(size_t)t.table].moving)) return say("Nobody is here to sell it."), false;
   if (t.kind == belongings::Thing::OnSale) return player.settlement == town ? playerBuyWare(t.res, msg) : (say("That stall is in another town"), false);
   const int from = sellerOf(building, t);
   if (from < 0) return say("Nobody is here to sell it."), false;

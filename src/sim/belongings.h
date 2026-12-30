@@ -12,6 +12,8 @@
 #include "sim/goods.h"
 
 class Sim;
+struct FoldTable;
+struct Vec2;
 struct Building;
 struct Furniture;
 
@@ -47,11 +49,13 @@ struct Thing {
   float u = 0, y = 0, v = 0;  // of its foot, in the frame of the building; y from the floor of the room
   float turn = 0;          // about the upright, radians; 0 looks along +v
   float size = 1;          // a smaller pot stands on a bigger one
+  int32_t table = -1;      // lies on the fold-out table of this agent, in whose frame (FoldTable::frame) its place is then given
 };
 
 // All there is to see in a building.
 struct Inside {
   int building = -1;
+  int table = -1;                // agent: these things lie on their fold-out table
   std::vector<Thing> things;     // also those that are not there
   uint8_t level = 0;             // how full the barrels and sacks are, 0 .. 8
   std::vector<uint8_t> covers;   // per bed: whether it has its bedding
@@ -59,6 +63,10 @@ struct Inside {
   uint64_t look = 0;             // changes when something here does
 };
 std::vector<Inside> lookInto(const Sim& sim, const std::vector<int>& buildings);  // one pass over the agents for all of them
+// What a seller has laid out on the market (sim/tables.h): of their own, which is then not at home, or from the stock of the
+// market. `building` is where it goes back to in the evening: their home, or a stall. All else here works for these things too.
+Inside onTable(const Sim& sim, const ::FoldTable& t);
+bool standsAt(const Sim& sim, int building, const Thing& t, Vec2* at, float* y);  // its foot in the world; false when the table is gone
 
 // Takes one thing away from its owner, or as much of it as there is. Nothing (res -1, qty 0) if it is not there any
 // more. Coin comes back as qty with res -1, a contract as qty 1 (it is then lost, see Contracts), and a book stays where

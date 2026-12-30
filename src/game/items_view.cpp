@@ -43,10 +43,12 @@ void App::aimAtItem() {
   for (size_t i = 0; i < pl.taken.size(); ++i) {
     const belongings::Taken& t = pl.taken[i];
     const Building& b = sim_.world.buildings[(size_t)t.building];
-    const bool stall = b.kind == BK_stall;
+    const bool stall = b.kind == BK_stall || t.thing.table >= 0;
     if (stall ? in >= 0 : in != t.building || t.thing.floor != pl.floor) continue;
-    const Vec2 p = b.toWorld(t.thing.u, t.thing.v);
-    const Vector3 at{p.x, (stall ? stallFoot(sim_.world, b) : floorLevel(b, t.thing.floor)) + t.thing.y, p.y};
+    Vec2 p;
+    float y = 0;
+    if (!belongings::standsAt(sim_, t.building, t.thing, &p, &y)) continue;  // the table is folded up for today
+    const Vector3 at{p.x, y, p.y};
     const Vector3 to = Vector3Subtract(at, eye);
     if (Vector3Length(to) > kReach + (stall ? 0.6f : 0.f)) continue;
     const float facing = Vector3DotProduct(Vector3Normalize(to), look);
@@ -150,7 +152,7 @@ void App::drawItemCard(ScreenSize screen) {
       const int n = (int)std::lround(c / each);
       lines.push_back({util::fmt("%d %s left of the bundle", n, n == 1 ? "candle" : "candles"), 16, ui::th.text});
     }
-    std::string whose = t.kind == Thing::OnSale ? "On sale at " + o.name : t.kind == Thing::Store ? (o.kind == belongings::Owner::Person ? "Made to sell by " + o.name : "Stock of " + o.name) : "Belongs to " + o.name;
+    std::string whose = t.table >= 0 ? "On sale at the table of " + sim_.agents[(size_t)t.table].name : t.kind == Thing::OnSale ? "On sale at " + o.name : t.kind == Thing::Store ? (o.kind == belongings::Owner::Person ? "Made to sell by " + o.name : "Stock of " + o.name) : "Belongs to " + o.name;
     if (mine) whose = "Yours to take";
     if (o.kind != belongings::Owner::Nobody || mine) lines.push_back({whose, 15, ui::th.dim});
     std::string keys;
@@ -186,7 +188,7 @@ void App::drawPackPanel(ScreenSize screen) {
   for (const belongings::Taken& t : pl.taken) {
     const float v = t.thing.kind == belongings::Thing::Coin ? t.ware.qty : belongings::worth(sim_, pl.settlement, t.ware);
     std::string state = t.thing.kind == belongings::Thing::Owned ? stateOf(sim_, t.thing, t.ware.qty) : "";
-    if (t.stolen) state += std::string(state.empty() ? "" : ", ") + "stolen from " + homeName(sim_, t.building);
+    if (t.stolen) state += std::string(state.empty() ? "" : ", ") + "stolen from " + (t.thing.table >= 0 && t.thing.owner >= 0 ? sim_.agents[(size_t)t.thing.owner].name : homeName(sim_, t.building));
     rows.push_back({t.name, "1", kilos(belongings::weight(sim_, t.ware, t.thing.kind)), v < 0.5f ? "" : util::fmt("%.0f", v), state, t.stolen});
   }
   ui::dim({0, 0, screen.w, screen.h}, 0.35f);

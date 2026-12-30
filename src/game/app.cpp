@@ -883,7 +883,7 @@ void App::updatePlayer(float dt) {
       const float kBody = 0.28f;
       // someone already caught in a wall or a chair may always walk out of it
       auto blocked = [&](float x, float z) {
-        if (w.blocked(x, z, kBody, true, pl.floor) || realm_.inTent({x, z}, kBody)) return true;
+        if (w.blocked(x, z, kBody, true, pl.floor) || realm_.inTent({x, z}, kBody) || (pl.cave < 0 && sim_.tables.hit({x, z}, kBody))) return true;
         if (w.rockAt(x, z, playerY_, kBody + 0.3f)) return true;
         if (pl.settlement < 0) return false;
         const std::vector<StreetLantern>& posts = w.settlements[(size_t)pl.settlement].lanterns;

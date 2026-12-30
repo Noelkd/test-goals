@@ -97,10 +97,21 @@ the people of every trade work, which town has which place, and the highest rank
 
 * a building has its `capacity` (`Sim::spotsIn`). `setWorkplace` picks the one with the most room and keeps people where they
   are used to work. When all are full, those with an outdoor `at` go there; the watch and the like squeeze in.
-* out of doors, `placesFor` and `spotAt` list the places of a town and the spots at each: three at a gate, four at a stall, then single
-  spots all over the square. A full gate sends people out along the road, a full market into the streets.
+* out of doors, `placesFor` and `spotAt` list the places of a town and the spots at each: three at a gate, four at a stall, then rows
+  of pitches on the square. Those with a table (`Occupation::table`) take a pitch, the others stand by the stalls first. A full gate sends people out along the road, a full market into the streets.
 * a piece of land (35 m square) takes `kFieldSpots`, a farmstead `kBarnSpots` threshers indoors and `kYardSpots` round the house.
 * spots are handed out on the main thread only. In the parallel part of a tick set `Agent::moveOn`; `movePitches` does the rest.
+
+### Fold-out tables
+
+`src/sim/tables.cpp`, once a minute on the main thread. Every trade with `at="market"` that has goods to show gets a table when it
+works outside a building: `FoldTables` puts it up in front of the pitch, if there is room for it and for the buyers, and takes it
+away at the end of the shift. `belongings::onTable` works out what lies on it: up to three kinds of the seller's own wares, or, for
+trades that only make `retail` and the like, the goods named in `deals="cloth,garments,hose"`, out of the stock of the market. The
+player buys, steals and puts back these things like any others (`Thing::table` says whose table it is).
+
+* the rows are in `tables::marketPitch`; the aisles between them are wide enough for buyers on both sides and people passing.
+* `Crowd::roundTables` keeps people out of the tables. Tables are not in `World::blocked`, because they come and go.
 
 ### Performers
 

@@ -36,6 +36,8 @@ struct RenderTuning {
   float interiorRadius = 60.f;   // furnished rooms and the people in them; beyond, the door is shut
   float goodsRadius = 34.f;      // what lies on the shelves there
   float stallRadius = 110.f;     // and on the stalls
+  float tableRadius = 170.f;     // fold-out tables on the market; what lies on them is plain blocks beyond tableNear
+  float tableNear = 20.f;
   float doorRadius = 1750.f;
   float smokeRadius = 1750.f;
   float npcRadius = 1000.f;      // a person is a pixel or two there
@@ -154,6 +156,18 @@ class WorldRenderer {
   int32_t goodsAt_ = -1;
   double goodsTime_ = 0;
   Vec2 goodsFrom_{1e9f, 0};
+  struct TableView {                // a fold-out table on the market
+    Goods wares;
+    Mesh wood{};                    // with its cloth
+    Building frame;
+    float ground = 0;
+    Color cloth{};
+    belongings::Inside in;
+    bool rough = false, built = false;
+  };
+  std::unordered_map<int, TableView> tables_;  // by the agent who sells there
+  void refreshTables(const Sim& sim, const Vector3& cam, bool look);
+  static void drop(TableView& t);
   void refreshGoods(const Sim& sim, const Vector3& cam);
   void clearGoods();
   struct Plan {                     // the streets of a place, for the distance

@@ -45,6 +45,7 @@
 #include "sim/planning.h"
 #include "sim/rustlers.h"
 #include "sim/shows.h"
+#include "sim/tables.h"
 #include "sim/taverns.h"
 #include "sim/theft.h"
 #include "world/world.h"
@@ -132,6 +133,7 @@ struct Agent {
   // street life: two acquaintances who meet on the road stop for a chat
   int32_t chatUntil = 0;
   float chatYaw = 0;
+  int browses = -1;         // on the market: looks at what this seller (agent) has on the table, or -1
   uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
   // performances (sim/shows.h)
   bool onStage = false;     // performing: Shows::of
@@ -502,6 +504,7 @@ class Sim {
   Dairy dairy;                       // dairymaids, milkmen and their rounds
   Outfitters outfitters;             // the adventurers' shop, and what they carry
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
+  FoldTables tables;                 // of those who sell on the market
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
   Goldfields gold;                   // the gold in the hills, from the scouts to the coin
@@ -531,6 +534,7 @@ class Sim {
   friend class Planning;
   friend class Taverns;
   friend class Thefts;
+  friend class FoldTables;
   friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in

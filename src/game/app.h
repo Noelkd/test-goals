@@ -227,6 +227,7 @@ class App {
   std::vector<TalkLine> petLog_;
   // places.cpp
   void startAtPlace(const std::string& what, bool skipTime = true);  // skipTime: to an hour when there is most to see
+  bool startAtTable(const std::string& trade, bool skipTime);
   void travelTo(Vec2 to);     // from the map, for looking around: at once to the nearest place there one can stand
   void arrive(float height);  // after the player was put somewhere else, on whatever is under this height
   void drawTravelList(Rectangle r);

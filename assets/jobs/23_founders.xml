@@ -27,7 +27,7 @@
     <occupation id="plumber" name="Plumber" at="street" site="building_site" headcount="0.291" tool="tools" inputs="lead:1.5" outputs="building:0.6"/>
     <occupation id="pinner" name="Pinner" at="home" headcount="0.479" tool="tools" inputs="wire:1" outputs="pins:15"/>
     <occupation id="wiredrawer" name="Wiredrawer" at="home" headcount="0.622" tool="tools" inputs="copper:1.2" outputs="wire:2.5"/>
-    <occupation id="wireseller" name="Wireseller" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="wireseller" name="Wireseller" at="market" headcount="1.239" outputs="retail:4.5" deals="wire,pins,needles"/>
     <occupation id="buckler" name="Buckler" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="brass:0.75" outputs="buckles:5"/>
     <occupation id="chapemaker" name="Chapemaker" at="home" headcount="0.291" tool="tools" inputs="brass:0.75" outputs="buckles:5"/>
     <occupation id="lanternmaker" name="Lanternmaker" at="home" headcount="0.297" tool="tools" inputs="horn:1.5,brass:0.375" outputs="lanterns:2.5"/>

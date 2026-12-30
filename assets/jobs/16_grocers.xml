@@ -17,7 +17,7 @@
     <structure id="apothecary_shop" name="Apothecary's Shop" said="at the apothecary's shop" sprite="healer" width="10" depth="9" height="7" capacity="4" hands="2"/>
   </structures>
   <occupations>
-    <occupation id="grocer" name="Grocer" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="grocer" name="Grocer" at="market" headcount="1.239" outputs="retail:4.5" deals="cheese,salt,fruit"/>
     <occupation id="pepperer" name="Pepperer" at="market" headcount="1.466" inputs="spices:4" outputs="spices:4,retail:2">
       <side inputs="peppers:3" outputs="red_pepper:2" share="0.1"/>
     </occupation>
@@ -33,11 +33,11 @@
       <task id="seaweed" name="gathering {plant}" at="water" by="sea" often="1" tool="baskets" outputs="seaweed:8"/>
       <task id="stall"   name="selling orchard fruit" at="market" often="1" tool="baskets" inputs="fruit:25" outputs="fruit:25,retail:2"/>
     </occupation>
-    <occupation id="cornmonger" name="Cornmonger" at="market" headcount="1.239" tool="sacks" outputs="retail:4.5"/>
+    <occupation id="cornmonger" name="Cornmonger" at="market" headcount="1.239" tool="sacks" outputs="retail:4.5" deals="grain,flour,malt"/>
     <occupation id="blader" name="Blader" at="market" headcount="1.184" tool="sacks" inputs="grain:3" outputs="malt:5"/>
     <occupation id="oatmonger" name="Oatmonger" at="market" headcount="1.6" tool="sacks" inputs="hay:20" outputs="hay:20,retail:2"/>
     <occupation id="haymonger" name="Haymonger" at="market" headcount="1.6" tool="carts" inputs="hay:20" outputs="hay:20,retail:2"/>
-    <occupation id="coal_merchant" name="Coal-Merchant" at="market" headcount="1.239" tool="carts" outputs="retail:4.5"/>
+    <occupation id="coal_merchant" name="Coal-Merchant" at="market" headcount="1.239" tool="carts" outputs="retail:4.5" deals="coal"/>
     <occupation id="huckster" name="Huckster" at="street" headcount="1.759" tool="baskets" inputs="fruit:3|berries:2.5,bread:2" outputs="hot_meals:7.5"/>
     <occupation id="manciple" name="Manciple" at="market" headcount="1.015" outputs="housework:4.5"/>
   </occupations>

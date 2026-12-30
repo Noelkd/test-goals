@@ -26,6 +26,7 @@ const Body* Crowd::nearest(Vec2 p, float maxDist, float* distOut, int building, 
 }
 
 void Crowd::reset(const Sim& sim) {
+  tables_ = &sim.tables;
   bodies_.clear();
   slot_.assign(sim.agents.size(), -1);
   last_.resize(sim.agents.size());
@@ -47,6 +48,7 @@ void Crowd::reset(const Sim& sim) {
 }
 
 void Crowd::update(const Sim& sim, float minutes) {
+  tables_ = &sim.tables;
   if (slot_.size() != sim.agents.size()) reset(sim);
   clock_ += minutes;
   if (sim.minute() != minute_) sync(sim);
@@ -204,7 +206,31 @@ bool Crowd::canStand(const World& w, const Body& b, Vec2 p) {
     // somebody among the furniture may move about there, but not through a wall
     return blockedInside(in, in.toLocal(b.pos.x, b.pos.y), 0.2f, true, b.floor) && !blockedInside(in, l, 0.1f, false, b.floor) && l.y < in.d * 0.5f - 0.2f;
   }
-  return !houseAt(w, p);
+  return !houseAt(w, p) && !(tables_ && tables_->hit(p, kOff * 0.8f));
+}
+
+// A step from `was` that ends in a table goes along its edge instead, round the end that is the shorter way. Whoever has
+// one put up on top of them walks out of it.
+void Crowd::roundTables(const World& w, Body& b, Vec2 was, float metres) {
+  if (b.building >= 0 || !tables_ || metres <= 0.f) return;
+  constexpr float kGirth = 0.2f;
+  const FoldTable* t = tables_->hit(b.pos, kGirth);
+  if (!t) return;
+  const float c = std::cos(t->yaw), s = std::sin(t->yaw), hu = FoldTable::kWide * 0.5f + kGirth, hv = FoldTable::kDeep * 0.5f + kGirth;
+  auto local = [&](Vec2 p) { return Vec2{-(p.x - t->at.x) * s + (p.y - t->at.y) * c, (p.x - t->at.x) * c + (p.y - t->at.y) * s}; };
+  Vec2 l = local(was);
+  if (std::fabs(l.x) < hu && std::fabs(l.y) < hv) {
+    if (hu - std::fabs(l.x) < hv - std::fabs(l.y)) l.x += l.x < 0.f ? -metres : metres;
+    else l.y += l.y < 0.f ? -metres : metres;
+  } else if (b.next < (int)b.route.size()) {
+    const Vec2 to = local(b.route[(size_t)b.next]);
+    if (std::fabs(l.x) < hu) {
+      auto round = [&](float end) { return std::fabs(end - l.x) + std::hypot(to.x - end, to.y - l.y); };
+      l.x += round(-hu) < round(hu) ? -metres : metres;
+    } else l.y += to.y < l.y ? -metres : metres;
+  }
+  const Vec2 q{t->at.x - s * l.x + c * l.y, t->at.y + c * l.x + s * l.y};
+  if (!houseAt(w, q)) b.pos = q;
 }
 
 // Somebody standing about makes room for the others.
@@ -294,11 +320,11 @@ void Crowd::letGo(int agent) {
 Vec2 Crowd::standingSpot(const Sim& sim, const Agent& a) const {
   const Vec2 p{a.x, a.y};
   if (a.seated) return p;
-  if (a.room >= 0 || (a.loc != LOC_plaza && a.loc != LOC_market)) return p;
+  if (a.room >= 0 || (a.loc != LOC_plaza && a.loc != LOC_market) || a.browses >= 0) return p;
   for (int t = 0; t < 4; ++t) {
     const float ang = 6.2832f * hashFloat((int)a.id, t, 4409), r = 0.6f + 3.4f * hashFloat((int)a.id, t, 4410);
     const Vec2 q{p.x + std::cos(ang) * r, p.y + std::sin(ang) * r};
-    if (!sim.world.blocked(q.x, q.y, 0.3f)) return q;
+    if (!sim.world.blocked(q.x, q.y, 0.3f) && !sim.tables.hit(q, 0.3f)) return q;
   }
   return p;
 }
@@ -503,7 +529,8 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   b.chatWith = -1;
   const bool nearPlayer = dist2(b.pos, player_.pos) < kCareRadius * kCareRadius;
   if (b.route.empty()) {
-    if (b.arrived && (a.onStage || a.serveAt > sim.minute() || sim.expeditions.inPlace(a) || sim.gold.inPlace(a))) b.yaw = a.yaw;
+    if (b.arrived && (a.onStage || a.serveAt > sim.minute() || sim.expeditions.inPlace(a) || sim.gold.inPlace(a) || sim.tables.of(b.agent))) b.yaw = a.yaw;
+    else if (const FoldTable* t = b.arrived && a.browses >= 0 && a.loc == LOC_plaza ? sim.tables.of(a.browses) : nullptr) b.yaw = std::atan2(t->at.y - b.pos.y, t->at.x - b.pos.x);
     else if (b.arrived && a.listening >= 0 && a.activity == ACT_listen) {
       const Agent& p = sim.agents[(size_t)a.listening];
       const Body* seen = bodyOf(a.listening);
@@ -512,7 +539,9 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
     }
     if (!b.lying && a.lampAt < 0 && minutes > 0.f && nearPlayer) {
       const bool hurry = sameSpace(b, player_) && dist2(b.pos, player_.pos) < kPlayerRoom * kPlayerRoom;  // the player walks faster than they shuffle
-      shuffle(sim.world, b, (hurry ? 2.4f : 1.2f) * std::min(minutes, 0.1f));
+      const float metres = (hurry ? 2.4f : 1.2f) * std::min(minutes, 0.1f);
+      if (b.building < 0 && sim.tables.hit(b.pos, 0.15f)) roundTables(sim.world, b, b.pos, metres);
+      else shuffle(sim.world, b, metres);
     }
     return;
   }
@@ -547,6 +576,12 @@ void Crowd::walk(const Sim& sim, Body& b, float minutes) {
   }
   if (reach < 0.8f && startedIn && indoors()) roundStairs(sim.world, b, was);  // stepAround moves them, too
   if (slide) slideAlongHouse(sim.world, b, was, reach, minutes);
+  if (nearPlayer && reach < 0.8f && !indoors() && b.next < (int)b.route.size() && sim.tables.hit(b.pos, 0.2f)) {
+    // a point of the way on which somebody has a table by now is as good as reached beside it
+    const Vec2 to = b.route[(size_t)b.next];
+    if (sim.tables.hit(to, 0.21f) && dist2(was, to) < 1.3f * 1.3f) b.pos = was, ++b.next;
+    else roundTables(sim.world, b, was, reach);
+  }
   if (indoors()) b.floor = sim.world.floorAt(b.pos.x, b.pos.y, b.floor);
   b.building = indoors() ? sim.world.insideOf(b.pos.x, b.pos.y, &b.room, b.floor) : -1;
   if (b.building < 0) b.room = -1, b.floor = 0;

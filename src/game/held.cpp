@@ -92,6 +92,10 @@ Held heldBy(const Sim& sim, const Agent& a, const Body& body) {
     if (a.drink < 0) return h;
     h.sips = true;
     h.res = a.drink, h.model = modelOf(sim, a.drink, false), h.carry = 1;
+  } else if (body.building < 0 && sim.tables.carries(a)) {
+    static const int table = FigureRenderer::toolIndex("folded table");
+    h.busy = true;
+    h.model = table, h.carry = 2;
   } else if (a.bought >= 0 && body.building < 0 && a.loc != LOC_work) {
     h.busy = true;  // home from the market with it
     carry(h, sim, a.bought, 1.f);

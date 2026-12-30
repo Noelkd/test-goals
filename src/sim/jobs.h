@@ -160,6 +160,8 @@ struct Occupation {
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
+  std::vector<int> deals;     // sold for others, out of the stock of the market: what a shopkeeper has on the table
+  bool table = false;         // brings a fold-out table to the market, there being something to lay on it (sim/tables.h)
   bool uses(int res) const;    // as a material, some day or other
   bool imports = false;        // deals in what comes over the sea
   bool begs = false;           // lives on what passers-by give (Debts)
