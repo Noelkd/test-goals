@@ -378,6 +378,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 
 - One shop, in the Adventurers' Hall of the city. An occupation with `shop="true"` keeps it (never taken up or left through `changeTrades`; `Outfitters::assign` finds the next one). Shelves and till belong to the guild. `Outfitters::target` is the average asked for in a day times `stockDays`, so nothing has a fixed amount.
 - `<makes item days inputs>` in a trade means that it makes the thing **only to order**. The shop pays for materials ahead (`Commission::ahead`), the maker sends for what is not in their store with the usual orders, `Agent::bespoke` is the work left on it and comes before their other work, and the rest is paid when it is fetched. Lanterns, rope, tents and pots are bought from makers who have them, else from the market.
+- It never sells below what a thing cost it (`Outfitters::price`, `Shelf::cost`), and part of what the till holds beyond its need goes to the guild's chest (`rules.guild`).
+- What is on the shelves lies on the tables of the hall (`stockShop` in `src/sim/belongings.cpp`), and `belongings::take` takes it from there.
 - `Order::forShop`: the goods land on the shop's shelves, not in the keeper's store.
 - People in the city walk to the shop (`Visit`, `Agent::fetching`, `LOC_errand`). The other towns are sent what they ask for, for sale in their market.
 

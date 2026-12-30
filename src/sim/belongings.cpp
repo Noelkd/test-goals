@@ -289,6 +289,13 @@ void stockShop(const Sim& sim, const std::vector<int>& keepers, const Room4& p, 
   in.level = (uint8_t)std::clamp((int)std::ceil(8.f * worth / (60.f * (float)std::max<size_t>(1, keepers.size())) - 0.2f), 0, 8);
   Cells cells(p.shelf.begin(), p.shelf.begin() + (std::ptrdiff_t)(shared ? p.shelf.size() * 2 / 3 : p.shelf.size()));
   cells.insert(cells.end(), p.bench.begin(), p.bench.end());
+  if (in.building == sim.outfitters.shop.building) {  // laid out on the long tables of the hall, for all to see
+    const Building& b = sim.world.buildings[(size_t)in.building];
+    Cells laid;
+    for (int i = 0; i < (int)b.furniture.size(); ++i)
+      if (const Furniture& f = b.furniture[(size_t)i]; f.type == FU_table && f.room < b.rooms.size() && b.rooms[f.room].floor == 0) spread(laid, b, i, 0.79f, 0.4f, 0.26f, 0.08f);
+    if (laid.size() >= wares.size()) cells = laid;
+  }
   if (wares.empty()) return;
   if (cells.empty()) return void(in.unseen += (int)wares.size());
   for (size_t k = 0; k < wares.size(); ++k) {

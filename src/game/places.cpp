@@ -342,12 +342,21 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       const Agent* k = sim_.outfitters.open(sim_) ? &sim_.agents[(size_t)sim_.outfitters.shop.keeper] : nullptr;
       const Room& r = b.rooms[k && k->room >= 0 && k->room < (int)b.rooms.size() ? (size_t)k->room : 0];
       const Vec2 at = k ? Vec2{k->x, k->y} : b.toWorld((r.u0 + r.u1) * 0.5f, (r.v0 + r.v1) * 0.5f);
+      Vec2 tables{0, 0};
+      int n = 0;
+      for (const Furniture& f : b.furniture)
+        if (f.type == FU_table && f.room < b.rooms.size() && &b.rooms[f.room] == &r) tables = tables + b.toWorld(f.u, f.v), ++n;
+      tables = n ? tables * (1.f / (float)n) : at;
+      auto facingFrom = [](Vec2 from, Vec2 to) { return std::atan2(to.y - from.y, to.x - from.x); };
       float best = 1e9f;
       for (float u = r.u0 + 0.5f; u < r.u1; u += 0.5f)
         for (float v = r.v0 + 0.5f; v < r.v1; v += 0.5f)
-          if (const Vec2 q = b.toWorld(u, v); std::fabs(dist(q, at) - 5.f) < best && !w.onStairs(q.x, q.y) && !w.blocked(q.x, q.y, 0.35f, true, r.floor) && w.clearLine(q, at)) best = std::fabs(dist(q, at) - 5.f), pl.pos = q;
+          if (const Vec2 q = b.toWorld(u, v); !w.onStairs(q.x, q.y) && !w.blocked(q.x, q.y, 0.35f, true, r.floor) && w.clearLine(q, at)) {
+            const float turn = std::remainder(facingFrom(q, at) - facingFrom(q, tables), 2.f * PI), worth = 2.f * std::fabs(turn) + 0.5f * std::fabs(dist(q, tables) - 3.f) + 3.f * std::max(0.f, 3.f - dist(q, at));  // the keeper beyond the wares
+            if (worth < best) best = worth, pl.pos = q;
+          }
       pl.y = floorLevel(b, r.floor), inside = true;
-      pl.yaw = facing(at), pl.pitch = -0.08f, pl.thirdPerson = false;
+      pl.yaw = facing({(at.x + tables.x) * 0.5f, (at.y + tables.y) * 0.5f}), pl.pitch = -0.2f, pl.thirdPerson = false;
       pl.settlement = b.settlement;
     }
   } else if (what == "guard" || what == "rustlers") {
