@@ -134,7 +134,12 @@ class FigureRenderer {
   void begin(const Vector3& cam) { cam_ = cam; people_.clear(), plain_.clear(); }
   Vector3 add(const Person& p);  // returns where the grip of the right hand is
   void addProp(int tool, Vector3 pos, const Person& near);  // something that nobody holds: a ball in the air, a hat on the ground
-  static constexpr float kPlain = 150.f;    // beyond this distance addPlain() will do
+  // beyond kPlain addPlain() will do, and beyond kSimple faces and folds do not matter
+#ifdef TEST_GOALS_MOBILE
+  static constexpr float kPlain = 45.f, kSimple = 14.f;
+#else
+  static constexpr float kPlain = 150.f, kSimple = 60.f;
+#endif
   void addPlain(const Person& p, float stride);  // somebody far away, all drawn in one go; stride: of the walk, 0 when standing
   void drawShadow(const SceneLight& s, int cascade);
   void draw(const SceneLight& s);

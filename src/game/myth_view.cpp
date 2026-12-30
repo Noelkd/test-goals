@@ -174,7 +174,11 @@ bool App::drawBeingCard(ScreenSize screen) {
   const Breed& k = breed(best->race);
   const Band& band = realm_.bands()[(size_t)best->band];
   const float w = 440, h = 104;
+#ifdef TEST_GOALS_MOBILE
+  const Rectangle r{16, 190, w, h};
+#else
   const Rectangle r{16, screen.h - h - 144, w, h};
+#endif
   ui::panel(r);
   const bool secret = best->agent >= 0;  // a werewolf does not say whose bed it left
   ui::label(secret ? titled(k.name).c_str() : best->name.c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);

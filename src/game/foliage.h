@@ -43,14 +43,23 @@ class FoliageRenderer {
   // Woods seen from afar: a tree is one picture that faces the camera, taken from three heights at start-up. They are
   // sown once for a square of ground like the cards of a field, and take over from add() at kFlat. Each is drawn as
   // long as it is big enough on the screen: up to `perMetre` metres away for each metre of its height.
+#ifdef TEST_GOALS_MOBILE
+  static constexpr float kFlat = 130.f, kFlatBlend = 30.f;
+#else
   static constexpr float kFlat = 420.f, kFlatBlend = 60.f;
+#endif
   static Card treeCard(Plant p, const Vector3& at, float height, float tint, uint32_t variant) {  // `at` from the field's origin
     return {at.x, at.y, at.z, height, (float)(variant % 997) / 997.f, 0, tint, (float)(p * kVariants + (int)(variant % kVariants))};
   }
   void drawWoods(const SceneLight& s, const std::vector<const Field*>& woods, float perMetre);
 
  private:
-  static constexpr float kNear = 200.f, kBlend = 25.f;  // full detail within this distance, then a dissolve into the simple shape
+  // full detail within kNear, then a dissolve into the simple shape
+#ifdef TEST_GOALS_MOBILE
+  static constexpr float kNear = 40.f, kBlend = 12.f;
+#else
+  static constexpr float kNear = 200.f, kBlend = 25.f;
+#endif
   struct Instance { float x, y, z, scale, c, s, tint, sway; };
   struct Shape {
     Mesh mesh{};

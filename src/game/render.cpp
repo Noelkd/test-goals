@@ -3565,10 +3565,15 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (t.built && dist2({t.frame.x, t.frame.y}, {camx, camz}) < 40.f * 40.f) DrawMesh(t.wood, mat, MatrixIdentity());
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
-      figures_.drawShadow(light, c);
-      beasts.drawShadow(light, c);
-      creatures.drawShadow(light, c);
-      birds.drawShadow(light, c);
+#ifdef TEST_GOALS_MOBILE
+      if (c == 0)  // whoever moves about casts a shadow close by only
+#endif
+      {
+        figures_.drawShadow(light, c);
+        beasts.drawShadow(light, c);
+        creatures.drawShadow(light, c);
+        birds.drawShadow(light, c);
+      }
       foliage_.drawShadow(light, c);
     }
     shadows_.end(GetRenderWidth(), GetRenderHeight());

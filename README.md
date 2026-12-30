@@ -86,4 +86,6 @@ cmake --build build -j 16
 build/test_goals.exe
 ```
 
+There is an Android version with touch controls, to install by hand: see [android/README.md](android/README.md).
+
 Headless simulation: `build/test_goals_sim.exe --days 30`. Tests: `build/test_goals_tests.exe assets`, or `ctest --test-dir build -j 4` to run them side by side. `build/test_goals_sim.exe --sounds DIR` writes every sound, and a few scenes on the island, to WAV files.

@@ -13,6 +13,9 @@
 #include "world/signposts.h"
 #include "world/town.h"
 #include "rlgl.h"
+#ifdef TEST_GOALS_MOBILE
+#include "mobile/mobile.h"
+#endif
 
 namespace {
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
@@ -50,6 +53,12 @@ std::string wrapCsv(const std::string& s, size_t width) {
   if (!cur.empty()) out += cur;
   return out;
 }
+
+#ifdef TEST_GOALS_MOBILE
+constexpr const char *kQuit = "Quit", *kBegin = "Touch the screen to begin";
+#else
+constexpr const char *kQuit = "Quit to desktop", *kBegin = "Press E, Space or click to begin";
+#endif
 }  // namespace
 
 static bool traceOn() { static int v = -1; if (v < 0) v = std::getenv("TEST_GOALS_TRACE") ? 1 : 0; return v == 1; }
@@ -106,6 +115,14 @@ int App::run(int argc, char** argv) {
       return 0;
     }
   }
+#ifdef TEST_GOALS_MOBILE
+  mobile::startLog();
+  if (opt_.assets.empty()) opt_.assets = mobile::unpackAssets();
+#ifdef __ANDROID__
+  opt_.autoGenerate = true;  // straight into the game
+  opt_.width = opt_.height = 0;  // all of the screen
+#endif
+#endif
   if (opt_.assets.empty()) opt_.assets = util::findAssetsDir();
   if (opt_.assets.empty()) {
     std::fprintf(stderr, "assets/ not found - pass --assets DIR\n");
@@ -157,6 +174,13 @@ void App::init() {
   if (!opt_.spin) SetTargetFPS(60);
   SetExitKey(KEY_NULL);
   ui::init();
+#ifdef TEST_GOALS_MOBILE
+  mobile::layout(720.f);
+  BeginDrawing();
+  ClearBackground({14, 18, 28, 255});
+  ui::label("Loading", GetScreenWidth() / 2.f - 40.f, GetScreenHeight() / 2.f - 14.f, 26, ui::th.dim);
+  EndDrawing();
+#endif
 
   std::string err;
   if (!sim_.loadAssets(opt_.assets, err)) {
@@ -185,6 +209,9 @@ void App::init() {
     std::fprintf(stderr, "sprite atlas failed\n");
     std::exit(1);
   }
+#ifdef TEST_GOALS_MOBILE
+  mobile::tune(renderer_.tune);
+#endif
   if (!renderer_.init(&atlas_, &err)) {
     std::fprintf(stderr, "renderer init failed: %s\n", err.c_str());
     std::exit(1);
@@ -231,6 +258,14 @@ void App::update() {
     logView_ = sim_.log.snapshot();
     lastLogPoll_ = GetTime();
   }
+#ifdef TEST_GOALS_MOBILE
+  mobile::measure(GetFrameTime());
+  {
+    const bool play = scene_ == Scene::Game && modal_ == Modal::None && !showIntro_ && !tree_;
+    mobile::layout(scene_ == Scene::Game && modal_ == Modal::None ? 600.f : 720.f);
+    mobile::touchFrame(play ? mobile::Mode::Play : mobile::Mode::Menu, sim_.player.weaponDrawn);
+  }
+#endif
   if (gen_) pollGeneration();
   if (gen_) TRACE("[trace] still have gen after poll\n");
   if (scene_ == Scene::Editor) updateEditor(dt_);
@@ -858,6 +893,11 @@ void App::updatePlayer(float dt) {
   if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) s += 1;
   if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) s -= 1;
   bool sprint = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+#ifdef TEST_GOALS_MOBILE
+  const Vector2 stick = mobile::stick();
+  f += stick.y, s += stick.x;
+  sprint |= mobile::running();
+#endif
   float fx = std::cos(pl.yaw), fz = std::sin(pl.yaw);
   float rx = -fz, rz = fx;
   float dx = fx * f + rx * s, dz = fz * f + rz * s;
@@ -867,6 +907,9 @@ void App::updatePlayer(float dt) {
   if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
   speed *= combat_.playerSpeed();
+#ifdef TEST_GOALS_MOBILE
+  if (const float push = std::hypot(stick.x, stick.y); push > 0.f && !sprint) speed *= std::max(0.3f, push);
+#endif
   if (len > 0.001f) {
     dx /= len;
     dz /= len;
@@ -1117,6 +1160,9 @@ void App::drawGame() {
   if (modal_ == Modal::Papers) drawPapersPanel({W, H});
   if (modal_ == Modal::Pack) drawPackPanel({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
+#ifdef TEST_GOALS_MOBILE
+  mobile::drawControls(modal_ == Modal::None && !showIntro_ ? mobile::Mode::Play : mobile::Mode::Menu, !showIntro_ && modal_ != Modal::Pause);
+#endif
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
 }
@@ -1159,7 +1205,7 @@ void App::drawIntro(ScreenSize screen) {
       "commissioned structures unlock the higher ranks.",
       s.name.c_str(), (int)sim_.player.coin);
   ui::wrapText(body.c_str(), {p.x + 40, p.y + 104, p.width - 80, 150}, 19, ui::th.text, 1.35f);
-  ui::labelIn("Press E, Space or click to begin", {p.x, p.y + h - 46, p.width, 30}, 20, ui::th.accent, 1);
+  ui::labelIn(kBegin, {p.x, p.y + h - 46, p.width, 30}, 20, ui::th.accent, 1);
 }
 
 // The grown villager or the child closest to the player; at most one of the two is set.
@@ -1179,7 +1225,11 @@ void App::drawAgentCard(ScreenSize screen) {
   whoIsNear(body, child);
   if (child) {
     const Person& p = sim_.families.person(child->id);
+#ifdef TEST_GOALS_MOBILE
+    const Rectangle r{16, 190, 440, 88};
+#else
     const Rectangle r{16, screen.h - 88 - 144, 440, 88};
+#endif
     ui::panel(r);
     ui::label(p.name().c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
     std::string of;
@@ -1210,7 +1260,11 @@ void App::drawAgentCard(ScreenSize screen) {
   const std::string papers = sim_.contracts.papersText(a->person);
   const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + (papers.empty() ? 0.f : 20.f) + (habit.empty() ? 0.f : 20.f) + kitH;
   float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
+#ifdef TEST_GOALS_MOBILE
+  Rectangle r{16, 190, w, h};
+#else
   Rectangle r{16, screen.h - h - 144, w, h};
+#endif
   ui::panel(r);
   const JobDef& jd = sim_.jobs.at(a->job);
   const Occupation& oc = sim_.jobs.occ(a->occ);
@@ -1277,11 +1331,19 @@ void App::drawHud() {
       static int32_t at = -1;
       static int whose = -1;
       if (at != sim_.minute() / 10 || whose != here.id) at = sim_.minute() / 10, whose = here.id, told = sim_.elders.villageText(sim_, here.id);
+#ifdef TEST_GOALS_MOBILE
+      if (!mobile::showPeople())
+#endif
       ui::wrapText(told.c_str(), {20, sim_.player.errand.kind == Errand::None ? 190.f : 240.f, 420, 80}, 15, ui::th.dim);
     }
   }
   drawErrandLine();
+#ifdef TEST_GOALS_MOBILE
+  if (modal_ == Modal::None && mobile::showPeople()) drawRoomPanel();
+  if (modal_ == Modal::None) drawItemCard({W, H});
+#else
   if (modal_ == Modal::None) drawRoomPanel(), drawItemCard({W, H});
+#endif
   // crosshair in first person
   if (!pl.thirdPerson && modal_ == Modal::None && !showIntro_) {
     DrawCircle((int)(W * 0.5f), (int)(H * 0.5f), 2.5f, {255, 255, 255, 170});
@@ -1296,13 +1358,25 @@ void App::drawHud() {
       Rectangle r{x + i * (bw + 4), y, bw, bh};
       bool active = speed_ == sp[i];
       if (ui::button(r, i == 0 ? "II" : (i == 5 ? "32x" : util::fmt("%dx", sp[i]).c_str()), true, active) && !cursorLocked_) speed_ = sp[i];
+#ifdef TEST_GOALS_MOBILE
+      if (cursorLocked_ && mobile::tapped(r)) speed_ = sp[i];
+#endif
     }
+#ifdef TEST_GOALS_MOBILE
+    int sw = 0, sh = 0;
+    mobile::sceneSize(&sw, &sh);
+    if (mobile::showSpeed) ui::labelf(W - 400, y + 108, 15, ui::th.text, "%d fps · scene %dx%d · %dk triangles", (int)(fps_ + 0.5f), sw, sh, mobile::trianglesDrawn() / 1000);
+#else
     ui::labelf(W - 200, y + 36, 15, ui::th.dim, "%d fps · %d agents · %.2f ms/tick", (int)(fps_ + 0.5f), sim_.aliveCount(), sim_.avgMsPerTick());
+#endif
   }
 
   if (modal_ == Modal::Talk || modal_ == Modal::Parley || modal_ == Modal::Pet) return;  // the conversation takes up the bottom of the screen
 
   // bottom-left: player / guild panel
+#ifdef TEST_GOALS_MOBILE
+  if (false)  // the thumbs are there
+#endif
   {
     float w = 392, h = 128;
     Rectangle r{16, H - h - 16, w, h};
@@ -1333,6 +1407,9 @@ void App::drawHud() {
   }
 
   // bottom-right: market ticker for the current settlement
+#ifdef TEST_GOALS_MOBILE
+  if (false)
+#endif
   {
     float w = 336, h = 128;
     Rectangle r{W - w - 16, H - h - 16, w, h};
@@ -1386,11 +1463,17 @@ void App::drawHud() {
       Rectangle r{W * 0.5f - tw * 0.5f, H - 96, tw, 38};
       DrawRectangleRounded(r, 0.35f, 6, {18, 22, 32, 225});
       ui::labelIn(prompt.c_str(), r, 20, ui::th.accent, 1);
-    } else {
+    }
+#ifndef TEST_GOALS_MOBILE
+    else {
       ui::labelIn("WASD move · Shift sprint · Space jump · V view · E talk / guild hall / market · R eat · I pack · M map · H help · Esc menu", {0, H - 26, W, 20}, 15,
                   {220, 226, 240, 190}, 1);
     }
+#endif
   }
+#ifdef TEST_GOALS_MOBILE
+  if (mobile::showPeople() && modal_ == Modal::None)
+#endif
   if (!drawBeingCard({W, H}) && combat_.fighters().empty()) drawAgentCard({W, H});
   drawCombatHud({W, H});
 }
@@ -1709,7 +1792,11 @@ void App::drawMapOverlay(ScreenSize screen) {
   const float W = screen.w, H = screen.h;
   const World& w = sim_.world;
   ui::dim({0, 0, W, H}, 0.55f);
+#ifdef TEST_GOALS_MOBILE
+  const float list = 640;
+#else
   const float list = 214;  // the width of the list of places beside the map
+#endif
   float side = std::min(W - 120 - list, H - 150);
   Rectangle map{(W - side - list) * 0.5f, 72, side, side};
   ui::panel({map.x - 18, map.y - 62, side + 36, side + 124});
@@ -1724,7 +1811,9 @@ void App::drawMapOverlay(ScreenSize screen) {
   const Settlement* town = w.settlements.empty() ? nullptr : &hereabouts();
   ui::label(townPlan_ && town ? town->name.c_str() : "Map of the island", map.x, map.y - 52, 24, ui::th.accent);
   if (town && ui::button({map.x + side * 0.5f - 80, map.y - 52, 160, 30}, townPlan_ ? "Island map  [T]" : (town->town >= 0 ? "Village plan  [T]" : "Town plan  [T]"))) townPlan_ = !townPlan_;
+#ifndef TEST_GOALS_MOBILE
   ui::label("M or Esc to close", map.x + side - ui::textW("M or Esc to close", 16), map.y - 44, 16, ui::th.dim);
+#endif
   auto arrow = [&](Vector2 p) {
     const float yaw = sim_.player.yaw;
     Vector2 f{std::cos(yaw), std::sin(yaw)};
@@ -1798,6 +1887,9 @@ void App::drawPauseMenu(ScreenSize screen) {
   const float W = screen.w, H = screen.h;
   ui::dim({0, 0, W, H}, 0.5f);
   float w = 420, h = 448;
+#ifdef TEST_GOALS_MOBILE
+  h += 48;
+#endif
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
   ui::panelTitle(p, "Paused");
   float x = p.x + 28, y = p.y + 56, bw = w - 56;
@@ -1805,7 +1897,18 @@ void App::drawPauseMenu(ScreenSize screen) {
   y += 54;
   if (ui::button({x, y, bw, 40}, "Help & controls")) modal_ = Modal::Help;
   y += 48;
+#ifdef TEST_GOALS_MOBILE
+  static const char* kDetail[] = {"Graphics: low (fastest)", "Graphics: medium", "Graphics: high"};
+  if (ui::button({x, y, bw, 40}, kDetail[(int)mobile::detail()])) {
+    mobile::setDetail((mobile::Detail)(((int)mobile::detail() + 1) % 3));
+    mobile::tune(renderer_.tune);
+    crowd_.radius = renderer_.tune.npcRadius + 30.f;
+  }
+  y += 48;
+  if (ui::button({x, y, bw, 40}, mobile::showSpeed ? "Hide the frame rate" : "Show the frame rate")) mobile::showSpeed = !mobile::showSpeed;
+#else
   if (ui::button({x, y, bw, 40}, "Hot-reload XML rules  [F5]")) sim_.requestReload();
+#endif
   y += 48;
   if (ui::button({x, y, bw, 40}, "World generator (new island)")) openEditorFromGame();
   y += 48;
@@ -1816,7 +1919,7 @@ void App::drawPauseMenu(ScreenSize screen) {
   y += 50;
   drawVolume({x, y, bw, 48});
   y += 64;
-  if (ui::button({x, y, bw, 40}, "Quit to desktop")) { TRACE("[trace] pause Quit clicked\n"); quit_ = true; }
+  if (ui::button({x, y, bw, 40}, kQuit)) { TRACE("[trace] pause Quit clicked\n"); quit_ = true; }
 }
 
 void App::drawMarketPanel(ScreenSize screen) {
@@ -1971,6 +2074,28 @@ void App::drawHelp(ScreenSize screen) {
   float w = std::min(960.f, W - 60), h = std::min(700.f, H - 60);
   Rectangle p{W * 0.5f - w * 0.5f, H * 0.5f - h * 0.5f, w, h};
   ui::panelTitle(p, "How this world works");
+#ifdef TEST_GOALS_MOBILE
+  const char* text =
+      "CONTROLS\n"
+      "  Left thumb: walk. Push the stick all the way to run.\n"
+      "  Drag anywhere else to look around.\n"
+      "  Use: talk to whoever is in front of you, or use the door of a guild hall or a market stall.\n"
+      "  A line with a letter in brackets, such as [E] or [G], can be touched to do what it says.\n"
+      "  Who: shows who is near you, and the rooms of the house you are in.\n"
+      "  Map: touch a place to go there. The numbers at the top right set how fast time passes.\n\n"
+      "FIGHTING\n"
+      "  Weapon draws it. Hold Strike, push your thumb to a side and let go to strike from there.\n"
+      "  Hold Block and push to a side to guard it. The arrow over an enemy's head shows which side to block.\n\n"
+      "THE ISLAND\n"
+      "  Doors stand open: walk into any house, tavern, workshop or hall. Stairs lead to a second floor.\n"
+      "  Point the middle of the screen at a thing on a shelf, a stall or in a chest to see what it is.\n"
+      "  Taking what is not yours is stealing: do not be seen.\n"
+      "  Join a guild at the door of its hall, and earn standing with commissions and shifts.\n"
+      "  Goblins, orcs and dwarves keep camps in the wild. Beware of the towns at night.\n\n"
+      "IF IT RUNS SLOWLY\n"
+      "  The sharpness follows the speed of your phone. Keep Graphics on low in the menu.\n"
+      "  The island is not saved: when Android closes the game, it starts anew.";
+#else
   const char* text =
       "CONTROLS\n"
       "  W A S D  walk   ·   mouse  look   ·   Shift  sprint   ·   Space  jump   ·   V  first/third person\n"
@@ -2010,6 +2135,7 @@ void App::drawHelp(ScreenSize screen) {
       "MULTI-CORE\n"
       "  World generation, terrain meshing, the per-minute agent simulation (per-chunk effect buffers merged deterministically) and\n"
       "  file watching all use a thread pool sized to the CPU. F1 shows frame/tick timings and the GOAL state of the nearest villager.";
+#endif
   ui::wrapText(text, {p.x + 26, p.y + 52, p.width - 52, p.height - 100}, 16, ui::th.text, 1.3f);
   if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [H]")) modal_ = Modal::None;
 }
