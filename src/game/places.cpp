@@ -856,7 +856,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     Vec2 at, from;
     found = false;
     float best = 1e30f;
-    for (int wait = 0; wait < (skipTime ? 3 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
+    for (int wait = 0; wait < (skipTime ? 9 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
       if (wait) sim_.advance(1);
       if (!builds) {
         for (const Elders::Council& c : sim_.elders.councils)
