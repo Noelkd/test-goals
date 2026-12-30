@@ -699,6 +699,11 @@ void buildProp(Shape& S, CampProp what) {
         S.ball({std::cos(a) * r, 0.50f * (1.f - u) + 0.03f, std::sin(a) * r}, {s * 1.15f, s * 0.85f, s}, 0, shade(c, 0.88f + 0.05f * (float)(k % 4)), 5);
       }
       break;
+    case CampProp::GoldBar: {  // 22 cm along x, narrower at the top
+      const Color gold{255, 206, 74, 255};
+      S.box({-0.110f, 0.f, -0.040f}, {0.110f, 0.026f, 0.040f}, 0, shade(gold, 0.88f));
+      S.box({-0.098f, 0.026f, -0.030f}, {0.098f, 0.052f, 0.030f}, 0, gold);
+    } break;
     case CampProp::Cart: {  // two wheels, the shafts ahead along x; the axle is at 0
       const Color plank{138, 104, 66, 255};
       for (float z : {-0.78f, 0.78f}) {

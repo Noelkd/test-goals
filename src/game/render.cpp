@@ -1064,6 +1064,28 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
       block(0, 0, hu, hv * 0.5f, hu, hv * 0.95f, y0 + 0.35f, y0 + 0.8f, tWood, oak);
       heap(0, 0, hu * 0.9f, hv * 0.8f, y0 + 0.78f, 0.34f, tFlat, Color{206, 178, 92, 255});
       return true;
+    case FU_vault: {  // stone, with iron over it, and a grating before three shelves
+      if (b.rooms.empty()) return true;
+      const VaultFrame q = vaultFrame(f, b.rooms[f.room]);
+      auto part = [&](float a0, float a1, float i0, float i1, float ya, float yb, Rectangle t, Color c) {
+        const Vec2 p = q.at(a0, i0), z = q.at(a1, i1);
+        box((p.x + z.x) * 0.5f - f.u, (p.y + z.y) * 0.5f - f.v, std::fabs(z.x - p.x) * 0.5f, std::fabs(z.y - p.y) * 0.5f, y0 + ya, y0 + yb, t, c);
+      };
+      const float L = q.half, D = q.deep, wall = 0.13f;
+      const Color stone{150, 144, 138, 255}, steel{72, 74, 82, 255};
+      part(-L, L, 0.f, 0.08f, 0.f, kVaultTop, tStone, stone);
+      for (float s : {-1.f, 1.f}) part(s < 0 ? -L : L - wall, s < 0 ? -L + wall : L, 0.08f, D, 0.f, kVaultTop, tFlat, stone);
+      part(-L, L, 0.f, D, kVaultTop, kVaultTop + 0.14f, tFlat, stone);
+      part(-L + wall, L - wall, 0.08f, D - 0.04f, 0.f, kVaultShelf[0], tFlat, stone);
+      for (int k = 1; k < 3; ++k) part(-L + wall, L - wall, 0.08f, D - 0.10f, kVaultShelf[k] - 0.05f, kVaultShelf[k], tFlat, oak);
+      for (float h : {0.02f, 0.92f, kVaultTop - 0.09f}) part(-L + wall, L - wall, D - 0.035f, D, h, h + 0.05f, tFlat, steel);
+      const int n = 9;
+      for (int k = 1; k < n; ++k) {
+        const float a = (-1.f + 2.f * (float)k / (float)n) * (L - wall);
+        part(a - 0.012f, a + 0.012f, D - 0.03f, D - 0.006f, 0.05f, kVaultTop, tFlat, steel);
+      }
+      part(-0.07f, 0.07f, D, D + 0.03f, 0.88f, 1.02f, tFlat, Color{96, 92, 88, 255});  // the lock
+    } return true;
     case FU_adit:  // a mound with a timbered way in
       block(0, -hv * 0.1f, hu, hv * 0.9f, hu * 0.62f, hv * 0.5f, sunk, y0 + 3.2f, tStone, Color{134, 122, 104, 255});
       heap(0, -hv * 0.1f, hu * 0.62f, hv * 0.5f, y0 + 3.2f, 0.8f, tFlat, Color{110, 112, 72, 255});

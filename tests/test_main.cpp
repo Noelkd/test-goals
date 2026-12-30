@@ -9488,6 +9488,34 @@ TEST(every_island_has_gold_to_find) {
 
 // Scouts, a caravan, carts that fetch the ore, a mint, bars in the vault, and coins of them: all of it, and no coin comes from
 // anywhere else.
+// Every town hall has a vault in the store room, and one can walk up to its grating.
+TEST(every_town_hall_has_a_vault) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  for (const Settlement& s : w.settlements) {
+    const int at = sim.townHall(s.id);
+    if (at < 0) continue;
+    const Building& b = w.buildings[(size_t)at];
+    int vaults = 0;
+    for (const Furniture& f : b.furniture) {
+      if (f.type != FU_vault) continue;
+      ++vaults;
+      const Room& r = b.rooms[f.room];
+      CHECK_EQ((int)r.type, (int)RM_store);
+      CHECK_EQ(r.floor, 0);
+      const VaultFrame q = vaultFrame(f, r);
+      bool free = false;
+      for (float a = -q.half; a <= q.half && !free; a += 0.2f) {
+        const Vec2 l = q.at(a, q.deep + 0.6f), p = b.toWorld(l.x, l.y);
+        free = l.x > r.u0 && l.x < r.u1 && l.y > r.v0 && l.y < r.v1 && !w.blocked(p.x, p.y, 0.3f, true, 0);
+      }
+      CHECK(free);
+    }
+    CHECK_EQ(vaults, 1);
+  }
+}
+
 TEST(towns_strike_the_earth_for_gold) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));

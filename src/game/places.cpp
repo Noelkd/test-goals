@@ -379,6 +379,36 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     }
     if (c) pl.settlement = c->town;
     if (!found) toast(what == "mint" ? "No town has a mint yet." : "Nobody is out for gold at the moment.", 1);
+  } else if (what == "vault") {
+    // before the vault with the most gold; the first bars come after some three weeks (--days 25)
+    found = false;
+    auto richest = [&] {
+      int t = -1;
+      for (int i = 0; i < (int)w.settlements.size(); ++i)
+        if (sim_.townHall(i) >= 0 && (t < 0 || sim_.planning.banks[(size_t)i].bars > sim_.planning.banks[(size_t)t].bars)) t = i;
+      return t;
+    };
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      if (opt_.hour < 0) sim_.setHour(10);
+    }
+    if (const int t = richest(); t >= 0) {
+      const Building& b = w.buildings[(size_t)sim_.townHall(t)];
+      for (const Furniture& f : b.furniture) {
+        if (f.type != FU_vault) continue;
+        const VaultFrame q = vaultFrame(f, b.rooms[f.room]);
+        const Vec2 mid = b.toWorld(f.u, f.v);
+        for (float d = q.deep + 1.7f; d > q.deep + 0.5f && !found; d -= 0.2f)
+          for (float a : {0.f, 0.4f, -0.4f, 0.8f, -0.8f}) {
+            const Vec2 l = q.at(a, d), p = b.toWorld(l.x, l.y);
+            if (const Room& r = b.rooms[f.room]; l.x < r.u0 + 0.3f || l.x > r.u1 - 0.3f || l.y < r.v0 + 0.3f || l.y > r.v1 - 0.3f || w.blocked(p.x, p.y, 0.3f, true, 0)) continue;
+            pl.pos = p, found = true;
+            break;
+          }
+        pl.y = b.floorY, pl.settlement = t, pl.thirdPerson = false, pl.yaw = facing(mid), pl.pitch = -0.32f, inside = true;
+      }
+    }
+    if (!found) toast("There is no vault to be found.", 1);
   } else if (what == "ship") {
     // the spice ship from the shore beside the dock; with a jump in time, on the day of her next visit
     const Harbour& hb = sim_.harbour;

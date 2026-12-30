@@ -69,6 +69,7 @@ enum RoomType : uint8_t {
 enum FurnitureType : uint8_t {
   FU_bed = 0, FU_table, FU_bench, FU_chest, FU_hearth, FU_barrel, FU_shelf, FU_counter, FU_workbench, FU_sack, FU_desk, FU_altar,
   FU_still, FU_vat, FU_oven, FU_loom, FU_manger,  // tools of a trade too big to carry
+  FU_vault,  // of the bank, in the town hall; what lies in it is drawn by game/gold_view.cpp
   // out of doors
   FU_adit, FU_rockface, FU_spoil, FU_cart, FU_blocks, FU_timber, FU_clamp, FU_kiln, FU_scaffold, FU_hull, FU_tenter, FU_dummy, FU_fence, FU_pans, FU_ropewalk, FU_claypit
 };
@@ -97,6 +98,20 @@ struct Furniture {
   uint8_t type = FU_table, room = 0;
   float u = 0, v = 0, w = 1, d = 1;
 };
+
+// The inside of a vault: `along` its front from the middle, `in` from the back wall towards the room. It is open to the room.
+struct VaultFrame {
+  Vec2 mid{}, side{}, out{};  // in the frame of the building
+  float half = 0, deep = 0;   // half its width; from the wall to the front
+  Vec2 at(float along, float in) const { return {mid.x + side.x * along + out.x * (in - deep * 0.5f), mid.y + side.y * along + out.y * (in - deep * 0.5f)}; }
+};
+inline VaultFrame vaultFrame(const Furniture& f, const Room& r) {
+  const bool alongU = f.w > f.d;
+  const float s = alongU ? (f.v < (r.v0 + r.v1) * 0.5f ? 1.f : -1.f) : (f.u < (r.u0 + r.u1) * 0.5f ? 1.f : -1.f);
+  return {{f.u, f.v}, alongU ? Vec2{1, 0} : Vec2{0, 1}, alongU ? Vec2{0, s} : Vec2{s, 0}, (alongU ? f.w : f.d) * 0.5f, alongU ? f.d : f.w};
+}
+constexpr float kVaultShelf[3] = {0.14f, 0.70f, 1.26f};  // metres above the floor
+constexpr float kVaultTop = 1.86f;
 
 struct Building {
   int id = 0;

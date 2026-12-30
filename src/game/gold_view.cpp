@@ -11,6 +11,8 @@ namespace {
 constexpr float kOx = 1.9f, kCart = 3.1f;  // metres: from the leader to the ox, and from there to the axle
 constexpr float kLost = 14.f;              // further behind than this, a cart starts afresh behind its leader
 
+constexpr int kAcross = 12, kOnShelf = 4 * kAcross, kShown = 3 * kOnShelf;  // bars side by side in the vault, on a shelf, and in all
+
 float yawTo(Vec2 from, Vec2 to) { return std::atan2(to.y - from.y, to.x - from.x); }
 
 // Drawn along by what is `len` metres before it.
@@ -46,6 +48,18 @@ void App::drawGold() {
     if (k.heap > 0.5f) {
       const Vec2 at = l.at + (l.camp - l.at) * (5.2f / std::max(6.f, dist(l.at, l.camp)));
       draw.prop(CampProp::OreHeap, on(at), (float)i, std::clamp(0.45f + 0.10f * std::sqrt(k.heap), 0.5f, 1.8f));
+    }
+  }
+  if (const Building* hall = nullptr; const Furniture* f = vaultHere(&hall)) {  // a bar for every one the town has, as far as there is room
+    const VaultFrame q = vaultFrame(*f, hall->rooms[f->room]);
+    const int n = std::min(kShown, (int)sim_.planning.banks[(size_t)hall->settlement].bars);
+    const Vec2 o = hall->toWorld(0, 0), into = hall->toWorld(q.out.x, q.out.y) - o;
+    for (int k = 0; k < n; ++k) {
+      const int row = k / kOnShelf, here = k % kOnShelf, layer = here / kAcross;
+      static const int kOrder[3] = {1, 0, 2};  // the shelf before one's eyes first
+      const Vec2 l = q.at(((float)(here % kAcross) - 0.5f * (float)(kAcross - 1)) * 0.125f, 0.42f);
+      const Vec2 p = hall->toWorld(l.x, l.y);
+      draw.prop(CampProp::GoldBar, {p.x, floorLevel(*hall, 0) + kVaultShelf[kOrder[row]] + 0.075f * (float)layer, p.y}, std::atan2(into.y, into.x), 1.3f);
     }
   }
   for (auto& [id, t] : tows_) t.seen = false;
@@ -115,6 +129,28 @@ void App::drawGold() {
     }
   }
   for (auto it = tows_.begin(); it != tows_.end();) it = it->second.seen ? std::next(it) : tows_.erase(it);
+}
+
+// The vault of the town hall in which the player is, or nullptr.
+const Furniture* App::vaultHere(const Building** hall) const {
+  const Player& pl = sim_.player;
+  if (pl.cave >= 0) return nullptr;
+  const int at = sim_.world.insideOf(pl.pos.x, pl.pos.y, nullptr, pl.floor);
+  if (at < 0 || pl.floor != 0) return nullptr;
+  const Building& b = sim_.world.buildings[(size_t)at];
+  for (const Furniture& f : b.furniture)
+    if (f.type == FU_vault) return *hall = &b, &f;
+  return nullptr;
+}
+
+// For whoever stands before it: "The town's vault: 12 gold bars, worth 720 coins".
+std::string App::vaultText() const {
+  const Building* hall = nullptr;
+  const Furniture* f = vaultHere(&hall);
+  if (!f || dist(hall->toWorld(f->u, f->v), sim_.player.pos) > 2.6f) return "";
+  const int bars = (int)sim_.planning.banks[(size_t)hall->settlement].bars;
+  if (!bars) return "The town's vault: no gold in it just now";
+  return util::fmt("The town's vault: %d gold %s, worth %.0f coins", bars, bars == 1 ? "bar" : "bars", (float)bars * sim_.gold.rules.coins);
 }
 
 void App::drawGoldMarks(const Rectangle& map, float k) {
