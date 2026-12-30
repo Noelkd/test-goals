@@ -37,6 +37,7 @@ add_library(goalsim STATIC
   src/world/town.cpp
   src/world/landforms.cpp
   src/world/signs.cpp
+  src/world/sightline.cpp
   src/world/caves.cpp
   src/sim/sim.cpp
   src/sim/family.cpp
@@ -122,6 +123,7 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/sprites.cpp
     src/game/sign_art.cpp
     src/game/lighting.cpp
+    src/game/shade.cpp
     src/game/figure.cpp
     src/game/foliage.cpp
     src/game/beast.cpp

@@ -371,6 +371,92 @@ const char* kPlantDepthFS =
     "  finalColor = vec4(1.0);\n"
     "}\n";
 
+// ---------------------------------------------------------------- pictures of trees, for the woods far away
+
+constexpr int kPictures = 8, kPicture = 128;  // along each side of the atlas, and pixels of one
+constexpr int kPitches = 3;
+constexpr float kPitch[kPitches] = {8.f, 32.f, 62.f};  // degrees above the tree
+// What a picture shows of a plant one metre high: the height of its middle, and half its side.
+Vector2 pictureOf(int plant) { return plant == PL_bush ? Vector2{0.42f, 0.92f} : (plant == PL_rock ? Vector2{0.42f, 0.86f} : Vector2{0.52f, 0.62f}); }
+
+const char* kPictureVS =
+    "#version 330\n"
+    "layout(location=0) in vec3 vertexPosition;\n"
+    "layout(location=1) in vec2 vertexTexCoord;\n"
+    "layout(location=3) in vec4 vertexColor;\n"
+    "uniform vec3 uRight, uUp, uTowards;\n"
+    "uniform vec2 uFrame;\n"
+    "out vec2 vUv;\n"
+    "out vec4 vColor;\n"
+    "void main(){\n"
+    "  vec3 p = vertexPosition - vec3(0.0, uFrame.x, 0.0);\n"
+    "  vUv = vertexTexCoord, vColor = vertexColor;\n"
+    "  gl_Position = vec4(dot(p, uRight) / uFrame.y, dot(p, uUp) / uFrame.y, -dot(p, uTowards) * 0.25, 1.0);\n"
+    "}\n";
+const char* kPictureFS =
+    "#version 330\n"
+    "in vec2 vUv;\n"
+    "in vec4 vColor;\n"
+    "uniform sampler2D texture0;\n"
+    "out vec4 finalColor;\n"
+    "void main(){\n"
+    "  vec4 t = texture(texture0, vUv);\n"
+    "  if (t.a < 0.5) discard;\n"
+    "  finalColor = vec4(t.rgb * vColor.rgb, 1.0);\n"
+    "}\n";
+
+const char* kWoodVS =
+    "layout(location=9) in vec4 cardAt;\n"     // relative to the origin of the wood, and height
+    "layout(location=10) in vec4 cardTurn;\n"  // a random number, nothing, tint, plant and variant
+    "uniform vec3 uFieldAt;\n"
+    "uniform float uPerMetre;\n"
+    "flat out float vPart;\n"
+    "flat out vec3 vRight, vUp, vTowards;\n"
+    "out vec2 vQ;\n"
+    "void main(){\n"
+    "  int i = gl_VertexID;\n"
+    "  vQ = vec2(i == 1 || i == 2 || i == 4 ? 1.0 : -1.0, i == 2 || i == 4 || i == 5 ? 1.0 : -1.0);\n"
+    "  vec3 foot = uFieldAt + cardAt.xyz;\n"
+    "  float far = length(foot.xz), reach = cardAt.w * uPerMetre;\n"
+    "  float share = floor((FLAT + BLEND - far) / BLEND * 16.0 + 0.5);\n"  // as in FoliageRenderer::add
+    "  vPart = share <= 0.0 ? 0.0 : -share;\n"
+    "  float grow = clamp((reach - far) / (reach * 0.15), 0.0, 1.0);\n"
+    "  int kind = int(cardTurn.w + 0.5), plant = kind / 3;\n"
+    "  vec2 frame = plant == BUSH ? vec2(0.42, 0.92) : (plant == ROCK ? vec2(0.42, 0.86) : vec2(0.52, 0.62));\n"  // as pictureOf()
+    "  float h = cardAt.w * grow;\n"
+    "  vec3 mid = foot + vec3(0.0, frame.x * h, 0.0);\n"
+    "  vTowards = -normalize(mid);\n"
+    "  vRight = normalize(vec3(vTowards.z, 0.0, -vTowards.x));\n"
+    "  vUp = cross(vTowards, vRight);\n"
+    "  float angle = degrees(asin(vTowards.y)) + (cardTurn.x - 0.5) * 14.0;\n"  // not all of them change their picture at once
+    "  int cell = kind * 3 + (angle < 20.0 ? 0 : (angle < 47.0 ? 1 : 2));\n"
+    "  float turned = cardTurn.x < 0.5 ? 1.0 : -1.0;\n"  // half of them in mirror image
+    "  vUv = (vec2(cell % 8, cell / 8) + 0.5 + vec2(vQ.x * turned, -vQ.y) * 0.496) / 8.0;\n"
+    "  vRel = mid + (vRight * vQ.x + vUp * vQ.y) * frame.y * h;\n"
+    "  vNormal = vec3(plant == ROCK || plant == DEAD ? 0.0 : 1.0, 0.0, 0.0);\n"
+    "  vColor = vec4(vec3(cardTurn.z), 1.0);\n"
+    "  gl_Position = share >= 16.0 || grow <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vRel, 1.0);\n"
+    "}\n";
+const char* kWoodFS =
+    "flat in float vPart;\n"
+    "flat in vec3 vRight, vUp, vTowards;\n"
+    "in vec2 vQ;\n"
+    "const float kDither[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);\n"
+    "void main(){\n"
+    "  vec4 t = texture(texture0, vUv, -0.7);\n"
+    "  if (t.a < 0.5) discard;\n"
+    "  if (vPart != 0.0) {\n"
+    "    ivec2 q = ivec2(gl_FragCoord.xy) & 3;\n"
+    "    if (kDither[q.y * 4 + q.x] < -vPart) discard;\n"
+    "  }\n"
+    // the crown is lit like a ball
+    "  vec2 b = vQ * 1.15;\n"
+    "  vec3 n = normalize(vRight * b.x + vUp * b.y + vTowards * sqrt(max(1.0 - dot(b, b), 0.05)) + vec3(0.0, 0.3, 0.0));\n"
+    "  float d = mix(max(dot(n, uSunDir), 0.0) * 0.6, dot(n, uSunDir) * 0.50 + 0.44, vNormal.x);\n"
+    "  vec3 l = mix(uGround, uSky, n.y * 0.5 + 0.5) + uSun * max(d, 0.0) * farShade(vRel);\n"
+    "  finalColor = vec4(finish(t.rgb * vColor.rgb * l, vRel), 1.0);\n"
+    "}\n";
+
 }  // namespace
 
 Texture2D loadTiledTexture(Image& im, bool cutout) {
@@ -438,7 +524,88 @@ bool FoliageRenderer::init(std::string* err) {
         sh.mesh = s.toMesh();
         shapes_.push_back(std::move(sh));
       }
-  return true;
+  return paintPictures(err);
+}
+
+// Takes the pictures of all trees, bushes and boulders, at twice the size they are kept in.
+bool FoliageRenderer::paintPictures(std::string* err) {
+  std::string vs = kWoodVS;
+  for (const auto& [name, value] : {std::pair<const char*, std::string>{"FLAT", std::to_string(kFlat)}, {"BLEND", std::to_string(kFlatBlend)}, {"BUSH", std::to_string(PL_bush)}, {"ROCK", std::to_string(PL_rock)}, {"DEAD", std::to_string(PL_dead)}})
+    for (size_t at; (at = vs.find(name)) != std::string::npos;) vs.replace(at, std::strlen(name), value);
+  Shader camera = LoadShaderFromMemory(kPictureVS, kPictureFS);
+  const int big = kPictures * kPicture * 2;
+  RenderTexture2D target = LoadRenderTexture(big, big);
+  if (!wood_.load(vs, kWoodFS) || !camera.id || !target.id) {
+    if (err) *err = "cannot take the pictures of the trees";
+    return false;
+  }
+  woodAt_ = wood_.loc("uFieldAt"), woodPer_ = wood_.loc("uPerMetre");
+  rlDrawRenderBatchActive();
+  rlEnableFramebuffer(target.id);
+  rlViewport(0, 0, big, big);
+  rlClearColor(0, 0, 0, 0);
+  rlEnableDepthTest();
+  rlEnableDepthMask();
+  rlClearScreenBuffers();
+  rlDisableBackfaceCulling();
+  rlDisableColorBlend();
+  rlEnableShader(camera.id);
+  auto set = [&](const char* name, const Vector3& v) { rlSetUniform(GetShaderLocation(camera, name), &v, SHADER_UNIFORM_VEC3, 1); };
+  set("uRight", {1, 0, 0});
+  rlActiveTextureSlot(0);
+  rlEnableTexture(tex_.id);
+  auto cellOf = [](int plant, int variant, int pitch) { return (plant * kVariants + variant) * kPitches + pitch; };
+  for (int p = 0; p <= PL_rock; ++p)
+    for (int v = 0; v < kVariants; ++v)
+      for (int k = 0; k < kPitches; ++k) {
+        const int cell = cellOf(p, v, k);
+        const float c = std::cos(kPitch[k] * DEG2RAD), s = std::sin(kPitch[k] * DEG2RAD);
+        const Vector2 frame = pictureOf(p);
+        set("uTowards", {0, s, c}), set("uUp", {0, c, -s});
+        rlSetUniform(GetShaderLocation(camera, "uFrame"), &frame, SHADER_UNIFORM_VEC2, 1);
+        rlViewport((cell % kPictures) * kPicture * 2, (cell / kPictures) * kPicture * 2, kPicture * 2, kPicture * 2);
+        const Mesh& m = shapes_[(size_t)((PL_COUNT + p) * kVariants + v)].mesh;  // the simple shape, which they follow on
+        rlEnableVertexArray(m.vaoId);
+        rlDrawVertexArrayElements(0, m.triangleCount * 3, nullptr);
+      }
+  rlDisableVertexArray();
+  rlDisableTexture();
+  rlDisableShader();
+  rlEnableColorBlend();
+  rlEnableBackfaceCulling();
+  rlDisableDepthTest();
+  rlDisableFramebuffer();
+  rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
+  Image shot = LoadImageFromTexture(target.texture);  // its first row is the bottom of the picture
+  UnloadRenderTexture(target);
+  UnloadShader(camera);
+  const Color* px = (const Color*)shot.data;
+  Image im = GenImageColor(big / 2, big / 2, BLANK);
+  Color* out = (Color*)im.data;
+  for (int cell = 0; cell < kPictures * kPictures; ++cell) {
+    const int x0 = (cell % kPictures) * kPicture, y0 = (cell / kPictures) * kPicture;
+    long all[4] = {};
+    for (int pass = 0; pass < 2; ++pass)
+      for (int y = 0; y < kPicture; ++y)
+        for (int x = 0; x < kPicture; ++x) {
+          int sum[3] = {}, n = 0;
+          for (int q = 0; q < 4; ++q) {
+            const Color& c = px[(size_t)(y0 * 2 + (kPicture - 1 - y) * 2 + q / 2) * big + (size_t)(x0 + x) * 2 + (q & 1)];
+            if (c.a) sum[0] += c.r, sum[1] += c.g, sum[2] += c.b, ++n;
+          }
+          if (pass == 0) {
+            all[0] += sum[0], all[1] += sum[1], all[2] += sum[2], all[3] += n;
+            continue;
+          }
+          // empty pixels carry the colour of the tree, so that no dark rim shows when they are blurred
+          auto mean = [&](int c) { return (unsigned char)(n ? sum[c] / n : (all[3] ? all[c] / all[3] : 0)); };
+          out[(size_t)(y0 + y) * im.width + x0 + x] = {mean(0), mean(1), mean(2), (unsigned char)(n * 255 / 4)};
+        }
+  }
+  UnloadImage(shot);
+  pictures_ = loadTiledTexture(im, true);
+  SetTextureWrap(pictures_, TEXTURE_WRAP_CLAMP);
+  return pictures_.id != 0;
 }
 
 void FoliageRenderer::unload() {
@@ -448,7 +615,9 @@ void FoliageRenderer::unload() {
   }
   shapes_.clear();
   if (tex_.id) UnloadTexture(tex_);
-  tex_ = {};
+  if (pictures_.id) UnloadTexture(pictures_);
+  tex_ = pictures_ = {};
+  wood_.unload();
   lit_.unload();
   depth_.unload();
   field_.unload();
@@ -470,7 +639,11 @@ void FoliageRenderer::add(Plant p, const Vector3& base, float height, float yaw,
   };
   const int share = (int)std::lround((kNear + kBlend - d) / kBlend * 16.f);
   if (share >= 16) return put(false, 0);
-  if (share <= 0) return put(true, 0);
+  if (share <= 0) {
+    const int left = (int)std::floor((kFlat + kFlatBlend - d) / kFlatBlend * 16.f + 0.5f);  // the pictures of drawWoods() take over
+    if (left > 0) put(true, left >= 16 ? 0 : left);
+    return;
+  }
   put(false, share), put(true, -share);
 }
 
@@ -560,6 +733,23 @@ void FoliageRenderer::drawFields(const SceneLight& s, const std::vector<const Fi
   for (const Field* f : fields) {
     const Vector3 at = Vector3Subtract(f->origin, s.cam);
     rlSetUniform(fieldAt_, &at, SHADER_UNIFORM_VEC3, 1);
+    rlEnableVertexArray(f->vao);
+    rlDrawVertexArrayInstanced(0, 6, f->count);
+  }
+  rlDisableVertexArray();
+  rlDisableTexture();
+  rlDisableShader();
+}
+
+void FoliageRenderer::drawWoods(const SceneLight& s, const std::vector<const Field*>& woods, float perMetre) {
+  if (woods.empty()) return;
+  wood_.use(s);
+  rlSetUniform(woodPer_, &perMetre, SHADER_UNIFORM_FLOAT, 1);
+  rlActiveTextureSlot(0);
+  rlEnableTexture(pictures_.id);
+  for (const Field* f : woods) {
+    const Vector3 at = Vector3Subtract(f->origin, s.cam);
+    rlSetUniform(woodAt_, &at, SHADER_UNIFORM_VEC3, 1);
     rlEnableVertexArray(f->vao);
     rlDrawVertexArrayInstanced(0, 6, f->count);
   }
