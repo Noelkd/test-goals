@@ -20,6 +20,8 @@ constexpr float kSlateDays = 3.f;      // days of materials the market advances 
 constexpr float kSideLeft = 0.25f;     // part of a day of finer work that is not worth a walk for more
 constexpr float kFairPrice = 0.8f;     // of the usual price, below which nobody takes on finer work
 constexpr float kSlateShare = 0.4f;    // of every sale, until that is paid off
+constexpr double kIncomeMemory = 0.15;  // weight of the latest day in what a town expects to come in
+constexpr double kSpendDays = 30;      // days over which it spends what it has beyond that
 constexpr float kAlms = 3.f;           // coins at most, a night, for whoever has less
 constexpr int kFirstOrder = 6, kLastOrder = 16;  // o'clock
 constexpr int kLate = 180;             // minutes after which an order is taken as delivered
@@ -52,8 +54,31 @@ bool Sim::salaried(const Occupation& o) const {
   return jobs.at(o.guild).appointed || (o.outputs.empty() && o.loot <= 0);
 }
 
-float Sim::postWage(const Agent& a) const {
+float Sim::fullWage(const Agent& a) const {
   return econ.postPay * jobs.at(a.job).baseWage * (0.7f + 0.3f * a.skill / 100.f) * (1.f + 0.12f * (float)a.rank) / 60.f;
+}
+
+float Sim::postWage(const Agent& a) const {
+  const Settlement& s = world.settlements[a.settlement];
+  return s.treasury > 0 ? fullWage(a) * s.payPart : 0.f;  // an empty chest pays nobody
+}
+
+void Sim::payWage(Agent& a) {
+  Settlement& s = world.settlements[a.settlement];
+  const float wage = postWage(a);
+  a.coin += wage, s.treasury -= wage;
+  s.wagesPaid += wage, s.wagesDue += fullWage(a);
+}
+
+// A town spends on wages what usually comes in, and a little of what it has beyond that. The taxes of a day arrive at
+// night, so a day's income has to lie in the chest in the morning, and never more is promised than is there.
+void Sim::budget(Settlement& s) const {
+  if (s.incomeAvg < 0) s.incomeAvg = s.wagesDue;  // the first night, there is nothing to go by yet
+  else s.incomeAvg = std::max(0.0, s.incomeAvg + kIncomeMemory * (s.treasury - s.treasuryWas + s.wagesPaid - s.incomeAvg));
+  s.treasuryWas = s.treasury;
+  const double can = std::clamp(s.incomeAvg + (s.treasury - s.incomeAvg) / kSpendDays, 0.0, std::max(0.0, s.treasury));
+  s.payPart = s.wagesDue > 1e-6 ? (float)std::min(1.0, can / s.wagesDue) : 1.f;
+  s.wagesDue = s.wagesPaid = 0;
 }
 
 float Sim::stored(const Agent& a, int res) {

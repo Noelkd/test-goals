@@ -625,6 +625,8 @@ void Sim::spawnAgents() {
     d.retail.assign((size_t)sidN * (size_t)R, 0.f);
     d.marketCoin.assign((size_t)sidN, 0.0);
     d.treasury.assign((size_t)sidN, 0.0);
+    d.wagesDue.assign((size_t)sidN, 0.0);
+    d.wagesPaid.assign((size_t)sidN, 0.0);
     d.foodProd.assign((size_t)sidN, 0.0);
     d.foodCons.assign((size_t)sidN, 0.0);
     d.coinSpent.assign((size_t)sidN, 0.0);
@@ -1579,7 +1581,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   if (post) {
     const float wage = pay * postWage(a);
     a.coin += wage;
-    td.treasury[sid] -= wage;
+    td.treasury[sid] -= wage, td.wagesPaid[sid] += wage, td.wagesDue[sid] += pay * fullWage(a);
   }
   if (a.skill < 85.f) a.skill = std::min(85.f, a.skill + 0.006f);
   else a.skill = std::min(100.f, a.skill + 0.002f);
@@ -2325,7 +2327,7 @@ void Sim::streetWage(Agent& a, ThreadDelta& td) {
   const int sid = a.settlement;
   const float wage = postWage(a);
   a.coin += wage;
-  td.treasury[sid] -= wage;
+  td.treasury[sid] -= wage, td.wagesPaid[sid] += wage, td.wagesDue[sid] += fullWage(a);
   if (a.skill < 85.f) a.skill = std::min(85.f, a.skill + 0.004f);
   a.standing += 0.016f;
   a.belonging = std::min(100.f, a.belonging + 0.2f);
@@ -2424,6 +2426,8 @@ void Sim::tick() {
     td.sold = td.minted = 0;
     std::fill(td.marketCoin.begin(), td.marketCoin.end(), 0.0);
     std::fill(td.treasury.begin(), td.treasury.end(), 0.0);
+    std::fill(td.wagesDue.begin(), td.wagesDue.end(), 0.0);
+    std::fill(td.wagesPaid.begin(), td.wagesPaid.end(), 0.0);
     std::fill(td.foodProd.begin(), td.foodProd.end(), 0.0);
     std::fill(td.foodCons.begin(), td.foodCons.end(), 0.0);
     std::fill(td.coinSpent.begin(), td.coinSpent.end(), 0.0);
@@ -2461,6 +2465,8 @@ void Sim::tick() {
       }
       S.marketCoin += td.marketCoin[(size_t)s];
       S.treasury += td.treasury[(size_t)s];
+      S.wagesDue += td.wagesDue[(size_t)s];
+      S.wagesPaid += td.wagesPaid[(size_t)s];
       S.foodProducedToday += td.foodProd[(size_t)s];
       S.foodConsumedToday += td.foodCons[(size_t)s];
       S.safety = std::clamp(S.safety + td.order[(size_t)s] * 0.00030f, 0.f, 100.f);
@@ -2604,6 +2610,7 @@ void Sim::finishDay() {
     s.marketCoin -= tax;
     s.treasury += tax;
     s.taxRevenue += tax;
+    budget(s);
     s.safety = std::max(35.f, s.safety - 0.6f);
     s.foodProducedToday = s.foodConsumedToday = 0;
     s.reliefToday = 0;
@@ -2750,6 +2757,9 @@ void Sim::tradeBetweenTowns() {
 }
 
 // Labour follows the money: each day a few villagers whose trade pays badly take up one that is short of hands.
+constexpr float kSafeGranary = 0.8f;  // of the food the world began with, in every town, before farmers are let go easily
+constexpr float kSparedHands = 1.1f;  // what those who stay grow in a year, of what is asked for
+
 void Sim::changeTrades() {
   const int day = minute_ / kMinutesPerDay;
   std::vector<std::vector<int>> residents(world.settlements.size());  // people may move: do not count on their order
@@ -2765,6 +2775,15 @@ void Sim::changeTrades() {
     for (auto& f : farmland.farms) ableAll[(size_t)econ.hay] += f.stack / (float)kDaysPerYear;
   for (auto& s : world.settlements)
     for (size_t r = 0; r < R; ++r) askedAll[r] += s.demandAvg[r];
+  // with full granaries and more hands on the land than the island can eat from, a farmer is as free to go as anybody
+  float least = 1e30f;
+  for (auto& s : world.settlements) least = std::min(least, foodDays(s.id));
+  const bool fullGranaries = least > world.params.initialFoodDays * kSafeGranary;
+  auto spared = [&](const Occupation& o) {
+    return o.steady && fullGranaries && !o.outputs.empty() && std::all_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) {
+      return !econ.def(i.res).food || ableAll[(size_t)i.res] / 0.8f - i.qty > kSparedHands * askedAll[(size_t)i.res];
+    });
+  };
   // what those in a trade really bring home, all over the island, against what a day of it is worth
   std::vector<float> takes((size_t)jobs.occCount(), 0.f), hands(takes);
   for (const Agent& a : agents)
@@ -2825,8 +2844,9 @@ void Sim::changeTrades() {
       if (!a.alive || a.travelPhase != 0 || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.shop) continue;  // the guild pays them
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
+      const bool spare = spared(cur);
       // farmers see the harvest in first, and even then most would not dream of leaving the land
-      if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > 0.25f)) continue;
+      if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > (spare ? 0.75f : 0.25f))) continue;
       if (s.isCity && s.occCounts[a.occ] < 2 && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
       if (isBuilder(a) && planning.sitesIn(s.id) > 0) continue;  // there is work waiting on the lots
       // a living is what the trade brings in, not what it might
@@ -2836,7 +2856,7 @@ void Sim::changeTrades() {
       const bool desperate = a.coin < 4.f;
       int best = -1;
       // whoever leaves a farm gives up their share of the land, so it takes a far better living to draw them away
-      float bestV = caught ? 0.f : now + (cur.steady ? 0.8f : 0.35f);
+      float bestV = caught ? 0.f : now + (cur.steady && !spare ? 0.8f : 0.35f);
       for (int c = 0; c < 16; ++c) {
         // half the trades they think of are those of their neighbours, so the big ones are always in mind
         const int o = c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
@@ -2852,7 +2872,11 @@ void Sim::changeTrades() {
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first
         if (v > bestV) bestV = v, best = o;
       }
-      if (best >= 0 && changeTrade(a, best)) ++joined[best];
+      if (best >= 0 && changeTrade(a, best)) {
+        ++joined[best];
+        for (auto& o : cur.outputs)
+          if (!o.resold) ableAll[(size_t)o.res] -= 0.8f * o.qty;
+      }
     }
   }
 }

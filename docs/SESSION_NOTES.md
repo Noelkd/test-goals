@@ -175,7 +175,11 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `Occupation::inputs` is not the whole story any more: a task can have its own (`Sim::inputsOf`, `outputsOf`), and an input can have alternatives (`daysIn` counts them all). `Occupation::wares` is everything somebody may ever sell.
 * **At night** `sellToMarket`: the stallkeepers buy from makers at 88 % up to 20 days of demand (food: 1.1 x the granary target), and for towns that are short. Farm hands of one farm share their corn.
 * **Nobody starves in silence**: makers without coin get materials from the guild chest, then on the slate from the stallkeepers (`Agent::slate`, paid off with 40 % of every sale); they eat their own unsold food; a town with coin to spare gives alms at night; and the broke look for another trade sooner (`changeTrades`).
-* **Town posts** (`Sim::salaried`) are paid by the treasury: guild `wage` x `post-pay`. People with more than 14 coins replace their things sooner (`wearOut`), which is how that coin gets back to the makers.
+* **Town posts** (`Sim::salaried`) are paid by the treasury: guild `wage` x `post-pay` (`fullWage`), of which the town pays the part it can afford (`postWage`). `Sim::budget`
+  sets `Settlement::payPart` every night: what usually comes in, and a thirtieth of what is in the chest beyond that, but never more than the chest holds. With an empty chest nobody is paid.
+  Before this, towns went on paying, and by day 60 people held some 160 000 coins that were only balanced by the treasuries' debts.
+  People with more than 14 coins replace their things sooner (`wearOut`), which is how that coin gets back to the makers.
+* **Leaving the land**: farmers give up only in October and November. While every town has 80 % of its first granary and those who stay grow 10 % more than is asked for, they go as easily as others (`kSafeGranary` and `kSparedHands` in `changeTrades`); otherwise hardly.
 * **Crime**: `loot` is coin taken from the town's market till, less where order is high. It lowers order; the watch raises it with diminishing returns.
 * Each occupation is dressed by `NpcLook` / `FigureRenderer::setLooks`: guild colour, dress from a hash of the id, tool from `buildTool`.
 * See it: `./build/test_goals_sim.exe --days 60 --quiet --market` prints price, stock, demand and output per ware and workers per trade; `--jobs` lists every trade.
@@ -292,8 +296,8 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * `src/sim/nobility.*`: `Sim::nobility` holds one `House` and one `Seat` per settlement; the city's seat is the crown.
   `minute` sends the household to its duties (court 8-11, market 11-13, a guild hall 13-15), `night` runs in `finishDay`
   before the prices: tax, upkeep, justice, extra watch, alms, buying food, feasts, a decree a week, loyalty and riots.
-* The tax is a part of what each villager has put by above 15 coins. It replaced the flat poll tax. 90 % goes to
-  the town's treasury and 10 % to the house. All rates are first guesses, in `assets/nobility/houses.xml` (hot-reloaded).
+* The tax is a part of what each villager has put by above 15 coins. It replaced the flat poll tax. 70 % goes to
+  the town's treasury and 30 % to the house (`house-share`). `tax-level` scales what lords ask for, the steps they move in and what people put up with; it is 2, twice the first rates. All rates are first guesses, in `assets/nobility/houses.xml` (hot-reloaded).
 * A lord's temper (`character`: greed, mercy, valour) is a hash of the person, so it needs no storage.
 * When a lord dies their heir follows (`Nobility::heir`, §5d), by family tree, then whoever else was taken into the house;
   with none left the seat is free (`rulerOf` is -1). Heirs held prisoner are passed over, but keep the house from dying out.
@@ -342,7 +346,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   the building loans ended with the bank taking the building.
 * What has changed is counted in `Planning::revision`; the game then rebuilds the building meshes, at most once a night and once for each order.
 * The scaffolds that world generation puts up are the towns' own first works and become houses.
-* Treasuries are far below zero after the first days (§9.3), so the town itself hardly ever pays for a building.
+* Treasuries hold about a day's income (§9.3), so the town itself hardly ever pays for a building.
 
 ### 5g-2. Small loans, debt collectors and beggars
 
@@ -644,7 +648,7 @@ All 17 findings from the review (`docs/CODE_REVIEW.md` F1–F17) are fixed — t
 Still open / later (explicitly "later" in the review):
 1. **Save/load** — no persistence yet. A save would need the world arrays + buildings/settlements, agents (incl. `B/G`, path, RNG state, `prog` by job index), `Player` (goods, active posting), `minute_`, history and day accumulators; nothing designed or started.
 2. **Weather** — mentioned as a future idea; no design yet.
-3. **Money** — since makers live from sales no coin is made by working any more; only a treasury can go below zero. A villager has about 20 coins and a maker takes in 3 to 6 a day, some thirty times less than before, and the costs in `assets/nobility/houses.xml` are scaled to that.
+3. **Money** — since makers live from sales no coin is made by working any more, and towns pay wages only from what they have (§5a). A villager has about 20 coins and a maker takes in 3 to 6 a day, some thirty times less than before, and the costs in `assets/nobility/houses.xml` are scaled to that.
 4. Low-value polish/notes: `pickStall` samples at most the first 32 stalls (`cand[32]`, fine for current `max(foods+3, pop/320)`); explorer/adventurer "explore beyond town" is still only a state.
 
 ## 10. Verified numbers / seeds

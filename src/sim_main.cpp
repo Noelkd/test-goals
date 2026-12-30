@@ -298,7 +298,7 @@ int main(int argc, char** argv) {
     for (auto& st : sim.world.settlements) {
       double fu = 0;
       for (int f : sim.econ.foods()) fu += (double)st.marketStock[(size_t)f] * sim.econ.def(f).nutrition;
-      std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, st.safety);
+      std::printf("   %-22s pop=%5d foodDays=%6.1f treasury=%9.0f wages paid=%3.0f%% safety=%.0f\n", st.name.c_str(), st.population, fu / std::max(1, st.population), st.treasury, 100.f * st.payPart, st.safety);
     }
     if (!sim.nobility.seats.empty()) {
       std::printf("\n%-14s %-28s %5s %8s %9s %9s  greed mercy valour\n", "house", "ruler", "tax", "loyalty", "coffer", "taxed/d");

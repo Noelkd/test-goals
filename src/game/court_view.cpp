@@ -97,8 +97,8 @@ void App::drawRule(float x, float& y, float cw) {
   const float w = (cw - 24) / 4;
   ui::label("Your orders", x, y, 17, ui::th.accent2);
   y += 26;
-  if (ui::button({x, y, w, 28}, "Lower the tax", s.tax > nob.rules.taxMin + 1e-4f)) s.tax = std::max(nob.rules.taxMin, s.tax - 0.005f);
-  if (ui::button({x + (w + 8), y, w, 28}, "Raise the tax", s.tax < nob.rules.taxMax - 1e-4f)) s.tax = std::min(nob.rules.taxMax, s.tax + 0.005f);
+  if (ui::button({x, y, w, 28}, "Lower the tax", s.tax > nob.rules.taxMin + 1e-4f)) s.tax = std::max(nob.rules.taxMin, s.tax - nob.rules.taxStep());
+  if (ui::button({x + (w + 8), y, w, 28}, "Raise the tax", s.tax < nob.rules.taxMax - 1e-4f)) s.tax = std::min(nob.rules.taxMax, s.tax + nob.rules.taxStep());
   if (ui::button({x + 2 * (w + 8), y, w, 28}, s.feastPromise ? "Feast ordered" : "Give a feast", !s.feastPromise)) s.feastPromise = true;
   if (ui::button({x + 3 * (w + 8), y, w, 28}, "Take 100 coins", s.coffer >= 100)) s.coffer -= 100, sim_.player.coin += 100;
   y += 34;

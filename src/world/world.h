@@ -213,6 +213,11 @@ struct Settlement {
   std::vector<float> demandToday, demandAvg;  // units asked for today / smoothed per day
   std::vector<float> supplyToday, supplyAvg;  // units brought to market
   double marketCoin = 0, treasury = 0, taxRevenue = 0, reliefPaid = 0;
+  // The town pays its people out of what it has (Sim::budget).
+  float payPart = 1;               // of the full wage that is paid today
+  double wagesDue = 0, wagesPaid = 0;  // today: at the full wage, and really
+  double incomeAvg = -1;           // coins a day that come in, less all other spending; -1 before the first night
+  double treasuryWas = 0;          // last night
   double foodProducedToday = 0, foodConsumedToday = 0;
   int reliefToday = 0, births = 0, deaths = 0;
   float safety = 60;  // 0..100 public order (army/police/fire work)

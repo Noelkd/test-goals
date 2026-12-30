@@ -34,7 +34,7 @@ bool NobleRules::load(const std::string& assetsDir, std::string& err) {
     auto num = [&](const char* key, float& v) {
       if (r->has(key)) v = std::strtof(r->attr(key).c_str(), nullptr);
     };
-    num("tax-min", taxMin), num("tax-max", taxMax), num("tax-free", taxFree), num("house-share", houseShare);
+    num("tax-level", taxLevel), num("tax-min", taxMin), num("tax-max", taxMax), num("tax-free", taxFree), num("house-share", houseShare);
     num("crown-share", crownShare), num("upkeep", upkeep), num("watch-cost", watchCost), num("feast-cost", feastCost);
     num("alms", alms), num("riot-below", riotBelow);
     float every = (float)feastEvery;
@@ -48,6 +48,10 @@ bool NobleRules::load(const std::string& assetsDir, std::string& err) {
     };
     days("battle-every", battleEvery), days("war-days", warDays), days("truce-days", truceDays);
     wars = r->attr("wars", "true") == "true";
+  }
+  if (!(taxLevel > 0.f)) {
+    err = path + ": tax-level must be above 0";
+    return false;
   }
   if (!(taxMin >= 0.f && taxMin <= taxMax && taxMax <= 0.5f)) {
     err = path + ": tax-min and tax-max must be in order, between 0 and 0.5";
@@ -174,7 +178,7 @@ void Nobility::found(Sim& sim) {
   for (Seat& s : seats)
     if (s.ruler >= 0) {
       const Character c = character(sim, (uint32_t)s.ruler);
-      s.tax = std::clamp(std::round((0.012f + 0.058f * c.greed) * 200.f) / 200.f, rules.taxMin, rules.taxMax);
+      s.tax = std::clamp(std::round(rules.taxLevel * (0.012f + 0.058f * c.greed) / rules.taxStep()) * rules.taxStep(), rules.taxMin, rules.taxMax);
       s.loyalty = 55.f + 10.f * c.mercy;
     }
   gather(sim);
@@ -526,7 +530,7 @@ void Nobility::night(Sim& sim) {
       sim.agents[(size_t)m.agent].coin += (float)pay;
       s.coffer -= pay;
     }
-    float target = 62.f - 1200.f * (s.tax - 0.03f) + 0.25f * (town.safety - 60.f) + s.glow;
+    float target = 62.f - 1200.f * (s.tax / rules.taxLevel - 0.03f) + 0.25f * (town.safety - 60.f) + s.glow;
     s.glow *= 0.85f;
     const float food = sim.foodDays((int)i);
     if (food < 15.f) target -= 1.7f * (15.f - food);
@@ -536,7 +540,7 @@ void Nobility::night(Sim& sim) {
       s.coffer -= pay;
     }
     if (!governs((int)i) && !s.playerRules) {  // nobody to decide anything
-      s.tax = std::max(rules.taxMin, s.tax - 0.005f);
+      s.tax = std::max(rules.taxMin, s.tax - rules.taxStep());
       target = std::min(target, 45.f);
     } else {
       // the player decides at the manor; their orders are kept like promises, and nothing is done unasked
@@ -624,10 +628,12 @@ void Nobility::decree(Sim& sim, int seat) {
   if (s.coffer < 0.4 * town.population) want += 0.01f;                       // the coffer is low
   if (s.coffer > 6.0 * town.population) want -= 0.01f * (1.f + c.mercy);    // or overflowing
   if (s.loyalty < 40.f) want -= 0.02f * (0.4f + c.mercy);                    // some listen to the grumbling
+  const float step = rules.taxStep();
+  want *= rules.taxLevel;
   if (sim.day() <= s.taxPromise) want = std::min(want, s.tax);
-  want = std::clamp(std::clamp(want, s.tax - 0.015f, s.tax + 0.015f), rules.taxMin, rules.taxMax);
-  want = std::round(want * 200.f) / 200.f;
-  if (std::fabs(want - s.tax) < 0.0049f) return;
+  want = std::clamp(std::clamp(want, s.tax - 3.f * step, s.tax + 3.f * step), rules.taxMin, rules.taxMax);
+  want = std::round(want / step) * step;
+  if (std::fabs(want - s.tax) < 0.98f * step) return;
   const bool up = want > s.tax;
   s.tax = want;
   tell(sim, seat, up ? 1 : 0, util::fmt("%s %s the tax in %s to %s in 100.", styled(sim, lord).c_str(), up ? "raised" : "lowered", town.name.c_str(), perHundred(want).c_str()));
@@ -667,7 +673,7 @@ void Nobility::riot(Sim& sim, int seat) {
         if (a.alive && a.settlement == seat && a.job != guild_) a.belonging = std::max(0.f, a.belonging - 8.f);
       text += ", and " + styled(sim, lord) + " put it down with the sword.";
     } else {
-      s.tax = std::max(rules.taxMin, s.tax - 0.02f);
+      s.tax = std::max(rules.taxMin, s.tax - 4.f * rules.taxStep());
       s.loyalty = std::min(100.f, s.loyalty + 12.f);
       text += ", and " + styled(sim, lord) + " gave way and cut the tax to " + perHundred(s.tax) + " in 100.";
     }
@@ -710,7 +716,7 @@ Nobility::Answer Nobility::plead(Sim& sim, int seat, Plea what) {
   if (will < 0.4f) return Answer::No;
   switch (what) {
     case Plea::LowerTax:
-      s.tax = std::max(rules.taxMin, s.tax - 0.015f);
+      s.tax = std::max(rules.taxMin, s.tax - 3.f * rules.taxStep());
       s.taxPromise = day + kPromiseDays;
       break;
     case Plea::Alms: s.almsPromise = day + kPromiseDays; break;

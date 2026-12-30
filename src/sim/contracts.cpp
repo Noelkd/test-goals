@@ -551,8 +551,7 @@ void Contracts::minute(Sim& sim) {
     for (PersonId who : v.coming)  // on duty all the same
       if (const int i = agentIndex(sim, who); i >= 0 && Debts::collects(sim, sim.agents[(size_t)i]) && !sim.onCall(sim.agents[(size_t)i], h)) {
         Agent& c = sim.agents[(size_t)i];
-        const float wage = sim.postWage(c);
-        c.coin += wage, sim.world.settlements[c.settlement].treasury -= wage;
+        sim.payWage(c);
       }
     if (v.stage == Visit::Coming) {
       size_t here = 0, all = 0;
@@ -589,8 +588,7 @@ void Contracts::minute(Sim& sim) {
     }
     if (sim.salaried(sim.jobs.occ(sim.agents[(size_t)v.writer].occ))) {
       Agent& w = sim.agents[(size_t)v.writer];
-      const float wage = sim.postWage(w);
-      w.coin += wage, sim.world.settlements[w.settlement].treasury -= wage;
+      sim.payWage(w);
     }
     if (m < v.until) continue;
     const bool done = sign(sim, v);

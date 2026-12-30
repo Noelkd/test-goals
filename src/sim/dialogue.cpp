@@ -378,8 +378,8 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
     if (feuds.prisoner(a)) t.insert("captive");
     if (seat.captive) t.insert("lord_captive");
     if (feuds.warOf(a.settlement)) t.insert("war");
-    if (seat.tax <= 0.02f) t.insert("tax:low");
-    if (seat.tax >= 0.045f) t.insert("tax:high");
+    if (seat.tax <= 0.02f * nobility.rules.taxLevel) t.insert("tax:low");
+    if (seat.tax >= 0.045f * nobility.rules.taxLevel) t.insert("tax:high");
     if (seat.loyalty >= 66.f) t.insert("loyal");
     if (seat.loyalty < 42.f) t.insert("restless");
   }
