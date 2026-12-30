@@ -5718,24 +5718,28 @@ TEST(thieves_go_about_their_work) {
   CHECK(makeTestWorld(sim));
   sim.thefts.rules.tries = 0.6f;
   double most = 0;
-  bool stood = false;
+  int stood = 0, astray = 0, homes = 0;
   for (int i = 0; i < 2 * 1440; ++i) {
     sim.tick();
     most = std::max(most, (double)sim.thefts.jobs.size());
     for (const Thefts::Job& j : sim.thefts.jobs) {
       const Agent& a = sim.agents[(size_t)j.agent];
-      if (j.there >= 0 && a.loc == LOC_errand && !a.moving) stood = stood || (j.room < 0 || a.locBuilding == j.building);
+      if (j.there < 0 || a.loc != LOC_errand || a.moving) continue;
+      ++stood, homes += j.room >= 0;
+      astray += dist({a.x, a.y}, j.stand) > 0.1f || (j.room >= 0 && (a.locBuilding != j.building || a.room != j.room));
     }
   }
   const Thefts::Tally& t = sim.thefts.tally;
   std::printf("    %d tries, %d given up, %d thefts, %d seen by %d, %d calls, %d caught, %d attacks\n", t.tries, t.gaveUp, t.thefts, t.seen, t.witnesses, t.calls, t.caught, t.attacks);
-  CHECK(most > 0 && stood);
+  CHECK(most > 0 && stood > 0 && homes > 0);
+  CHECK_EQ(astray, 0);  // they stay by the thing until they have it
   CHECK(t.thefts > 0);
   CHECK(t.seen <= t.thefts);
   sim.thefts.rules.tries = 0;
   sim.advance(300);  // and all of them go back to their day
   CHECK(sim.thefts.jobs.empty() && sim.thefts.calls.empty() && sim.thefts.attacks.empty());
   for (const Thefts::Theft& x : sim.thefts.thefts) CHECK(x.over);
+  for (const Agent& a : sim.agents) CHECK(a.pries < 0);
 }
 
 // ============================================================ wild animals

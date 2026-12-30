@@ -36,6 +36,7 @@ void release(Agent& a) {
   if (a.moving && a.moveTo == LOC_errand) a.moving = false, a.path.clear(), a.pathIdx = 0, a.loc = LOC_none;
   if (a.loc == LOC_errand) a.loc = LOC_none;
   a.activity = ACT_idle;
+  a.pries = -1;
   a.fetching = false;
 }
 
@@ -339,7 +340,7 @@ void Thefts::plan(Sim& sim) {
           if (w.insideOf(p.x, p.y, &r, thing->floor) == at && r == room && !w.blocked(p.x, p.y, 0.28f, true, thing->floor)) j.stand = p, found = true;
         }
     }
-    a.fetching = true;
+    a.fetching = true, a.pries = j.room;
     walkTo(sim, a, j.stand, b.kind == BK_stall ? -1 : at);
     jobs.push_back(j);
     ++tally.tries;
@@ -350,12 +351,13 @@ bool Thefts::step(Sim& sim, Job& j) {
   Agent& a = sim.agents[(size_t)j.agent];
   const int32_t m = sim.minute();
   if (!a.alive || a.person != j.was) {
-    if (a.person == j.was) a.fetching = false;
+    if (a.person == j.was) a.fetching = false, a.pries = -1;
     return false;
   }
   const bool home = j.room >= 0;
   if (a.inCombat || a.spell || !a.fetching || (j.there < 0 && m > j.until)) {
     if (a.fetching) release(a);
+    a.pries = -1;
     return false;
   }
   if (a.moving) return true;
@@ -367,7 +369,7 @@ bool Thefts::step(Sim& sim, Job& j) {
   const Vec2 it = b.kind == BK_stall ? Vec2{b.x, b.y} : b.toWorld(j.thing.u, j.thing.v);
   if (j.there < 0) {
     j.there = m, j.until = m + rules.patience;
-    if (home) a.room = j.room;
+    if (home) a.room = j.room, a.lying = false;
     a.x = j.stand.x, a.y = j.stand.y;
     a.yaw = std::atan2(it.y - a.y, it.x - a.x);
   }

@@ -104,6 +104,7 @@ struct Agent {
   int locBuilding = -1;
   int8_t room = -1;         // room of locBuilding they are in; -1 = outdoors
   bool lying = false;       // in bed
+  int8_t pries = -1;        // a burglar in somebody's house: the room where the thing is that they are after (sim/theft.h)
   uint8_t homeSlot = 0;     // nth resident of the home; decides the bed
   // movement
   std::vector<Vec2> path;
