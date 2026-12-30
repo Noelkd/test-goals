@@ -33,10 +33,12 @@ struct Recipe {
   struct Item {
     int res = -1;
     float qty = 0;
-    std::vector<std::pair<int, float>> instead;  // of an input: other wares that do as well, and how much of them
+    std::vector<std::pair<int, float>> instead;  // other wares that do as well, and how much of them; of an output, see `picks`
     bool resold = false;                         // bought and sold again as it is, by a dealer: in the inputs and the outputs
     bool side = false;   // belongs to Occupation::sideIn or sideOut; the quantity is an average, for whoever plans ahead
     bool leaves = false; // comes off with the work: nobody works for its sake, and what there is no room for is thrown away
+    bool picks = false;  // the maker chooses the material, and what comes of it is made of that: with the nth choice of the input goes the nth of the output
+    std::pair<int, float> choice(int k) const { return k <= 0 || k > (int)instead.size() ? std::pair<int, float>{res, qty} : instead[(size_t)k - 1]; }
     bool given = false;  // comes with the beasts the butcher buys, not from his work (sim/livestock.h)
   };
   std::vector<Item> inputs, outputs;
@@ -157,6 +159,8 @@ struct Occupation {
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it
+  std::vector<Recipe::Item> meanIn, meanOut;  // inputs and outputs, with an equal part of every choice where there is one (Recipe::Item::picks)
+  int choices = 1;             // materials to choose from
   int soakDays = 0;            // what they make lies in the pits for so long before it can be sold (Agent::pits)
   std::vector<Recipe::Item> finds;            // comes to light now and then, whole: the chance in a day
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)

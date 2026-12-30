@@ -240,7 +240,7 @@ void App::drawCombatHud(ScreenSize screen) {
           util::fmt("%.0f", pl.health).c_str());
   y += 24;
   ui::labelf(20, y, 16, pl.weaponDrawn ? ui::th.accent : ui::th.dim, "%s%s  ·  [Q] %s  ·  [X] change", weapon(pl.weapon).name,
-             sim_.econ.index("armour") >= 0 && pl.goods[(size_t)sim_.econ.index("armour")] > 0 ? " and armour" : "", pl.weaponDrawn ? "put away" : "draw");
+             sim_.playerHas(sim_.econ.index("armour")) > 0 ? " and armour" : "", pl.weaponDrawn ? "put away" : "draw");
   y += 22;
   if (pl.bounty >= 1.f) {
     ui::labelf(20, y, 16, ui::th.bad, "Wanted by the watch: %.0f coins", pl.bounty);

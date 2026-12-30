@@ -899,6 +899,7 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   for (size_t k = 0; k < n.wear.size(); ++k) {
     const int res = econ.wants()[k];
     n.wear[k] = hashFloat((int)id, res, world.params.seed + 77u) < econ.def(res).want ? (uint8_t)(1 + n.rng.next() % 250u) : Agent::kNoUse;
+    giveKind(n, k, kindFor(n, res, 1e30f));
   }
   n.toolWear = n.rng.f() * 0.95f;
   if (p.house >= 0) n.rank = 1;

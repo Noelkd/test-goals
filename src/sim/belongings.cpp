@@ -133,13 +133,13 @@ float stepOf(const Sim& sim, const Thing& t) {
   if (t.res < 0) return 0.03f;
   static const std::unordered_map<std::string, float> tall = {{"ale", 0.16f}, {"beer", 0.16f}, {"wine", 0.16f}, {"milk", 0.16f}, {"bottles", 0.17f}, {"lanterns", 0.17f}, {"cauldron", 0.21f},
                                                               {"barrels", 0.21f}, {"wood", 0.17f}, {"coal", 0.10f}, {"bark", 0.10f}, {"iron_ore", 0.10f}, {"copper_ore", 0.10f}, {"tin_ore", 0.10f}, {"lead_ore", 0.10f}, {"silver_ore", 0.10f}, {"ash", 0.10f}, {"tar", 0.21f}, {"saddlery", 0.17f}, {"baskets", 0.10f}, {"paintings", 0.03f}, {"tapestry", 0.02f}};
-  const auto it = tall.find(sim.econ.def(t.res).id);
+  const auto it = tall.find(sim.econ.def(t.res).family);
   return it == tall.end() ? 0.065f : it->second;
 }
 
 bool heavy(const Sim& sim, int res) {
   if (res < 0) return false;
-  const std::string& id = sim.econ.def(res).id;
+  const std::string& id = sim.econ.def(res).family;
   return id == "wood" || id == "coal" || id == "bark" || id == "tar" || id == "ash" || id.ends_with("_ore") || id == "planks" || id == "barrels" || id == "cauldron" || id == "saddlery";
 }
 
@@ -227,10 +227,10 @@ void furnishHome(const Sim& sim, const Building& b, const People& who, const Roo
       const Kept at = keptAt(sim, wants[k]);
       if (at == Kept::Nowhere) continue;
       if (at == Kept::Bed) {
-        if (p.beds && a.homeSlot < 2 * p.beds && isThere(a, k, wants[k])) in.covers[(size_t)(a.homeSlot % p.beds)] = 1;
+        if (p.beds && a.homeSlot < 2 * p.beds && isThere(a, k, sim.ownKind(a, k))) in.covers[(size_t)(a.homeSlot % p.beds)] = 1;
       }
       Thing t;
-      t.res = (int16_t)wants[k], t.owner = (int32_t)a.id, t.want = (int16_t)k, t.at = at, t.there = isThere(a, k, wants[k]);
+      t.res = (int16_t)sim.ownKind(a, k), t.owner = (int32_t)a.id, t.want = (int16_t)k, t.at = at, t.there = isThere(a, k, t.res);
       if (wants[k] == sim.econ.candles) {
         const int n = Candles::inBundle(sim, a.wear[k]);
         t.there = t.there && n > 0, t.left = (float)n / (float)Candles::bundle(sim);
@@ -497,7 +497,7 @@ bool standsAt(const Sim& sim, int building, const Thing& t, Vec2* at, float* y) 
 Kept keptAt(const Sim& sim, int res) {
   const ResourceDef& d = sim.econ.def(res);
   if (d.service) return Kept::Nowhere;
-  const auto it = places().find(d.id);
+  const auto it = places().find(d.family);
   return it == places().end() ? Kept::Shelf : it->second;
 }
 
@@ -589,7 +589,7 @@ Ware take(Sim& sim, int building, const Thing& t) {
   else if (t.kind == Thing::Coin) {
     if (a.loc == LOC_home && !a.moving) got.qty = std::max(0.f, a.coin), a.coin = std::min(a.coin, 0.f);
   } else if (t.want >= 0 && t.want < (int)a.wear.size() && isThere(a, (size_t)t.want, t.res)) {
-    const int second = sim.econ.def(t.res).second;
+    const int second = sim.econ.def(sim.econ.base(t.res)).second;
     got = {second >= 0 && a.secondHand ? second : (int)t.res, (float)a.wear[(size_t)t.want] / 250.f};
     if (second >= 0) a.looksForSecond = false;  // they ask for new ones, below
     a.wear[(size_t)t.want] = 0;
@@ -622,6 +622,7 @@ bool putBack(Sim& sim, int building, const Thing& t, const Ware& w) {
   else {
     if (t.want < 0 || t.want >= (int)a.wear.size() || a.wear[(size_t)t.want] != 0) return false;  // they have another by now
     a.wear[(size_t)t.want] = (uint8_t)std::clamp((int)std::lround(w.qty * 250.f), 1, 250);
+    sim.giveKind(a, (size_t)t.want, t.res);
     float& wanted = sim.world.settlements[a.settlement].demandToday[(size_t)t.res];
     wanted = std::max(0.f, wanted - 1.f);
   }

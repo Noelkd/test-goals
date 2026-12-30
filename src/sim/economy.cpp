@@ -23,32 +23,47 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   idx_.clear();
   for (auto* r : root.childrenOf("resource")) {
     ResourceDef d;
+    const std::string kindOf = r->attr("kind-of");
+    if (!kindOf.empty()) {  // like the first kind but for what is written here
+      const int first = index(kindOf);
+      if (first < 0 || res_[(size_t)first].base != first || !r->hasAttr("material")) {
+        err = path + ": resource " + r->attr("id") + " has kind-of=\"" + kindOf + "\"; it needs a material, and to come after a resource that is no kind of another";
+        return false;
+      }
+      d = res_[(size_t)first];
+      if (d.food || d.category == "service" || d.shopOnly || d.burnHours > 0 || !d.plants.empty()) {
+        err = path + ": resource " + kindOf + " cannot come in kinds";
+        return false;
+      }
+      d.tripDays = d.tripFinds = 0, d.second = -1, d.kinds.clear();
+    }
     d.id = r->attr("id");
     if (d.id.empty()) {
       err = path + ": <resource> without id";
       return false;
     }
-    d.name = r->attr("name", d.id);
-    d.category = r->attr("category", "goods");
-    d.price = std::strtof(r->attr("price", "1").c_str(), nullptr);
-    d.weight = std::strtof(r->attr("weight", "1").c_str(), nullptr);
-    d.nutrition = std::strtof(r->attr("nutrition", "0").c_str(), nullptr);
-    d.stockPerCapita = std::strtof(r->attr("stock-per-capita", "0").c_str(), nullptr);
-    d.initialShare = std::strtof(r->attr("initial-share", "0").c_str(), nullptr);
+    d.item = r->attr("name", kindOf.empty() ? d.id : d.item);
+    d.material = r->attr("material");
+    d.name = d.material.empty() ? d.item : d.material + " " + d.item;
+    d.base = kindOf.empty() ? (int)res_.size() : d.base;
+    d.family = kindOf.empty() ? d.id : kindOf;
+    auto number = [&](const char* attr, float& to) {
+      if (r->hasAttr(attr)) to = std::strtof(r->attr(attr).c_str(), nullptr);
+    };
+    d.category = r->attr("category", kindOf.empty() ? "goods" : d.category);
+    number("price", d.price), number("weight", d.weight), number("nutrition", d.nutrition);
+    if (!kindOf.empty()) d.stockPerCapita = 0;  // of its own
+    number("stock-per-capita", d.stockPerCapita), number("initial-share", d.initialShare);
     d.food = r->attr("category", "") == "food" || d.nutrition > 0;
     if (d.food && d.nutrition <= 0) d.nutrition = 1.0f;
-    d.lifeDays = std::strtof(r->attr("life-days", "0").c_str(), nullptr);
-    d.want = std::strtof(r->attr("want", "0").c_str(), nullptr);
-    d.toolDays = std::strtof(r->attr("tool-days", "0").c_str(), nullptr);
-    d.larder = std::strtof(r->attr("larder", "0").c_str(), nullptr);
-    d.mug = std::strtof(r->attr("mug", "0").c_str(), nullptr);
-    d.strength = std::strtof(r->attr("strength", "0").c_str(), nullptr);
-    d.tripDays = std::strtof(r->attr("trip-days", "0").c_str(), nullptr);
-    d.tripFinds = std::strtof(r->attr("trip-finds", "0").c_str(), nullptr);
-    d.burnHours = std::strtof(r->attr("burn-hours", "0").c_str(), nullptr);
-    d.bundle = std::clamp(std::atoi(r->attr("bundle", "1").c_str()), 1, 250);
-    d.shopOnly = r->attr("sold") == "shop";
-    d.rags = std::strtof(r->attr("rags", "0").c_str(), nullptr);
+    if (kindOf.empty()) {  // how long one lasts and who has a use for it is the same for all kinds
+      number("life-days", d.lifeDays), number("want", d.want), number("tool-days", d.toolDays);
+      number("larder", d.larder), number("mug", d.mug), number("strength", d.strength);
+      number("trip-days", d.tripDays), number("trip-finds", d.tripFinds), number("burn-hours", d.burnHours);
+      d.bundle = std::clamp(std::atoi(r->attr("bundle", "1").c_str()), 1, 250);
+      d.shopOnly = r->attr("sold") == "shop";
+    }
+    number("rags", d.rags);
     d.grows = r->attr("grows");
     for (auto& part : util::split(r->attr("plants"), ',')) {
       const auto kv = util::split(util::trim(part), ':');
@@ -77,6 +92,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     }
     idx_[d.id] = (int)res_.size();
     res_.push_back(d);
+    res_[(size_t)d.base].kinds.push_back((int)res_.size() - 1);
   }
   if (res_.empty()) {
     err = path + ": no resources";
@@ -96,7 +112,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[i].food)
       foods_.push_back(i);
-    else if (res_[i].lifeDays > 0 && res_[i].want > 0)
+    else if (res_[i].lifeDays > 0 && res_[i].want > 0 && res_[i].base == i)
       wants_.push_back(i);
   std::sort(foods_.begin(), foods_.end(), [&](int a, int b) {
     return res_[a].price / res_[a].nutrition < res_[b].price / res_[b].nutrition;

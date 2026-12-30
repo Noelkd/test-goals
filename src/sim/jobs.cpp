@@ -1,6 +1,7 @@
 #include "sim/jobs.h"
 
 #include <algorithm>
+#include <tuple>
 #include <cctype>
 #include <cstdlib>
 #include <unordered_map>
@@ -488,6 +489,17 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           };
           average(o.sideIn, o.inputs), average(o.sideOut, o.outputs);
         }
+        // "silver:0.3|wood:1" makes "jewellery:0.3|wood_jewellery:2"
+        for (auto& out : o.outputs) {
+          if (out.instead.empty()) continue;
+          const auto in = std::find_if(o.inputs.begin(), o.inputs.end(), [&](const Recipe::Item& i) { return i.picks || i.instead.size() == out.instead.size(); });
+          if (in == o.inputs.end() || in->instead.size() != out.instead.size() || out.side || o.soakDays > 0) {
+            err = path + ": occupation " + o.id + " makes one thing or another, and so needs a material with as many choices, no side work and no soak-days";
+            return false;
+          }
+          in->picks = out.picks = true;
+          o.choices = 1 + (int)out.instead.size();
+        }
         if (!parseItems("occupation " + o.id, od->attr("finds"), o.finds)) return false;
         for (auto* md : od->childrenOf("makes")) {
           Occupation::Bespoke b;
@@ -509,6 +521,15 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " makes " + econ.def(i.res).id + ", which only comes by ship; put it into the inputs as well";
           return false;
         }
+        auto mean = [&](const std::vector<Recipe::Item>& from, std::vector<Recipe::Item>& to) {
+          for (auto& i : from)
+            for (int k = 0; k < (i.picks ? o.choices : 1); ++k) {
+              Recipe::Item one = i;
+              if (i.picks) std::tie(one.res, one.qty) = i.choice(k), one.qty /= (float)o.choices, one.instead.clear(), one.picks = false;
+              to.push_back(std::move(one));
+            }
+        };
+        mean(o.inputs, o.meanIn), mean(o.outputs, o.meanOut);
         o.hens = std::strtof(od->attr("hens", "0").c_str(), nullptr);
         o.onCall = std::atoi(od->attr("on-call", "0").c_str());
         if (o.onCall < 0 || o.onCall > 8) {
@@ -557,7 +578,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         auto sells = [&](int res) {
           if (res >= 0 && std::find(o.wares.begin(), o.wares.end(), res) == o.wares.end()) o.wares.push_back(res);
         };
-        for (auto& i : o.outputs) sells(i.res);
+        for (auto& i : o.outputs)
+          for (int k = 0; k < (i.picks ? o.choices : 1); ++k) sells(i.choice(k).first);
         for (auto& t : o.tasks)
           for (auto& i : t.outputs) sells(i.res);
         for (auto& i : o.finds) sells(i.res);
@@ -573,6 +595,9 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           }
           o.deals.push_back(res);
         }
+        for (size_t d = 0, n = o.deals.size(); d < n; ++d)  // and in the same of other materials
+          for (int kind : econ.kindsOf(o.deals[d]))
+            if (std::find(o.deals.begin(), o.deals.end(), kind) == o.deals.end()) o.deals.push_back(kind);
         // horses are led about, and not laid out
         auto lies = [&](int res) { return !econ.def(res).service && econ.def(res).id != "horses"; };
         o.table = o.at == AT_market && (std::any_of(o.wares.begin(), o.wares.end(), lies) || std::any_of(o.deals.begin(), o.deals.end(), lies));
@@ -643,6 +668,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         for (auto& i : o.inputs) i.qty *= r.perDay;
         for (auto& i : o.outputs) i.qty *= r.perDay;
         for (auto& i : o.outputs) o.wares.push_back(i.res);
+        o.meanIn = o.inputs, o.meanOut = o.outputs;
         o.share = 1;
         o.steady = j.steady, o.leaveMonths = j.leaveMonths;
         heads += 1;

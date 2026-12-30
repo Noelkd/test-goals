@@ -1182,7 +1182,7 @@ struct Gen {
           else {
             std::vector<int> goods;
             for (int r = 0; r < econ.count(); ++r)
-              if (!econ.def(r).food && !econ.def(r).service) goods.push_back(r);
+              if (!econ.def(r).food && !econ.def(r).service && econ.base(r) == r) goods.push_back(r);
             if (!goods.empty()) chosen = goods[(size_t)((i - nFoods) % (int)goods.size())];
             else chosen = econ.foods()[(size_t)((i - nFoods) % nFoods)];
           }

@@ -18,8 +18,7 @@ constexpr float kBodyRadius = 0.28f;
 constexpr float kPlayerToughness = 0.25f;  // the player shrugs off this share of every blow
 
 int goodsOf(const Sim& sim, const char* id) {
-  const int r = sim.econ.index(id);
-  return r >= 0 && r < (int)sim.player.goods.size() ? sim.player.goods[(size_t)r] : 0;
+  return sim.playerHas(sim.econ.index(id));
 }
 
 uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {

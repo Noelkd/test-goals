@@ -323,7 +323,7 @@ bool Sim::applyReload(std::string* err) {
   refreshStructures();
   for (auto& a : agents) {
     giveProgram(a, false);
-    if (a.wear.size() != econ.wants().size()) a.wear.assign(econ.wants().size(), Agent::kNoUse);  // the list of daily wants changed
+    if (a.wear.size() != econ.wants().size()) a.wear.assign(econ.wants().size(), Agent::kNoUse), a.made.clear();  // the list of daily wants changed
     if (a.job < jobs.count()) a.rank = std::min<uint8_t>(a.rank, (uint8_t)(jobs.at(a.job).guild.ranks.size() - 1));
   }
   if (!world.settlements.empty()) {  // trades may be done somewhere else now
@@ -565,6 +565,7 @@ void Sim::spawnAgents() {
           const int res = econ.wants()[k];
           const bool uses = hashFloat((int)a.id, res, world.params.seed + 77u) < econ.def(res).want;
           a.wear[k] = uses ? (uint8_t)(1 + a.rng.next() % 250u) : Agent::kNoUse;
+          giveKind(a, k, kindFor(a, res, 1e30f));
           if (econ.def(res).second >= 0) a.secondHand = hashFloat((int)a.id, res, world.params.seed + 78u) < 0.4f;
         }
         // rank distribution: most are rank 0; higher ranks need skills, standing and the right structures
@@ -1406,7 +1407,23 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
     return true;
   };
   const Occupation& oc = jobs.occ(a.occ);
-  if (oc.tool >= 0 && a.toolWear >= 1.f && buy(oc.tool, a.coin - 1.f)) {  // the tool of the trade comes first
+  // the kind they would like best, or else the cheapest that is there
+  auto buyKind = [&](int res, float budget, int* got) {
+    const std::vector<int>& kinds = econ.kindsOf(res);
+    *got = kindFor(a, res, budget);
+    if (buy(*got, budget)) return true;
+    if (kinds.size() < 2) return false;
+    const int asked = *got;
+    std::vector<int> others;
+    for (int k : kinds)
+      if (k != asked) others.push_back(k);
+    std::sort(others.begin(), others.end(), [&](int x, int y) { return priceOf(sid, x) < priceOf(sid, y); });
+    for (int k : others)
+      if (buy(k, budget)) return td.demand[base + (size_t)k] += 1.f, *got = k, true;
+    return false;
+  };
+  int got = -1;
+  if (oc.tool >= 0 && a.toolWear >= 1.f && buyKind(oc.tool, a.coin - 1.f, &got)) {  // the tool of the trade comes first
     a.toolWear = 0.f;
     a.toolAsked = false;
   }
@@ -1419,12 +1436,13 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
     if (a.wear[k] != 0) continue;
     const ResourceDef& rd = econ.def(wants[k]);
     if (rd.larder > 0 && a.larder + rd.larder > econ.larderCap) continue;  // the pantry is full
-    const bool isNew = buy(wants[k], toSpare(a));
+    const bool isNew = buyKind(wants[k], toSpare(a), &got);
     if (!isNew && (rd.second < 0 || !buy(rd.second, toSpare(a)))) continue;
-    if (rd.second >= 0 && a.looksForSecond == isNew) td.demand[base + (size_t)(isNew ? wants[k] : rd.second)] += 1.f;  // they had asked for the other kind
+    if (rd.second >= 0 && a.looksForSecond == isNew) td.demand[base + (size_t)(isNew ? got : rd.second)] += 1.f;  // they had asked for the other kind
     clothes.renew(*this, a, k, !isNew);
+    if (isNew) giveKind(a, k, got);
     a.larder += rd.larder;
-    if (!rd.service && (a.bought < 0 || rd.price > econ.def(a.bought).price)) a.bought = (int16_t)wants[k];
+    if (const int home = ownKind(a, k); !rd.service && (a.bought < 0 || econ.def(home).price > econ.def(a.bought).price)) a.bought = (int16_t)home;
   }
 }
 
@@ -1448,7 +1466,7 @@ void Sim::wearOut(Agent& a) {
       const int second = econ.def(wants[k]).second;
       const bool poor = second >= 0 && toSpare(a) < priceOf(a.settlement, wants[k]);
       if (second >= 0) a.looksForSecond = poor;
-      s.demandToday[(size_t)(poor ? second : wants[k])] += 1.f;
+      s.demandToday[(size_t)(poor ? second : kindFor(a, wants[k]))] += 1.f;
     }
   }
 }
@@ -1485,7 +1503,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   if (oc.tool >= 0) {
     if (a.toolWear < 1.f) a.toolWear += 1.f / (econ.def(oc.tool).toolDays * 480.f);
     if (a.toolWear >= 1.f) {
-      if (!a.toolAsked) td.demand[base + (size_t)oc.tool] += 1.f;
+      if (!a.toolAsked) td.demand[base + (size_t)kindFor(a, oc.tool, a.coin)] += 1.f;
       a.toolAsked = true;
       eff *= 0.35f;
       pay *= 0.6f;
@@ -1511,7 +1529,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (!rd.service) glut = false;
       if (out.resold) full = false;  // a dealer buys no more than sells
       if (rd.service && town.marketStock[(size_t)out.res] < 4.f + 3.f * town.demandAvg[(size_t)out.res] + rd.stockPerCapita * (float)town.population) glut = false;
-      if (rd.service || stored(a, out.res) < out.qty * (oc.steady ? kBarnDays : kShelfDays)) full = false;
+      if (rd.service || (out.picks ? daysIn(a, out) < kShelfDays : stored(a, out.res) < out.qty * (oc.steady ? kBarnDays : kShelfDays))) full = false;
     }
     if (glut) eff *= 0.25f;
     if (full) eff = 0.f;  // nobody has bought anything for a while
@@ -1549,6 +1567,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   a.shortOf = !ok;
   if (task && ok) a.labour += effort;  // no boat is tarred without tar
   if (ok) {
+    const int choice = oc.choices > 1 ? madeOf(a) : 0;  // before the last of it is used up
     for (auto& in : inputs) {
       if (in.resold || in.side) continue;  // changes hands in Sim::sellToMarket
       float qty;
@@ -1569,7 +1588,8 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
       if (out.leaves && stored(a, out.res) >= out.qty * kBarnDays) continue;
-      const float q = out.qty * flow * grade;
+      const auto [made, perDay] = out.choice(out.picks ? choice : 0);
+      const float q = perDay * flow * grade;
       if (oc.soakDays > 0) {
         const int32_t ready = m / kMinutesPerDay + oc.soakDays;
         if (a.pits.empty() || a.pits.back().ready != ready || a.pits.back().res != out.res) a.pits.push_back({out.res, 0.f, ready});
@@ -1577,9 +1597,9 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
         continue;
       }
       if (out.res == econ.coinage) a.coin += q, a.earned += q, td.minted += q;
-      else if (post || econ.def(out.res).service) td.stock[base + (size_t)out.res] += q;
-      else stow(a, out.res, q);
-      td.supply[base + (size_t)out.res] += q;
+      else if (post || econ.def(made).service) td.stock[base + (size_t)made] += q;
+      else stow(a, made, q);
+      td.supply[base + (size_t)made] += q;
       td.foodProd[sid] += (double)q * econ.def(out.res).foodValue();
     }
     for (auto& find : oc.finds)
@@ -2675,9 +2695,74 @@ float Sim::priceOf(int settlement, int res) const {
   return (size_t)res < mul.size() ? list * mul[(size_t)res] : list;
 }
 
+// Everybody has their own taste, and it stays the same: some would always rather have silver than wood. What most people have
+// (stock-per-capita) is what most would choose, a little more of them when it is cheap, and nobody spends all they can spare on
+// a finer one.
+int Sim::kindFor(const Agent& a, int res, float budget) const {
+  const std::vector<int>& kinds = econ.kindsOf(res);
+  if (kinds.size() < 2) return res;
+  int cheapest = kinds[0];
+  for (int k : kinds)
+    if (priceOf(a.settlement, k) < priceOf(a.settlement, cheapest)) cheapest = k;
+  constexpr float kPart = 0.6f;
+  auto weight = [&](int k) {
+    const float price = priceOf(a.settlement, k), usual = econ.def(k).price;
+    if (k != cheapest && price > budget * kPart) return 0.f;
+    return (econ.def(k).stockPerCapita + 1e-7f) * (usual / price) * (usual / price);
+  };
+  float sum = 0;
+  for (int k : kinds) sum += weight(k);
+  float at = sum * hashFloat((int)a.id, econ.base(res), world.params.seed + 79u);
+  for (int k : kinds)
+    if ((at -= weight(k)) < 0.f) return k;
+  return cheapest;
+}
+
+int Sim::ownKind(const Agent& a, size_t want) const {
+  const std::vector<int>& kinds = econ.kindsOf(econ.wants()[want]);
+  return want < a.made.size() && a.made[want] < kinds.size() ? kinds[a.made[want]] : kinds[0];
+}
+
+void Sim::giveKind(Agent& a, size_t want, int res) const {
+  const std::vector<int>& kinds = econ.kindsOf(econ.wants()[want]);
+  if (a.made.size() != econ.wants().size()) a.made.resize(econ.wants().size(), 0);
+  if (const auto it = std::find(kinds.begin(), kinds.end(), res); it != kinds.end()) a.made[want] = (uint8_t)(it - kinds.begin());
+}
+
+int Sim::madeOf(const Agent& a) const {
+  int choice = 0;
+  for (auto& in : jobs.occ(a.occ).inputs) {
+    if (!in.picks) continue;
+    float most = stored(a, in.res) / in.qty;  // as in doWork: whatever they have most of
+    for (int k = 1; k <= (int)in.instead.size(); ++k)
+      if (const float d = stored(a, in.instead[(size_t)k - 1].first) / in.instead[(size_t)k - 1].second; d > most) most = d, choice = k;
+    break;
+  }
+  return choice;
+}
+
+int Sim::playerHas(int res) const {
+  int n = 0;
+  if (res >= 0)
+    for (int k : econ.kindsOf(res))
+      if ((size_t)k < player.goods.size()) n += player.goods[(size_t)k];
+  return n;
+}
+
+// The cheapest first.
+void Sim::playerGives(int res, int qty) {
+  std::vector<int> kinds = econ.kindsOf(res);
+  std::sort(kinds.begin(), kinds.end(), [&](int x, int y) { return econ.def(x).price < econ.def(y).price; });
+  for (int k : kinds)
+    if ((size_t)k < player.goods.size()) {
+      const int n = std::min(qty, player.goods[(size_t)k]);
+      player.goods[(size_t)k] -= n, qty -= n;
+    }
+}
+
 float Sim::outputPrice(int settlement, const Occupation& o) const {
   float now = 0, list = 0;
-  for (auto& out : o.outputs) {
+  for (auto& out : o.meanOut) {
     now += out.qty * priceOf(settlement, out.res);
     list += out.qty * econ.def(out.res).price;
   }
@@ -2807,7 +2892,7 @@ void Sim::changeTrades() {
   std::vector<float> able(world.settlements.size() * R, 0.f), ableAll(R, 0.f), askedAll(R, 0.f);
   for (const Agent& a : agents)
     if (a.alive)
-      for (auto& o : jobs.occ(a.occ).outputs)
+      for (auto& o : jobs.occ(a.occ).meanOut)
         if (!o.resold) able[a.settlement * R + (size_t)o.res] += 0.8f * o.qty, ableAll[(size_t)o.res] += 0.8f * o.qty;
   if (econ.hay >= 0)  // and the hay of the farms
     for (auto& f : farmland.farms) ableAll[(size_t)econ.hay] += f.stack / (float)kDaysPerYear;
@@ -2828,8 +2913,8 @@ void Sim::changeTrades() {
     if (a.alive) takes[a.occ] += a.income, hands[a.occ] += 1.f;
   auto dayNet = [&](const Occupation& o) {
     float net = 0;
-    for (auto& i : o.outputs) net += i.qty * econ.def(i.res).price;
-    for (auto& i : o.inputs) net -= i.qty * econ.def(i.res).price;
+    for (auto& i : o.meanOut) net += i.qty * econ.def(i.res).price;
+    for (auto& i : o.meanIn) net -= i.qty * econ.def(i.res).price;
     return std::max(1.f, 0.8f * net);
   };
   for (int o = 0; o < jobs.occCount(); ++o) takes[(size_t)o] = std::min(1.5f, takes[(size_t)o] / std::max(1.f, hands[(size_t)o]) / dayNet(jobs.occ(o)));
@@ -2843,11 +2928,11 @@ void Sim::changeTrades() {
       if (o.begs) return 0.1f;
       if (o.outputs.empty()) return 1.f;
       float now = 0, list = 0;
-      for (auto& i : o.outputs) {
+      for (auto& i : o.meanOut) {
         now += i.qty * priceOf(s.id, i.res);
         list += i.qty * econ.def(i.res).price;
       }
-      for (auto& i : o.inputs) {
+      for (auto& i : o.meanIn) {
         now -= i.qty * priceOf(s.id, i.res);
         list -= i.qty * econ.def(i.res).price;
       }
@@ -2857,7 +2942,7 @@ void Sim::changeTrades() {
         if (!i.side && !(i.resold && econ.def(i.res).import) && have(i.res) < i.qty && std::none_of(i.instead.begin(), i.instead.end(), [&](auto& e) { return have(e.first) >= e.second; })) v *= 0.5f;  // idle for want of materials
       }
       float sells = 0, parts = 0;  // the part of a day's work that would find a buyer, with one more doing it
-      for (auto& i : o.outputs) {
+      for (auto& i : o.meanOut) {
         if (i.resold) continue;
         const size_t r = (size_t)i.res;
         const bool local = econ.def(i.res).service;
@@ -2913,7 +2998,7 @@ void Sim::changeTrades() {
       }
       if (best >= 0 && changeTrade(a, best)) {
         ++joined[best];
-        for (auto& o : cur.outputs)
+        for (auto& o : cur.meanOut)
           if (!o.resold) ableAll[(size_t)o.res] -= 0.8f * o.qty;
       }
     }
@@ -2947,7 +3032,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   if (to.tool != oldTool) {  // the new trade's tool has to be bought
     a.toolWear = to.tool >= 0 ? 1.f : 0.f;
     a.toolAsked = to.tool >= 0;
-    if (to.tool >= 0) s.demandToday[(size_t)to.tool] += 1.f;
+    if (to.tool >= 0) s.demandToday[(size_t)kindFor(a, to.tool, a.coin)] += 1.f;
   }
   if (a.loc == LOC_work) a.loc = LOC_none;  // walk to the new place of work from here
   setWorkplace(a);
@@ -3418,6 +3503,8 @@ bool Sim::playerDoCommission(int job, std::string* msg) {
   if (ri < 0) return say("This guild has no commission for you"), false;
   float qty = jd.commissionQty;
   Settlement& s = world.settlements[(size_t)player.settlement];
+  for (int kind : econ.kindsOf(ri))  // of whatever material the market has enough of, the usual one first
+    if (s.marketStock[(size_t)ri] + 1e-4f < qty && s.marketStock[(size_t)kind] + 1e-4f >= qty) ri = kind;
   if (s.marketStock[(size_t)ri] + 1e-4f < qty) return say(util::fmt("The market has fewer than %.0f %s", qty, econ.def(ri).name.c_str())), false;
   double cost = (double)priceOf(player.settlement, ri) * qty;
   if (player.coin + 1e-6 < cost) return say(util::fmt("You need %.0f coins to buy %.0f %s", cost, qty, econ.def(ri).name.c_str())), false;
@@ -3501,7 +3588,7 @@ bool Sim::playerAcceptJob(int job, const std::string& postingId, std::string* ms
   if (!player.activePosting.empty()) return say("Finish or abandon your current job first"), false;
   player.activeJob = job;
   player.activePosting = p->id;
-  return say(util::fmt("Accepted: %s. Bring %d %s to the hall.", p->title.c_str(), p->qty, econ.def(p->res).name.c_str())), true;
+  return say(util::fmt("Accepted: %s. Bring %d %s to the hall.", p->title.c_str(), p->qty, econ.def(p->res).item.c_str())), true;
 }
 
 bool Sim::playerFinishJob(int job, std::string* msg) {
@@ -3518,11 +3605,10 @@ bool Sim::playerFinishJob(int job, std::string* msg) {
     player.activePosting.clear();
     return say("That notice has been taken down"), false;
   }
-  if ((int)player.goods.size() <= p->res) player.goods.resize((size_t)econ.count(), 0);
-  const int have = player.goods[(size_t)p->res];
+  const int have = playerHas(p->res);
   if (have < p->qty)
-    return say(util::fmt("You need %d %s in your pack (you carry %d)", p->qty, econ.def(p->res).name.c_str(), have)), false;
-  player.goods[(size_t)p->res] -= p->qty;
+    return say(util::fmt("You need %d %s in your pack (you carry %d)", p->qty, econ.def(p->res).item.c_str(), have)), false;
+  playerGives(p->res, p->qty);
   player.coin += p->rewardCoin;
   player.standing += p->rewardStanding;
   player.skill = std::min(100.f, player.skill + 0.5f);

@@ -27,14 +27,38 @@ constexpr float kAlms = 3.f;           // coins at most, a night, for whoever ha
 constexpr int kFirstOrder = 6, kLastOrder = 16;  // o'clock
 constexpr int kLate = 180;             // minutes after which an order is taken as delivered
 
-float dayWorth(const std::vector<Recipe::Item>& items, const Sim& sim, int town) {
+float dayWorth(const std::vector<Recipe::Item>& items, const Sim& sim, int town, int choice = 0) {
   float v = 0;
-  for (auto& i : items) v += i.resold ? 0.f : i.qty * sim.priceOf(town, i.res);
+  for (auto& i : items) {
+    const auto [res, qty] = i.choice(i.picks ? choice : 0);
+    v += i.resold ? 0.f : qty * sim.priceOf(town, res);
+  }
   return v;
+}
+
+// Of a material that decides what is made of it: the one that leaves them the most, of those that can be had.
+int bestToMake(const Sim& sim, const Agent& a, const Recipe::Item& in, const std::function<float(int)>& toBeHad, float* qty) {
+  int best = 0;
+  float most = -1e30f;
+  const Occupation& oc = sim.jobs.occ(a.occ);
+  for (int k = 0; k < oc.choices; ++k) {
+    const auto [res, q] = in.choice(k);
+    if (toBeHad(res) < q * 0.5f) continue;
+    float comes = 0;
+    for (auto& o : oc.outputs) {
+      const auto [made, n] = o.choice(o.picks ? k : 0);
+      comes += n * sim.priceOf(a.settlement, made) / (1.f + 0.25f * Sim::stored(a, made) / n);  // what lies unsold is no use making more of
+    }
+    const float taste = 0.75f + 0.5f * hashFloat((int)a.id, res, 8103u + (uint32_t)(sim.day() / 5));
+    if (const float left = comes * taste - q * sim.priceOf(a.settlement, res); left > most) most = left, best = k;
+  }
+  *qty = in.choice(best).second;
+  return in.choice(best).first;
 }
 
 // Whichever does for this material and is cheapest today, of those that can be had. Everybody has their own taste.
 int cheapest(const Sim& sim, const Agent& a, const Recipe::Item& i, const std::function<float(int)>& toBeHad, float* qty) {
+  if (i.picks) return bestToMake(sim, a, i, toBeHad, qty);
   *qty = i.qty;
   int best = i.res;
   float least = 1e30f;
@@ -257,10 +281,13 @@ void Sim::stockWorkshops() {
     placeStore(a);
     const Occupation& oc = jobs.occ(a.occ);
     if (salaried(oc)) continue;
-    for (auto& i : inputsOf(a)) stow(a, i.res, i.qty * (1.f + 3.f * hashFloat((int)a.id, i.res, 8101)));
+    const int choice = (int)(hash2((int)a.id, 0, 8104) % (uint32_t)oc.choices);
+    for (auto& i : inputsOf(a))
+      if (const auto [res, qty] = i.choice(i.picks ? choice : 0); true) stow(a, res, qty * (1.f + 3.f * hashFloat((int)a.id, i.res, 8101)));
     for (auto& o : oc.outputs)
       if (!econ.def(o.res).service && o.res != econ.livestock && o.res != econ.coinage && !o.resold && econ.def(o.res).inSeason(month())) {
-        stow(a, o.res, o.qty * 2.f * hashFloat((int)a.id, o.res, 8102));
+        const auto [res, qty] = o.choice(o.picks ? choice : 0);
+        stow(a, res, qty * 2.f * hashFloat((int)a.id, res, 8102));
         for (int d = 1; d <= oc.soakDays; ++d) a.pits.push_back({o.res, o.qty * 0.8f, day() + d});
       }
   }
@@ -306,7 +333,10 @@ void Sim::placeOrders(int32_t m) {
     Settlement& s = world.settlements[(size_t)sid];
     const bool upkeep = outputs.empty() && !oc.outputs.empty();  // today's work earns nothing: it is paid for out of what they make on other days
     // nobody buys materials only to lose coin on them
-    if (oc.loot <= 0 && !pours && dayWorth(upkeep ? oc.outputs : outputs, *this, sid) * kMarketPrice < dayWorth(inputs, *this, sid) * kMakerPrice) continue;
+    auto pays = [&](int choice) { return dayWorth(upkeep ? oc.outputs : outputs, *this, sid, choice) * kMarketPrice >= dayWorth(inputs, *this, sid, choice) * kMakerPrice; };
+    bool worthIt = oc.loot > 0 || pours;
+    for (int k = 0; k < oc.choices && !worthIt; ++k) worthIt = pays(k);
+    if (!worthIt) continue;
     float day = materialsCost(a);
     for (auto& i : inputs)
       if (i.resold && !econ.def(i.res).import) day += i.qty * priceOf(sid, i.res) * kBulkPrice;
