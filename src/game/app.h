@@ -55,7 +55,7 @@ class App {
 
  private:
   enum class Scene { Editor, Game };
-  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet };
+  enum class Modal { None, Guild, Map, Pause, Help, Market, Board, Talk, Family, Parley, Court, Planning, Pet, Papers };
 
   struct GenJob {
     std::thread thread;
@@ -157,6 +157,13 @@ class App {
   int planTown_ = -1, planGuild_ = -1, planLevel_ = 0;
   std::string planMsg_;
   int buildingsSeen_ = 0;    // Planning::revision when the meshes were made
+  // contracts and books (papers_view.cpp)
+  int papersHere() const;
+  std::string papersLine(int building) const;
+  void openPapers(int building);
+  void drawPapersPanel(ScreenSize screen);
+  int papersAt_ = -1, paperPage_ = 0;
+  uint32_t paper_ = 0;       // the contract that is being read
   void drawBoardPanel(ScreenSize screen);
   int stallNearPlayer();
   int marketStall_ = -1;

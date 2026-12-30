@@ -9,7 +9,7 @@
 #include "raymath.h"
 #include "world/signs.h"
 
-// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -284,6 +284,50 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
     }
     found = at != nullptr;
+  } else if (what == "signing" || what == "wedding") {
+    // somebody at the desk of an official or a priest, seen from across the room
+    if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    if (skipTime && opt_.days <= 0) sim_.advance(2 * Sim::kMinutesPerDay);
+    found = false;
+    for (int wait = 0; wait < (skipTime ? 3 * Sim::kMinutesPerDay : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      for (const Contracts::Visit& v : sim_.contracts.visits) {
+        if (found || v.stage != Contracts::Visit::Writing || v.until - sim_.minute() < 8 || v.kind != (what == "wedding" ? Contracts::Marriage : Contracts::Loan)) continue;
+        const Agent &a = sim_.agents[(size_t)v.writer], &o = sim_.agents[(size_t)sim_.families.person(v.a).agent];
+        if (a.room < 0 || a.room != o.room || a.locBuilding != o.locBuilding) continue;
+        const Building& b = w.buildings[(size_t)a.locBuilding];
+        const int floor = b.rooms[(size_t)a.room].floor;
+        const Vec2 mid{(a.x + o.x) * 0.5f, (a.y + o.y) * 0.5f};
+        float best = 0;
+        for (uint32_t k = 0; k < 40; ++k) {
+          const Vec2 p = w.roomSpot(b, a.room, 900u + k);
+          const float d = dist(p, mid);
+          if (d > best && d < 5.f && !w.blocked(p.x, p.y, 0.3f, true, floor)) best = d, pl.pos = p;
+        }
+        if (best < 2.f) continue;
+        found = true;
+        pl.y = floorLevel(b, floor), pl.settlement = a.settlement, pl.thirdPerson = false;
+        pl.yaw = facing(mid), pl.pitch = -0.12f, inside = true;
+      }
+    }
+  } else if (what.rfind("papers", 0) == 0) {
+    // reading what lies in the bank's chest in the town hall; papers:home a home, papers:temple the temple
+    if (skipTime) sim_.advance(std::max(1, opt_.days > 0 ? 1 : 12 * Sim::kMinutesPerDay));
+    int b = sim_.townHall(pl.settlement);
+    if (what == "papers:temple")
+      if (const Building* t = w.findPublic(pl.settlement, "temple")) b = t->id;
+    if (what == "papers:home")
+      for (const Debts::Debt& d : sim_.debts.debts)
+        if (sim_.contracts.of(Contracts::Marriage, d.who)) b = sim_.families.person(d.who).home;
+    found = b >= 0;
+    if (found) {
+      const Building& at = w.buildings[(size_t)b];
+      pl.pos = at.toWorld(0, at.d * 0.5f - 1.2f), pl.yaw = at.rot + PI, pl.y = at.floorY, inside = true;
+      openPapers(b);
+      if (opt_.shot.empty()) closeModal();
+      for (const Contracts::Lying& l : sim_.contracts.lyingIn(b))
+        if (const Contracts::Contract* c = sim_.contracts.find(l.contract); c->kind == Contracts::Warrant || (!paper_ && c->kind == Contracts::Loan)) paper_ = c->id;
+    }
   } else if (what == "farm") {
     // beside the most people at work in the fields, once the morning has brought them there
     if (skipTime) {
@@ -377,6 +421,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
   if (!found) {
     if (what == "farm") toast("Nobody is at work in the fields now. Try again in the morning.", 1);
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
+    else if (what == "signing" || what == "wedding") toast("Nobody is at the writer's desk now. Try again in the morning.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
     else toast("There is no " + what + " on this island.", 1);

@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<!--
+  Written contracts: every kind of agreement that is put on parchment. Hot-reloaded. All numbers are first guesses.
+    lose     : chance a day that a paper kept in a house is lost, to mice, damp or the hearth
+    copy-fee : what a new copy costs, as a part of the first fee
+    keep     : days until a contract that is over is thrown away
+    wait     : days somebody has to come and sign, before the matter is dropped (or, with absent="true", written without them)
+  <contract>
+    on, sheet : what it is written on, and how much of a sheet for all copies together
+    copies    : cut from that sheet, one for each side
+    at        : town_hall, temple, or guild_hall (that of the guild it is about)
+    by        : the trades that write it, any of which will do; without this, the senior member on duty in the guild hall
+    second    : the trades one of which has to sign as well
+    fee       : coins to whoever writes it;  free-below: nothing from people with less than this
+    minutes   : at the desk
+    guests    : witnesses who are asked to come
+    book      : true: it is a line in the book kept at that place, besides the copies
+    absent    : true: written without those who have not come in time
+-->
+<contracts lose="0.0004" copy-fee="0.5" keep="20" wait="5">
+  <contract id="loan" name="Loan note" on="parchment" sheet="0.25" copies="2" at="town_hall" by="royal_official,clerk" fee="1" minutes="20"/>
+  <contract id="warrant" name="Warrant" on="vellum" sheet="0.25" copies="1" at="town_hall" by="royal_official,clerk" second="royal_official,clerk,court_officer" fee="2" minutes="15"/>
+  <contract id="marriage" name="Marriage lines" on="parchment" sheet="0.25" copies="1" book="true" at="temple"
+            by="priest,parson,vicar,rector,curate,chaplain,clergy,dean,archdeacon,prebendary,deacon,monk,friar" fee="1" free-below="5" guests="2" minutes="30" absent="true"/>
+  <contract id="membership" name="Guild entry" on="parchment" sheet="0.02" copies="0" book="true" at="guild_hall" minutes="10" absent="true"/>
+</contracts>

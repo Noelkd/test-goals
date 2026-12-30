@@ -10,6 +10,7 @@ constexpr int kCallMinutes = 15;     // a visit lasts
 constexpr int kLastCall = 15;        // o'clock, after which nobody sets off
 constexpr int kLongest = 420;        // minutes a round may take
 constexpr int kMostTries = 6;
+constexpr int kForWarrant = 1440;    // minutes to wait for one
 constexpr float kReach = 6.f;        // metres
 constexpr float kEarshot = 25.f;     // of a beggar
 constexpr int kBegEvery = 15;        // minutes
@@ -49,19 +50,45 @@ void Debts::found(Sim& sim) {
   tally = {};
 }
 
-bool Debts::lend(Sim& sim, Agent& a, Purpose why, float coin) {
+bool Debts::mayLend(const Sim& sim, const Agent& a, float coin, double promised) const {
   if (!a.person || of(a.person) || coin <= 0 || a.settlement >= sim.planning.banks.size()) return false;
   if (const auto it = noLoanUntil_.find(a.person); it != noLoanUntil_.end() && sim.day() < it->second) return false;
-  Planning::Vault& v = sim.planning.banks[a.settlement];
+  const Planning::Vault& v = sim.planning.banks[a.settlement];
+  const double sum = coin + sim.contracts.rules.kinds[Contracts::Loan].fee + promised, out = lentIn(a.settlement);
+  return v.coin - sum >= sim.planning.rules.reserve * v.saved && out + sum <= rules.part * (v.coin + v.lent + out);
+}
+
+bool Debts::lend(Sim& sim, Agent& a, Purpose why, float coin, int writer, bool haveSheet) {
   coin = std::ceil(std::min(coin, rules.most));
-  const double out = lentIn(a.settlement);
-  if (v.coin - coin < sim.planning.rules.reserve * v.saved || out + coin > rules.part * (v.coin + v.lent + out)) return false;
+  if (!mayLend(sim, a, coin, 0)) return false;
+  const float fee = sim.contracts.rules.kinds[Contracts::Loan].fee;
+  Contracts::Contract c;
+  c.kind = Contracts::Loan, c.purpose = why, c.town = a.settlement, c.a = a.person, c.sum = coin + fee;
+  const uint32_t note = sim.contracts.write(sim, c, writer, fee, haveSheet);
+  if (!note) return false;
+  Planning::Vault& v = sim.planning.banks[a.settlement];
+  v.coin -= fee;
   Debt d;
   d.who = a.person, d.town = a.settlement, d.purpose = why, d.given = sim.day();
-  d.lent = coin, d.left = coin * (1.f + rules.interest), d.part = d.left / (float)rules.payments;
+  d.note = note;
+  d.lent = coin + fee, d.left = d.lent * (1.f + rules.interest), d.part = d.left / (float)rules.payments;
   debts.push_back(d);
   v.coin -= coin, a.coin += coin;
   ++tally.lent, tally.lentCoin += coin;
+  return true;
+}
+
+bool Debts::warranted(Sim& sim, PersonId who, int town, int writer, int second) {
+  Debt* d = find(who);
+  if (!d || d->warrant) return false;
+  const float fee = sim.contracts.rules.kinds[Contracts::Warrant].fee;
+  Contracts::Contract c;
+  c.kind = Contracts::Warrant, c.town = town, c.a = who, c.about = d->note;
+  d->lent += fee, d->left += fee * (1.f + rules.interest), d->overdue += fee * (1.f + rules.interest);  // the bank lays it out
+  c.sum = d->left;
+  if (second >= 0) c.second = sim.agents[(size_t)second].person;
+  d->warrant = sim.contracts.write(sim, c, writer, fee, true);
+  sim.planning.banks[(size_t)d->town].coin -= fee;
   return true;
 }
 
@@ -73,7 +100,8 @@ void Debts::pay(Debt& d, float coin) {
   earned_[(size_t)d.town] += coin * rules.interest / (1.f + rules.interest);
 }
 
-void Debts::close(Sim&, size_t i) {
+void Debts::close(Sim& sim, size_t i) {
+  sim.contracts.end(debts[i].note, sim.day()), sim.contracts.end(debts[i].warrant, sim.day());
   if (debts[i].left > 0.01f) tally.lost += debts[i].left / (1.f + rules.interest);
   else ++tally.repaid;
   debts.erase(debts.begin() + (std::ptrdiff_t)i);
@@ -132,7 +160,9 @@ void Debts::night(Sim& sim) {
     sum = std::min(sum, rules.most);
     const float living = sim.salaried(oc) ? sim.postWage(a) * 480.f : a.income;
     if (living < rules.living + 2.f * sum * (1.f + rules.interest) / (float)(rules.payEvery * rules.payments)) continue;
-    lend(sim, a, why, sum);
+    sum = std::ceil(sum);
+    // agreed tonight; the coin is paid out when the note is signed, on one of the next days
+    if (!sim.contracts.asked(Contracts::Loan, a.person) && mayLend(sim, a, sum, sim.contracts.promised(a.settlement))) sim.contracts.askLoan(sim, a, why, sum);
   }
 
   // ---- beggars who have taken up a trade again find a roof
@@ -217,8 +247,8 @@ std::string Debts::roundText(const Sim& sim, const Agent& collector) const {
   if (!r) return {};
   const std::string name = sim.families.person(r->debtor).name();
   const Debt* d = of(r->debtor);
-  if (r->stage == Round::Seek) return "looking for " + name + (d ? util::fmt(", who is %.0f coins behind", std::ceil(d->overdue)) : std::string());
-  if (r->stage == Round::Talk) return "asking " + name + " for what is owed";
+  if (r->stage == Round::Seek) return "looking for " + name + (d ? util::fmt(", who is %.0f coins behind", std::ceil(d->overdue)) : std::string()) + (r->warrant ? ", with a warrant" : "");
+  if (r->stage == Round::Talk) return r->warrant ? "showing " + name + " the warrant" : "asking " + name + " for what is owed";
   if (!r->goods.empty()) return "taking belongings of " + name + " to the town hall";
   return r->coin > 0 ? util::fmt("bringing %.0f coins from ", std::max(1.f, r->coin)) + name + " to the town hall" : "coming back from " + name + " with nothing";
 }
@@ -234,8 +264,16 @@ std::string Debts::debtText(const Agent& a) const {
 void Debts::dispatch(Sim& sim) {
   const int day = sim.day(), h = sim.hour();
   std::vector<Debt*> late;
-  for (Debt& d : debts)
-    if (d.overdue > 0 && d.nextVisit <= day && std::none_of(rounds.begin(), rounds.end(), [&](const Round& r) { return r.debtor == d.who; })) late.push_back(&d);
+  for (Debt& d : debts) {
+    if (d.overdue <= 0 || d.nextVisit > day || std::any_of(rounds.begin(), rounds.end(), [&](const Round& r) { return r.debtor == d.who; })) continue;
+    if (needsWarrant(d) && !d.warrant && sim.contracts.proven(d.note)) {  // no note, no warrant
+      int32_t since = sim.minute();
+      const bool asked = sim.contracts.asked(Contracts::Warrant, d.who, &since);
+      if (const Agent* a = agentOf(sim, d.who); a && !asked) sim.contracts.askWarrant(sim, d.who, a->settlement, d.note, d.left);
+      if (sim.minute() - since < kForWarrant) continue;  // it takes too long: they go and ask for money once more
+    }
+    late.push_back(&d);
+  }
   if (late.empty()) return;
   for (Agent& c : sim.agents) {
     if (late.empty()) return;
@@ -250,8 +288,9 @@ void Debts::dispatch(Sim& sim) {
     if (best == late.size()) continue;
     Round r;
     r.collector = (int)c.id, r.collectorWas = c.person, r.debtor = late[best]->who, r.town = late[best]->town, r.began = sim.minute();
-    late.erase(late.begin() + (std::ptrdiff_t)best);
     c.fetching = true;
+    if (needsWarrant(*late[best]) && sim.contracts.proven(late[best]->warrant)) r.warrant = late[best]->warrant, sim.contracts.carry(r.warrant, c.person);
+    late.erase(late.begin() + (std::ptrdiff_t)best);
     rounds.push_back(r);
     walk(sim, rounds.back(), c);
   }
@@ -284,6 +323,8 @@ void Debts::collect(Sim& sim, Round& r, Agent& a) {
   Debt* d = find(a.person);
   if (!d || d->overdue <= 0) return;
   ++tally.visits, ++d->visits;
+  const bool warrant = r.warrant && r.warrant == d->warrant;
+  if (!warrant && d->visits >= rules.takesGoods) d->visits = rules.takesGoods - 1, ++tally.unwarranted;  // no more than asking for money
   const int visit = d->visits;
   d->nextVisit = sim.day() + rules.visitAgain;
   if (visit >= rules.callsIn) tally.called += visit == rules.callsIn, d->overdue = d->left;  // the bank has waited long enough, and wants all of it
@@ -361,6 +402,7 @@ void Debts::deposit(Sim& sim, Round& r) {
 
 void Debts::release(Sim& sim, Round& r) {
   deposit(sim, r);
+  if (r.warrant) sim.contracts.putBack(r.warrant);
   Agent& c = sim.agents[(size_t)r.collector];
   if (c.person != r.collectorWas) return;
   if (c.moving && c.moveTo == LOC_errand) c.moving = false, c.path.clear(), c.pathIdx = 0, c.loc = LOC_none, c.activity = ACT_idle;

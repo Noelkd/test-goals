@@ -21,6 +21,7 @@ struct RuleSet {
   Dialogue dialogue;
   FamilyRules family;
   NobleRules nobles;
+  ContractRules contracts;
   std::vector<std::shared_ptr<const goal::Program>> progs;
 };
 
@@ -120,6 +121,7 @@ void Sim::rebuildWatched(bool record) {
     if (t != util::kNoMTime) now.push_back({p, t});
   };
   addFile(util::pathJoin(assetsDir_, "economy/economy.xml"));
+  addFile(util::pathJoin(assetsDir_, "economy/contracts.xml"));
   addFile(util::pathJoin(assetsDir_, "needs/maslow.xml"));
   addFile(util::pathJoin(assetsDir_, "family/family.xml"));
   addFile(util::pathJoin(assetsDir_, "nobility/houses.xml"));
@@ -173,6 +175,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.maslow.load(assetsDir_, err)) return false;
   if (!rs.family.load(assetsDir_, err)) return false;
   if (!rs.nobles.load(assetsDir_, err)) return false;
+  if (!rs.contracts.load(assetsDir_, rs.econ, rs.jobs, err)) return false;
   std::vector<std::string> warnings;
   if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
   for (auto& w : warnings) log.warn(w);
@@ -259,6 +262,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   dialogue = rs->dialogue;
   families.rules = rs->family;
   nobility.rules = rs->nobles;
+  contracts.rules = rs->contracts;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
@@ -303,6 +307,7 @@ bool Sim::applyReload(std::string* err) {
   dialogue = rs->dialogue;
   families.rules = rs->family;
   nobility.rules = rs->nobles;
+  contracts.rules = rs->contracts;
   programs_ = rs->progs;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
@@ -450,6 +455,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   feuds.found(*this);
   planning.found(*this);
   debts.found(*this);
+  contracts.found(*this);
   grudges.found();
   diplomacy.reset(world.params.seed);
   tidings.clear();
@@ -1070,6 +1076,13 @@ int Sim::roomFor(const Agent& a, const Building& b) const {
   };
   const Occupation& oc = jobs.occ(a.occ);
   const bool own = a.locBuilding == a.homeB;
+  if (a.deskUntil > minute_) {  // all of them where the writer sits: before the altar, or at the desk
+    for (size_t i = 0; i < b.rooms.size(); ++i)
+      if (b.rooms[i].type == RM_nave) return (int)i;
+    for (auto& f : b.furniture)
+      if (f.type == FU_desk) return f.room;
+    return pick({RM_office, RM_council, RM_hall}, a.deskWith);
+  }
   if (a.calledOn > minute_) return 0;  // at the door, with a debt collector
   if (oc.performs != PF_none && a.loc == LOC_work && a.workAt == AT_tavern) return 0;  // where the guests are
   if (a.activity == ACT_sleep) {
@@ -1121,6 +1134,32 @@ int Sim::bedOf(const Agent& a, const Building& b) const {
   return -1;
 }
 
+Vec2 Sim::seatAt(const Agent& a, const Building& b, int room) const {
+  const Room& r = b.rooms[(size_t)room];
+  const Furniture* at = nullptr;
+  for (uint8_t type : {FU_desk, FU_altar, FU_table})
+    for (auto& f : b.furniture)
+      if (!at && f.room == room && f.type == type) at = &f;
+  if (at) {
+    // the free places round it: the writer has the first, and the next go to those right across from there
+    std::vector<Vec2> free;
+    const float du = at->w * 0.5f + 0.5f, dv = at->d * 0.5f + 0.5f;
+    for (const Vec2& o : {Vec2{0, -dv}, Vec2{0, dv}, Vec2{-du, 0}, Vec2{du, 0}, Vec2{-0.75f, dv}, Vec2{0.75f, dv}, Vec2{-0.75f, -dv}, Vec2{0.75f, -dv}, Vec2{0, dv + 0.8f}, Vec2{0, -dv - 0.8f}, Vec2{-du - 0.8f, 0}, Vec2{du + 0.8f, 0}}) {
+      const Vec2 l{at->u + o.x, at->v + o.y};
+      if (l.x > r.u0 + 0.3f && l.x < r.u1 - 0.3f && l.y > r.v0 + 0.3f && l.y < r.v1 - 0.3f && !b.stairs.holds(l) && !blockedInside(b, l, 0.25f, true, r.floor)) free.push_back(l);
+    }
+    if (!free.empty()) {
+      const Vec2 first = free[0];
+      std::stable_sort(free.begin() + 1, free.end(), [&](const Vec2& p, const Vec2& q) {
+        auto off = [&](const Vec2& l) { return std::fabs(dist(l, first) - 1.6f); };  // near enough to talk
+        return off(p) < off(q);
+      });
+      if (a.deskSeat < free.size()) return b.toWorld(free[a.deskSeat].x, free[a.deskSeat].y);
+    }
+  }
+  return world.roomSpot(b, room, a.id * 31u + (uint32_t)room);
+}
+
 void Sim::placeIndoors(Agent& a) {
   if (a.moving || a.locBuilding < 0 || a.locBuilding >= (int)world.buildings.size() || a.loc == LOC_plaza || a.loc == LOC_market) return;
   const Building& b = world.buildings[(size_t)a.locBuilding];
@@ -1131,7 +1170,7 @@ void Sim::placeIndoors(Agent& a) {
   if (room == a.room && lying == a.lying) return;
   a.room = (int8_t)room;
   a.lying = lying;
-  Vec2 p = world.roomSpot(b, room, a.id * 31u + (uint32_t)room);
+  Vec2 p = a.deskUntil > minute_ ? seatAt(a, b, room) : world.roomSpot(b, room, a.id * 31u + (uint32_t)room);
   if (lying) {
     const Furniture& f = b.furniture[(size_t)bed];
     int beds = 0;
@@ -2359,6 +2398,7 @@ void Sim::tick() {
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
+  contracts.minute(*this);
   grudges.minute(m);
   streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
@@ -2377,6 +2417,7 @@ void Sim::finishDay() {
   settleOrders();
   settleDrives();
   debts.settleRounds(*this);
+  contracts.settle(*this);
   foraging.settle(*this);
   familyNight(d);
   grudges.night(*this);
@@ -2411,6 +2452,7 @@ void Sim::finishDay() {
   livestock.night(*this);
   liftPits();
   sellToMarket();
+  contracts.night(*this);
   debts.night(*this);
   pets.night(*this);
   settlePrices();
@@ -2976,6 +3018,7 @@ bool Sim::playerJoinGuild(int job, std::string* msg) {
   player.rank = 0;
   player.standing = 0;
   player.skill = std::max(player.skill, 8.f);
+  contracts.enrol(*this, player.person, job, player.settlement);
   logEvent(0, "You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name);
   return say("You joined the " + jd.guild.name + " as " + jd.guild.ranks[0].name), true;
 }
@@ -2993,6 +3036,7 @@ bool Sim::playerLeaveGuild(int job, std::string* msg) {
   player.standing = 0;
   player.activeJob = -1;  // postings are only given to members
   player.activePosting.clear();
+  if (const Contracts::Contract* c = contracts.of(Contracts::Membership, player.person)) contracts.end(c->id, day());
   const std::string text = "You left the " + jobs.at(job).guild.name;
   logEvent(0, text);
   return say(text), true;

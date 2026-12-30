@@ -950,6 +950,8 @@ void App::updateGame(float dt) {
     }
     if (IsKeyPressed(KEY_E)) interact();
     if (IsKeyPressed(KEY_F)) interactPlace();
+    if (IsKeyPressed(KEY_C))
+      if (const int b = papersHere(); b >= 0) openPapers(b);
     if (IsKeyPressed(KEY_R)) {
       std::string m;
       sim_.playerEat(&m);
@@ -995,6 +997,8 @@ void App::updateGame(float dt) {
     if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_ESCAPE)) closeModal();
   } else if (modal_ == Modal::Court || modal_ == Modal::Planning) {
     if (IsKeyPressed(KEY_E)) closeModal();
+  } else if (modal_ == Modal::Papers) {
+    if (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_E)) closeModal();
   }
   updateNews();
   std::string lapsed;
@@ -1047,7 +1051,7 @@ void App::drawGame() {
     DrawRectangle(0, 0, (int)W, (int)H, {8, 12, 34, a});
   }
 
-  if (!opt_.shot.empty() && modal_ != Modal::Planning) return;  // only the view
+  if (!opt_.shot.empty() && modal_ != Modal::Planning && modal_ != Modal::Papers) return;  // only the view
   drawTalkMark();
   drawHud();
 
@@ -1064,6 +1068,7 @@ void App::drawGame() {
   if (modal_ == Modal::Pet) drawPetPanel({W, H});
   if (modal_ == Modal::Court) drawCourtPanel({W, H});
   if (modal_ == Modal::Planning) drawPlanningPanel({W, H});
+  if (modal_ == Modal::Papers) drawPapersPanel({W, H});
   if (modal_ == Modal::Parley) drawParley({W, H});
   drawToasts({W, H});
   if (debug_) drawDebug({W, H});
@@ -1151,7 +1156,8 @@ void App::drawAgentCard(ScreenSize screen) {
   }
   const std::string debt = sim_.debts.debtText(*a);
   const std::string grudge = sim_.grudges.text(sim_, a->person);
-  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f);
+  const std::string papers = sim_.contracts.papersText(a->person);
+  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f) + (papers.empty() ? 0.f : 20.f);
   float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
@@ -1168,6 +1174,7 @@ void App::drawAgentCard(ScreenSize screen) {
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
   ui::label(debt.c_str(), r.x + 14, by, 15, ui::th.warn);
   ui::label(grudge.c_str(), r.x + 14, debt.empty() ? by : by + 20, 15, ui::th.warn);
+  ui::label(papers.c_str(), r.x + 14, by + more - 20.f, 15, ui::th.dim);
   by += more;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];
@@ -1493,6 +1500,8 @@ void App::drawRoomPanel() {
   std::string goods = sim_.storeText(sim_.storeOf(bi), 6);
   if (!goods.empty()) goods = "In store: " + goods;
   if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "In the pits: " : ".  In the pits: ") + pits;
+  const int papers = papersHere();
+  if (papers == bi) goods += (goods.empty() ? "" : ".  ") + std::string("[C] Papers: ") + papersLine(bi);
   const float goodsH = goods.empty() ? 0.f : ui::wrapHeight(goods.c_str(), 302, 15) + 6.f;
   h += kidsH + goodsH;
   Rectangle r{16, pl.errand.kind != Errand::None ? 250.f : 200.f, 330, h};  // below the errand line, health and weapon
@@ -1877,7 +1886,8 @@ void App::drawHelp(ScreenSize screen) {
       "  Cats, dogs and mice live in the towns: walk up to one and press E to stroke it or take it as your pet. Do not run at a mouse.\n"
       "  A noble house rules every town: press E at the manor door to see how, or talk to the lord to ask for lower taxes, alms or a feast.\n"
       "  Goblins, orcs and dwarves keep camps in the wild. In peace they trade with you and with the towns; at war the evil ones raid.\n  If they stop you, press E to answer: pay, threaten or fight. Beware of the towns at night; seek out the unicorns.\n"
-      "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n\n"
+      "  Doors stand open: walk into any house, tavern, workshop or hall to see its rooms and who is in them. The stairs\n  in the front room lead to a second floor, where most people have their beds.\n"
+      "  C  read the papers in a house or hall: loan notes, warrants, marriage lines, and the books of the guilds and the temple.\n\n"
       "GOAL AGENTS (XML, hot-reloadable)\n"
       "  Every villager runs a program in the GOAL agent language: knowledge, beliefs, goals, percept-rules, rules, program.\n"
       "  Programs live in assets/agents/*.xml and include shared fragments from assets/common/. Edit any XML file, save, and the\n"

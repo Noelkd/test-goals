@@ -2431,6 +2431,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
       if (!p.toolInHand) m.carry = 0;
       const bool quarrel = body.chatWith >= 0 && body.quarrel;
       if (chatting) m.act = quarrel ? FigureAct::Scold : FigureAct::Talk;
+      if (a.deskUntil > sim.minute() && a.deskWith == a.id && body.arrived && !body.walking) m.act = FigureAct::Fine, p.toolInHand = true, p.tool = FigureRenderer::toolIndex("quills");  // writes what they agree on
       if (body.lying) {
         // on the back under the covers, with the feet towards the middle of the room
         const Building& b = w.buildings[(size_t)body.building];

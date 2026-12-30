@@ -347,6 +347,20 @@ int main(int argc, char** argv) {
       std::printf("  %d loans called in; %d lost home and trade, %d of them have found work again; beggars were given %.0f coins\n", t.called, t.fallen, t.risen, t.alms);
     }
     {
+      const Contracts& c = sim.contracts;
+      const Contracts::Tally& t = c.tally;
+      std::printf("Contracts: %d in all; %.1f sheets of parchment and %.1f of vellum used, %.0f coins in fees; %d papers lost, %d copied, %d agreements without any proof left; %d times nothing to write on; %d collectors turned away at the door without a warrant\n", (int)c.all().size(),
+                  t.parchment, t.vellum, t.fees, t.lost, t.copies, t.unproven, t.noSheet, sim.debts.tally.unwarranted);
+      for (uint8_t k = 0; k < Contracts::KIND_COUNT; ++k) {
+        int waiting = 0;
+        for (auto& v : c.visits) waiting += v.kind == k;
+        std::printf("  %-14s %5d written, %d of them without the parties, %d dropped, %d waiting now; days from asking to signing, on average and by town: %.1f |", c.rules.kinds[k].name.c_str(), t.written[k], t.absent[k], t.dropped[k], waiting,
+                    t.waited[k] / std::max(1, t.written[k] - t.absent[k]));
+        for (auto& s : sim.world.settlements) std::printf(" %.1f", c.waitDays(s.id, k));
+        std::printf("\n");
+      }
+    }
+    {
       const Grudges& g = sim.grudges;
       std::map<PersonId, int> who, against;
       for (auto& [id, x] : g.all()) ++who[x.who], ++against[x.against];
