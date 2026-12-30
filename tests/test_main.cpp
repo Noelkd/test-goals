@@ -1449,6 +1449,11 @@ TEST(goods_are_ordered_fetched_and_paid_for) {
   CHECK(makeTestWorld(sim));
   const int flour = sim.econ.index("flour");
   sim.setHour(8);
+  int inHall = 0, shopless = 0;  // a day at the guild hall, even the first on the island, does not close anybody's shop
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.hallDay && a.homeB >= 0) ++inHall, shopless += a.storeB < 0 || a.storeB == a.workB;
+  CHECK(inHall > 0);
+  CHECK_EQ(shopless, 0);
   Agent *baker = nullptr, *miller = nullptr;
   for (Agent& a : sim.agents)
     if (sim.jobs.occ(a.occ).id == "baker") baker = &a;
@@ -5630,7 +5635,15 @@ TEST(myth_player_trades_with_dwarves) {
   CHECK(s.start());
   s.days(1.f);
   s.until(12);
-  const int hold = s.band(RC_dwarf);
+  // a caravan that is just back has sold everything: a hold that has something to sell, today or in the days after
+  int hold = -1;
+  for (int day = 0; day < 5 && hold < 0; ++day) {
+    if (day > 0) s.days(1.f);
+    for (size_t i = 0; i < s.realm.bands().size() && hold < 0; ++i) {
+      const Band& b = s.realm.bands()[i];
+      if (b.race == RC_dwarf && std::any_of(b.goods.begin(), b.goods.end(), [](float n) { return n >= 1.f; })) hold = (int)i;
+    }
+  }
   CHECK(hold >= 0);
   if (hold < 0) return;
   Player& pl = s.sim.player;
