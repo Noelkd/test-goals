@@ -4876,7 +4876,13 @@ TEST(debts_make_and_lose_no_coin) {
   for (Debts::Debt& d : b.debts) d.given = -b.rules.payEvery;
   const double before = allCoin(sim);
   for (Agent& a : sim.agents)
-    if (a.id % 27 == 0 && b.of(a.person)) sim.planning.banks[a.settlement].coin += a.coin, a.coin = 0;  // these cannot pay
+    if (a.id % 27 == 0 && b.of(a.person)) {  // these cannot pay, and for half of them no husband or wife can either
+      sim.planning.banks[a.settlement].coin += a.coin, a.coin = 0;
+      if (const PersonId with = sim.families.spouseOf(a.person); with && a.id % 54 == 0 && sim.families.person(with).agent >= 0) {
+        Agent& o = sim.agents[(size_t)sim.families.person(with).agent];
+        sim.planning.banks[a.settlement].coin += o.coin, o.coin = 0;
+      }
+    }
   b.night(sim);
   CHECK(b.tally.missed > 10);
   CHECK(std::fabs(allCoin(sim) - before) < 0.5);
@@ -4905,7 +4911,7 @@ TEST(debts_make_and_lose_no_coin) {
       b.minute(sim);
       b.settleRounds(sim);
     }
-  std::printf("    %d visits, %.0f coins and goods for %.0f, %d called in, %d lost everything\n", b.tally.visits, b.tally.collected, b.tally.goodsWorth, b.tally.called, b.tally.fallen);
+  std::printf("    %d behind, %d seizures in %d visits, %.0f coins and goods for %.0f, %d called in, %d lost everything\n", (int)late.size(), b.tally.seizures, b.tally.visits, b.tally.collected, b.tally.goodsWorth, b.tally.called, b.tally.fallen);
   CHECK(b.tally.seizures > 10);
   CHECK(std::fabs(allCoin(sim) - before) < 0.5);
 }
@@ -8024,7 +8030,11 @@ TEST(dairymaids_milk_the_herds) {
   bool beside = false, paid = false, said = false;
   const float had = Sim::stored(maid, milk);
   float most = had;
+  std::set<int> seen;
   for (int m = 0; m < 7 * 60; ++m) {
+    for (const Dairy::Milking& x : sim.dairy.milkings)
+      if (const Agent& a = sim.agents[(size_t)x.maid]; !x.out && !x.done && m > 20 && seen.insert(x.maid).second)
+        std::printf("    maid %d not out at %d: %s; loc %d act %d moving %d hall %d listening %d busy %d travel %d shift %d fetching %d\n", x.maid, m, sim.workText(a).c_str(), a.loc, a.activity, a.moving, a.hallDay, a.listening, a.busyUntil - sim.minute(), a.travelPhase, sim.onShift(a), a.fetching);
     const Dairy::Milking* k = sim.dairy.milkingOf(first.maid);
     const Herd* herd = nullptr;
     for (const Herd& h : sim.livestock.herds)
@@ -8051,7 +8061,11 @@ TEST(dairymaids_milk_the_herds) {
   std::printf("    %d maids, %.0f of %.0f milk by noon, %.0f coins for the keepers\n", (int)sim.dairy.milkings.size(), t.milked, fresh, t.fees);
   CHECK(t.milked > fresh * 0.95 && t.milked < fresh * 1.001);
   CHECK(t.fees > 0);
-  for (const Dairy::Milking& k : sim.dairy.milkings) CHECK(!k.out && !sim.agents[(size_t)k.maid].fetching);
+  for (const Dairy::Milking& k : sim.dairy.milkings) {
+    const Agent& a = sim.agents[(size_t)k.maid];
+    if (k.out || a.fetching) std::printf("    a maid %s: out %d, done %d, at stop %d of %d since %d, now %d\n", sim.workText(a).c_str(), k.out, k.done, (int)k.at, (int)k.stops.size(), k.began, sim.minute());
+    CHECK(!k.out && !a.fetching);
+  }
   sim.advance(2 * 1440);
   CHECK(sim.dairy.all.spilt < 0.1 * sim.dairy.all.milked);
 }
