@@ -148,6 +148,9 @@ if(TEST_GOALS_BUILD_GAME)
     ${RAYLIB_PATCH}
   )
   FetchContent_MakeAvailable(raylib)
+  if(ANDROID)
+    target_compile_definitions(raylib PRIVATE glDrawBuffersEXT=glDrawBuffers)  # part of ES 3 itself; the old name is in no library
+  endif()
 
   set(GAME_SOURCES
     src/game/main.cpp

@@ -7,17 +7,17 @@ def packed = layout.buildDirectory.dir("packedAssets")
 
 // The assets of the game go in under game/, with a list of them: an app cannot ask which folders its APK holds.
 def packAssets = tasks.register("packAssets") {
-    def from = new File(repo, "assets")
-    inputs.dir(from)
+    def texts = new File(repo, "assets")
+    inputs.dir(texts)
     outputs.dir(packed)
     doLast {
         def to = packed.get().asFile
         delete to
         def names = []
-        fileTree(from).matching { exclude "params/sound.xml", "params/current.xml" }.visit { d ->
+        fileTree(texts).matching { exclude "params/sound.xml", "params/current.xml" }.visit { d ->
             if (!d.directory) names << d.relativePath.pathString
         }
-        copy { from(new File(repo, "assets")) { include names }; into new File(to, "game") }
+        copy { from(texts) { include names }; into new File(to, "game") }
         new File(to, "files.txt").text = names.sort().join("\n") + "\n"
     }
 }
@@ -33,7 +33,7 @@ android {
         targetSdk = 36
         versionCode = (findProperty("versionCode") ?: "1") as int
         versionName = findProperty("versionName") ?: "dev"
-        ndk { abiFilters "arm64-v8a" }
+        ndk { abiFilters((findProperty("abi") ?: "arm64-v8a") as String) }  // -Pabi=x86_64 for the emulator
         externalNativeBuild {
             cmake {
                 arguments "-DCMAKE_BUILD_TYPE=Release", "-DTEST_GOALS_BUILD_TESTS=OFF", "-DANDROID_STL=c++_static"
