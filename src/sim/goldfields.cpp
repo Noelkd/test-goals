@@ -1103,7 +1103,7 @@ void Goldfields::step(Sim& sim, Raid& r, bool& over) {
       const int precious = sim.econ.index("precious");
       for (auto& k : r.gang) {
         Agent& a = sim.agents[(size_t)k.agent];
-        if (precious >= 0 && r.ore > 0) Sim::stow(a, precious, r.ore * rules.worth / (float)r.gang.size());
+        if (const float q = r.ore * rules.worth / (float)r.gang.size(); precious >= 0 && q > 0) Sim::stow(a, precious, q), tally.loot += q;
         release(a);
       }
       r.ore = 0, over = true;

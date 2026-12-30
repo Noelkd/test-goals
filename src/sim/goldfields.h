@@ -131,7 +131,7 @@ class Goldfields {
   };
   struct Tally {
     int parties = 0, barren = 0, found = 0, recruits = 0, caravans = 0, people = 0, nights = 0, pickups = 0, raids = 0, beaten = 0, robbed = 0, killed = 0;
-    double dug = 0, home = 0, stolen = 0, bars = 0, struck = 0, coin = 0, paid = 0;  // struck: bars; coin: made of them
+    double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0;  // loot: gold and silver that bandits got for stolen ore; struck: bars; coin: made of them
   };
 
   void found(Sim& sim);

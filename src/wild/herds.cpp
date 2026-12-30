@@ -76,14 +76,16 @@ void Herds::sync(const Sim& sim, const Crowd& crowd, bool fresh) {
   // ---- the herds, the nearest first
   where_.clear();
   std::vector<std::pair<float, const Herd*>> near;
-  for (const Herd& h : sim.livestock.herds) {
+  auto look = [&](const Herd& h) {
     bool yard = false;
     const Vec2 mid = sim.placeOfHerd(h, &yard);
     const float d = dist(mid, from_);
-    if (d > kWake + (at.count(h.beasts.empty() ? 0 : h.beasts[0].id) ? 25.f : 0.f)) continue;
+    if (d > kWake + (at.count(h.beasts.empty() ? 0 : h.beasts[0].id) ? 25.f : 0.f)) return;
     near.push_back({d, &h});
     where_[h.id] = {mid, spreadOf(h, yard)};
-  }
+  };
+  for (const Herd& h : sim.livestock.herds) look(h);
+  for (const Herd& h : sim.livestock.wild) look(h);
   std::sort(near.begin(), near.end(), [](auto& a, auto& b) { return a.first != b.first ? a.first < b.first : a.second->id < b.second->id; });
   size_t count = 0;
   for (auto& [d, h] : near) {
@@ -328,6 +330,9 @@ std::string Herds::title(const Sim& sim, const HerdAnimal& h) const {
           return n + (k.keeper >= 0 ? " of " + sim.agents[(size_t)k.keeper].name : std::string()) + age;
         }
     }
+  for (const Herd& k : sim.livestock.wild)
+    for (const Beast& b : k.beasts)
+      if (b.id == h.beast) return name(b, k.kind).first + name(b, k.kind).second + ", gone wild";
   for (const Party& p : parties_)
     for (const Beast& b : p.beasts)
       if (b.id == h.beast) return name(b, p.kind).first + ", sold to the butcher";

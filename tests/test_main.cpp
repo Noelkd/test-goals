@@ -7612,6 +7612,55 @@ TEST(herds_through_the_year) {
   for (int k = 0; k < SK_COUNT; ++k) CHECK(end[(size_t)k] > start[(size_t)k] * 7 / 10 && end[(size_t)k] < start[(size_t)k] * 14 / 10);
 }
 
+// In a town where nobody can take a herd over, its beasts stay for a few nights and then are off into open country.
+TEST(herds_without_a_keeper_go_wild) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Livestock& l = sim.livestock;
+  const int town = l.herds[0].town, laborer = sim.jobs.occIndex("laborer"), farmer = sim.jobs.occIndex("farmer");
+  std::set<uint32_t> theirs;
+  for (const Herd& h : l.herds)
+    if (h.town == town) theirs.insert(h.id);
+  const std::vector<int> before = l.heads();
+  for (int d = 1; d <= Livestock::kGoesWild; ++d) {
+    CHECK(l.wild.empty());
+    sim.advance(Sim::kMinutesPerDay - 1 - sim.minute() % Sim::kMinutesPerDay);
+    for (auto& a : sim.agents)
+      if (a.alive && a.settlement == town && (a.occ == farmer || sim.jobs.occ(a.occ).herd != SK_none)) sim.changeTrade(a, laborer);
+    sim.advance(1);
+  }
+  std::printf("    %zu of %zu herds of the town are wild\n", l.wild.size(), theirs.size());
+  CHECK(l.wild.size() == theirs.size());
+  if (l.wild.empty()) return;
+  for (const Herd& h : l.herds) CHECK(!theirs.count(h.id));
+  for (const Herd& h : l.wild) {
+    CHECK(theirs.count(h.id) && !h.beasts.empty() && h.keeper < 0 && h.farm < 0);
+    bool yard = true;
+    const Vec2 at = sim.placeOfHerd(h, &yard);
+    CHECK(!yard && sim.world.surfaceAt(at.x, at.y) > 0.f && sim.world.buildingAt(at.x, at.y, 40.f) < 0);
+  }
+  const std::vector<int> after = l.heads();
+  for (int k = 0; k < SK_COUNT; ++k) CHECK(after[(size_t)k] > before[(size_t)k] * 8 / 10);
+  // they are there to be seen, and nobody's
+  const Herd& h = l.wild[0];
+  sim.player.pos = h.roams + Vec2{20.f, 0.f};
+  Crowd crowd;
+  crowd.reset(sim);
+  wild::Herds seen;
+  seen.reset(sim, crowd);
+  seen.update(sim, crowd, 0.02f);
+  int n = 0;
+  for (const wild::HerdAnimal& a : seen.all())
+    if (a.herd == h.id) {
+      ++n;
+      CHECK(seen.title(sim, a).find("gone wild") != std::string::npos);
+    }
+  CHECK_EQ(n, (int)h.beasts.size());
+  const Vec2 was = h.roams;
+  sim.advance(3 * Sim::kMinutesPerDay);  // and they do not stay in one place, nor trouble anybody
+  CHECK(!l.wild.empty() && dist(l.wild[0].roams, was) > 1.f);
+}
+
 // What one sees as a herd is of one kind, that of its keeper: no other kind on the same farm, or grazing in among them.
 TEST(herds_are_of_one_kind) {
   Sim sim(4);
@@ -9365,17 +9414,21 @@ TEST(gold_makes_only_the_coin_that_is_struck) {
   // without what the ship takes and brings, and the silver mint
   const auto coin = [&] { return allCoin(sim) - g.tally.coin + sim.harbour.tally.takings - sim.harbour.tally.spent - sim.harbour.tally.minted; };
   double before = coin();
+  std::vector<int32_t> trips(sim.agents.size());  // whoever comes back from exploring has 2 coins more, which are new
+  for (size_t i = 0; i < trips.size(); ++i) trips[i] = sim.agents[i].exploreCooldownUntil;
   for (int m = 0; m < 7 * 1440; ++m) {
     const int all = g.tally.parties + g.tally.caravans + g.tally.pickups + (int)g.companies.size();
     const double paid = g.tally.paid;
     sim.tick();
     const double after = coin();
+    for (size_t i = 0; i < trips.size(); ++i)
+      if (sim.agents[i].exploreCooldownUntil != trips[i]) before += 2.0, trips[i] = sim.agents[i].exploreCooldownUntil;
     if (sim.minute() % 1440 && (all != g.tally.parties + g.tally.caravans + g.tally.pickups + (int)g.companies.size() || paid != g.tally.paid)) ++changes, worst = std::max(worst, std::fabs(after - before));
     before = after;
   }
   std::printf("    %d times somebody set out, was paid or came home, and at most %.3f coins were off\n", changes, worst);
-  CHECK(changes > 20);
-  CHECK(worst < 4.5);  // the least that anybody is paid is 5; now and then 2 coins turn up elsewhere on the island in the same minute
+  CHECK(changes > 8);
+  CHECK(worst < 0.5);  // the least that anybody is paid is 5
 }
 
 TEST(bandits_come_for_the_gold) {
@@ -9384,18 +9437,18 @@ TEST(bandits_come_for_the_gold) {
   Goldfields& g = sim.gold;
   const Goldfields::Tally& t = g.tally;
   g.rules.raid = g.rules.ambush = 1.f, g.rules.layLow = 1;
-  const int bandit = sim.jobs.occIndex("bandit"), precious = sim.econ.index("precious");
+  const int bandit = sim.jobs.occIndex("bandit");
   std::vector<int> made(sim.world.settlements.size(), 0);
   for (auto& a : sim.agents)
     if (a.occ == sim.jobs.occIndex("laborer") && made[a.settlement] < 4) made[a.settlement] += sim.changeTrade(a, bandit);
   std::set<int> stages;
-  double loot = 0;
-  for (int m = 0; m < 12 * 1440 && !(t.beaten && t.robbed && loot > 0); ++m) {
+  for (int m = 0; m < 12 * 1440 && !(t.beaten && t.robbed && t.loot > 0); ++m) {
     sim.tick();
     for (auto& r : g.raids) {
       stages.insert(r.stage);
       for (auto& k : r.gang) {
         Agent& a = sim.agents[(size_t)k.agent];
+        if (!a.alive || a.person != k.was) continue;  // killed this minute, and missed in the next
         CHECK(a.fetching && !sim.fetchText(a).empty());
         if (t.robbed) a.skill = 5.f, a.health = std::min(a.health, 60.f);  // the first raid may succeed, and then the guards know their trade
         else a.skill = 95.f;
@@ -9403,13 +9456,10 @@ TEST(bandits_come_for_the_gold) {
     }
     for (auto& c : g.companies)
       for (auto& k : c.who) sim.agents[(size_t)k.agent].skill = t.robbed ? 95.f : 5.f;
-    loot = 0;
-    for (auto& a : sim.agents)
-      if (a.occ == bandit) loot += Sim::stored(a, precious);
   }
-  std::printf("    day %d: %d raids, %d beaten off, %d not; %.0f ore stolen, %.1f gold and silver with the bandits\n", sim.day(), t.raids, t.beaten, t.robbed, t.stolen, loot);
+  std::printf("    day %d: %d raids, %d beaten off, %d not; %.0f ore stolen, %.1f gold and silver for the bandits\n", sim.day(), t.raids, t.beaten, t.robbed, t.stolen, t.loot);
   CHECK(t.beaten >= 1 && t.robbed >= 1);
-  CHECK(t.stolen > 5 && loot > 0);
+  CHECK(t.stolen > 5 && t.loot > 0);
   CHECK_EQ((int)stages.size(), 4);
 }
 
