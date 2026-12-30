@@ -22,6 +22,7 @@ struct RuleSet {
   FamilyRules family;
   NobleRules nobles;
   ContractRules contracts;
+  SalesRules sales;
   Habit drunks;
   std::vector<std::shared_ptr<const goal::Program>> progs, drunkProgs;
 };
@@ -176,7 +177,7 @@ bool Sim::loadRuleSet(RuleSet& rs, std::string& err, bool verbose) {
   if (!rs.maslow.load(assetsDir_, err)) return false;
   if (!rs.family.load(assetsDir_, err)) return false;
   if (!rs.nobles.load(assetsDir_, err)) return false;
-  if (!rs.contracts.load(assetsDir_, rs.econ, rs.jobs, err)) return false;
+  if (!rs.contracts.load(assetsDir_, rs.econ, rs.jobs, err) || !rs.sales.load(assetsDir_, err)) return false;
   std::vector<std::string> warnings;
   if (!rs.dialogue.load(assetsDir_, rs.jobs, err, &warnings)) return false;
   for (auto& w : warnings) log.warn(w);
@@ -269,7 +270,7 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   families.rules = rs->family;
   nobility.rules = rs->nobles;
   programs_ = rs->progs, drunkPrograms_ = rs->drunkProgs, drunks = rs->drunks;
-  contracts.rules = rs->contracts;
+  contracts.rules = rs->contracts, sales.rules = rs->sales;
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
   buildVariantLookup();
@@ -314,7 +315,7 @@ bool Sim::applyReload(std::string* err) {
   families.rules = rs->family;
   nobility.rules = rs->nobles;
   programs_ = rs->progs, drunkPrograms_ = rs->drunkProgs, drunks = rs->drunks;
-  contracts.rules = rs->contracts;
+  contracts.rules = rs->contracts, sales.rules = rs->sales;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
   refreshStructures();
@@ -464,6 +465,8 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   planning.found(*this);
   debts.found(*this);
   contracts.found(*this);
+  sales.found();
+  retail_.assign(world.settlements.size() * (size_t)econ.count(), 0.f);
   taverns.found(*this);
   grudges.found();
   harbour.found(*this);
@@ -618,6 +621,7 @@ void Sim::spawnAgents() {
     d.demand.assign((size_t)sidN * (size_t)R, 0.f);
     d.supply.assign((size_t)sidN * (size_t)R, 0.f);
     d.services.assign((size_t)sidN * (size_t)R, 0.f);
+    d.retail.assign((size_t)sidN * (size_t)R, 0.f);
     d.marketCoin.assign((size_t)sidN, 0.0);
     d.treasury.assign((size_t)sidN, 0.0);
     d.foodProd.assign((size_t)sidN, 0.0);
@@ -1296,7 +1300,7 @@ void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
     float avail = snapshot_[(size_t)base + f] + td.stock[(size_t)base + f];
     if (avail * rd.nutrition >= econ.mealFoodUnits) {
       float qty = econ.mealFoodUnits / rd.nutrition;
-      td.stock[(size_t)base + f] -= qty;
+      td.stock[(size_t)base + f] -= qty, td.retail[(size_t)base + f] += qty;
       td.treasury[sid] -= (double)qty * priceOf(sid, f);
       td.marketCoin[sid] += (double)qty * priceOf(sid, f);
       td.relief[sid] += 1;
@@ -1346,7 +1350,7 @@ void Sim::doBuyFood(Agent& a, ThreadDelta& td) {
     float v = std::min(need, std::min(avail * rd.nutrition, coin / pricePerUnit));
     if (v <= 1e-3f) continue;
     float qty = v / rd.nutrition;
-    td.stock[(size_t)base + f] -= qty;
+    td.stock[(size_t)base + f] -= qty, td.retail[(size_t)base + f] += qty;
     td.demand[(size_t)base + f] += qty;
     float cost = v * pricePerUnit;
     td.marketCoin[sid] += cost;
@@ -1373,7 +1377,7 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
   auto buy = [&](int res, float budget) {
     const float price = priceOf(sid, res);
     if (price > budget || snapshot_[base + (size_t)res] + td.stock[base + (size_t)res] < 1.f) return false;
-    td.stock[base + (size_t)res] -= 1.f;
+    td.stock[base + (size_t)res] -= 1.f, td.retail[base + (size_t)res] += 1.f;
     a.coin -= price;
     td.marketCoin[sid] += price;
     td.coinSpent[sid] += price;
@@ -2413,7 +2417,7 @@ void Sim::tick() {
     for (int r = 0; r < R; ++r) snapshot_[(size_t)s * R + r] = world.settlements[(size_t)s].marketStock[(size_t)r];
 
   for (auto& td : chunkDeltas_) {
-    for (auto* v : {&td.stock, &td.demand, &td.supply, &td.services})
+    for (auto* v : {&td.stock, &td.demand, &td.supply, &td.services, &td.retail})
       std::fill(v->begin() + (size_t)td.sid0 * R, v->begin() + (size_t)(td.sid0 + td.sidN) * R, 0.f);
     td.sold = td.minted = 0;
     std::fill(td.marketCoin.begin(), td.marketCoin.end(), 0.0);
@@ -2451,6 +2455,7 @@ void Sim::tick() {
         S.demandToday[(size_t)r] += td.demand[(size_t)s * R + r];
         S.supplyToday[(size_t)r] += td.supply[(size_t)s * R + r];
         serviceCoin_[(size_t)s * R + r] += td.services[(size_t)s * R + r];
+        retail_[(size_t)s * R + r] += td.retail[(size_t)s * R + r];
       }
       S.marketCoin += td.marketCoin[(size_t)s];
       S.treasury += td.treasury[(size_t)s];
@@ -2548,7 +2553,10 @@ void Sim::finishDay() {
   outfitters.night(*this);
   clothes.night(*this);
   liftPits();
+  sales.retail(*this, retail_);
+  std::fill(retail_.begin(), retail_.end(), 0.f);
   sellToMarket();
+  sales.night(*this);
   contracts.night(*this);
   debts.night(*this);
   pets.night(*this);
@@ -3059,6 +3067,7 @@ bool Sim::playerBuyWare(int res, std::string* msg) {
   if (player.coin + 1e-6 < price) return say(util::fmt("You need %.0f coins for 1 %s", price, rd.name.c_str())), false;
   player.coin -= price;
   s.marketStock[(size_t)res] -= 1.f;
+  sales.sold(*this, -1, Sales::stallFor(*this, s.id, res), res, 1.f, price, Sales::Someone, player.person);
   s.demandToday[(size_t)res] += 1.f;
   s.marketCoin += price;
   if (rd.food) {
@@ -3206,6 +3215,7 @@ bool Sim::playerDoCommission(int job, std::string* msg) {
   if (player.coin + 1e-6 < cost) return say(util::fmt("You need %.0f coins to buy %.0f %s", cost, qty, econ.def(ri).name.c_str())), false;
   player.coin -= cost;
   s.marketStock[(size_t)ri] -= qty;
+  sales.sold(*this, -1, Sales::stallFor(*this, s.id, ri), ri, qty, cost, Sales::Someone, player.person);
   s.marketCoin += cost;
   player.standing += jd.commissionStanding;
   return say(util::fmt("Commission delivered: +%.0f guild standing.", jd.commissionStanding)), true;
@@ -3257,6 +3267,7 @@ bool Sim::playerBuyResource(int res, float qty, std::string* msg) {
   if (player.coin + 1e-6 < cost) return say(util::fmt("You need %.0f coins", cost)), false;
   player.coin -= cost;
   s.marketStock[(size_t)res] -= qty;
+  sales.sold(*this, -1, Sales::stallFor(*this, s.id, res), res, qty, cost, Sales::Someone, player.person);
   s.marketCoin += cost;
   return say(util::fmt("Bought %.0f %s for %.0f coins", qty, econ.def(res).name.c_str(), cost)), true;
 }

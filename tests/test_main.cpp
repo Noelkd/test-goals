@@ -4646,6 +4646,151 @@ TEST(marriages_and_guilds_keep_books) {
   CHECK(!c.find(id));
 }
 
+TEST(births_and_deaths_are_registered) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Contracts& c = sim.contracts;
+  const Families& f = sim.families;
+  const Building* court = sim.world.findPublic(0, "courthouse");
+  CHECK(court != nullptr);
+  if (!court) return;
+  // everybody alive is in the books of the court already
+  for (PersonId id : f.living(0)) CHECK(c.of(Contracts::Birth, id) && !c.of(Contracts::Death, id));
+  CHECK(c.bookLines(court->id) > (int)f.living(0).size());
+  // somebody is killed: next of kin goes to the court, and an officer writes down what they died of
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (const PersonId with = f.spouseOf(x.person); !a && x.alive && x.settlement == 0 && with && f.person(with).agent >= 0) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  const PersonId who = a->person, widowed = f.spouseOf(who);
+  c.rules.wait = 100;  // for them, however long it takes
+  sim.setHour(20);
+  sim.killAgent(*a);
+  while (sim.minute() % Sim::kMinutesPerDay) sim.advance(1);
+  CHECK(c.asked(Contracts::Death, who) && !c.of(Contracts::Death, who));
+  bool went = false;
+  waitFor(sim, 6 * Sim::kMinutesPerDay, [&] {
+    if (const Contracts::Visit* v = c.visitOf(widowed)) went |= v->kind == Contracts::Death && v->a == who;
+    return c.of(Contracts::Death, who) != nullptr;
+  });
+  const Contracts::Contract* d = c.of(Contracts::Death, who);
+  CHECK(d && went && d->told == widowed && d->purpose == DC_violence && d->when == 0 && d->papers.size() == 1 && d->papers[0].building == court->id);
+  if (!d) return;
+  CHECK(c.text(sim, *d).find("by violence") != std::string::npos && c.text(sim, *d).find(f.person(widowed).name()) != std::string::npos);
+  // the children of these days, and everybody else who has died
+  sim.advance(3 * Sim::kMinutesPerDay);
+  int born = 0, dead = 0, told = 0;
+  for (auto& [id, x] : c.all()) {
+    if (x.made < 0) continue;
+    if (x.kind == Contracts::Birth) {
+      const Person& p = f.person(x.a);
+      ++born, told += x.told && (x.told == p.mother || x.told == p.father);
+      if (p.alive()) CHECK(x.papers.size() >= 2);
+      CHECK(c.text(sim, x).find(p.first) != std::string::npos);
+    }
+    if (x.kind == Contracts::Death) {
+      ++dead;
+      CHECK(f.person(x.a).cause == x.purpose && x.purpose != DC_none);
+    }
+    if (x.writer && (x.kind == Contracts::Birth || x.kind == Contracts::Death)) CHECK(sim.jobs.at(sim.jobs.occ(f.person(x.writer).trade).guild).id == "government" || !f.person(x.writer).alive());
+  }
+  std::printf("    %d births, %d of them told by a parent, and %d deaths\n", born, told, dead);
+  CHECK(born > 10 && dead > 5 && told > born * 3 / 4);
+  // the books do not grow without end: ten years after, the dead are no longer in them
+  const float died = f.person(who).died;
+  sim.families.person(who).died = f.now() - 11;
+  sim.advance(Sim::kMinutesPerDay);
+  CHECK(!c.of(Contracts::Death, who) && !c.of(Contracts::Birth, who));
+  sim.families.person(who).died = died;
+}
+
+TEST(a_notary_puts_a_seal_on_it) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Contracts& c = sim.contracts;
+  const int notary = sim.jobs.occIndex("notary");
+  for (const Settlement& s : sim.world.settlements) CHECK(std::any_of(sim.agents.begin(), sim.agents.end(), [&](const Agent& a) { return a.alive && a.occ == notary && a.settlement == s.id; }));
+  for (Agent& a : sim.agents) a.coin += 30;
+  sim.advance(3 * Sim::kMinutesPerDay + 15 * 60);
+  CHECK(c.tally.sealed > 5);
+  int seals = 0;
+  for (auto& [id, x] : c.all()) {
+    if (!x.notary) continue;
+    ++seals;
+    const Person& n = sim.families.person(x.notary);
+    CHECK((n.trade == notary || !n.alive()) && x.sealed >= x.made && x.papers.back().line);
+    CHECK(c.text(sim, x).find("Notarized") != std::string::npos && c.text(sim, x).find(n.name()) != std::string::npos);
+    if (seals == 1) {  // the notary's book is as good as a copy
+      Contracts::Contract y = x;
+      for (size_t i = 0; i + 1 < y.papers.size(); ++i) y.papers[i].where = Contracts::Paper::Lost;
+      CHECK(y.proven());
+    }
+  }
+  CHECK(seals > 5 && seals <= c.tally.sealed);
+  // who has nothing to spare has nothing sealed
+  Sim poor(4);
+  CHECK(makeTestWorld(poor));
+  poor.contracts.rules.sealKeeps = 1e6f;
+  poor.advance(2 * Sim::kMinutesPerDay);
+  CHECK_EQ(poor.contracts.tally.sealed, 0);
+}
+
+TEST(sales_are_written_down) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Sales& s = sim.sales;
+  sim.advance(2 * Sim::kMinutesPerDay + 60);
+  int shops = 0, stalls = 0, taverns = 0, named = 0;
+  for (const Building& b : sim.world.buildings) {
+    const Sales::Book* k = s.of(b.id);
+    if (!k) continue;
+    ++shops, stalls += b.kind == BK_stall, taverns += (b.structureId == "tavern");
+    int32_t day = 0;
+    for (const Sales::Line& l : k->lines) {
+      CHECK(l.qty > 0 && l.coin > 0 && l.day >= day && l.day <= sim.day() && !s.text(sim, *k, l).empty());
+      day = l.day;
+      named += l.to == Sales::Someone && l.buyer;
+      if (l.seller) CHECK(!sim.jobs.at(sim.jobs.occ(std::max(0, sim.families.person(l.seller).trade)).guild).underworld);
+    }
+  }
+  std::printf("    %d books, %d of them at stalls and %d in taverns; %d lines with a name\n", shops, stalls, taverns, named);
+  CHECK(shops > 100 && stalls > 10 && taverns > 0 && named > 50);
+  // the guild adds up what its members have sold, whatever they sold it for
+  const int baker = sim.jobs.occ(sim.jobs.occIndex("baker")).guild;
+  const int hall = sim.world.settlements[0].guildHall[(size_t)baker], bread = sim.econ.index("bread");
+  const Sales::Book* g = s.ofGuild(hall);
+  CHECK(g && g->guild == baker && Sales::takings(*g, 0) > 0);
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (!a && x.alive && x.settlement == 0 && x.job == baker && x.storeB >= 0) a = &x;
+  CHECK(a != nullptr);
+  if (!a || !g) return;
+  auto sold = [&](const Sales::Book* k) {
+    float q = 0;
+    for (const Sales::Line& l : k->lines)
+      if (l.day == sim.day() && l.res == bread) q += l.coin;
+    return q;
+  };
+  const float was = sold(g);
+  for (int n = 0; n < 2; ++n) s.sold(sim, *a, bread, 1, 2, Sales::Someone, sim.agents[5].person);
+  CHECK(std::fabs(sold(g) - was - 4) < 0.01f);
+  const Sales::Book* shop = s.of(a->storeB);
+  CHECK(shop && shop->lines.back().times == 2 && shop->lines.back().buyer == sim.agents[5].person);  // one line for the two
+  // thieves keep none, and old lines go
+  const long before = s.tally.sales;
+  for (const Agent& x : sim.agents)
+    if (x.alive && sim.jobs.at(x.job).underworld) {
+      s.sold(sim, x, bread, 1, 2, Sales::Someone, sim.agents[5].person);
+      break;
+    }
+  CHECK_EQ(s.tally.sales, before);
+  s.rules.keep = 1;
+  sim.advance(2 * Sim::kMinutesPerDay);
+  for (const Building& b : sim.world.buildings)
+    if (const Sales::Book* k = s.of(b.id)) CHECK(k->lines.front().day >= sim.day() - 1);
+}
+
 TEST(debts_make_and_lose_no_coin) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));

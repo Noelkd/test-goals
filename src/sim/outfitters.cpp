@@ -400,6 +400,7 @@ void Outfitters::serve(Sim& sim, Agent& a) {
     if (s.have < 1.f) return ++s.missed, false;
     s.have -= 1.f, ++s.sold, ++tally.sold;
     a.coin -= price, shop.till += price, tally.takings += price;
+    sim.sales.sold(sim, shop.keeper, shop.building, res, 1.f, price, Sales::Someone, a.person);
     return true;
   };
   if (a.kit.size() != gear.size()) a.kit.resize(gear.size(), 0);  // grown up or moved here since last night
@@ -476,6 +477,7 @@ void Outfitters::night(Sim& sim) {
       if (a.kit[(size_t)g] != kAsked) a.kit[(size_t)g] = kAsked, s.demandToday[(size_t)res] += 1.f;
       if (a.coin - kFoodCoin < price || s.marketStock[(size_t)res] < 1.f) continue;
       s.marketStock[(size_t)res] -= 1.f, s.marketCoin += price, a.coin -= price;
+      sim.sales.sold(sim, -1, Sales::stallFor(sim, a.settlement, res), res, 1.f, price, Sales::Someone, a.person);
       a.kit[(size_t)g] = (uint8_t)kFull;
     }
   }
@@ -499,6 +501,7 @@ void Outfitters::night(Sim& sim) {
       s.marketStock[(size_t)res] += (float)n;
       const float coin = (float)n * price * 0.9f;  // the stallkeeper lives from the rest
       s.marketCoin -= coin, shop.till += coin, tally.takings += coin;
+      sim.sales.sold(sim, shop.keeper, shop.building, res, (float)n, coin, Sales::OtherTowns);
     }
   }
   float need = 20.f;  // coin for the next orders

@@ -255,6 +255,7 @@ void Harbour::ashore(Sim& sim, int hour) {
     s.demandToday[(size_t)h.drinks[d]] += mug;
     h.poured[d] += mug, h.takings += price;
     keeper.coin += price, keeper.earned += price;
+    sim.sales.sold(sim, h.keeper, h.building, h.drinks[d], mug, price, Sales::Guests);
     spend(price);
   }
   if (hour != 19) return;

@@ -27,6 +27,7 @@ add_library(goalsim STATIC
   src/sim/livestock.cpp
   src/sim/clothes.cpp
   src/sim/contracts.cpp
+  src/sim/sales.cpp
   src/sim/dairy.cpp
   src/sim/debts.cpp
   src/sim/grudges.cpp

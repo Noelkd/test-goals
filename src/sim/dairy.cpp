@@ -503,6 +503,7 @@ float Dairy::sell(Sim& sim, Agent& man, int home, float least) {
     a.wear[(size_t)k] = (uint8_t)std::min(kFullJug, (float)a.wear[(size_t)k] + q * kFullJug + 0.5f);
     Sim::stow(man, res, -q);
     sold += q;
+    sim.sales.sold(sim, man, res, q, coin, Sales::Households);
     sim.daySold_ += coin, sim.dayMakerSales_ += coin;
     today.takings += coin, all.takings += coin;
     sim.paySlate(man, coin * kSlateShare);

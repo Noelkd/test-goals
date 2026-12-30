@@ -16,6 +16,7 @@
 #include "core/util.h"
 #include "sim/clothes.h"
 #include "sim/contracts.h"
+#include "sim/sales.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
 #include "sim/dialogue.h"
@@ -468,6 +469,7 @@ class Sim {
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
+  Sales sales;                       // and what everybody has sold
   Contracts contracts;               // what is written down: loans, warrants, marriages, guild books
   Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
@@ -508,6 +510,7 @@ class Sim {
     std::vector<float> stock;          // settlements * R (only sid0 .. sid0 + sidN are used)
     std::vector<float> demand, supply; // same layout
     std::vector<double> marketCoin;    // per settlement
+    std::vector<float> retail;         // sold over the counter of a stall; laid out like stock
     std::vector<float> services;       // coin paid for services; laid out like stock
     std::vector<double> treasury;      // per settlement
     std::vector<double> foodProd;      // food units produced
@@ -695,6 +698,7 @@ class Sim {
   int dayTradeChanges_ = 0;
   double dayMakerSales_ = 0;
   int dayOrders_ = 0;
+  std::vector<float> retail_;        // settlement * resources: sold at the stalls today
   std::vector<double> serviceCoin_;  // settlement * resources: paid for services today, in the market's till until night
   std::vector<float> shelves_;       // the same layout: finished wares in the makers' own stores last night
   std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell
