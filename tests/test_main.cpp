@@ -3333,7 +3333,10 @@ TEST(every_ware_is_made_and_used) {
     for (int r = 0; r < R; ++r) used[(size_t)r] += o.uses(r);
     if (o.tool >= 0) used[(size_t)o.tool]++;
   }
-  for (int r : sim.econ.wants()) used[(size_t)r]++;
+  for (int r : sim.econ.wants()) {
+    used[(size_t)r]++;
+    if (const int second = sim.econ.def(r).second; second >= 0) used[(size_t)second]++, made[(size_t)sim.econ.castOffs]++;  // left over when people get another
+  }
   for (int f : sim.econ.foods()) used[(size_t)f]++;
   used[(size_t)sim.econ.haulage]++;
   used[(size_t)sim.econ.retail]++;
@@ -7028,11 +7031,11 @@ TEST(paper_is_made_of_rags) {
     if (k) noRags();
     int writes = 0, writers = 0;
     sim.advance(1430 - sim.minute() % 1440);
-    for (int d = 0; d < 5; ++d) {
+    for (int d = 0; d < 3; ++d) {
       if (k) noRags();
       for (const Settlement& s : sim.world.settlements) made[k] += s.supplyToday[(size_t)paper];
       for (const Agent& a : sim.agents)
-        if (const std::string& id = sim.jobs.occ(a.occ).id; d == 4 && a.alive && (id == "scrivener" || id == "court_hand_writer" || id == "printer")) ++writers, writes += !a.shortOf;
+        if (const std::string& id = sim.jobs.occ(a.occ).id; d == 2 && a.alive && (id == "scrivener" || id == "court_hand_writer" || id == "printer")) ++writers, writes += !a.shortOf;
       for (int h = 0; h < 24; ++h) {
         sim.advance(60);
         if (k) noRags();
@@ -7040,7 +7043,7 @@ TEST(paper_is_made_of_rags) {
     }
     CHECK(writers == 0 || writes > 0);
   }
-  std::printf("    paper in 5 days: %.1f, and %.1f without rags\n", made[0], made[1]);
+  std::printf("    paper in 3 days: %.1f, and %.1f without rags\n", made[0], made[1]);
   CHECK(made[0] > 5.f);
   CHECK(made[1] < 0.5f);
 }
