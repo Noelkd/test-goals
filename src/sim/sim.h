@@ -33,6 +33,7 @@
 #include "sim/pets.h"
 #include "sim/planning.h"
 #include "sim/shows.h"
+#include "sim/taverns.h"
 #include "world/world.h"
 #include "world/worldgen.h"
 
@@ -121,6 +122,18 @@ struct Agent {
   int listening = -1;       // to this performer
   bool seated = false;      // out of doors, in a place of the half circle: whatever they were about to do waits
   int32_t listenUntil = 0, listenAgain = 0;
+  // in a tavern (sim/taverns.h)
+  int16_t drink = -1;       // the drink in their hand (resource), or -1
+  int16_t asks = -1;        // the drink they have asked for
+  bool served = false;      // and somebody is on the way with it
+  int32_t drinkUntil = 0, askedAt = 0, nextDrink = 0;
+  int32_t leaveAt = 0;      // they want to go, and will at this minute; 0 = they do not
+  float drunk = 0;          // 0 sober .. 100
+  int16_t tavern = -1;      // on the staff of: index into Taverns::houses
+  int16_t trayOf = -1;      // staff: what is on the tray
+  uint8_t tray = 0;         // and how many mugs
+  int32_t serves = -1;      // the guest they stand before or go to
+  int32_t serveAt = 0;      // when they get there
   bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
   enum Spell : uint8_t { Free = 0, Away, Entombed };
   uint8_t spell = Free;     // set by src/myth, and the daily round waits: Away, nobody sees them (they are out as a beast); Entombed, lying in bed all day
@@ -358,6 +371,11 @@ class Sim {
   float needValue(const Agent& a, uint8_t needId) const;  // 0..100 need value from engine state
   const goal::Bits& primaryGoalAtoms() const { return primaryGoalAtoms_; }
 
+  // ---- taverns (taverns.cpp)
+  const std::vector<Recipe::Item>& materialsOf(const Agent& a) const;  // a day's worth: what their trade takes, or what their tavern pours
+  std::string tradeOf(const Agent& a) const;    // "Baker"; for those who run a tavern what they are in it
+  std::string drinkText(const Agent& a) const;  // "with a mug of ale, merry"; empty if there is nothing to tell
+
   // ---- family (bloodlines.cpp)
   PersonId personOf(int agent) const { return agent >= 0 && (size_t)agent < agents.size() ? agents[(size_t)agent].person : kNoPerson; }
   // Marries two people; b moves in with a, to another town if need be. Until a place is free there, which takes a night
@@ -420,6 +438,7 @@ class Sim {
   Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
+  Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
@@ -434,6 +453,7 @@ class Sim {
   friend class Foraging;
   friend class Feuds;
   friend class Planning;
+  friend class Taverns;
   friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in
@@ -481,6 +501,7 @@ class Sim {
   void deriveNeedsGoals(Agent& a) const;
   void runGoalProgram(Agent& a, const goal::Percept& p) const;
   bool inShift(const Agent& a, int hour) const;
+  bool lingers(Agent& a, int32_t m) const;  // would like to leave the tavern, but not yet
   bool onDuty(const Agent& a, int hour) const { return inShift(a, hour) && !onCall(a, hour); }
   void onCallWage(Agent& a, ThreadDelta& td);  // paid all the same
   void execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isShift);

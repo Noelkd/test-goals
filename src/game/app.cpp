@@ -1032,6 +1032,9 @@ void App::updateGame(float dt) {
     if (simAccum_ > 8.f) simAccum_ = 0;
     for (const std::string& news : realm_.takeNews()) toast(news, 1);
     crowd_.update(sim_, dt * (float)speed_);  // the people around the player walk every frame
+    sim_.taverns.onTheWay.clear();
+    for (const Body& b : crowd_.bodies())  // nobody is served before one sees them come in
+      if (const Agent& a = sim_.agents[(size_t)b.agent]; a.loc == LOC_tavern && b.building != a.locBuilding) sim_.taverns.onTheWay.insert(b.agent);
     town_.update(sim_, crowd_, dt * (float)speed_);
     herds_.update(sim_, crowd_, dt * (float)speed_);
     if (speed_ > 0) birds_.update(sim_, crowd_, renderer_.perches, dt);
@@ -1175,7 +1178,7 @@ void App::drawAgentCard(ScreenSize screen) {
   const JobDef& jd = sim_.jobs.at(a->job);
   const Occupation& oc = sim_.jobs.occ(a->occ);
   ui::label(sim_.nobility.styled(sim_, *a).c_str(), r.x + 14, r.y + 8, 20, ui::th.accent);
-  ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", oc.name.c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
+  ui::labelf(r.x + 14, r.y + 34, 16, ui::th.text, "%s  ·  %s  ·  %s", sim_.tradeOf(*a).c_str(), jd.guild.ranks[(size_t)a->rank].name.c_str(),
              activityName(body->arrived ? a->activity : (uint8_t)ACT_walk));
   std::string pets;
   for (const Pet* p : sim_.pets.of(a->person)) pets += (pets.empty() ? "  ·  has " : ", ") + p->name + " the " + petKindName(p->kind);
@@ -1194,6 +1197,7 @@ void App::drawAgentCard(ScreenSize screen) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
   }
+  if (const std::string drink = sim_.drinkText(*a); !drink.empty()) how = drink, how[0] = (char)std::toupper((unsigned char)how[0]);
   ui::label(how.c_str(), r.x + 14, r.y + 78, 15, ui::th.dim);
   snprintf(buf, sizeof(buf), "hunger %2.0f  thirst %2.0f  tired %2.0f", a->hunger, a->thirst, a->fatigue);
   ui::label(buf, bx, by, 15, ui::th.dim);
@@ -1528,7 +1532,9 @@ void App::drawRoomPanel() {
     y += 20;
     for (size_t k = 0; k < in[i].size() && k < kShown; ++k, y += 18) {
       const Agent& a = sim_.agents[(size_t)in[i][k]->agent];
-      ui::labelf(r.x + 28, y, 14, ui::th.dim, "%s, %s%s", a.name.c_str(), sim_.jobs.occ(a.occ).name.c_str(), in[i][k]->lying ? " (asleep)" : "");
+      std::string drink = sim_.drinkText(a);
+      if (!drink.empty()) drink = ", " + drink;
+      ui::labelf(r.x + 28, y, 14, ui::th.dim, "%s, %s%s", a.name.c_str(), sim_.tradeOf(a).c_str(), in[i][k]->lying ? " (asleep)" : drink.c_str());
     }
     if (in[i].size() > kShown) ui::labelf(r.x + 28, y, 14, ui::th.faint, "and %d more", (int)(in[i].size() - kShown)), y += 18;
     y += 5;
