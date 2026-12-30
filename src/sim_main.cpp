@@ -52,10 +52,10 @@ static void printFarms(const Sim& sim) {
       ++people;
       if (sim.taskOf(a)) ++doing[(size_t)a.task];
     }
-  double barn = 0, price = 0;
-  for (auto& f : sim.farmland.farms) barn += f.barn;
+  double barn = 0, price = 0, stack = 0, hens = 0, young = 0;
+  for (auto& f : sim.farmland.farms) barn += f.barn, stack += f.stack, hens += f.hens, young += f.chicks + f.pullets;
   for (auto& s : sim.world.settlements) price += s.priceMul[(size_t)oc.outputs[0].res] / (double)sim.world.settlements.size();
-  std::printf("     %-9s %d farmers on %d farms, %.0f in the barns, grain x%.2f:", kMonth[sim.month()], people, (int)sim.farmland.farms.size(), barn, price);
+  std::printf("     %-9s %d farmers on %d farms, %.0f in the barns, %.0f hay in the stacks, %.0f hens and %.0f young, grain x%.2f:", kMonth[sim.month()], people, (int)sim.farmland.farms.size(), barn, stack, hens, young, price);
   for (size_t k = 0; k < doing.size(); ++k)
     if (doing[k]) std::printf(" %s=%d", oc.tasks[k].id.c_str(), doing[k]);
   std::printf("\n");
@@ -358,6 +358,7 @@ int main(int argc, char** argv) {
       for (int k = 0; k < Grudges::ASK_COUNT; ++k) std::printf(" %s %d,", Grudges::askName((uint8_t)k), g.tally.refused[k]);
       std::printf(" and %d times nobody else had the materials\n", g.tally.without);
     }
+    std::printf("Wild food: %d trips by people short of coin, %.0f food units brought home\n", sim.foraging.outings, sim.foraging.fed);
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
       std::printf("Other folks and beasts:");

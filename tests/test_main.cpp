@@ -2880,6 +2880,166 @@ TEST(the_farming_year_goes_round) {
   CHECK(barns() > 0);
 }
 
+// ------------------------------------------------------------------ raw materials
+TEST(wild_food_has_its_season) {
+  Sim sim(1);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  const Economy& econ = sim.econ;
+  int wild = 0;
+  for (auto& rd : econ.all()) wild += !rd.plants.empty();
+  CHECK_EQ(wild, 5);
+  const Occupation& fruiterer = sim.jobs.occ(sim.jobs.occIndex("fruiterer"));
+  std::set<int> gathered;
+  for (auto& t : fruiterer.tasks) {
+    const ResourceDef& rd = econ.def(t.outputs[0].res);
+    if (rd.plants.empty()) continue;
+    gathered.insert(t.outputs[0].res);
+    CHECK_EQ(std::string(workAtId(t.place.at)), rd.grows);
+    for (int m = 0; m < 12; ++m)
+      if (t.months >> m & 1) CHECK(rd.inSeason(m));  // nobody picks strawberries in the snow
+  }
+  CHECK_EQ((int)gathered.size(), wild);
+  CHECK(!econ.def(econ.index("berries")).inSeason(0) && econ.def(econ.index("berries")).inSeason(5));  // March, August
+  // and somebody has a use for each
+  for (int r : gathered) {
+    int users = 0;
+    for (auto& o : sim.jobs.occs) users += o.uses(r);
+    CHECK(users > 0);
+  }
+  uint16_t months = 0;
+  CHECK(parseMonths("dec-feb", months) && months == (1 << 9 | 1 << 10 | 1 << 11));
+  CHECK(!parseMonths("smarch", months));
+  // mistakes are named
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / "tg_wild_food";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  fs::copy(gAssets, dir, fs::copy_options::recursive);
+  const std::string path = (dir / "economy" / "economy.xml").string();
+  std::string text;
+  CHECK(util::readTextFile(path, text));
+  const size_t at = text.find("hazelnuts:aug-oct");
+  CHECK(at != std::string::npos);
+  text.replace(at, 17, "hazelnuts:augtober");
+  CHECK(util::writeTextFile(path, text));
+  Sim other(1);
+  CHECK(!other.loadAssets(dir.string(), err));
+  CHECK(err.find("augtober") != std::string::npos);
+  fs::remove_all(dir, ec);
+}
+
+TEST(raw_materials_come_from_somewhere) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  // dealers sell on what they bought
+  for (auto* id : {"haymonger", "oatmonger", "gem_merchant"})
+    for (auto& o : trade(id).outputs) CHECK(o.resold || sim.econ.def(o.res).service);
+  const int gems = sim.econ.index("gems"), hay = sim.econ.hay, hens = sim.econ.hens, coal = sim.econ.index("coal"), poultry = sim.econ.index("poultry"), wood = sim.econ.index("wood");
+  for (auto& o : sim.jobs.occs) {
+    for (auto& i : o.outputs)
+      if (i.res == gems) CHECK(i.resold);
+    if (!o.finds.empty()) CHECK(o.id.find("_miner") != std::string::npos);
+  }
+  CHECK(trade("collier").uses(wood) && trade("poulterer").uses(hens));
+  WorldParams p = testParams(22);
+  p.cityPopulation = 420, p.townPopulationMin = 120, p.townPopulationMax = 160;
+  CHECK(sim.createWorld(p, &err));
+  auto made = [&](int res) {  // since midnight
+    float n = 0;
+    for (auto& s : sim.world.settlements) n += s.supplyToday[(size_t)res];
+    return n;
+  };
+  auto evening = [&] { sim.advance((20 * 60 - sim.minute() % 1440 + 1440) % 1440); };
+  float stack = 0;
+  for (auto& f : sim.farmland.farms) {
+    stack += f.stack;
+    CHECK(f.hens > 0 || f.hands == 0);
+  }
+  evening();
+  CHECK(made(coal) > 0 && made(poultry) > 0);
+  int mowers = 0;
+  for (auto& a : sim.agents) mowers += sim.taskOf(a) && sim.taskOf(a)->step == LS_stack;
+  while (mowers == 0 && sim.month() < 5) {
+    sim.advance(1440);
+    for (auto& a : sim.agents) mowers += sim.taskOf(a) && sim.taskOf(a)->step == LS_stack;
+  }
+  std::printf("    %.0f hay in the stacks on the first of July; %d farmers making hay on day %d\n", stack, mowers, sim.dayOfYear());
+  CHECK(stack > 0);
+  // no timber, no charcoal; no hens, no poultry; no hay on the farms, none on the market but what the haymakers bring
+  const int haymaker = sim.jobs.occIndex("haymaker"), farmer = sim.jobs.occIndex("farmer");
+  for (int d = 0; d < 3; ++d) {
+    for (auto& s : sim.world.settlements) s.marketStock[(size_t)wood] = s.marketStock[(size_t)hens] = 0;
+    for (auto& f : sim.farmland.farms) f.hens = f.chicks = f.pullets = f.stack = 0;
+    sim.orders.clear();
+    for (auto& a : sim.agents) {
+      a.fetching = false;
+      for (int r : {wood, hens}) sim.stow(a, r, -sim.stored(a, r));
+      if (sim.jobs.occ(a.occ).id == "woodcutter") a.spell = Agent::Away;
+      if (a.occ == haymaker || a.occ == farmer) a.task = -1, a.alive = a.occ == farmer && a.alive;
+    }
+    sim.advance(60);
+  }
+  while (sim.minute() % 1440 != 0) sim.advance(1);
+  for (auto& f : sim.farmland.farms) f.hens = f.chicks = f.pullets = f.stack = 0;
+  sim.advance(15 * 60);
+  std::printf("    without timber, hens and mowers: %.1f charcoal, %.1f poultry, %.1f hay in a day\n", made(coal), made(poultry), made(hay));
+  CHECK(made(coal) < 0.5f && made(poultry) < 0.5f && made(hay) < 0.5f);
+}
+
+TEST(cooks_take_what_is_in_season) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int cook = sim.jobs.occIndex("pastrymaker"), fruit = sim.econ.index("fruit"), berries = sim.econ.index("berries");
+  // berries are cheap and there is no orchard fruit to be had
+  for (auto& s : sim.world.settlements) s.marketStock[(size_t)fruit] = 0, s.marketStock[(size_t)berries] = 500.f;
+  for (auto& a : sim.agents) sim.stow(a, fruit, -sim.stored(a, fruit));
+  for (auto& a : sim.agents)
+    if (a.occ == sim.jobs.occIndex("gardener") || a.occ == sim.jobs.occIndex("fruiterer")) a.spell = Agent::Away;
+  sim.advance(1440 + 15 * 60);
+  int all = 0, busy = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && a.occ == cook && !a.hallDay) ++all, busy += !a.shortOf && sim.stored(a, berries) > 0;
+  std::printf("    %d of %d pastrymakers bake with berries\n", busy, all);
+  CHECK(all > 0 && busy * 2 > all);
+}
+
+TEST(the_poor_look_for_food_in_the_wild) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(16);
+  sim.advance(60);
+  std::vector<uint32_t> poor;
+  for (auto& a : sim.agents)
+    if (a.alive && a.id % 9 == 0 && !sim.onShift(a) && a.boat < 0) a.coin = 0.f, a.larder = 0.2f, a.fatigue = 20.f, a.hunger = 40.f, poor.push_back(a.id);
+  const int before = sim.foraging.outings;
+  std::set<uint32_t> out, picking;
+  bool named = false;
+  double fed = 0;
+  for (int m = 0; m < 5 * 60; ++m) {
+    sim.tick();
+    for (auto& t : sim.foraging.trips) {
+      const Agent& a = sim.agents[(size_t)t.who];
+      out.insert(a.id);
+      CHECK(a.fetching && sim.econ.def(t.res).inSeason(sim.month()));
+      if (!t.until) continue;
+      picking.insert(a.id);
+      CHECK(a.room < 0 && !sim.world.isWaterCell(sim.world.toCell(a.x), sim.world.toCell(a.y)));
+      named |= sim.workText(a) == "gathering " + sim.plantPicked(a, t.res) + " for the pot";
+    }
+    if (m == 4 * 60) fed = sim.foraging.fed;
+  }
+  std::printf("    %d of %d went out, %d picked something, %.0f food units\n", (int)out.size(), (int)poor.size(), (int)picking.size(), fed);
+  CHECK(out.size() * 4 > poor.size() && sim.foraging.outings - before == (int)out.size());
+  CHECK(picking.size() * 10 > out.size() * 8);
+  CHECK(named);
+  CHECK(fed > 0);
+  while (sim.minute() % 1440 != 0) sim.advance(1);  // everybody is home by midnight
+  CHECK(sim.foraging.trips.empty());
+}
+
 // ------------------------------------------------------------------ the fishing year
 TEST(fishers_go_out_in_boats) {
   Sim sim(0);
@@ -3122,8 +3282,8 @@ TEST(every_ware_is_made_and_used) {
   const int R = sim.econ.count();
   std::vector<int> made((size_t)R, 0), used((size_t)R, 0);
   for (auto& o : sim.jobs.occs) {
-    for (auto& i : o.outputs) made[(size_t)i.res]++;
-    for (auto& i : o.inputs) used[(size_t)i.res]++;
+    for (int r : o.wares) made[(size_t)r]++;
+    for (int r = 0; r < R; ++r) used[(size_t)r] += o.uses(r);
     if (o.tool >= 0) used[(size_t)o.tool]++;
   }
   for (int r : sim.econ.wants()) used[(size_t)r]++;
@@ -6305,6 +6465,13 @@ TEST(cats_roam_at_night) {
   std::set<uint32_t> walked;
   float farthest = 0;
   const auto day = share();
+  // which cats sit out is drawn anew each day: a handful near the player says little about how many do, all of the island's do
+  int sitOut = 0, cats = 0, misplaced = 0;
+  for (const Pet& p : s.sim.pets.all())
+    if (p.kind == PK_cat && p.owner != kNoPerson) ++cats, sitOut += s.town.outdoors(s.sim, p);
+  for (const wild::TownAnimal& t : s.town.all())
+    if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_cat && p->owner != kNoPerson) misplaced += (t.building < 0) != s.town.outdoors(s.sim, *p);
+  std::printf("    by day %d of all %d pet cats are out, %d near are not where they should be\n", sitOut, cats, misplaced);
   s.sim.setHour(20);
   s.crowd.reset(s.sim);
   s.live(4 * 60, [&] {
@@ -6320,7 +6487,10 @@ TEST(cats_roam_at_night) {
     if (const Pet* p = s.sim.pets.find(t.pet); p && p->kind == PK_cat && p->owner != kNoPerson) ++pets, in += t.building >= 0;
   std::printf("    by day %d of %d pet cats near were out; at midnight %d of %d are indoors; %zu cats walked, up to %.0f m from home; %d jumps, %d in walls\n", day.first, day.second, in, pets,
               walked.size(), farthest, s.jumps, s.inWall);
-  CHECK(day.first * 2 < day.second + 1);
+  CHECK(day.second > 0);
+  CHECK(cats > 20);
+  CHECK(sitOut > 0 && sitOut * 2 < cats);
+  CHECK_EQ(misplaced, 0);
   CHECK(pets > 3);
   CHECK_EQ(in, 0);
   CHECK(walked.size() > 5);

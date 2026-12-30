@@ -219,11 +219,14 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         if (h.kind == kind && !h.beasts.empty() && d < best) best = d, beside(at, wild::Herds::spreadOf(h, yard) * 0.8f + 1.f);
       }
     }
-  } else if (what == "debt" || what == "belongings" || what == "beggar" || what == "quarrel") {
-    // a collector talking to a debtor out of doors, one on the way back with a sack, a beggar on the square, or two people falling out
+  } else if (what == "debt" || what == "belongings" || what == "beggar" || what == "forager" || what == "quarrel") {
+    // a collector talking to a debtor out of doors, one on the way back with a sack, a beggar on the square, somebody poor picking wild food, or two people falling out
+    if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     if (what == "quarrel") {
       if (skipTime) sim_.setHour(opt_.hour >= 0 ? opt_.hour : 9);
-    } else if (skipTime && opt_.days <= 0) sim_.advance((what == "belongings" ? 14 : 7) * Sim::kMinutesPerDay);  // by then the first payments have been missed, or the second visits are made
+    } else if (skipTime && opt_.days <= 0) {
+      sim_.advance((what == "belongings" ? 14 : 7) * Sim::kMinutesPerDay);  // by then the first payments have been missed, or the second visits are made
+    }
     const Agent* at = nullptr;
     // a place on open ground with somebody in full view
     auto view = [&](const Agent& a) {
@@ -264,6 +267,9 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
             at = &a;
           }
         }
+      } else if (what == "forager") {
+        for (const Foraging::Trip& t : sim_.foraging.trips)
+          if (!at && t.until - sim_.minute() > 20 && view(sim_.agents[(size_t)t.who])) at = &sim_.agents[(size_t)t.who];
       } else if (what == "beggar") {
         for (const Agent& a : sim_.agents)
           if (!at && a.alive && sim_.jobs.occ(a.occ).begs && a.loc == LOC_work && !a.moving && a.room < 0 && sim_.hour() < 18 && view(a)) at = &a;

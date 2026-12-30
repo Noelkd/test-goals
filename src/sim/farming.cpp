@@ -163,6 +163,17 @@ void Farmland::paint(int month) {
 
 // ============================================================ handing out the work
 
+namespace {
+// GUESS: chosen so that the farms bring in about the hay that the dealers used to make out of nothing, and the hens
+// that the poulterers sell.
+constexpr float kStackPerHand = 10.f;  // hay for which there is room
+constexpr float kChicks = 4.f;         // a year from each hen, those that live
+constexpr float kHenFeed = 0.008f;     // corn a day for each bird
+constexpr int kHatchDays = 70;
+constexpr int kLotDays = 8;
+int daysToSummer(int doy) { return doy < 30 ? 40 - doy : 160 - doy; }  // until there is new hay, and this year's chicks are grown
+}  // namespace
+
 void Sim::startFarms() {
   std::vector<int> steads;
   for (auto& b : world.buildings)
@@ -178,6 +189,12 @@ void Sim::startFarms() {
     if (farm >= 0 && y > 0) ++hands[(size_t)farm], yield = y;
   }
   for (size_t f = 0; f < hands.size(); ++f) farmland.begin((int)f, hands[f], yield), farmland.farms[f].hands = hands[f];
+  if (const int farmer = jobs.occIndex("farmer"); farmer >= 0)  // half of the hay is in, and half of the chicks have hatched
+    for (auto& f : farmland.farms) {
+      f.stack = 0.6f * kStackPerHand * (float)f.hands;
+      f.hens = jobs.occ(farmer).hens * (float)f.hands;
+      f.chicks = f.pullets = f.hens * kChicks * 0.3f;
+    }
   planWork();
 }
 
@@ -247,7 +264,7 @@ float& progressOf(Field& f, uint8_t step) {
 // What a farm's people did today is put to the account of its fields and its barn.
 void Sim::bookFarm(int farm, const std::vector<Agent*>& hands) {
   Farm& f = farmland.farms[(size_t)farm];
-  float labour[LU_COUNT][LS_thresh + 1] = {};
+  float labour[LU_COUNT][LS_stack + 1] = {};
   for (Agent* a : hands) {
     if (const Task* t = taskOf(*a))
       if (t->step != LS_none) labour[t->on == LU_none ? 0 : t->on][t->step] += a->labour;
@@ -255,9 +272,14 @@ void Sim::bookFarm(int farm, const std::vector<Agent*>& hands) {
   }
   const float people = (float)std::max(1, f.hands);
   if (hands.empty()) return;
+  const int doy = (dayOfYear() + kDaysPerYear - 1) % kDaysPerYear;  // the day that is over
   for (auto& t : jobs.occ(hands[0]->occ).tasks) {
     const float work = t.step == LS_none ? 0.f : labour[t.on == LU_none ? 0 : t.on][t.step];
     if (work <= 0) continue;
+    if (t.step == LS_stack) {
+      f.stack = std::max(f.stack, std::min(kStackPerHand * people, f.stack + work * t.outputs[0].qty));
+      continue;
+    }
     if (t.step == LS_thresh) {
       f.barn = std::max(0.f, f.barn - work * t.outputs[0].qty);
       continue;
@@ -270,6 +292,41 @@ void Sim::bookFarm(int farm, const std::vector<Agent*>& hands) {
     if (t.step == LS_sow) fd.stand += gain * t.yield * people * (0.7f + 0.3f * fd.ploughed);
     if (t.step == LS_reap) f.barn += gain * fd.stand * (0.8f + 0.2f * fd.weeded);
   }
+  tendHens(f, jobs.occ(hands[0]->occ).hens * people, doy);
+  sellFromFarm(farm, hands, doy);
+}
+
+// The hens find most of what they eat round the farmstead, and get a little of the corn. Chicks hatch from March to September.
+void Sim::tendHens(Farm& f, float keep, int doy) {
+  if (keep <= 0 || econ.hens < 0) return;
+  f.hens += (keep - f.hens) * 0.03f;
+  const float feed = kHenFeed * (f.hens + f.chicks + f.pullets), fed = std::min(feed, f.barn * 0.05f);
+  f.barn -= fed;
+  if (doy < kHatchDays) f.chicks += f.hens * kChicks / (float)kHatchDays * (feed > 0 ? 0.4f + 0.6f * fed / feed : 1.f);
+  const float grown = f.chicks / 30.f;  // they take about a month
+  f.chicks -= grown, f.pullets += grown;
+}
+
+// Every week or so one of the hands, in turn, has hay and young hens to sell: as much as leaves enough until the next summer.
+void Sim::sellFromFarm(int farm, const std::vector<Agent*>& hands, int doy) {
+  if ((day() + farm) % kLotDays != 0) return;
+  Farm& f = farmland.farms[(size_t)farm];
+  Settlement& s = world.settlements[(size_t)f.settlement];
+  const float part = std::min(1.f, (float)kLotDays / (float)daysToSummer(doy));
+  Agent& a = **std::min_element(hands.begin(), hands.end(), [&](const Agent* x, const Agent* y) {
+    const uint64_t kx = hash64(x->id * 31u + (uint64_t)day()), ky = hash64(y->id * 31u + (uint64_t)day());
+    return kx != ky ? kx < ky : x->id < y->id;
+  });
+  auto sell = [&](int res, float& from, float coming) {
+    if (res < 0 || from <= 0) return;
+    const float lot = std::min(from, (from + coming) * part * std::clamp(s.priceMul[(size_t)res], 0.6f, 1.5f));
+    if (stored(a, res) > 2.f * lot) return;  // the last is not sold yet
+    from -= lot;
+    stow(a, res, lot);
+    s.supplyToday[(size_t)res] += lot;
+  };
+  sell(econ.hay, f.stack, 0.f);
+  sell(econ.hens, f.pullets, f.chicks + f.hens * kChicks * (float)std::max(0, kHatchDays - doy) / (float)kHatchDays * (doy < 30 ? 0.f : 1.f));  // before June, this year's are for the next
 }
 
 // Divides a farm's hands over what the month asks for.
@@ -302,9 +359,17 @@ void Sim::planFarm(int farm, std::vector<Agent*>& hands) {
       if ((doy + d) % kDaysPerYear == 60) { until = d + 1; break; }
     assign(k, std::min({left, left / (float)std::max(until, 4), 0.6f * (float)hands.size()}));
   }
+  for (size_t k = 0; k < tasks->size(); ++k) {  // as many make hay as it takes to fill the stack before August
+    const Task& t = (*tasks)[k];
+    if (t.step != LS_stack || !(t.months >> now & 1)) continue;
+    const float left = std::max(0.f, kStackPerHand * (float)hands.size() - f.stack) / (t.outputs[0].qty * kPace);
+    int daysLeft = 10 - doy % 10;
+    for (int m = (now + 1) % 12; m != now && (t.months >> m & 1); m = (m + 1) % 12) daysLeft += 10;
+    assign(k, std::min(left / std::max(1.f, 0.8f * (float)daysLeft), 0.4f * (float)hands.size()));
+  }
   for (size_t k = 0; k < tasks->size(); ++k) {
     const Task& t = (*tasks)[k];
-    if (t.step == LS_none || t.step == LS_thresh || !(t.months >> now & 1)) continue;
+    if (t.step == LS_none || t.step == LS_thresh || t.step == LS_stack || !(t.months >> now & 1)) continue;
     if (t.step == LS_reap && farmland.fieldOf(f, t.on).stand <= 0) continue;
     if (t.step == LS_weed && farmland.fieldOf(f, t.on).stand <= 0) continue;
     const float left = (1.f - progressOf(farmland.fieldOf(f, t.on), t.step)) * t.days * (float)hands.size() / kPace;
@@ -315,7 +380,7 @@ void Sim::planFarm(int farm, std::vector<Agent*>& hands) {
   }
   std::vector<size_t> rest;
   for (size_t k = 0; k < tasks->size(); ++k)
-    if ((*tasks)[k].step == LS_none && ((*tasks)[k].months >> now & 1)) rest.push_back(k);
+    if (((*tasks)[k].step == LS_none || (*tasks)[k].step == LS_stack) && ((*tasks)[k].months >> now & 1)) rest.push_back(k);
   for (; next < hands.size(); ++next) {
     hands[next]->crewSlot = (uint8_t)(next % 12);
     hands[next]->task = (int16_t)rest[hash64((uint64_t)hands[next]->id * 31u + (uint64_t)(day() / 4)) % rest.size()];
@@ -344,7 +409,11 @@ std::string Sim::workText(const Agent& a) const {
   if (onCall(a, hour())) return "on call, and free until somebody needs them";
   if (jobs.occ(a.occ).begs) return "begging for a coin";
   if (a.hallDay) return "seeing to the guild's business at the hall";
-  if (const Task* t = taskOf(a)) return t->name;
+  if (const Task* t = taskOf(a)) {
+    std::string s = t->name;
+    if (const size_t at = s.find("{plant}"); at != std::string::npos && !t->outputs.empty()) s.replace(at, 7, plantPicked(a, t->outputs[0].res));
+    return s;
+  }
   if (const uint8_t act = jobs.occ(a.occ).performs) {
     static const char* const kDoing[PF_COUNT] = {"", "playing the lute", "playing the pipe", "beating the drum", "juggling", "telling a story"};
     if (const Show* s = a.onStage ? shows.of((int)a.id) : nullptr) return util::fmt("%s for %d listeners", kDoing[act], s->listeners());

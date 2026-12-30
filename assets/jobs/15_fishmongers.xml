@@ -66,7 +66,7 @@
       <task id="pans"   name="clearing the salt pans" by="sea" months="oct-mar" tool="rake" outputs="salt:2.4"/>
       <task id="spring" name="drawing brine from the salt spring" by="river" tool="baskets"/>
     </occupation>
-    <occupation id="salter" name="Salter" at="water" site="saltern" headcount="1.616" tool="cauldron" inputs="coal:6" outputs="salt:5">
+    <occupation id="salter" name="Salter" at="water" site="saltern" headcount="1.616" tool="cauldron" inputs="coal:4" outputs="salt:5">
       <task id="boil"  name="boiling brine down to salt" often="3" tool="cauldron"/>
       <task id="stack" name="heaping up coal for the salt pans" months="oct-mar" tool="baskets"/>
     </occupation>

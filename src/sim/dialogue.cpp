@@ -82,7 +82,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "debt", "overdue", "collecting", "collector", "beggar", "fallen", "grudge",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "debt", "overdue", "collecting", "collector", "beggar", "fallen", "grudge",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -90,7 +90,7 @@ bool knownTag(const std::string& t) {
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
       "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day"};
   if (plain.count(t)) return true;
-  static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:other"};
+  static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:stack", "task:other"};
   if (steps.count(t)) return true;
   return util::startsWith(t, "need:") && needIdFromName(t.substr(5)) >= 0;
 }
@@ -306,15 +306,15 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   t.insert(std::string("at:") + workAtId(a.workAt));
   if (a.hallDay) t.insert("hall_day");
   if (const Task* task = taskOf(a)) {
-    static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh", "tar"};
-    t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_tar)]);
+    static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh", "tar", "stack"};
+    t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_stack)]);
   }
   if (a.boat >= 0) t.insert(roughSea(day()) ? "rough_sea" : "calm_sea");
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (!oc.outputs.empty()) t.insert("makes");
   if (a.fetching && debts.roundOf((int)a.id)) t.insert("collecting");
-  else if (a.fetching) t.insert("fetching");
+  else if (a.fetching) t.insert(foraging.of(a) ? "foraging" : "fetching");
   if (oc.collects) t.insert("collector");
   if (oc.begs) t.insert("beggar");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");
