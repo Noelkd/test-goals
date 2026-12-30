@@ -89,7 +89,7 @@ bool knownTag(const std::string& t) {
       "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
       "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day",
-      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender"};
+      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender", "alcoholic"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:stack", "task:other"};
   if (steps.count(t)) return true;
@@ -325,6 +325,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (oc.begs) t.insert("beggar");
   t.insert(a.drunk >= 40.f ? "drunk" : (a.drunk >= 20.f ? "merry" : "sober"));
   if (a.drink >= 0) t.insert("drinking");
+  if (a.alcoholic) t.insert("alcoholic");
   if (a.asks >= 0) t.insert("waiting");
   if (const Taverns::House* h = taverns.houseOf(a)) t.insert(h->keeper == (int)a.id ? "keeper" : "bartender");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");

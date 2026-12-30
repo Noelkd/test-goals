@@ -35,7 +35,7 @@ inline void assign(Bits& b, uint16_t atom, bool on = true) {
 // Numeric percept slots (engine fills a Percept each cycle).
 enum NumSlot : uint8_t {
   N_hunger, N_thirst, N_fatigue, N_health, N_warmth, N_coin, N_larder, N_skill,
-  N_standing, N_rank, N_maxrank, N_hour, N_day, N_townfood, N_foodprice, N_Count
+  N_standing, N_rank, N_maxrank, N_hour, N_day, N_townfood, N_foodprice, N_drunk, N_flask, N_Count
 };
 int numSlot(std::string_view n);  // -1 unknown
 const char* numName(int slot);

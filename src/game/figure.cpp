@@ -545,7 +545,7 @@ void buildBody(Builder& B, const BodySpec& s) {
 const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom", "nets", "cauldron", "books", "quills", "instruments", "boats", "carts", "sacks",
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
                                   "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins",
-                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool"};
+                                  "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool", "flask"};
 
 // A mug standing along +x with its foot at c; drink 0 ale (wood), 1 beer (pewter), 2 wine (a cup on a stem).
 void buildMug(Builder& B, Vector3 c, int drink, bool handle) {
@@ -588,6 +588,10 @@ void buildTool(Builder& B, const std::string& t) {
       const float a = (float)k * PI * 0.5f + 0.6f;
       buildMug(B, {c.x + 0.015f, c.y + 0.105f * std::cos(a), c.z + 0.105f * std::sin(a)}, drink, true);
     }
+  } else if (t == "flask") {  // of leather, upright in the fist, stoppered on a cord
+    B.ball(at(0.f, -0.012f), {0.070f, 0.034f, 0.056f}, R, S_dark, T_plain, 10);
+    B.rod(at(0.055f, -0.012f), at(0.098f, -0.012f), 0.019f, 0.014f, R, S_dark, T_plain, 8);
+    B.rod(at(0.098f, -0.012f), at(0.112f, -0.012f), 0.017f, 0.017f, R, S_accent, T_plain, 8);
   } else if (t == "axe") {
     B.rod(at(-0.12f), at(0.42f), 0.013f, 0.014f, R, S_wood, T_wood);
     B.rod(at(0.37f, 0.01f), at(0.36f, -0.13f), 0.030f, 0.075f, R, S_steel, T_plain, 6, 0.22f);
