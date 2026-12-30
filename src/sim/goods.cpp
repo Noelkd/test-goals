@@ -12,6 +12,7 @@ constexpr float kBulkPrice = 0.75f;    // what a dealer pays a maker, who is rid
 constexpr float kMarketPrice = 0.88f;   // what the market pays makers; the rest keeps the stalls, the porters and the town's tax
 constexpr float kReorderDays = 1.f;    // days of materials left when more is ordered
 constexpr float kOrderDays = 4.f;      // days of materials to have after that
+constexpr float kUpkeepDays = 1.3f;     // the same for work that is not done every day, such as tarring a boat
 constexpr float kDealerDays = 2.f;     // of trade that a dealer keeps in store
 constexpr float kMarketDays = 20.f;    // days of demand the market keeps in stock
 constexpr float kFoodPlenty = 1.1f;    // of the granary target, up to which the market buys food
@@ -303,8 +304,9 @@ void Sim::placeOrders(int32_t m) {
     if (!a.alive || a.spell || inputs.empty() || salaried(oc) || a.storeB < 0 || !inShift(a, h)) continue;
     const int sid = a.settlement;
     Settlement& s = world.settlements[(size_t)sid];
+    const bool upkeep = outputs.empty() && !oc.outputs.empty();  // today's work earns nothing: it is paid for out of what they make on other days
     // nobody buys materials only to lose coin on them
-    if (oc.loot <= 0 && !pours && dayWorth(outputs, *this, sid) * kMarketPrice < dayWorth(inputs, *this, sid) * kMakerPrice) continue;
+    if (oc.loot <= 0 && !pours && dayWorth(upkeep ? oc.outputs : outputs, *this, sid) * kMarketPrice < dayWorth(inputs, *this, sid) * kMakerPrice) continue;
     float day = materialsCost(a);
     for (auto& i : inputs)
       if (i.resold && !econ.def(i.res).import) day += i.qty * priceOf(sid, i.res) * kBulkPrice;
@@ -343,7 +345,7 @@ void Sim::placeOrders(int32_t m) {
       const float have = i.side ? stored(a, i.res) : daysIn(a, wanted) * i.qty;
       const float budget = (a.coin - kFoodCoin) / (float)std::max(1, lacking--);
       const float list = priceOf(sid, i.res);
-      const float want = std::min(i.qty * (i.side ? 1.f : i.resold ? kDealerDays : kOrderDays) - have, budget / (i.resold ? list * kBulkPrice : list));
+      const float want = std::min(i.qty * (i.side ? 1.f : i.resold ? kDealerDays : upkeep ? kUpkeepDays : kOrderDays) - have, budget / (i.resold ? list * kBulkPrice : list));
       if (want < i.qty * 0.2f) continue;
       const ResourceDef& rd = econ.def(i.res);
       float& shelf = s.marketStock[(size_t)i.res];

@@ -16,7 +16,7 @@
     <structure id="tanners_hall" name="Tanners' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="tanner" name="Tanner" at="water" site="tanners_workshop" headcount="1.65" tool="knives" inputs="hides:2.04,lime:1.5" outputs="tanned:4.36" soak-days="10"/>
+    <occupation id="tanner" name="Tanner" at="water" site="tanners_workshop" headcount="1.65" tool="knives" inputs="hides:2.04,lime:1.5,bark:3" outputs="tanned:4.36" soak-days="10"/>
     <occupation id="tawyer" name="Tawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1,salt:1" outputs="white_leather:2.14"/>
     <occupation id="whittawyer" name="Whittawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1,salt:1" outputs="white_leather:2.14"/>
     <occupation id="greytawyer" name="Greytawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.464" tool="knives" inputs="skins:3" outputs="furs:1.25"/>

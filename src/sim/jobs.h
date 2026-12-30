@@ -35,6 +35,7 @@ struct Recipe {
     std::vector<std::pair<int, float>> instead;  // of an input: other wares that do as well, and how much of them
     bool resold = false;                         // bought and sold again as it is, by a dealer: in the inputs and the outputs
     bool side = false;   // belongs to Occupation::sideIn or sideOut; the quantity is an average, for whoever plans ahead
+    bool leaves = false; // comes off with the work: nobody works for its sake, and what there is no room for is thrown away
     bool given = false;  // comes with the beasts the butcher buys, not from his work (sim/livestock.h)
   };
   std::vector<Item> inputs, outputs;

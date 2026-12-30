@@ -310,7 +310,7 @@ bool Expeditions::start(Sim& sim, int town, const std::vector<Agent*>& who) {
   int tents = 0;
   for (const Agent* a : who) {
     rope |= has(sim, *a, "rope"), p.pot |= has(sim, *a, "cauldron"), tents += has(sim, *a, "tents");
-    full &= pack >= 0 && (float)a->kit[(size_t)pack] > kFull * 0.6f;
+    full &= Outfitters::carries(*a, pack) && (float)a->kit[(size_t)pack] > kFull * 0.6f;  // somebody new to the trade has no kit at all
   }
   p.tents = std::min(tents, ((int)who.size() + 1) / 2);
   p.homeOn = sim.day() + (full ? 2 : 1);  // who eats for longer stays longer

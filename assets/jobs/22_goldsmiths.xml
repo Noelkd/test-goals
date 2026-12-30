@@ -18,14 +18,14 @@
     <structure id="mint" name="Mint" said="at the mint" sprite="forge" width="12" depth="9" height="7" capacity="6" cost-coin="120" cost-wood="14" cost-planks="4" hands="500"/>
   </structures>
   <occupations>
-    <occupation id="goldsmith" name="Goldsmith" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.336" outputs="jewellery:0.29"/>
-    <occupation id="goldbeater" name="Goldbeater" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.336" outputs="jewellery:0.29"/>
-    <occupation id="jeweler" name="Jeweler" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.168,gems:0.14" outputs="jewellery:0.29"/>
+    <occupation id="goldsmith" name="Goldsmith" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.336,coal:0.7" outputs="jewellery:0.29"/>
+    <occupation id="goldbeater" name="Goldbeater" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.336,coal:0.7" outputs="jewellery:0.29"/>
+    <occupation id="jeweler" name="Jeweler" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.168,gems:0.14,coal:0.7" outputs="jewellery:0.29"/>
     <occupation id="gem_merchant" name="Gem Merchant" at="market" headcount="0.291" inputs="gems:0.05" outputs="gems:0.05,retail:4.5"/>
-    <occupation id="enameler" name="Enameler" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="copper:0.84,glass:0.525" outputs="jewellery:0.29" aka="enameller"/>
+    <occupation id="enameler" name="Enameler" at="home" site="goldsmiths_workshop" headcount="0.291" tool="tools" inputs="copper:0.84,glass:0.525,coal:1" outputs="jewellery:0.29" aka="enameller"/>
     <occupation id="moneyer" name="Moneyer" at="home" site="mint,exchequer,goldsmiths_workshop" headcount="0.291" tool="tools" inputs="precious:0.6" outputs="coinage:22" aka="coiner,minter"/>
     <occupation id="hanaper" name="Hanaper" at="home" headcount="0.291" tool="knives" inputs="osiers:3,precious:0.12" outputs="cups:5"/>
-    <occupation id="seal_maker" name="Seal-Maker" at="home" headcount="0.291" tool="tools" inputs="wax:0.84,brass:0.525" outputs="jewellery:0.29"/>
+    <occupation id="seal_maker" name="Seal-Maker" at="home" headcount="0.291" tool="tools" inputs="wax:0.84,brass:0.525,coal:0.5" outputs="jewellery:0.29"/>
     <occupation id="paternoster" name="Paternoster" at="home" headcount="0.291" tool="knives" inputs="horn:3" outputs="beads:3.75"/>
   </occupations>
   <board>

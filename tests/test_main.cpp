@@ -1144,6 +1144,8 @@ TEST(dine_out) {
   // Keep only the test subject alive so the town's food ledger moves by exactly one meal.
   for (auto& ag : sim.agents)
     if (&ag != a) ag.alive = false;
+  // Alone, they are also the one who buys the candles for the farm: none to be had, so that only the meal costs them.
+  s.marketStock[(size_t)sim.econ.candles] = 0;
   a->x = tavern->doorX;
   a->y = tavern->doorY;
   a->loc = LOC_none;
@@ -2990,7 +2992,7 @@ TEST(wild_food_has_its_season) {
   const Economy& econ = sim.econ;
   int wild = 0;
   for (auto& rd : econ.all()) wild += !rd.plants.empty();
-  CHECK_EQ(wild, 5);
+  CHECK_EQ(wild, 6);
   const Occupation& fruiterer = sim.jobs.occ(sim.jobs.occIndex("fruiterer"));
   std::set<int> gathered;
   for (auto& t : fruiterer.tasks) {
@@ -4662,8 +4664,8 @@ TEST(one_copy_is_proof_enough) {
     if (n->papers[1].where != Contracts::Paper::Lost) half = c.tally.copies > copies;
   }
   CHECK(half && n->papers[1].where != Contracts::Paper::Lost);
-  // with both gone the loan goes on, but there is no warrant to be had for it
-  for (int k = 0; k < 2; ++k) const_cast<Contracts::Contract*>(n)->papers[(size_t)k].where = Contracts::Paper::Lost;
+  // with all of them gone, the line in a notary's book too, the loan goes on, but there is no warrant to be had for it
+  for (auto& p : const_cast<Contracts::Contract*>(n)->papers) p.where = Contracts::Paper::Lost;
   CHECK(!c.proven(note) && sim.debts.of(a->person) && !n->over());
   sim.debts.debts[0].overdue = 2, sim.debts.debts[0].nextVisit = 0, sim.debts.debts[0].visits = 1;
   sim.setHour(9);
@@ -7882,6 +7884,71 @@ TEST(hides_soak_in_the_pits) {
   CHECK(!lies());
 }
 
+// Whoever heats something burns wood or charcoal for it, and what felling and burning leave behind is of use to others.
+TEST(fires_burn_fuel_and_the_woods_give_more_than_timber) {
+  Sim sim(2);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  auto res = [&](const char* id) { return sim.econ.index(id); };
+  const int wood = res("wood"), coal = res("coal");
+  for (auto* id : {"baker", "brewer", "beerbrewer", "maltmonger", "blader", "piebaker", "pastrymaker", "waferer", "cook", "huckster"}) CHECK(trade(id).uses(wood));
+  for (auto* id : {"blacksmith", "nailer", "farrier", "marshal", "cutler", "arrowsmith", "armourer", "heaumer", "spurrier", "lorimer", "brazier", "batour", "pewterer", "potter", "wiredrawer",
+                   "buckler", "lanternmaker", "goldsmith"}) CHECK(trade(id).uses(coal));
+  CHECK(trade("tanner").uses(res("bark")) && trade("sopere").uses(res("ash")));
+  CHECK(trade("tallowchandler").uses(res("linen_yarn")) && trade("waxchandler").uses(res("yarn")));
+  for (auto* id : {"tar", "bark", "osiers", "mussels"}) CHECK(trade("fisher").uses(res(id)));
+  for (auto* id : {"tar", "hardware", "linen"}) CHECK(trade("shipwright").uses(res(id)));
+  for (auto* id : {"woodcutter", "collier"}) {
+    CHECK(!trade(id).outputs[0].leaves);
+    for (size_t k = 1; k < trade(id).outputs.size(); ++k) CHECK(trade(id).outputs[k].leaves);
+  }
+  // a woodcutter with a yard full of timber stops, however much bark is wanted, and one with a heap of bark goes on
+  CHECK(makeTestWorld(sim));
+  const int bark = res("bark"), cutter = sim.jobs.occIndex("woodcutter");
+  std::vector<Agent*> some;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.occ == cutter && some.size() < 2) some.push_back(&a);
+  CHECK_EQ(some.size(), (size_t)2);
+  if (some.size() < 2) return;
+  sim.setHour(9);
+  some[0]->store = {{wood, 1000.f}};
+  some[1]->store = {{bark, 1000.f}};
+  sim.advance(180);
+  CHECK(Sim::stored(*some[0], bark) == 0.f);
+  CHECK(Sim::stored(*some[1], bark) <= 1000.f);
+  CHECK(Sim::stored(*some[1], wood) > 0.f);
+}
+
+// A boat that has to be tarred stays on the beach until somebody has tar for it.
+TEST(boats_wait_for_tar) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int tar = sim.econ.index("tar"), fisher = sim.jobs.occIndex("fisher");
+  auto run = [&](bool any) {  // a day, with plenty of tar or none
+    for (int h = 0; h < 24 * 4; ++h) {
+      for (Agent& a : sim.agents)
+        if (any ? a.occ == fisher && a.alive : Sim::stored(a, tar) > 0.f) Sim::stow(a, tar, (any ? 5.f : 0.f) - Sim::stored(a, tar));
+      for (auto& s : sim.world.settlements) s.marketStock[(size_t)tar] = 0.f;
+      sim.advance(15);
+    }
+  };
+  while (sim.minute() % 1440 != 0) sim.advance(1);
+  for (Boat& b : sim.fishery.boats) b.foul = 1.f, b.tarred = 0.f;
+  sim.advance(1440);  // laid up from the next night on
+  for (Boat& b : sim.fishery.boats) b.tarred = 0.f;
+  for (Agent& a : sim.agents) a.labour = 0.f;
+  run(false);
+  int laid = 0;
+  for (Boat& b : sim.fishery.boats) laid += b.laidUp && !b.crew.empty() && b.tarred == 0.f;
+  CHECK(laid > 0);
+  run(true);
+  int begun = 0;
+  for (Boat& b : sim.fishery.boats) begun += !b.crew.empty() && (!b.laidUp || b.tarred > 0.f);
+  std::printf("    %d boats waited, %d were tarred\n", laid, begun);
+  CHECK(begun >= laid);
+}
+
 // Without calves there is no vellum, but the parchment makers go on with sheepskin.
 TEST(vellum_needs_calves) {
   float made[2] = {}, sheep[2] = {};
@@ -7984,6 +8051,9 @@ TEST(paper_is_made_of_rags) {
       CHECK(a.workB >= 0 && sim.world.buildings[(size_t)a.workB].structureId == "paper_mill");
     }
     CHECK(makers > 0);
+    int taken = 0;  // so small a place has one clerk, who may die of old age: two more
+    for (Agent& a : sim.agents)
+      if (a.alive && a.homeB >= 0 && a.occ == sim.jobs.occIndex("laborer") && taken < 2) taken += sim.changeTrade(a, sim.jobs.occIndex("clerk"));
     auto noRags = [&] {
       for (Agent& a : sim.agents) {
         for (Ware& w : a.store)
@@ -9471,6 +9541,25 @@ TEST(there_are_rocks_to_climb_on_every_island) {
     CHECK(w.climbs.size() >= 8 && gorges >= 2 && (int)w.climbs.size() - gorges >= 2);
     CHECK(near >= 3);
   }
+}
+
+// Somebody who took up the trade last night has no pack yet, and may well be asked along.
+TEST(newcomers_set_out_with_an_empty_pack) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  int without = 0;
+  for (int d = 0; d < 3 && without == 0; ++d) {
+    while (sim.hour() != 4) sim.tick();
+    const int tents = Outfitters::gearOf(sim, "tents");
+    for (Agent& a : sim.agents)
+      if (!Outfitters::carries(a, tents)) std::vector<uint8_t>().swap(a.kit);
+    while (sim.hour() != 12) {
+      sim.tick();
+      for (const Expeditions::Party& p : sim.expeditions.parties)
+        for (auto& m : p.who) without += sim.agents[(size_t)m.agent].kit.empty();
+    }
+  }
+  CHECK(without > 0);
 }
 
 TEST(adventurers_camp_climb_and_come_home) {

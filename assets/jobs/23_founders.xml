@@ -17,21 +17,21 @@
   </structures>
   <occupations>
     <occupation id="founder" name="Founder" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6,coal:2" outputs="cauldron:1.07"/>
-    <occupation id="brazier" name="Brazier" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6,tin:0.6" outputs="brass:1.88"/>
-    <occupation id="latoner" name="Latoner" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6,tin:0.6" outputs="brass:1.88"/>
-    <occupation id="batour" name="Batour" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:1.2" outputs="brass:1.88"/>
+    <occupation id="brazier" name="Brazier" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6,tin:0.6,coal:1.5" outputs="brass:1.88"/>
+    <occupation id="latoner" name="Latoner" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6,tin:0.6,coal:1.5" outputs="brass:1.88"/>
+    <occupation id="batour" name="Batour" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:1.2,coal:1.5" outputs="brass:1.88"/>
     <occupation id="coppersmith" name="Coppersmith" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6,coal:2" outputs="cauldron:1.07"/>
-    <occupation id="pewterer" name="Pewterer" at="home" site="founders_workshop" headcount="0.421" tool="tools" inputs="tin:0.6,lead:0.75" outputs="tableware:1.88"/>
-    <occupation id="potter" name="Potter" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="clay:3,brass:0.375" outputs="cauldron:1.07"/>
+    <occupation id="pewterer" name="Pewterer" at="home" site="founders_workshop" headcount="0.421" tool="tools" inputs="tin:0.6,lead:0.75,coal:1" outputs="tableware:1.88"/>
+    <occupation id="potter" name="Potter" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="clay:3,brass:0.375,coal:2" outputs="cauldron:1.07"/>
     <occupation id="tinker" name="Tinker" at="doors" headcount="0.352" tool="tools" inputs="tin:1.2" outputs="repairs:7.5"/>
     <occupation id="plumber" name="Plumber" at="street" site="building_site" headcount="0.291" tool="tools" inputs="lead:1.5" outputs="building:0.6"/>
     <occupation id="pinner" name="Pinner" at="home" headcount="0.479" tool="tools" inputs="wire:1" outputs="pins:15"/>
-    <occupation id="wiredrawer" name="Wiredrawer" at="home" headcount="0.622" tool="tools" inputs="copper:1.2" outputs="wire:2.5"/>
+    <occupation id="wiredrawer" name="Wiredrawer" at="home" headcount="0.622" tool="tools" inputs="copper:1.2,coal:1" outputs="wire:2.5"/>
     <occupation id="wireseller" name="Wireseller" at="market" headcount="1.239" outputs="retail:4.5" deals="wire,pins,needles"/>
-    <occupation id="buckler" name="Buckler" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="brass:0.75" outputs="buckles:5"/>
-    <occupation id="chapemaker" name="Chapemaker" at="home" headcount="0.291" tool="tools" inputs="brass:0.75" outputs="buckles:5"/>
-    <occupation id="lanternmaker" name="Lanternmaker" at="home" headcount="0.297" tool="tools" inputs="horn:1.5,brass:0.375" outputs="lanterns:2.5"/>
-    <occupation id="clockmaker" name="Clockmaker" at="home" headcount="0.291" tool="tools" inputs="brass:0.525,wire:0.7" outputs="clocks:0.116"/>
+    <occupation id="buckler" name="Buckler" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="brass:0.75,coal:1" outputs="buckles:5"/>
+    <occupation id="chapemaker" name="Chapemaker" at="home" headcount="0.291" tool="tools" inputs="brass:0.75,coal:1" outputs="buckles:5"/>
+    <occupation id="lanternmaker" name="Lanternmaker" at="home" headcount="0.297" tool="tools" inputs="horn:1.5,brass:0.375,coal:0.5" outputs="lanterns:2.5"/>
+    <occupation id="clockmaker" name="Clockmaker" at="home" headcount="0.291" tool="tools" inputs="brass:0.525,wire:0.7,coal:0.5" outputs="clocks:0.116"/>
   </occupations>
   <board>
     <posting id="founders_supplies" title="Copper wanted" item="copper" qty="2" reward-coin="17" reward-standing="5"

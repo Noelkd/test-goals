@@ -1502,9 +1502,10 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   if (toOrder) a.bespoke = std::max(0.f, a.bespoke - effort);
   else if (!oc.outputs.empty()) {
     // Nobody fills a storeroom that is already overflowing. Only steady trades go on: land that is not tended is lost.
-    bool glut = true, full = !post && !side;
+    const bool upkeep = task && outputs.empty() && !inputs.empty();  // a boat is tarred however many fish are unsold
+    bool glut = true, full = !post && !side && !upkeep;
     for (auto& out : task && task->step == LS_none && !outputs.empty() && !econ.def(outputs[0].res).plants.empty() ? outputs : oc.outputs) {  // foragers look at what they pick today
-      if (out.side || out.given) continue;
+      if (out.side || out.given || out.leaves) continue;
       const ResourceDef& rd = econ.def(out.res);
       if (!rd.service) glut = false;
       if (out.resold) full = false;  // a dealer buys no more than sells
@@ -1516,7 +1517,6 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     if (mints(oc) && a.offered * outputs[0].qty >= harbour.quota) eff = 0.f;  // no more coin than is missing
   }
   const float flow = eff / 480.f;
-  if (task) a.labour += effort;
   bool ok = true;
   auto using_ = [&](const Recipe::Item& in, float* qty) {  // the material itself, or what they have that does as well
     *qty = in.qty;
@@ -1545,6 +1545,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     if (econ.def(in.res).food && foodDays(sid) < world.params.initialFoodDays * 0.3f) ok = false;
   }
   a.shortOf = !ok;
+  if (task && ok) a.labour += effort;  // no boat is tarred without tar
   if (ok) {
     for (auto& in : inputs) {
       if (in.resold || in.side) continue;  // changes hands in Sim::sellToMarket
@@ -1565,6 +1566,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
+      if (out.leaves && stored(a, out.res) >= out.qty * kBarnDays) continue;
       const float q = out.qty * flow;
       if (oc.soakDays > 0) {
         const int32_t ready = m / kMinutesPerDay + oc.soakDays;
