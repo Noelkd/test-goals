@@ -6762,7 +6762,7 @@ TEST(beasts_are_driven_to_the_butcher) {
   float units = 0;
   for (const Drive::Share& s : d.shares) {
     units += s.units;
-    CHECK_EQ(sim.agents[(size_t)s.buyer].workB, d.to);
+    CHECK_EQ(sim.agents[(size_t)s.buyer].storeB, d.to);  // workB is the guild hall for whoever sits there that day
   }
   float inThem = 0;
   for (const Beast& b : d.beasts) inThem += sim.livestock.unitsOf(d.kind, b, sim.day());
