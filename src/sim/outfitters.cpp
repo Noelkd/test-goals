@@ -304,7 +304,10 @@ void Outfitters::gather(Sim& sim, Commission& c) {
     }
     all = false;
     if (std::any_of(sim.orders.begin(), sim.orders.end(), [&](const Order& o) { return o.buyer == c.maker && !o.forShop; })) continue;  // one errand at a time
-    sim.sendFor(a, i, ((float)c.qty - parts));
+    float own = 0;  // their own trade goes on meanwhile, and a day of it must not eat into what is kept for the order
+    for (auto& x : sim.jobs.occ(a.occ).inputs)
+      if (x.res == i.res) own = x.qty / i.qty;
+    sim.sendFor(a, i, (float)c.qty - parts + own);
   }
   if (!all) return;
   for (auto& w : takes) Sim::stow(a, w.res, -w.qty);
