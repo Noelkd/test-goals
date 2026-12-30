@@ -9473,6 +9473,25 @@ TEST(there_are_rocks_to_climb_on_every_island) {
   }
 }
 
+// Somebody who took up the trade last night has no pack yet, and may well be asked along.
+TEST(newcomers_set_out_with_an_empty_pack) {
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  int without = 0;
+  for (int d = 0; d < 3 && without == 0; ++d) {
+    while (sim.hour() != 4) sim.tick();
+    const int tents = Outfitters::gearOf(sim, "tents");
+    for (Agent& a : sim.agents)
+      if (!Outfitters::carries(a, tents)) std::vector<uint8_t>().swap(a.kit);
+    while (sim.hour() != 12) {
+      sim.tick();
+      for (const Expeditions::Party& p : sim.expeditions.parties)
+        for (auto& m : p.who) without += sim.agents[(size_t)m.agent].kit.empty();
+    }
+  }
+  CHECK(without > 0);
+}
+
 TEST(adventurers_camp_climb_and_come_home) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
