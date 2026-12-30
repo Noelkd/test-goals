@@ -17,7 +17,7 @@
     <structure id="ropewalk" name="Ropewalk" sprite="ropewalk" width="22" depth="8" height="2" capacity="6" hands="1" ground="edge"/>
   </structures>
   <occupations>
-    <occupation id="chandler" name="Chandler" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="chandler" name="Chandler" at="market" headcount="1.239" outputs="retail:4.5" deals="candles,tallow,wax"/>
     <occupation id="tallowchandler" name="Tallowchandler" at="home" gear="vat" site="chandlers_workshop" headcount="2.400" tool="cauldron" inputs="tallow:3" outputs="candles:15"/>
     <occupation id="waxchandler" name="Waxchandler" at="home" gear="vat" site="chandlers_workshop" headcount="2.400" tool="cauldron" inputs="wax:1.2" outputs="candles:15"/>
     <occupation id="sopere" name="Sopere" at="home" gear="vat" site="chandlers_workshop" headcount="2.689" tool="cauldron" inputs="tallow:3" outputs="soap:10"/>

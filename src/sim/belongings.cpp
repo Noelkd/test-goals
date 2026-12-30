@@ -246,6 +246,7 @@ void furnishHome(const Sim& sim, const Building& b, const People& who, const Roo
   if (!shared)
     for (int w : who.keep) {  // those who work out of doors keep their wares at home
       const Agent& a = sim.agents[(size_t)w];
+      if (sim.tables.of(w)) continue;  // on the market with it
       for (const Ware& s : a.store)
         for (int unit = 0; unit < 3; ++unit) {
           Thing t;
@@ -426,7 +427,72 @@ void stockStall(const Sim& sim, const Building& b, Inside& in) {
       in.things.push_back(t);
     }
 }
+
+// The rows of a table from the buyers' side inwards, and a part of its length for each kind.
+constexpr int kTableCols = 6, kTableRows = 3;
 }  // namespace
+
+Inside onTable(const Sim& sim, const FoldTable& t) {
+  Inside in;
+  const Agent& a = sim.agents[(size_t)t.agent];
+  const Occupation& oc = sim.jobs.occ(a.occ);
+  const Settlement& s = sim.world.settlements[(size_t)t.town];
+  const int stall = s.marketStalls.empty() ? -1 : s.marketStalls[0], most = sim.tables.laidOut(t, sim.minute());
+  in.building = a.storeB >= 0 ? a.storeB : stall;
+  in.level = most < 0 ? 0 : most == 0 ? 1 : 2;  // half folded, bare, laid
+  struct Kind { int res; float qty; bool own; };
+  std::vector<Kind> kinds;
+  auto lies = [&](int r) { return !sim.econ.def(r).service && sim.econ.def(r).id != "horses" && std::none_of(kinds.begin(), kinds.end(), [&](const Kind& k) { return k.res == r; }); };
+  if (a.storeB >= 0)
+    for (int r : oc.wares)
+      if (lies(r) && Sim::stored(a, r) > 0.05f) kinds.push_back({r, Sim::stored(a, r), true});
+  std::stable_sort(kinds.begin(), kinds.end(), [&](const Kind& x, const Kind& y) { return x.qty * sim.econ.def(x.res).price > y.qty * sim.econ.def(y.res).price; });
+  if (kinds.size() > 3) kinds.resize(3);
+  if (stall >= 0)  // a few of them share what the town has
+    for (int r : oc.deals)
+      if (kinds.size() < 3 && lies(r) && s.marketStock[(size_t)r] >= 1.f) kinds.push_back({r, std::max(1.f, s.marketStock[(size_t)r] * 0.25f), false});
+  if (kinds.empty()) return in.look = in.level, in;
+  // what there is little of takes less room
+  std::vector<int> cols(kinds.size(), 1);
+  for (int left = kTableCols - (int)kinds.size(); left > 0; --left) {
+    size_t to = 0;
+    for (size_t k = 1; k < kinds.size(); ++k)
+      if (std::min(kinds[k].qty, 9.f) / (float)cols[k] > std::min(kinds[to].qty, 9.f) / (float)cols[to] + 0.01f) to = k;
+    ++cols[to];
+  }
+  int col = 0, laid = 0;
+  for (size_t k = 0; k < kinds.size(); col += cols[k], ++k)
+    for (int n = 0; n < cols[k] * kTableRows; ++n) {
+      const int row = n / cols[k], c = col + n % cols[k];
+      Thing th;
+      th.kind = kinds[k].own ? Thing::Store : Thing::OnSale, th.res = (int16_t)kinds[k].res, th.owner = kinds[k].own ? t.agent : -1;
+      th.unit = (int16_t)n, th.at = Kept::Table, th.table = t.agent;
+      const float slack = 0.05f * (hashFloat(t.agent * 64 + c, row, 9811) - 0.5f);
+      th.u = FoldTable::kWide * (((float)c + 0.5f) / (float)kTableCols - 0.5f) * 0.93f + slack;
+      th.v = FoldTable::kDeep * (0.5f - ((float)row + 0.5f) / (float)kTableRows) * 0.92f;
+      th.y = FoldTable::kHigh;
+      th.turn = 0.7f * (hashFloat(t.agent * 64 + c, row, 9812) - 0.5f);
+      th.there = kinds[k].qty >= (float)n + (n ? 0.5f : 0.05f) && laid < most;
+      laid += th.there;
+      in.things.push_back(th);
+    }
+  uint64_t h = hash64((uint64_t)in.level * 31u + in.things.size());
+  for (const Thing& th : in.things) h = hash64(h ^ ((uint64_t)(uint16_t)th.res << 8 ^ (uint64_t)th.unit << 32 ^ (uint64_t)th.there));
+  in.look = h;
+  return in;
+}
+
+bool standsAt(const Sim& sim, int building, const Thing& t, Vec2* at, float* y) {
+  if (t.table >= 0) {
+    const FoldTable* f = sim.tables.of(t.table);
+    if (!f) return false;
+    *at = f->frame(sim.world).toWorld(t.u, t.v), *y = sim.world.surfaceAt(f->at.x, f->at.y) + t.y;
+    return true;
+  }
+  const Building& b = sim.world.buildings[(size_t)building];
+  *at = b.toWorld(t.u, t.v), *y = (b.kind == BK_stall ? sim.world.heightAt(b.x, b.y) - 0.35f : floorLevel(b, t.floor)) + t.y;
+  return true;
+}
 
 Kept keptAt(const Sim& sim, int res) {
   const ResourceDef& d = sim.econ.def(res);

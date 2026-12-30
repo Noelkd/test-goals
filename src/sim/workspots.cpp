@@ -30,13 +30,13 @@ constexpr float kHerdsApart = 60.f;  // metres between the middles of two herds 
 constexpr float kHerdWalk = 1500.f;  // metres from the farm to which a keeper goes for that
 constexpr int kGraves = 24;
 constexpr uint8_t kWeir = AT_COUNT;  // a kind of place of its own
-constexpr float kSquareStep = 2.4f;  // on the square between the stalls; people stand about 4 m apart
+constexpr float kStageRoom = 6.f, kStallRoom = 3.2f;  // metres kept clear for a crowd round a performer, and before the counter of a stall
 
 // town, kind of place, place, slot; never 0
 uint64_t spotKey(int town, uint8_t at, int place) { return (uint64_t)(town + 1) << 48 | (uint64_t)at << 40 | (uint64_t)place << 8; }
 }  // namespace
 
-// How many places of a kind a town has. The market has its stalls first, then single spots all over the square.
+// How many places of a kind a town has. The market has its stalls first, then rows of pitches on the square.
 int Sim::placesFor(int town, uint8_t at, int* slots) const {
   const Settlement& s = world.settlements[(size_t)town];
   const size_t t = (size_t)town;
@@ -50,10 +50,7 @@ int Sim::placesFor(int town, uint8_t at, int* slots) const {
     case AT_forest: return (int)woods_[t].size();
     case AT_stage: return (int)stages_[t].size();
     case AT_churchyard: return publicBuilding(town, "temple") ? kGraves : 0;
-    case AT_market: {
-      const float r = squareRadius(s) / kSquareStep;
-      return (int)s.marketStalls.size() + (int)(r * r);
-    }
+    case AT_market: return (int)s.marketStalls.size() + tables::pitchesWithin(squareRadius(s));
     default: return (int)s.streets.size();
   }
 }
@@ -85,8 +82,10 @@ bool Sim::spotAt(int town, uint8_t at, int place, int slot, Vec2* p) const {
     case AT_market:
       if (i >= s.marketStalls.size()) {
         if (slot > 0) return false;
-        const float k = (float)(i - s.marketStalls.size()) + 0.5f, r = kSquareStep * std::sqrt(k), ang = 2.39996f * k;
-        *p = {s.plaza.x + std::cos(ang) * r, s.plaza.y + std::sin(ang) * r};
+        *p = tables::marketPitch(s, (int)(i - s.marketStalls.size()));
+        if (std::any_of(stages_[t].begin(), stages_[t].end(), [&](const Vec2& q) { return dist2(*p, q) < kStageRoom * kStageRoom; })) return false;
+        for (int b : s.marketStalls)
+          if (dist2(*p, {world.buildings[(size_t)b].doorX, world.buildings[(size_t)b].doorY}) < kStallRoom * kStallRoom) return false;
         return !world.blocked(p->x, p->y, 0.5f);
       }
       mid = {world.buildings[(size_t)s.marketStalls[i]].doorX, world.buildings[(size_t)s.marketStalls[i]].doorY};
@@ -163,12 +162,13 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
     auto take = [&](int place) { return hold(at, place, slots, [&](int k, Vec2* p) { return spotAt(town, at, place, k, p); }); };
     int stalls = 0;
     if (at == AT_market && !s.marketStalls.empty()) {
-      // beside a stall, by preference one selling the wares they deal in, and otherwise somewhere on the square
+      // Those with a table need a pitch on the square. The others stand beside a stall, by preference one selling the
+      // wares they deal in, and otherwise somewhere on the square.
       stalls = (int)s.marketStalls.size();
-      for (int k = 0; k < stalls; ++k)
+      for (int k = 0; k < stalls && !jobs.occ(a.occ).table; ++k)
         for (auto& o : jobs.occ(a.occ).outputs)
           if (world.buildings[(size_t)s.marketStalls[(size_t)k]].stallRes == o.res && take(k)) return;
-      for (int k = 0; k < stalls; ++k)
+      for (int k = 0; k < stalls && !jobs.occ(a.occ).table; ++k)
         if (take((int)((h + (uint64_t)k) % (uint64_t)stalls))) return;
     }
     for (const bool again : {false, true})  // performers do not play the same corner twice running, if there is another

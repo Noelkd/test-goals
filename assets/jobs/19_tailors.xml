@@ -45,7 +45,7 @@
     </occupation>
     <occupation id="bedmaker" name="Bedmaker" at="home" site="tailors_workshop" headcount="0.386" tool="tools" inputs="planks:0.5,rope:0.75" outputs="furniture:0.682"/>
     <occupation id="upholster" name="Upholster" at="home" site="tailors_workshop" headcount="0.386" tool="needles" inputs="cloth:0.25,planks:0.5" outputs="furniture:0.682"/>
-    <occupation id="upholder" name="Upholder" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="upholder" name="Upholder" at="market" headcount="1.239" outputs="retail:4.5" deals="bedding,old_clothes,tableware"/>
     <occupation id="fripperer" name="Fripperer" at="market" headcount="0.548" tool="needles" inputs="cast_offs:2.25" outputs="old_clothes:2.25" old-clothes="true"/>
     <occupation id="botcher" name="Botcher" at="home" headcount="1.173" tool="needles" inputs="cast_offs:1.12" outputs="repairs:2.25,old_clothes:1.12" old-clothes="true"/>
     <occupation id="teldemaker" name="Teldemaker" at="home" headcount="1.549" tool="loom" inputs="linen_yarn:1.5" outputs="linen:1.67"/>

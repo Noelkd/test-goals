@@ -32,7 +32,7 @@
     <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" headcount="1.067" tool="tools" outputs="precious:0.36" finds="gems:0.0015"/>
     <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="5.860" tool="tools" inputs="wood:1.5" outputs="coal:9"/>
     <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5" outputs="hardware:3.75"/>
-    <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5"/>
+    <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5" deals="hardware,tools,knives"/>
     <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5" outputs="hardware:3.75"/>
     <occupation id="farrier" name="Farrier" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:1.5" outputs="farriery:5"/>
     <occupation id="marshal" name="Marshal" at="street" site="carters_workshop,forge" headcount="0.291" tool="tools" inputs="iron:0.75,hay:3" outputs="farriery:5"/>

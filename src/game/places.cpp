@@ -86,6 +86,19 @@ void App::pointAtItem() {
   Player& pl = sim_.player;
   const World& w = sim_.world;
   int bi = w.insideOf(pl.pos.x, pl.pos.y, nullptr, pl.floor);
+  if (opt_.at.rfind("item:table", 0) == 0) {
+    float most = -1.f, aimYaw = 0, aimPitch = 0;
+    for (const FoldTable& t : sim_.tables.all())
+      for (const belongings::Inside in = dist(t.at, pl.pos) < 2.f ? belongings::onTable(sim_, t) : belongings::Inside{}; const belongings::Thing& x : in.things) {
+        Vec2 p;
+        float y = 0;
+        if (!x.there || !belongings::standsAt(sim_, in.building, x, &p, &y)) continue;
+        const float yaw = std::atan2(p.y - pl.pos.y, p.x - pl.pos.x), before = std::cos(yaw - pl.yaw);
+        if (before > most) most = before, aimYaw = yaw, aimPitch = std::atan2(y + 0.05f - pl.y - 1.62f, dist(p, pl.pos));
+      }
+    if (most > 0.f) pl.yaw = aimYaw, pl.pitch = aimPitch;
+    return;
+  }
   if (bi < 0)
     for (const Building& b : w.buildings)
       if (b.kind == BK_stall && (bi < 0 || dist2({b.x, b.y}, pl.pos) < dist2({w.buildings[(size_t)bi].x, w.buildings[(size_t)bi].y}, pl.pos))) bi = b.id;
@@ -113,7 +126,62 @@ void App::pointAtItem() {
   if (best > -1.f) pl.yaw = std::atan2(at.z, at.x), pl.pitch = std::atan2(at.y, std::hypot(at.x, at.z));
 }
 
-// --at candle|candle:new|candle:stub|candle:empty|candle:change|kitchen|pack|chest|stall|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|birth|notary|papers|papers:court|papers:deaths|papers:notary|papers:sales|papers:guild|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at table, table:TRADE: before a seller's fold-out table on the market (table:row: the whole market from its edge; table:walk: one being carried there; table:setup: as they are put up).
+bool App::startAtTable(const std::string& trade, bool skipTime) {
+  Player& pl = sim_.player;
+  const World& w = sim_.world;
+  if (skipTime) {
+    if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+    sim_.setHour(5);
+    sim_.advance(trade == "walk" ? 100 : trade == "setup" ? 175 : std::max(1, ((opt_.hour >= 0 ? opt_.hour : 11) - 5) * 60 - 15));
+    if (trade == "setup") sim_.setHour(8), sim_.advance(4);
+    else if (trade != "walk") sim_.advance(15);
+  }
+  const Vec2 plaza = w.settlements[(size_t)pl.settlement].plaza;
+  if (trade == "walk") {
+    for (int k = 0; k < 90; ++k, sim_.advance(1))
+      for (const Agent& a : sim_.agents) {
+        if (!a.alive || a.settlement != pl.settlement || !a.moving || a.moveTo != LOC_work || !sim_.tables.carries(a) || dist({a.x, a.y}, plaza) > 55.f || w.blocked(a.x, a.y, 0.4f) || a.pathIdx + 1 >= (int)a.path.size()) continue;
+        const Vec2 to = a.path[(size_t)a.pathIdx + 1];
+        const float yaw = std::atan2(to.y - a.y, to.x - a.x) + 1.1f;  // from their right, where the table is
+        const Vec2 p{a.x + std::cos(yaw) * 3.4f, a.y + std::sin(yaw) * 3.4f};
+        const bool alone = std::none_of(sim_.agents.begin(), sim_.agents.end(), [&](const Agent& o) { return o.alive && o.id != a.id && o.room < 0 && dist2({o.x, o.y}, p) < 4.f * 4.f; });
+        if (!alone || w.buildingAt(p.x, p.y, 3.f) >= 0 || w.buildingAt(a.x, a.y, 4.f) >= 0 || !w.clearLine(p, {a.x, a.y})) continue;
+        pl.pos = p, pl.yaw = std::atan2(a.y - p.y, a.x - p.x), pl.pitch = -0.15f;
+        return true;
+      }
+    return false;
+  }
+  float best = -1e9f;
+  for (const FoldTable& t : sim_.tables.all()) {
+    const std::string& id = sim_.jobs.occ(sim_.agents[(size_t)t.agent].occ).id;
+    if (t.town != pl.settlement || (trade != "row" && trade != "setup" && !trade.empty() && id != trade)) continue;
+    const belongings::Inside in = belongings::onTable(sim_, t);
+    std::vector<const FoldTable*> round;
+    sim_.tables.near(t.at, 9.f, round);
+    const float worth = (float)std::count_if(in.things.begin(), in.things.end(), [](const belongings::Thing& x) { return x.there; }) + (float)round.size() * 2.f;
+    if (worth <= best) continue;
+    best = worth;
+    const float c = std::cos(t.yaw), s = std::sin(t.yaw);
+    pl.pos = {t.at.x + c * 1.15f, t.at.y + s * 1.15f}, pl.yaw = std::atan2(t.at.y - pl.pos.y, t.at.x - pl.pos.x), pl.pitch = -0.42f;
+  }
+  if (best > -1e9f && trade == "row") {
+    // from where most tables are in sight
+    float most = -1;
+    for (int k = 0; k < 24; ++k) {
+      const float ang = 0.2618f * (float)k, r = 15.f;
+      const Vec2 p{plaza.x + std::cos(ang) * r, plaza.y + std::sin(ang) * r};
+      if (w.blocked(p.x, p.y, 0.8f) || sim_.tables.hit(p, 0.9f) || !w.clearLine(p, plaza)) continue;
+      float n = 0;
+      for (const FoldTable& t : sim_.tables.all())
+        if (const float d = dist(t.at, p); d < 28.f && (std::cos(ang) * (p.x - t.at.x) + std::sin(ang) * (p.y - t.at.y)) > 0.75f * d) n += d < 2.5f ? -1.f : 1.f - d * 0.02f;
+      if (n > most) most = n, pl.pos = p, pl.yaw = ang + PI, pl.pitch = -0.12f;
+    }
+  }
+  return best > -1e9f;
+}
+
+// --at candle|candle:new|candle:stub|candle:empty|candle:change|kitchen|pack|chest|stall|table|table:TRADE|table:row|table:walk|table:setup|shelf:PLACE|shopper|fetching|lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|birth|notary|papers|papers:court|papers:deaths|papers:notary|papers:sales|papers:guild|boats|beach|weir|mountain|summit|gorge|climb|climb:gorge|climb:peak|camp|cave|chamber|sign:TRADE|signpost|signpost:2|site|site:guild, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -849,6 +917,9 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.settlement = b.settlement;
       pl.y = floorLevel(b, 0), inside = true;
     }
+  } else if (what == "table" || what.rfind("table:", 0) == 0) {
+    found = startAtTable(what.size() > 6 ? what.substr(6) : "", skipTime);
+    pl.y = w.groundAt(pl.pos.x, pl.pos.y), pl.thirdPerson = false;
   } else if (what == "kitchen" || what == "pack" || what == "chest" || what == "stall" || what.rfind("shelf:", 0) == 0) {
     // before the shelf or an open chest of a full house, a stall on the market, or the shelf (or the desk with the book) of a place of work (shelf:bakers_workshop)
     if (skipTime) {

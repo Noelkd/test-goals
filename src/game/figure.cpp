@@ -547,7 +547,7 @@ const char* const kToolNames[] = {"tools", "knives", "needles", "spindle", "loom
                                   "barrels", "baskets", "cards", "bows", "weapons", "rope", "dyestuff", "horses", "lanterns", "lamp pole", "staff", "hoe", "axe",
                                   "sickle", "scythe", "rake", "flail", "seed basket", "line", "torn net", "eel basket", "tar brush", "lute", "pipe", "tabor", "ball", "hat", "hat with coins",
                                   "mug of ale", "mug of beer", "cup of wine", "tray of ale", "tray of beer", "tray of wine", "pail", "milk pail", "stool", "flask",
-                                  "spade", "climbing hooks", "backpack", "pick"};
+                                  "spade", "climbing hooks", "backpack", "pick", "folded table"};
 
 // A mug standing along +x with its foot at c; drink 0 ale (wood), 1 beer (pewter), 2 wine (a cup on a stem).
 void buildMug(Builder& B, Vector3 c, int drink, bool handle) {
@@ -759,6 +759,12 @@ void buildTool(Builder& B, const std::string& t) {
     B.rod(at(-0.30f), at(0.46f), 0.015f, 0.017f, R, S_wood, T_wood);
     B.rod(at(0.43f, 0.02f), at(0.40f, -0.29f), 0.022f, 0.004f, R, S_steel, T_plain, 6);
     B.rod(at(0.43f, -0.02f), at(0.40f, 0.27f), 0.022f, 0.006f, R, S_steel, T_plain, 6);
+  } else if (t == "folded table") {  // the two halves of the board face to face with the legs between, by a strap
+    for (float z : {0.035f, 0.085f}) B.box(at(-0.36f, -0.60f, z), at(0.40f, -0.02f, z + 0.024f), R, S_wood, T_wood);
+    B.box(at(-0.30f, -0.56f, 0.059f), at(0.34f, -0.50f, 0.085f), R, S_dark, T_wood);
+    B.box(at(-0.30f, -0.12f, 0.059f), at(0.34f, -0.06f, 0.085f), R, S_dark, T_wood);
+    for (float x : {-0.17f, 0.21f}) B.rod(at(x, -0.61f, 0.072f), at(x, -0.01f, 0.072f), 0.045f, 0.045f, R, S_leather, T_leather, 4);
+    B.rod(at(-0.06f, 0.f, 0.03f), at(0.08f, 0.f, 0.03f), 0.012f, 0.012f, R, S_leather, T_leather, 5);
   } else if (t == "climbing hooks") {  // a grip across each fist, and a claw that goes on from the forearm and bends into the rock
     for (int s = 0; s < 2; ++s) {
       const int b = s ? L : R;

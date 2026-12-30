@@ -2175,6 +2175,7 @@ std::string lookOf(const belongings::Thing& t, const std::vector<std::string>& w
 
 float sizeOf(const Building& b, const belongings::Thing& t) {
   if (t.kind == belongings::Thing::Candle) return 1.f;
+  if (t.table >= 0) return 1.25f;
   return b.kind == BK_stall ? 1.5f : (t.at == belongings::Kept::Chest || t.at == belongings::Kept::Floor || t.at == belongings::Kept::Table ? 1.2f : 1.f) * t.size;
 }
 
@@ -2295,9 +2296,158 @@ void addThings(MB& m, const Building& b, const belongings::Inside& in, bool uppe
   }
 }
 
+// A board in two halves on two pairs of crossed legs, and mostly a cloth over it. stage 0: just unfolding, 1: up, 2: with the cloth on.
+void addFoldTable(MB& m, const Building& b, float ground, int stage, Color cloth, uint32_t seed) {
+  const Rectangle tFlat = m.atlas->tileUv("flat"), tWood = m.atlas->tileUv("wood_plain");
+  m.tag = Lamps::buildingTag(b.id, 0);
+  auto P = [&](float u, float y, float v) {
+    const Vec2 q = b.toWorld(u, v);
+    return Vector3{q.x, ground + y, q.y};
+  };
+  auto shade = [](Color c, float f) { return Color{(unsigned char)std::min(255.f, c.r * f), (unsigned char)std::min(255.f, c.g * f), (unsigned char)std::min(255.f, c.b * f), c.a}; };
+  // the four long sides of a bar from p to q, across: half its breadth, and up: half its height
+  auto bar = [&](Vector3 p, Vector3 q, Vector3 across, Vector3 up, Color c) {
+    auto at = [](Vector3 o, Vector3 x, float i, Vector3 y, float j) { return Vector3Add(o, Vector3Add(Vector3Scale(x, i), Vector3Scale(y, j))); };
+    for (int k = 0; k < 4; ++k) {
+      static const float sx[5] = {-1, 1, 1, -1, -1}, sy[5] = {1, 1, -1, -1, 1};
+      const Vector3 a0 = at(p, across, sx[k], up, sy[k]), a1 = at(p, across, sx[k + 1], up, sy[k + 1]), b0 = at(q, across, sx[k], up, sy[k]), b1 = at(q, across, sx[k + 1], up, sy[k + 1]);
+      const Vector3 out = Vector3Add(Vector3Scale(across, sx[k] + sx[k + 1]), Vector3Scale(up, sy[k] + sy[k + 1])), n = Vector3CrossProduct(Vector3Subtract(b1, a0), Vector3Subtract(b0, a1));
+      const Color tone = shade(c, k == 0 ? 1.08f : k == 2 ? 0.7f : 0.9f);
+      if (Vector3DotProduct(n, out) >= 0.f) m.quad(a0, a1, b1, b0, tWood, tone);
+      else m.quad(b0, b1, a1, a0, tWood, tone);
+    }
+  };
+  const float tone = 0.86f + 0.24f * hashFloat((int)seed, 1, 9821);
+  const Color wood = shade({196, 156, 112, 255}, tone), dark = shade({140, 104, 72, 255}, tone);
+  const float hu = FoldTable::kWide * 0.5f, hv = FoldTable::kDeep * 0.5f, top = FoldTable::kHigh - 0.004f, under = top - 0.035f;
+  const Vector3 o = P(0, 0, 0), U = Vector3Subtract(P(1, 0, 0), o), V = Vector3Subtract(P(0, 0, 1), o), Y{0, 1, 0};
+  for (float side : {-1.f, 1.f}) {
+    if (stage == 0 && side > 0.f) break;
+    const float u = side * (hu - 0.16f);
+    for (float x : {-1.f, 1.f})  // a pair of crossed legs
+      bar(P(u + 0.022f * x, 0.f, -x * (hv - 0.03f)), P(u + 0.022f * x, under, x * (hv - 0.05f)), Vector3Scale(U, 0.018f), Vector3Scale(V, 0.026f), dark);
+    bar(P(u, under * 0.5f, -0.05f), P(u, under * 0.5f, 0.05f), Vector3Scale(U, 0.05f), Vector3Scale(Y, 0.012f), dark);
+    // its half of the board
+    const float u0 = side < 0 ? -hu : 0.006f, u1 = side < 0 ? -0.006f : hu;
+    const float lift = stage == 0 ? 0.04f : 0.f;
+    bar(P((u0 + u1) * 0.5f, (under + top) * 0.5f, -hv), P((u0 + u1) * 0.5f, (under + top) * 0.5f, hv), Vector3Scale(U, (u1 - u0) * 0.5f), Vector3Scale(Y, 0.0175f), wood);
+    if (lift > 0.f) bar(P((u0 + u1) * 0.5f, (under + top) * 0.5f + lift, -hv), P((u0 + u1) * 0.5f, (under + top) * 0.5f + lift, hv), Vector3Scale(U, (u1 - u0) * 0.5f), Vector3Scale(Y, 0.0175f), wood);
+    for (float v : {-hv, hv}) {  // the edges at the ends
+      const float s = v < 0 ? -1.f : 1.f;
+      m.quad(P(s > 0 ? u1 : u0, under, v), P(s > 0 ? u0 : u1, under, v), P(s > 0 ? u0 : u1, top + lift, v), P(s > 0 ? u1 : u0, top + lift, v), tWood, dark);
+      m.quad(P(s > 0 ? u0 : u1, under, v), P(s > 0 ? u1 : u0, under, v), P(s > 0 ? u1 : u0, top + lift, v), P(s > 0 ? u0 : u1, top + lift, v), tWood, dark);
+    }
+  }
+  if (stage > 0) bar(P(-hu + 0.16f, under * 0.5f, 0.f), P(hu - 0.16f, under * 0.5f, 0.f), Vector3Scale(V, 0.015f), Vector3Scale(Y, 0.015f), dark);
+  if (stage < 2 || hashFloat((int)seed, 2, 9822) < 0.25f) return;  // some sell from the bare board
+  // the cloth hangs down to the front, in shallow folds, and a little over the ends
+  const float y = top + 0.003f, hang = 0.20f + 0.16f * hashFloat((int)seed, 3, 9823), cu = hu + 0.012f, cv = hv + 0.012f;
+  constexpr int kFolds = 10;
+  auto edge = [&](int i) { return -cu + 2.f * cu * (float)i / (float)kFolds; };
+  for (int i = 0; i < kFolds; ++i) {
+    const float a = edge(i), c = edge(i + 1), fa = i & 1 ? 0.028f : 0.f, fc = i & 1 ? 0.f : 0.028f;
+    m.quad(P(c, y, -cv), P(a, y, -cv), P(a, y, cv), P(c, y, cv), tFlat, shade(cloth, 1.06f));
+    const Color fold = shade(cloth, i & 1 ? 0.80f : 0.92f);
+    m.quad(P(c, y - hang, cv + fc), P(a, y - hang, cv + fa), P(a, y, cv), P(c, y, cv), tFlat, fold);
+    m.quad(P(a, y - hang, cv + fa), P(c, y - hang, cv + fc), P(c, y, cv), P(a, y, cv), tFlat, fold);  // and from behind
+  }
+  for (float s : {-1.f, 1.f})
+    for (bool back : {false, true}) {
+      const float v0 = back ? -cv : cv, v1 = back ? cv : -cv;
+      m.quad(P(s * (cu + 0.012f), y - 0.13f, v0), P(s * (cu + 0.012f), y - 0.13f, v1), P(s * cu, y, v1), P(s * cu, y, v0), tFlat, shade(cloth, 0.86f));
+    }
+}
+
+// The same things from afar: a block in the main colour of each.
+void addRoughThings(MB& m, const Building& b, const belongings::Inside& in, float ground, const std::vector<std::string>& wares) {
+  const Rectangle tFlat = m.atlas->tileUv("flat");
+  m.tag = Lamps::buildingTag(b.id, 0);
+  int res = -1;
+  Vector3 lo{}, hi{}, dye{};
+  for (const belongings::Thing& t : in.things) {
+    if (!t.there) continue;
+    if (t.res != res) {
+      res = t.res, lo = {1e9f, 1e9f, 1e9f}, hi = {-1e9f, -1e9f, -1e9f};
+      float most = -1.f;
+      for (const WarePart& w : warePartsOf(lookOf(t, wares))) {
+        const Vector3 r = w.kind == WarePart::Rod ? Vector3{std::max(w.r0, w.r1), std::max(w.r0, w.r1), std::max(w.r0, w.r1)} : w.b, e = w.kind == WarePart::Rod ? w.b : w.a;
+        lo = Vector3Min(lo, Vector3Subtract(Vector3Min(w.a, e), r)), hi = Vector3Max(hi, Vector3Add(Vector3Max(w.a, e), r));
+        const float size = r.x * r.y + r.y * r.z + r.x * r.z + Vector3Distance(w.a, e) * r.x;
+        if (size > most) most = size, dye = dyeColor(w.dye);
+      }
+    }
+    const float size = 1.25f * 0.86f, u0 = t.u + lo.x * size, u1 = t.u + hi.x * size, v0 = t.v + lo.z * size, v1 = t.v + hi.z * size, y0 = ground + t.y, y1 = y0 + std::max(0.02f, hi.y * size);
+    auto P = [&](float u, float y, float v) { const Vec2 q = b.toWorld(u, v); return Vector3{q.x, y, q.y}; };
+    auto col = [&](float f) { return Color{(unsigned char)std::min(255.f, dye.x * 255.f * f), (unsigned char)std::min(255.f, dye.y * 255.f * f), (unsigned char)std::min(255.f, dye.z * 255.f * f), 255}; };
+    const Vector3 c[8] = {P(u0, y0, v0), P(u1, y0, v0), P(u1, y0, v1), P(u0, y0, v1), P(u0, y1, v0), P(u1, y1, v0), P(u1, y1, v1), P(u0, y1, v1)};
+    for (int k = 0; k < 4; ++k) {
+      const int n = (k + 1) % 4;
+      m.quad(c[n], c[k], c[k + 4], c[n + 4], tFlat, col(k & 1 ? 0.88f : 1.f));
+    }
+    m.quad(c[7], c[6], c[5], c[4], tFlat, col(1.08f));
+  }
+}
+
 }  // namespace
 
+void WorldRenderer::drop(TableView& t) {
+  for (Mesh& m : t.wares.mesh) UnloadMesh(m);
+  t.wares.mesh.clear();
+  if (t.wood.vboId) UnloadMesh(t.wood);
+  t.wood = {}, t.built = false;
+}
+
+// Tables are put up, sold from and cleared before one's eyes: like the goods below, whatever looks different is made anew.
+void WorldRenderer::refreshTables(const Sim& sim, const Vector3& cam, bool look) {
+  const Vec2 at{cam.x, cam.z};
+  if (look) {
+    std::unordered_map<int, TableView> now;
+    for (const FoldTable& t : sim.tables.all()) {
+      const float d = dist(t.at, at);
+      if (d > tune.tableRadius) continue;
+      auto it = tables_.find(t.agent);
+      TableView v;
+      if (it != tables_.end()) v = std::move(it->second), tables_.erase(it);
+      if (v.built && dist2({v.frame.x, v.frame.y}, t.at) > 0.01f) drop(v);
+      v.frame = t.frame(sim.world), v.ground = sim.world.surfaceAt(t.at.x, t.at.y);
+      v.in = belongings::onTable(sim, t);
+      v.in.table = t.agent;
+      const bool rough = d > tune.tableNear + (v.built && !v.rough ? 4.f : 0.f);
+      if (rough != v.rough) v.rough = rough, v.wares.look = ~v.in.look;
+      const std::string& c = sim.jobs.at(sim.agents[(size_t)t.agent].job).colour;
+      const unsigned rgb = c.size() == 7 ? (unsigned)std::strtoul(c.c_str() + 1, nullptr, 16) : 0x9a8a6au;
+      // washed out by the sun, and no two of a guild alike
+      const float fade = 0.35f + 0.35f * hashFloat(t.agent, 4, 9824), tone = 0.78f + 0.2f * hashFloat(t.agent, 5, 9825);
+      auto mix = [&](unsigned x, float to) { return (unsigned char)(((float)(x & 255u) * (1.f - fade) + to * fade) * tone); };
+      v.cloth = {mix(rgb >> 16, 206.f), mix(rgb >> 8, 194.f), mix(rgb, 170.f), 255};
+      now.emplace(t.agent, std::move(v));
+    }
+    for (auto& [who, v] : tables_) drop(v);
+    tables_ = std::move(now);
+  }
+  std::vector<std::pair<float, TableView*>> stale;
+  for (auto& [who, v] : tables_)
+    if (!v.built || v.wares.look != v.in.look) stale.push_back({dist2({v.frame.x, v.frame.y}, at), &v});
+  const size_t most = std::min<size_t>(stale.size(), 6);
+  std::partial_sort(stale.begin(), stale.begin() + (std::ptrdiff_t)most, stale.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (size_t i = 0; i < most; ++i) {
+    TableView& v = *stale[i].second;
+    drop(v);
+    MB m;
+    m.atlas = atlas_;
+    addFoldTable(m, v.frame, v.ground, v.in.level, v.cloth, (uint32_t)v.in.table);
+    v.wood = m.toMesh();
+    m = MB{}, m.atlas = atlas_;
+    if (v.rough) addRoughThings(m, v.frame, v.in, v.ground, wares_);
+    else addThings(m, v.frame, v.in, false, v.ground, wares_, [&] { v.wares.mesh.push_back(m.toMesh()), m = MB{}, m.atlas = atlas_; });
+    if (!m.idx.empty()) v.wares.mesh.push_back(m.toMesh());
+    v.built = true, v.wares.look = v.in.look;
+  }
+}
+
 void WorldRenderer::clearGoods() {
+  for (auto& [who, t] : tables_) drop(t);
+  tables_.clear();
   for (auto& [b, g] : goods_)
     for (Mesh& m : g.mesh) UnloadMesh(m);
   goods_.clear(), insides_.clear(), goodsAt_ = -1;
@@ -2308,7 +2458,9 @@ void WorldRenderer::clearGoods() {
 void WorldRenderer::refreshGoods(const Sim& sim, const Vector3& cam) {
   const Vec2 at{cam.x, cam.z};
   const double now = GetTime();
-  if ((goodsAt_ != sim.minute() && now - goodsTime_ > 0.2) || dist(at, goodsFrom_) > 4.f) {
+  const bool look = (goodsAt_ != sim.minute() && now - goodsTime_ > 0.2) || dist(at, goodsFrom_) > 4.f;
+  refreshTables(sim, cam, look);
+  if (look) {
     goodsAt_ = sim.minute(), goodsTime_ = now, goodsFrom_ = at;
     std::vector<int> ids, want;
     world_->buildingsNear(at.x, at.y, std::max(tune.goodsRadius, tune.stallRadius), ids);
@@ -2380,11 +2532,8 @@ void WorldRenderer::buildNear(const Vector3& cam) {
 
 bool WorldRenderer::itemAt(const Ray& ray, const Vector3& eye, float reach, int building, int room, ItemView& out) const {
   float best = 1e9f;
-  for (const belongings::Inside& in : insides_) {
-    const Building& b = world_->buildings[(size_t)in.building];
+  auto look = [&](const belongings::Inside& in, const Building& b, float ground) {
     const bool stall = b.kind == BK_stall;
-    if (building >= 0 ? in.building != building : !stall || dist({b.x, b.y}, {eye.x, eye.z}) > 8.f) continue;
-    const float ground = stall ? stallFoot(*world_, b) : 0.f;
     for (const belongings::Thing& t : in.things) {
       const bool candle = t.kind == belongings::Thing::Candle;  // one may point at an empty holder too
       if ((!t.there && !candle) || t.at == belongings::Kept::Bed || (!stall && (candle ? t.room != room : t.furniture < 0 || (int)b.furniture[(size_t)t.furniture].room != room))) continue;
@@ -2422,7 +2571,14 @@ bool WorldRenderer::itemAt(const Ray& ray, const Vector3& eye, float reach, int 
         out.corner[k] = {g.x, y0 + size * q.y, g.y};
       }
     }
+  };
+  for (const belongings::Inside& in : insides_) {
+    const Building& b = world_->buildings[(size_t)in.building];
+    if (building >= 0 ? in.building == building : b.kind == BK_stall && dist({b.x, b.y}, {eye.x, eye.z}) <= 8.f) look(in, b, b.kind == BK_stall ? stallFoot(*world_, b) : 0.f);
   }
+  if (building < 0)
+    for (const auto& [who, t] : tables_)
+      if (dist({t.frame.x, t.frame.y}, {eye.x, eye.z}) < 4.f) look(t.in, t.frame, t.ground);
   return best < 1e9f;
 }
 
@@ -3017,6 +3173,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
     const Doorway door(w.buildings[(size_t)building], eye);
     return door.looksIn() ? door.shows(at, r, move) : door.touches(at, r);
   };
+  std::vector<int> looked;  // sellers with somebody before their table
+  for (const Body& b : crowd.bodies())
+    if (const Agent& a = sim.agents[(size_t)b.agent]; a.browses >= 0 && a.loc == LOC_plaza && b.arrived) looked.push_back(a.browses);
   {
     for (auto& body : crowd.bodies()) {
       const Agent& a = sim.agents[(size_t)body.agent];
@@ -3122,6 +3281,18 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (playing) m.act = kActs[act].act;
         else if (a.activity == ACT_work && a.loc == LOC_work) m.act = FigureAct::Stand;
       }
+      if (a.loc == LOC_work && a.workAt == AT_market && a.workB < 0 && !begs && !held.busy && body.arrived && !body.walking) {
+        // They stand behind what they sell, put something straight now and then, and talk to those who come to look.
+        const FoldTable* t = sim.tables.of(body.agent);
+        const float beat = std::fmod(m.time, 23.f);
+        const int laid = t ? sim.tables.laidOut(*t, sim.minute()) : 0;
+        const bool busy = t && (laid < 18 || t->packs >= 0);
+        const bool asked = t && std::find(looked.begin(), looked.end(), body.agent) != looked.end();
+        m.act = busy ? FigureAct::Stir : asked ? (beat < 9.f ? FigureAct::Talk : FigureAct::Stand) : t && beat < 3.f ? FigureAct::Stir : FigureAct::Stand;
+        if (t || m.act == FigureAct::Stir) p.toolInHand = false, m.carry = 0;
+      }
+      if (a.browses >= 0 && a.loc == LOC_plaza && body.arrived && !body.walking && !held.busy) m.act = std::fmod(m.time, 11.f) < 3.f ? FigureAct::Talk : FigureAct::Stand;
+      p.pack = p.pack || (body.building < 0 && sim.tables.carries(a));  // the wares are on the back, the table under the arm
       if (a.activity == ACT_listen && body.arrived && a.listening >= 0) {
         const Show* s = sim.shows.of(a.listening);
         m.act = s && s->applause(sim.minute()) ? FigureAct::Clap : FigureAct::Stand;
@@ -3362,6 +3533,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         if (z.roof.vboId) DrawMesh(z.roof, mat, MatrixIdentity());
       }
       notices_.drawShadow(mat);
+      for (auto& [who, t] : tables_)
+        if (t.built && dist2({t.frame.x, t.frame.y}, {camx, camz}) < 40.f * 40.f) DrawMesh(t.wood, mat, MatrixIdentity());
       for (auto& m : near_) DrawMesh(m, mat, MatrixIdentity());
       for (auto& m : shut_) DrawMesh(m, mat, MatrixIdentity());
       figures_.drawShadow(light, c);
@@ -3466,6 +3639,13 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       const float r = 0.5f * std::sqrt(b.w * b.w + b.d * b.d + (stalls ? 4.f : b.h * b.h));
       if (bi != camBuilding && (!inView(Vector3Subtract(mid, cam.position), r) || !throughDoors(stalls ? -1 : bi, {mid.x, mid.y, mid.z}, r, {0, 0, 0}))) continue;
       for (const Mesh& m : g.mesh) DrawMesh(m, wallMat_, MatrixIdentity()), goodsDrawn += m.triangleCount;
+    }
+    if (!stalls) return;
+    for (auto& [who, t] : tables_) {
+      const Vector3 mid{t.frame.x, t.ground + 0.5f, t.frame.y};
+      if (!t.built || !inView(Vector3Subtract(mid, cam.position), 1.2f) || !throughDoors(-1, {mid.x, mid.y, mid.z}, 1.2f, {0, 0, 0})) continue;
+      DrawMesh(t.wood, wallMat_, MatrixIdentity()), goodsDrawn += t.wood.triangleCount;
+      for (const Mesh& m : t.wares.mesh) DrawMesh(m, wallMat_, MatrixIdentity()), goodsDrawn += m.triangleCount;
     }
   };
   auto rooms = [&] {

@@ -8979,6 +8979,110 @@ TEST(belongings_show_the_stock) {
   CHECK_EQ(thingsThere(lookInto(sim, {stall})[0]), selling == 1 ? 2 : 3 - (1.f / (float)selling > 0.5f));
 }
 
+// Those who sell on the market bring a table, lay out what they have, and take it home again.
+TEST(sellers_bring_fold_out_tables) {
+  using namespace belongings;
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const World& w = sim.world;
+  sim.setHour(5);
+  int carried = 0;
+  for (int m = 0; m < 3 * 60; m += 10) {
+    sim.advance(10);
+    int now = 0;
+    for (const Agent& a : sim.agents) now += sim.tables.carries(a);
+    carried = std::max(carried, now);
+  }
+  sim.advance(2 * 60);  // ten in the morning
+  int sellers = 0, without = 0, bare = 0, things = 0;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.workB >= 0 || a.workAt != AT_market || !sim.jobs.occ(a.occ).table || a.loc != LOC_work || a.moving) continue;
+    ++sellers, without += !sim.tables.of((int)a.id);
+  }
+  const std::vector<FoldTable>& all = sim.tables.all();
+  int close = 0, walled = 0, off = 0;
+  for (size_t i = 0; i < all.size(); ++i) {
+    const FoldTable& t = all[i];
+    CHECK(sim.jobs.occ(sim.agents[(size_t)t.agent].occ).table);
+    const Vec2 front = t.at + (t.at - t.pitch) * (0.8f / dist(t.at, t.pitch));  // where the buyers stand
+    walled += w.blocked(t.at.x, t.at.y, 0.3f) || w.blocked(front.x, front.y, 0.3f) || sim.tables.hit(front, 0.2f) || sim.tables.hit(t.pitch, 0.2f);
+    CHECK(sim.tables.hit(t.at, 0.f) == &t);
+    for (size_t k = 0; k < i; ++k) close += dist(all[k].at, t.at) < 1.6f;
+    const Inside in = onTable(sim, t);
+    const int n = thingsThere(in);
+    bare += n == 0, things += n;
+    for (const Thing& x : in.things) {
+      Vec2 at;
+      float y = 0;
+      CHECK(x.table == t.agent && standsAt(sim, in.building, x, &at, &y));
+      off += dist(at, t.at) > 1.f || !sim.tables.hit(at, 0.05f);
+    }
+  }
+  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()));
+  CHECK(sellers > 100 && without * 10 < sellers && carried * 2 > sellers);
+  CHECK(close == 0 && walled == 0 && off == 0);
+  CHECK(bare * 10 < sellers && things > 5 * sellers);
+
+  // ---- what a maker has on the table is theirs, and not at home meanwhile
+  int seller = -1;
+  for (const FoldTable& t : all) {
+    const Agent& a = sim.agents[(size_t)t.agent];
+    const Inside in = onTable(sim, t);
+    if (a.loc == LOC_work && !a.moving && a.storeB >= 0 && !in.things.empty() && in.things[0].there && in.things[0].kind == Thing::Store && Sim::stored(a, in.things[0].res) >= 3.f) seller = t.agent;
+  }
+  CHECK(seller >= 0);
+  if (seller < 0) return;
+  const Agent& a = sim.agents[(size_t)seller];
+  const Inside in = onTable(sim, *sim.tables.of(seller));
+  const Thing ware = in.things[0];
+  for (const std::vector<Inside> home = lookInto(sim, {in.building}); const Thing& x : home[0].things) CHECK(x.kind != Thing::Store || x.owner != seller);
+  CHECK_EQ(ownerOf(sim, in.building, ware).agent, seller);
+  CHECK_EQ(sim.sellerOf(in.building, ware), seller);
+  const float had = Sim::stored(a, ware.res), coin = a.coin;
+  sim.player.settlement = a.settlement, sim.player.coin = 1000.;
+  std::string msg;
+  CHECK(sim.playerBuyThing(in.building, ware, &msg));
+  CHECK(std::fabs(Sim::stored(a, ware.res) - had + 1.f) < 1e-3f && a.coin > coin);
+  CHECK(sim.playerTake(in.building, ware, &msg));
+  CHECK(sim.player.taken.back().stolen);
+  CHECK(std::fabs(Sim::stored(a, ware.res) - had + 2.f) < 1e-3f);
+  CHECK(sim.playerPutBack(sim.player.taken.size() - 1, &msg));
+  CHECK(std::fabs(Sim::stored(a, ware.res) - had + 1.f) < 1e-3f);
+
+  // ---- a shopkeeper sells from the stock of the market
+  for (const FoldTable& t : all) {
+    if (sim.jobs.occ(sim.agents[(size_t)t.agent].occ).id != "draper") continue;
+    const Inside shop = onTable(sim, t);
+    CHECK(!shop.things.empty());
+    for (const Thing& x : shop.things) CHECK_EQ((int)x.kind, (int)Thing::OnSale);
+    if (shop.things.empty() || !shop.things[0].there) break;
+    float& stock = sim.world.settlements[(size_t)t.town].marketStock[(size_t)shop.things[0].res];
+    const float before = stock;
+    CHECK_EQ(take(sim, shop.building, shop.things[0]).res, (int)shop.things[0].res);
+    CHECK(std::fabs(stock - before + 1.f) < 1e-3f);
+    break;
+  }
+
+  // ---- nobody walks through them, and in the evening they are gone
+  const Settlement& town = w.settlements[(size_t)w.portIndex];
+  sim.player.pos = town.plaza;
+  Crowd crowd;
+  crowd.reset(sim);
+  int inside = 0, seen = 0;
+  for (int f = 0; f < 40 * 30; ++f) {
+    if (f % 30 == 0) sim.advance(1);
+    crowd.update(sim, 1.f / 30.f);
+    if (f % 10) continue;
+    for (const Body& b : crowd.bodies())
+      if (b.building < 0 && dist(b.pos, town.plaza) < 40.f) ++seen, inside += sim.tables.hit(b.pos, 0.05f) != nullptr;
+  }
+  std::printf("    %d of %d looks at people on the square found them in a table\n", inside, seen);
+  CHECK(seen > 1000 && inside * 1000 < seen);
+  sim.setHour(16);
+  sim.advance(30);
+  CHECK(sim.tables.all().empty());
+}
+
 // What was bought is carried home and then lies there.
 TEST(belongings_are_carried_home) {
   Sim sim(2);

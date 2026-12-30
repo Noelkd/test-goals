@@ -549,6 +549,19 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         for (auto& i : o.finds) sells(i.res);
         if (o.hens > 0) sells(econ.hens);
         if (o.oldClothes) sells(econ.rags);
+        for (auto& id : util::split(od->attr("deals"), ',')) {
+          const std::string item = util::trim(id);
+          if (item.empty()) continue;
+          const int res = econ.index(item);
+          if (res < 0 || econ.def(res).service) {
+            err = path + ": occupation " + o.id + " deals in '" + item + "', which is no kind of goods";
+            return false;
+          }
+          o.deals.push_back(res);
+        }
+        // horses are led about, and not laid out
+        auto lies = [&](int res) { return !econ.def(res).service && econ.def(res).id != "horses"; };
+        o.table = o.at == AT_market && (std::any_of(o.wares.begin(), o.wares.end(), lies) || std::any_of(o.deals.begin(), o.deals.end(), lies));
         occ.push_back(std::move(o));
       }
     }

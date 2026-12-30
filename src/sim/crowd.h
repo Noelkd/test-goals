@@ -19,6 +19,7 @@
 #include "sim/children.h"
 #include "world/world.h"
 
+class FoldTables;
 class Sim;
 struct Agent;
 
@@ -99,6 +100,7 @@ class Crowd {
   void buildGrid();
   Around lookAround(const Body& b, float room, bool going, Vec2 dir) const;
   bool canStand(const World& w, const Body& b, Vec2 p);
+  void roundTables(const World& w, Body& b, Vec2 was, float metres);  // nobody walks through a table on the market
   const Building* houseAt(const World& w, Vec2 p);  // the one whose walls somebody there would touch, or nullptr
   void slideAlongHouse(const World& w, Body& b, Vec2 was, float metres, float minutes);
   void shuffle(const World& w, Body& b, float metres);
@@ -106,6 +108,7 @@ class Crowd {
   std::vector<int> cellStart_, cellBody_, cellOf_;  // bodies_ on their feet by grid cell (hashed)
   std::unordered_map<int64_t, std::vector<int>> houses_;  // solid buildings by 8 m square, filled in as needed
   size_t housesFor_ = 0;                                  // how many buildings there were then
+  const FoldTables* tables_ = nullptr;              // of the market, set by update() and reset()
   Body player_;                                     // where the player stands
 
   std::vector<Body> bodies_;
