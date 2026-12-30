@@ -102,6 +102,7 @@ class WorldRenderer {
     bool seen = false;
     FigurePose pose;
   };
+  void drawSailors(const Sim& sim, const Camera3D& cam, float timeSec);  // aboard the spice ship
   void drawCrews(const Sim& sim, const Camera3D& cam, float timeSec, float night);  // the fishers out at sea
   Vector3 addFighter(FigureRenderer::Person& p, FightPose& f, const Motion& a);
   void animate(Motion& a, FigureRenderer::Person& p, FigureMotion m, float yaw, float dt, bool walking = false);

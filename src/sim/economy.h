@@ -15,6 +15,17 @@ struct WildPlant {
   uint16_t months = 0x0FFF;
 };
 
+// The ship that brings what the island cannot make (sim/harbour.h), from <ship> in economy.xml.
+struct ShipDef {
+  int every = 7, first = 2;   // days between two visits, and the day of the first
+  float dockPrice = 0.7f;     // of the price in the market, what dealers pay on the dock
+  float profit = 0.05f;       // of the takings, all that leaves the island
+  float dues = 0.05f, repairs = 0.02f;  // of them, for the port's chest, and for hands to mend her
+  int crew = 24;
+  struct Store { int res = -1; float qty = 0; };
+  std::vector<Store> stores;  // bought for the voyage: shares of the coin that is left
+};
+
 struct ResourceDef {
   std::string id, name, category;
   float price = 1;
@@ -28,6 +39,7 @@ struct ResourceDef {
   float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
   float mug = 0;            // a drink sold in taverns: units in a mug (0 = not poured there)
   float strength = 0;       // and what one does to the head, see Agent::drunk
+  bool import = false;      // comes from over the sea, and from nowhere else
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
   std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"
@@ -63,6 +75,9 @@ class Economy {
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
+  int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
+  std::vector<int> imports;
+  ShipDef ship;
   int haulage = -1;  // service used up carrying goods between towns
   int retail = -1;   // service used up selling goods over the counter
 

@@ -26,6 +26,7 @@
 #include "sim/goal.h"
 #include "sim/goods.h"
 #include "sim/grudges.h"
+#include "sim/harbour.h"
 #include "sim/livestock.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -336,6 +337,9 @@ class Sim {
   std::vector<uint8_t> storeLevels() const;       // per building: how full its stores are, 0 bare .. 8 full; 255 nobody keeps any there
   float materialsCost(const Agent& a) const;      // coin for a day's materials
   std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
+  bool dealsIn(const Agent& a, int res) const;    // buys this import on the dock and sells it on
+  bool mints(const Occupation& o) const { return econ.coinage >= 0 && !o.outputs.empty() && o.outputs[0].res == econ.coinage; }
+  double coinOnIsland() const;                    // in every purse, till, chest and bank of its people
   int townHall(int settlement) const;             // where the bank is, too; -1 if the town has none
   const Order* orderFetchedBy(const Agent& a) const;
   Vec2 placeOfHerd(const Herd& h, bool* yard = nullptr) const;  // the middle of it: round its keeper on the pasture, or behind the farmhouse
@@ -442,6 +446,7 @@ class Sim {
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
   Dairy dairy;                       // dairymaids, milkmen and their rounds
+  Harbour harbour;                   // the spice ship, and the mint
   Pets pets;                         // cats, dogs and mice
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
@@ -454,6 +459,7 @@ class Sim {
   friend class Dairy;
   friend class Debts;
   friend class Foraging;
+  friend class Harbour;
   friend class Feuds;
   friend class Planning;
   friend class Taverns;
@@ -473,6 +479,7 @@ class Sim {
     std::vector<float> order;          // public safety contribution
     int meals = 0, promotions = 0;
     double sold = 0;
+    double minted = 0;
   };
 
   struct MbNeed {
@@ -554,6 +561,7 @@ class Sim {
   void haggle(const Agent& a, const Agent& b, int32_t until);  // a word at the counter, if both are there
   void pickUp(Order& o);
   void paySlate(Agent& a, float coin);  // of what they owe the stallkeepers for materials
+  void takeFor(Agent& a, int res, float coin);  // coin for wares sold: a part goes to the slate
   void deliver(Order& o);
   void sellUp(Agent& a);
   void sellToMarket();

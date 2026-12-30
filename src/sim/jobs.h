@@ -146,6 +146,7 @@ struct Occupation {
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, and what the farm has beside its corn
   bool uses(int res) const;    // as a material, some day or other
+  bool imports = false;        // deals in what comes over the sea
   bool begs = false;           // lives on what passers-by give (Debts)
   bool collects = false;       // sent after those who owe the bank (Debts)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift

@@ -317,7 +317,8 @@ void TownAnimals::follow(const Sim& sim, TownAnimal& t, const Pet& p, const Lead
   const bool going = t.pace > 0.f;
   // where the owner stands about, the trail may double back on itself: beside them is near enough
   const bool beside = t.building == l.building && dist(t.a.f.pos, l.pos) < kGap && dist(t.a.f.pos, t.lead) < kGap + 0.5f;
-  if (beside || left < kGap || (!going && left < kGap + 0.8f)) {
+  // the trail cuts corners a little: not there
+  if ((beside || left < kGap || (!going && left < kGap + 0.8f)) && (left < 0.05f || !w.blocked(t.a.f.pos.x, t.a.f.pos.y, 0.05f, false))) {
     t.pace = 0;
     if (beside) t.next = t.route.size();
     const double idle = clock_ - t.still;

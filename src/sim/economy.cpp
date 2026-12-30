@@ -15,6 +15,8 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     return false;
   }
   res_.clear();
+  imports.clear();
+  ship = ShipDef{};
   foods_.clear();
   wants_.clear();
   idx_.clear();
@@ -56,6 +58,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
       return false;
     }
     d.service = d.category == "service";
+    d.import = r->attr("import", "false") == "true";
     if (!(d.price > 0.f)) {
       err = path + ": resource " + d.id + " needs a price above 0";
       return false;
@@ -83,7 +86,32 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     err = path + ": no food resources";
     return false;
   }
-  haulage = index("haulage");
+  haulage = index("haulage"), coinage = index("coinage");
+  for (int i = 0; i < (int)res_.size(); ++i)
+    if (res_[(size_t)i].import) imports.push_back(i);
+  if (auto* s = root.child("ship")) {
+    ship.every = std::atoi(s->attr("every", "7").c_str()), ship.first = std::atoi(s->attr("first", "2").c_str());
+    ship.crew = std::atoi(s->attr("crew", "24").c_str());
+    ship.dockPrice = std::strtof(s->attr("dock-price", "0.7").c_str(), nullptr);
+    ship.profit = std::strtof(s->attr("profit", "0.05").c_str(), nullptr);
+    ship.dues = std::strtof(s->attr("dues", "0.05").c_str(), nullptr);
+    ship.repairs = std::strtof(s->attr("repairs", "0.02").c_str(), nullptr);
+    if (ship.every < 3 || ship.crew < 1 || !(ship.dockPrice > 0.f && ship.dockPrice < 0.88f) || !(ship.profit >= 0.f && ship.profit + ship.dues + ship.repairs < 1.f)) {
+      err = path + ": <ship> needs every=\"3\" or more, a crew, a dock-price between 0 and 0.88, and shares that leave something to spend";
+      return false;
+    }
+    for (auto& part : util::split(s->attr("stores"), ',')) {
+      const auto kv = util::split(util::trim(part), ':');
+      if (kv[0].empty()) continue;
+      const int r = index(util::trim(kv[0]));
+      const float qty = kv.size() > 1 ? std::strtof(kv[1].c_str(), nullptr) : 1.f;
+      if (r < 0 || !(qty > 0.f) || res_[(size_t)r].service || res_[(size_t)r].import) {
+        err = path + ": <ship> cannot take \"" + util::trim(part) + "\" as stores";
+        return false;
+      }
+      ship.stores.push_back({r, qty});
+    }
+  }
   hay = index("hay"), hens = index("hens");
   livestock = index("livestock");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");

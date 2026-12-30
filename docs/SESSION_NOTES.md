@@ -82,6 +82,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/needs.{h,cpp}` | Loads `assets/needs/maslow.xml`: 5 levels, deficit/growth needs, goal mappings (also per-job variants like `<goal job="adventurer">explore</goal>`), thresholds. |
 | `src/sim/sim.{h,cpp}` (~2050 lines) | The whole living world. `Sim` owns `World`, `agents`, jobs/economy/needs copies, `Player`, day stats, hot-reload watcher thread. Key parts: `createWorld`, `startPlayer`, `minute_` tick (see §4), `agentTick` (percept → needs → rules → program → verbs → movement → patrol), `execVerb` (V_go_\*, V_work, V_eat, V_eat_out, V_buy_food, V_socialize, V_train, V_heal, V_drink, V_patrol hooks…), `advanceMovement`/`startMove`/`locPoint` (street graph A\* paths), `doWork`/`doBuyFood`/`doEat`, `streetChats`/`acquainted`, `pickStall`/`startPatrolLeg`/`policePatrolTick`, guild/progression (`playerJoinGuild`, `promotionBlocker`, `playerCommission`, `guildHallNearPlayer`), player market (`playerBuy` stall / `playerBuyResource` bulk, `playerEat`, `Player::goods` pack tally), jobs board (`playerAcceptJob`, `playerFinishJob`, `playerAbandonJob`, `activePosting`), hot reload (`watcherLoop` 600 ms mtime poll → `applyReload` → `pollReload()` at tick start). |
 | `src/sim/goods.{h,cpp}` | What makers keep in store, order, fetch, sell and are paid (§5a). |
+| `src/sim/harbour.{h,cpp}` | The spice ship, what she brings and buys, and how much coin the mint strikes (§5a). |
 | `src/sim/farming.{h,cpp}`, `fishing.{h,cpp}` | Trades with a working year: `planWork` hands out tasks each night; fields, barns, boats, weirs and rough sea (`docs/PROFESSIONS.md`). |
 | `src/sim/taverns.*` | Who keeps the taverns and lives there, trays, orders, drunkenness and going home (`docs/PROFESSIONS.md`). |
 | `src/game/held.*` | `heldBy`: what somebody has in their hands instead of their tool, worked out from the sim every frame. |
@@ -178,6 +179,15 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   Villages have no milkman and buy at the market. `changeTrades` never hands out either trade: `Dairy::night` hires maids from the farmers' families by the size of the herds, but none from farms of fewer than `kFarmKeeps` and, while three quarters of them are there, none during the harvest, and milkmen by the number of homes.
   The player's own door is not knocked at yet. `test_goals_sim --days N` prints a summary that starts with "Milk:".
 * **What one sees** (`src/wild/herds.{h,cpp}`): `Sim::placeOfHerd` is the middle of a herd. A drover's `Body` walks much slower than the agent in the simulation, so sold beasts stay with that body as a `Party` until it gets in at a door, long after the `Drive` is over.
+* **The spice ship** (`src/sim/harbour.{h,cpp}`, `Sim::harbour`): a resource with `import="true"` (spices, dyestuffs, silk) comes with her and from nowhere else, about every seven days, later if the sea is rough.
+  She sights the port at 5:30, sells from 8 to 15 o'clock and sails the next day at 11. Her cargo is what the island is short of (`neededOf`: 15 days of use, plus half a week, less what lies in every store), and at least two fifths of what it uses in a week.
+  Dealers (`Occupation::imports`: pepperers, spicers, dealers in cloth and silk) pay `dock-price` of the market price; those of the port fetch it themselves (`Order::ship`), the others get it by cart (`Harbour::loads`).
+  What they lack the stallkeepers advance (`Agent::slate`). Of a sale only the margin counts as earned, the rest goes back to the slate first (`Sim::takeFor`).
+  The takings are spent in the port: harbour dues to the treasury, unloading, the taverns, repairs and stores (`<ship>` in `economy.xml`); only `profit` leaves the island.
+* **The mint**: `Harbour::coinage` is the coin there was at the start. Each night the moneyers get a `quota`: what is missing, spread over seven days and over all of them. They strike it from silver (`precious`) straight into their purses.
+  `coinage` is never sold. So coin holds steady without a limit on anybody's purse; `test_goals_sim` prints lines that start with "Spice ship:" and "Mint:", and the test `coins_hold_steady_over_a_year` watches it.
+* **Peppers**: grown by pepper growers (`05_farm.xml`: sown in March under cover, picked from August to October), ground to `red_pepper` by pepperers as side work, used by cooks and at home in place of spices.
+* **At the dock**: `World::pierLength` says how far out a ship floats; the pier is drawn with the dock (`render.cpp`), the ship, her cargo and her crew each frame (`App::drawFishing`, `WorldRenderer::drawSailors`). `--at ship` goes to the day of her next visit.
 
 ### 5b. Streets and rooms
 

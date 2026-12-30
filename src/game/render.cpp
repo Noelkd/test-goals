@@ -1210,7 +1210,7 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
   const float hw = b.w * 0.5f, hd = b.d * 0.5f;
   const float y0 = ground;
   const Rectangle tSide = A->tileUv(sp.side), tFront = A->tileUv(sp.front);
-  const Rectangle tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain"), tWater = A->tileUv("water"), tSail = A->tileUv("sail"), tFlat = A->tileUv("flat");
+  const Rectangle tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain"), tWater = A->tileUv("water"), tFlat = A->tileUv("flat");
   const Color white{255, 255, 255, 255};
   auto P = [&](float u, float y, float v) { return Vector3{b.x + px * u + fx * v, y, b.y + pz * u + fz * v}; };
   auto boxSides = [&](float u0, float u1, float v0, float v1, float ya, float yb, Rectangle t, Color c) {
@@ -1250,17 +1250,20 @@ void addBuilding(MB& wm, MB& rm, const World& w, const Building& b, float ground
       float u = (i & 1 ? 1.f : -1.f) * (hw - 0.4f), v = (i & 2 ? 1.f : -1.f) * (hd - 0.4f);
       boxSides(u - 0.25f, u + 0.25f, v - 0.25f, v + 0.25f, -2.5f, y + 0.9f, tWood, white);
     }
+    if (const float out = w.pierLength(b); out > 0) {  // the pier, to where the spice ship lies
+      for (float v = hd; v < hd + out; v += 6.f) {
+        const float end = std::min(v + 6.f, hd + out);
+        boxSides(-1.6f, 1.6f, v, end, y - 0.30f, y, tWood, white);
+        boxTop(-1.6f, 1.6f, v, end, y, tWood, white);
+        for (float u : {-1.55f, 1.55f}) boxSides(u - 0.16f, u + 0.16f, end - 0.45f, end - 0.13f, -3.f, y + 0.8f, tWood, white);
+      }
+      boxSides(-6.f, 6.f, hd + out - 2.4f, hd + out, y - 0.30f, y, tWood, white);  // the head
+      boxTop(-6.f, 6.f, hd + out - 2.4f, hd + out, y, tWood, white);
+      for (float u : {-5.8f, 5.8f}) boxSides(u - 0.2f, u + 0.2f, hd + out - 0.4f, hd + out, -3.f, y + 0.9f, tWood, white);
+    }
     return;
   }
-  if (id == "ship" || b.spriteName == "ship") {
-    const float y = std::max(y0, 0.2f);
-    boxSides(-hw, hw, -hd, hd, y - 0.6f, y + 1.3f, tWood, white);
-    boxTop(-hw, hw, -hd, hd, y + 1.3f, tWood, white);
-    boxSides(-0.25f, 0.25f, -0.25f, 0.25f, y, y + 15.f, tWood, white);   // mast
-    rm.quad(P(-4.2f, y + 3.2f, 0.3f), P(4.2f, y + 3.2f, 0.3f), P(4.2f, y + 12.2f, 0.3f), P(-4.2f, y + 12.2f, 0.3f), tSail, white, 1.f, 1.f);
-    rm.quad(P(0.f, y + 15.0f, 0.25f), P(0.f, y + 15.0f, -2.2f), P(0.f, y + 16.4f, -2.2f), P(0.f, y + 16.4f, 0.25f), tFlat, Color{206, 166, 70, 255});
-    return;
-  }
+  if (id == "ship" || b.spriteName == "ship") return;  // only her berth: she comes and goes, see App::drawFishing
   if (b.spriteName.rfind("stall", 0) == 0) {
     Color aw = b.spriteName == "stall_gold" ? Color{206, 166, 70, 255} : (b.spriteName == "stall_green" ? Color{86, 130, 92, 255} : Color{170, 70, 60, 255});
     for (int i = 0; i < 4; ++i) {
@@ -2351,6 +2354,34 @@ void WorldRenderer::drawCrews(const Sim& sim, const Camera3D& cam, float timeSec
   }
 }
 
+// Some of the crew of the spice ship, on deck. They belong to no town and have no Agent.
+void WorldRenderer::drawSailors(const Sim& sim, const Camera3D& cam, float timeSec) {
+  const Harbour::Place at = sim.harbour.where((float)(sim.minute() - sim.minute() % Sim::kMinutesPerDay) + minuteOfDay);
+  const int look = sim.jobs.occIndex("mariner");
+  if (!at.here || look < 0 || look >= figures_.lookCount() || dist(at.pos, {cam.position.x, cam.position.z}) > creatures.radius) return;
+  struct Spot { float x, y, z, turn; };
+  static const Spot kSpots[] = {{-9.2f, 3.77f, 0.3f, 0.f}, {-6.6f, 3.77f, -1.5f, -1.5f}, {8.0f, 3.37f, 0.6f, 0.2f}, {3.6f, 1.27f, 1.9f, 1.5f}, {-2.2f, 1.27f, -1.8f, -1.6f}, {2.4f, 1.27f, -1.2f, 2.6f}, {-1.9f, 1.27f, 1.3f, 0.8f}};
+  const float c = std::cos(at.yaw), s = std::sin(at.yaw);
+  for (size_t i = 0; i < std::size(kSpots); ++i) {
+    const Spot& q = kSpots[i];
+    FigureRenderer::Person p;
+    p.look = look;
+    p.seed = (uint32_t)(90001 + 37 * i);
+    p.age = 22.f + 5.f * (float)i;
+    p.skin = 0.5f + (float)(i % 4);
+    p.pos = {at.pos.x + c * q.x - s * q.z, q.y, at.pos.y + s * q.x + c * q.z};
+    p.distance = dist({p.pos.x, p.pos.z}, {cam.position.x, cam.position.z});
+    p.yaw = at.yaw + q.turn;
+    FigureMotion m;
+    m.time = timeSec + 3.7f * (float)i;
+    m.act = at.sailing && i > 2 ? FigureAct::Haul : FigureAct::Stand;
+    p.pose = poseFor(m);
+    if (p.distance > FigureRenderer::kPlain) figures_.addPlain(p, 0.f);
+    else figures_.add(p);
+    ++npcsDrawn;
+  }
+}
+
 void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
   refreshFarmland(sim.farmland);
   if (!ready_ || !world_) return;
@@ -2779,6 +2810,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   }
 
   drawCrews(sim, cam, timeSec, light.night);
+  drawSailors(sim, cam, timeSec);
 
   // the player, seen from behind; in first person only the shadow
   {

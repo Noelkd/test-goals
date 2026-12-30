@@ -3337,6 +3337,7 @@ TEST(every_ware_is_made_and_used) {
   for (int f : sim.econ.foods()) used[(size_t)f]++;
   used[(size_t)sim.econ.haulage]++;
   used[(size_t)sim.econ.retail]++;
+  used[(size_t)sim.econ.coinage]++;  // new coin is there to be spent
   for (int r = 0; r < R; ++r) {
     if (!made[(size_t)r] || !used[(size_t)r]) std::printf("    %s: made by %d trades, used %d ways\n", sim.econ.def(r).id.c_str(), made[(size_t)r], used[(size_t)r]);
     CHECK(made[(size_t)r] > 0);
@@ -7301,6 +7302,179 @@ TEST(tavern_guests_leave_a_few_at_a_time) {
   CHECK(sober > 10 && drunk > 3);
   CHECK(drunkSum / drunk > soberSum / sober + 15.0);
   CHECK_EQ(midnight, 0);
+}
+
+// ---- The spice ship, the mint and the pepper growers -------------------------------------------------------------
+
+static bool smallPort(Sim& sim, uint32_t seed = 777) {
+  WorldParams p = testParams(seed);
+  p.cityPopulation = 420, p.townPopulationMin = 120, p.townPopulationMax = 160;
+  std::string err;
+  return sim.loadAssets(gAssets, err) && sim.createWorld(p, &err);
+}
+
+static double spices(const Sim& sim) {  // on shelves, in stores, on the way from the dock and in the hold
+  const int r = sim.econ.index("spices");
+  double n = 0;
+  for (auto& s : sim.world.settlements) n += s.marketStock[(size_t)r];
+  for (auto& a : sim.agents) n += Sim::stored(a, r);
+  for (auto& o : sim.orders) n += o.res == r ? o.qty : 0.f;
+  for (auto& l : sim.harbour.loads) n += l.res == r ? l.qty : 0.f;
+  for (auto& h : sim.harbour.hold) n += h.res == r ? h.left : 0.f;
+  return n;
+}
+
+TEST(the_spice_ship_comes_and_goes) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  Harbour& h = sim.harbour;
+  CHECK(h.town >= 0 && h.dock >= 0 && h.run > 200.f);
+  CHECK(sim.world.pierLength(sim.world.buildings[(size_t)h.dock]) > 0.f);
+  CHECK_EQ((int)h.stage, (int)Harbour::Away);
+  CHECK(!h.where((float)sim.minute()).here);
+  for (auto& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.index("spices")] = 0.f;  // so that she is badly wanted
+  const double coin = allCoin(sim);
+  auto until = [&](auto done, int minutes) {
+    for (int k = 0; k < minutes && !done(); k += 5) sim.advance(5);
+    return done();
+  };
+  CHECK(until([&] { return h.stage == Harbour::Arriving; }, 12 * Sim::kMinutesPerDay));
+  CHECK(!sim.roughSea(sim.day()));
+  const double before = spices(sim);
+  const Harbour::Place far = h.where((float)sim.minute());
+  CHECK(far.here && far.sailing && dist(far.pos, h.berth) > 100.f);
+  CHECK(until([&] { return h.stage == Harbour::Moored; }, 200));
+  CHECK(dist(h.where((float)sim.minute()).pos, h.berth) < 1.f && !h.where((float)sim.minute()).sailing);
+  CHECK(!h.hold.empty() && !h.wants.empty());
+  double cargo = 0;
+  for (auto& x : h.hold) {
+    CHECK(sim.econ.def(x.res).import && x.brought > 0.f && x.price > 0.f);
+    CHECK(x.price < sim.econ.def(x.res).price * 4.f);
+    if (x.res == sim.econ.index("spices")) cargo = x.brought;
+  }
+  CHECK(cargo > 5.0);
+  bool walked = false;  // a dealer of the port fetches what they bought
+  until([&] {
+    for (auto& o : sim.orders) walked |= o.ship;
+    return sim.hour() >= 17;
+  }, 700);
+  CHECK(walked && !h.open(sim));
+  CHECK(spices(sim) > before + 0.5 * cargo);
+  CHECK(h.takings > 0 && h.purse > 0);
+  // coin only changes hands: what is missing on the island is aboard, or was struck at the mint
+  auto off = [&] { return allCoin(sim) + h.purse + h.tally.kept - h.tally.minted - coin; };
+  CHECK(std::fabs(off()) < 0.002 * coin);
+  CHECK(until([&] { return h.stage == Harbour::Leaving; }, 12 * Sim::kMinutesPerDay));
+  std::printf("    %.0f spices, took %.0f coins, spent %.0f and kept %.0f; coin off by %.2f of %.0f\n", cargo, h.tally.takings, h.tally.spent, h.tally.kept, off(), coin);
+  CHECK(h.purse < 0.15 * h.tally.takings);
+  CHECK(std::fabs(h.tally.takings - h.tally.spent - h.tally.kept - h.purse) < 0.01 * h.tally.takings + 0.1);
+  CHECK(h.tally.kept < 0.06 * h.tally.takings);
+  CHECK(std::fabs(off()) < 0.002 * coin);
+  CHECK(until([&] { return h.stage == Harbour::Away; }, 400));
+  CHECK(h.dueDay > sim.day() + 1 && h.dueDay <= sim.day() + sim.econ.ship.every);
+}
+
+TEST(only_the_ship_brings_imports) {
+  Sim sim(1);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  CHECK_EQ((int)sim.econ.imports.size(), 3);
+  for (int r : sim.econ.imports) {
+    int dealers = 0;
+    for (auto& o : sim.jobs.occs)
+      for (auto& i : o.outputs)
+        if (i.res == r) {
+          CHECK(i.resold && o.imports);
+          ++dealers;
+        }
+    CHECK(dealers > 0);
+  }
+  // the island grows and grinds its own pepper, and strikes its coin from silver
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  CHECK(!sim.econ.def(sim.econ.index("peppers")).import && !sim.econ.def(sim.econ.index("red_pepper")).import);
+  CHECK(trade("pepperer").uses(sim.econ.index("peppers")) && trade("cook").uses(sim.econ.index("red_pepper")));
+  CHECK(trade("moneyer").uses(sim.econ.index("precious")));
+  int sows = 0, picks = 0;
+  for (auto& t : trade("pepper_grower").tasks) sows += t.id == "sow", picks += t.id == "pick";
+  CHECK(sows == 1 && picks == 1);
+
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("test_goals_ship_" + std::to_string((long long)(util::nowSeconds() * 1e6)));
+  fs::copy(gAssets, dir, fs::copy_options::recursive);
+  auto fails = [&](const char* file, const char* from, const char* to, const char* why) {
+    const std::string path = (dir / file).string();
+    std::string orig;
+    CHECK(util::readTextFile(path, orig));
+    std::string t = orig;
+    const size_t at = t.find(from);
+    CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    CHECK(util::writeTextFile(path, t.replace(at, std::strlen(from), to)));
+    Sim other(1);
+    std::string e;
+    CHECK(!other.loadAssets(dir.string(), e));
+    if (e.find(why) == std::string::npos) std::printf("    got: %s\n", e.c_str());
+    CHECK(e.find(why) != std::string::npos);
+    CHECK(util::writeTextFile(path, orig));
+  };
+  fails("economy/economy.xml", "<ship every=\"7\"", "<ship every=\"1\"", "<ship>");
+  fails("economy/economy.xml", "stores=\"ale:14", "stores=\"moonbeams:14", "moonbeams");
+  fails("jobs/05_farm.xml", "outputs=\"vegetables:1.6,peppers:0.5\"", "outputs=\"spices:1\"", "only comes by ship");
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+TEST(the_mint_strikes_what_is_missing) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  Harbour& h = sim.harbour;
+  CHECK(std::fabs(h.coinage - sim.coinOnIsland()) < 1.0);
+  const int moneyer = sim.jobs.occIndex("moneyer"), silver = sim.econ.index("precious");
+  int n = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && a.homeB >= 0 && a.occ == sim.jobs.occIndex("laborer") && n < 2) n += sim.changeTrade(a, moneyer);
+  CHECK(n > 0);
+  auto feed = [&] {
+    for (auto& a : sim.agents)
+      if (a.occ == moneyer) Sim::stow(a, silver, std::max(0.f, 8.f - Sim::stored(a, silver)));
+  };
+  // nothing is missing: nothing is struck
+  h.coinage = sim.coinOnIsland() - 5000.0, h.night(sim);
+  CHECK_EQ(h.quota, 0.f);
+  feed(), sim.advance(Sim::kMinutesPerDay);
+  CHECK(h.tally.minted < 1.0);
+  // coin is gone from the island: within days much of it is back, and never more than was missing
+  h.coinage = sim.coinOnIsland() + 300.0, h.night(sim);
+  CHECK(h.quota > 0.f);
+  const double start = h.tally.minted;
+  for (int d = 0; d < 6; ++d) feed(), sim.advance(Sim::kMinutesPerDay);
+  std::printf("    %d moneyers struck %.0f of 300 coins in six days\n", n, h.tally.minted - start);
+  CHECK(h.tally.minted - start > 40.0);
+  CHECK(h.tally.minted - start < 700.0);  // what the ship took meanwhile is missing too
+}
+
+TEST(coins_hold_steady_over_a_year) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  const double coin = sim.coinOnIsland();
+  double least = 1e30, most = 0;
+  for (int d = 0; d < Sim::kDaysPerYear; ++d) {
+    sim.advance(Sim::kMinutesPerDay);
+    const double now = sim.coinOnIsland();
+    least = std::min(least, now), most = std::max(most, now);
+  }
+  const Harbour::Tally& t = sim.harbour.tally;
+  std::printf("    %d visits; coin between %.1f%% and %.1f%% of the start; took %.0f, spent %.0f, struck %.0f\n", t.visits, 100 * least / coin, 100 * most / coin, t.takings, t.spent, t.minted);
+  CHECK(t.visits >= 12);
+  CHECK(t.takings > 0 && t.minted > 0);
+  CHECK(least > 0.94 * coin);
+  CHECK(most < 1.02 * coin);
+  // and the island is not left without what the ship brings
+  CHECK(spices(sim) > 0);
+  int broke = 0, dealers = 0;
+  for (auto& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).imports) ++dealers, broke += a.coin < 1.f;
+  CHECK(dealers > 0 && broke * 2 <= dealers);
 }
 
 int main(int argc, char** argv) {

@@ -186,6 +186,29 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.pos = {to.x + std::cos(a) * d, to.y + std::sin(a) * d};
       pl.yaw = facing(to), pl.pitch = -0.06f;
     }
+  } else if (what == "ship") {
+    // the spice ship from the shore beside the dock; with a jump in time, on the day of her next visit
+    const Harbour& hb = sim_.harbour;
+    if (skipTime) {
+      for (int d = 0; d < 24 && (d == 0 || sim_.roughSea(sim_.day())); ++d) sim_.skipToDay((std::max(hb.dueDay, sim_.day() + (d > 0)) + Sim::kFirstDay) % Sim::kDaysPerYear);
+      sim_.setHour(5);
+      sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    }
+    const Harbour::Place at = hb.where((float)sim_.minute());
+    found = at.here && hb.town >= 0;
+    if (found) {
+      const Settlement& s = w.settlements[(size_t)hb.town];
+      pl.pos = s.port;  // on the shore to one side of the dock
+      if (hb.dock >= 0)
+        for (int k = 0; k < 40; ++k) {  // as near the water as one can stand dry
+          const Vec2 q = w.buildings[(size_t)hb.dock].toWorld(14.f, 40.f - (float)k);
+          if (w.buildingAt(q.x, q.y, 3.f) >= 0 || w.heightAt(q.x, q.y) < 0.2f) continue;
+          pl.pos = q;
+          break;
+        }
+      pl.yaw = facing(at.pos), pl.pitch = 0.05f;
+      pl.settlement = hb.town;
+    }
   } else if (what.rfind("sign:", 0) == 0) {
     // under the nearest sign of a trade or an alehouse: sign:bakers, sign:Golden Boar, or sign:tavern for any of them
     const std::string of = what.substr(5);
@@ -492,6 +515,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "milking") toast("Nobody is milking now. Try again early in the morning.", 1);
     else if (what == "milkman") toast("No milkman is at a door now. Try again in the morning.", 1);
+    else if (what == "ship") toast(util::fmt("The spice ship is at sea. She is looked for in %d days.", std::max(1, sim_.harbour.dueDay - sim_.day())).c_str(), 1);
     else if (what == "boats") toast("No boat is out at sea now. Try again later in the day.", 1);
     else toast("There is no " + what + " on this island.", 1);
     return;
@@ -543,7 +567,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
   const float x = r.x + 12, width = r.width - 24;
