@@ -922,6 +922,14 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_head].twist = 0.10f * std::sin(t * 0.8f);
       if (m.carry == 1 || m.carry >= 3) carryPose();
     } break;
+    case FigureAct::Scold: {  // a finger in the other's face, a fist on the hip
+      const float jab = ease(std::clamp(0.5f + 0.9f * std::sin(t * 6.5f), 0.f, 1.f));
+      arm(false, 1.05f + 0.30f * jab, 0.95f - 0.60f * jab, 0.10f, 0.f);
+      arm(true, -0.25f, 1.55f, 0.55f, 0.35f);
+      j[FB_head].swing = 0.10f + 0.10f * jab;
+      j[FB_head].twist = 0.16f * std::sin(t * 2.3f);
+      if (m.carry == 1 || m.carry == 3) carryPose();
+    } break;
     case FigureAct::Eat: {
       const float g = ease(std::clamp(std::sin(t * 1.5f) * 1.4f + 0.4f, 0.f, 1.f));
       arm(false, 0.45f + 0.55f * g, 1.35f + 0.85f * g, 0.10f, 0.55f);

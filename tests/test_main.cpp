@@ -4237,6 +4237,140 @@ TEST(who_cannot_pay_loses_home_and_trade) {
     if (sim.jobs.at(x.job).appointed || sim.jobs.at(x.job).closed) CHECK(!b.mayFall(sim, x));
 }
 
+// Talks go badly now and then, and what is left of it fades.
+TEST(bad_talks_leave_grudges_that_fade) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Grudges& g = sim.grudges;
+  const float usual = g.rules.falling;
+  g.rules.falling = 100.f, g.rules.bears = 10.f;  // nobody can keep the peace this morning
+  sim.setHour(7);
+  sim.advance(40);
+  CHECK(g.tally.quarrels > 50 && !g.all().empty());
+  std::printf("    %d quarrels left %d grudges\n", g.tally.quarrels, (int)g.all().size());
+  int friendly = 0;
+  for (auto& [id, x] : g.all()) {
+    const Person &p = sim.families.person(x.who), &q = sim.families.person(x.against);
+    CHECK(p.home != q.home && !sim.families.related(x.who, x.against));
+    CHECK(x.until - x.since >= g.rules.least && x.until - x.since <= g.rules.most);
+    friendly += sim.acquainted(sim.agents[(size_t)p.agent], sim.agents[(size_t)q.agent]);
+  }
+  CHECK_EQ(friendly, 0);  // they do not stop to talk to each other
+  const Grudges::Grudge first = g.all().begin()->second;
+  CHECK(g.text(sim, first.who).find(" a grudge") != std::string::npos);
+  // at their usual temper, a few in a hundred bear one, and it is over within the time set for it
+  g.found();
+  g.rules = GrudgeRules{};
+  CHECK(g.rules.falling == usual);
+  const PersonId a = sim.agents[10].person, b = sim.agents[20].person, c = sim.agents[30].person;
+  g.bear(a, b, Grudges::Coin, sim.day(), 1);
+  g.bear(a, c, Grudges::Coin, sim.day(), 3);
+  int n = 0;
+  CHECK(g.of(a, &n) && g.of(a)->against == c && n == 2);
+  CHECK(!g.bears(b, a) && g.between(b, a));
+  sim.advance(2 * Sim::kMinutesPerDay);
+  CHECK(!g.bears(a, b));
+  CHECK(g.bears(a, c) || !sim.families.person(a).alive() || !sim.families.person(c).alive());
+  sim.killAgent(sim.agents[(size_t)sim.families.person(c).agent]);
+  sim.advance(Sim::kMinutesPerDay - 10);  // nobody resents the dead
+  CHECK(!g.bears(a, c));
+  std::printf("    after two days %d people of %d bear a grudge\n", (int)g.all().size(), sim.aliveCount());
+  CHECK(g.tally.quarrels > 5 && (int)g.all().size() < sim.aliveCount() / 10);
+}
+
+// The same morning twice: the second time the maker, or the porter, bears the buyer a grudge.
+TEST(a_grudge_refuses_goods_and_carrying) {
+  Order goods, carried;
+  int32_t atGoods = -1, atCarried = -1;
+  {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    sim.grudges.rules.falling = 0;
+    sim.setHour(7);
+    for (int k = 0; k < 6 * 60 && (atGoods < 0 || atCarried < 0); ++k) {
+      const int32_t m = sim.minute();
+      sim.tick();
+      for (const Order& o : sim.orders) {
+        if (o.placed != m) continue;
+        if (atGoods < 0 && o.seller >= 0) goods = o, atGoods = m;
+        if (atCarried < 0 && o.runner != o.buyer) carried = o, atCarried = m;
+      }
+    }
+  }
+  CHECK(atGoods >= 0 && atCarried >= 0);
+  if (atGoods < 0 || atCarried < 0) return;
+  for (const bool porter : {false, true}) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    sim.grudges.rules.falling = 0;
+    const Order& was = porter ? carried : goods;
+    const int who = porter ? was.runner : was.seller;
+    sim.setHour(7);
+    while (sim.minute() < (porter ? atCarried : atGoods)) sim.tick();
+    sim.grudges.bear(sim.personOf(who), sim.personOf(was.buyer), Grudges::Coin, sim.day(), 9);
+    sim.tick();
+    bool same = false, other = false;
+    for (const Order& o : sim.orders)
+      if (o.buyer == was.buyer && o.res == was.res) (porter ? o.runner : o.seller) == who ? same = true : other = true;
+    CHECK(!same);
+    if (porter) CHECK(other);  // somebody else goes
+    CHECK(sim.grudges.tally.refused[porter ? Grudges::Carrying : Grudges::Goods] > 0);
+    CHECK(sim.grudges.of(sim.personOf(who))->refused > 0);
+  }
+}
+
+TEST(a_grudge_refuses_building_alms_and_marriage) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Grudges& g = sim.grudges;
+  g.rules.falling = 0;
+  // a mason will not work on the house of somebody they bear a grudge
+  Agent* mason = nullptr;
+  Planning::Works* lot = nullptr;
+  for (Planning::Works& k : sim.planning.works)
+    for (Agent& a : sim.agents)
+      if (!mason && k.stage == Planning::Building_ && a.alive && a.workB == k.building && sim.isBuilder(a) && !a.hallDay) mason = &a, lot = &k;
+  CHECK(mason != nullptr);
+  if (!mason) return;
+  const Agent* client = nullptr;
+  for (const Agent& a : sim.agents)
+    if (!client && a.alive && a.settlement == mason->settlement && a.id != mason->id) client = &a;
+  lot->client = Planning::Villager, lot->person = client->person;
+  const int site = lot->building;
+  sim.planning.placeBuilders(sim);
+  CHECK_EQ(mason->workB, site);
+  g.bear(mason->person, client->person, Grudges::Words, sim.day(), 9);
+  sim.planning.placeBuilders(sim);
+  CHECK(mason->workB != site);
+  CHECK(g.tally.refused[Grudges::Building] > 0);
+  // whom everybody resents gets nothing from passers-by
+  const int begs = sim.jobs.begging();
+  Agent* poor = debtorIn(sim, 0);
+  CHECK(poor && begs >= 0);
+  if (!poor) return;
+  sim.debts.putOut(sim, *poor);
+  for (const Agent& b : sim.agents)
+    if (b.alive && b.occ == begs)
+      for (const Agent& a : sim.agents)
+        if (a.settlement == b.settlement) g.bear(a.person, b.person, Grudges::Coin, sim.day(), 9);
+  sim.setHour(13);
+  sim.advance(5 * 60);
+  CHECK(sim.debts.tally.alms == 0);
+  CHECK(g.tally.refused[Grudges::Alms] > 0);
+  // no woman of the first town says yes to a man she bears a grudge
+  sim.families.rules.wedding = 4.f;
+  for (PersonId w : sim.families.living(0))
+    for (PersonId m : sim.families.living(0))
+      if (sim.families.person(w).woman && !sim.families.person(m).woman && sim.families.canWed(w, m)) g.bear(w, m, Grudges::Words, sim.day(), 9);
+  while (sim.minute() % Sim::kMinutesPerDay) sim.tick();
+  int here = 0, elsewhere = 0;
+  for (const FamilyNews& n : sim.families.news())
+    if (n.kind == FamilyNews::Wedding && sim.families.person(n.who).house < 0) ++(n.town == 0 ? here : elsewhere);
+  std::printf("    weddings: %d in the town of grudges, %d in the others\n", here, elsewhere);
+  CHECK(here == 0 && elsewhere > 0);
+  CHECK(g.tally.refused[Grudges::Marriage] > 0);
+}
+
 static double allCoin(const Sim& sim);
 
 TEST(debts_make_and_lose_no_coin) {

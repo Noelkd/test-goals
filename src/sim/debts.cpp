@@ -446,7 +446,7 @@ void Debts::beg(Sim& sim) {
     float best = kEarshot * kEarshot;
     for (Agent* b : out[a.settlement])
       if (const float d = dist2({a.x, a.y}, {b->x, b->y}); d < best) best = d, to = b;
-    if (!to) continue;
+    if (!to || sim.grudges.refuses(a.person, to->person, Grudges::Alms)) continue;
     a.coin -= rules.gift, to->coin += rules.gift, to->earned += rules.gift;
     tally.alms += rules.gift;
   }

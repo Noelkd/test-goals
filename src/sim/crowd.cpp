@@ -589,6 +589,7 @@ void Crowd::chats(const Sim& sim) {
     b.chatAgainAt = o.chatAgainAt = b.chatUntil + 45.f;
     b.chatWith = o.agent;
     o.chatWith = b.agent;
+    b.quarrel = o.quarrel = false;
     b.walking = o.walking = false;
     b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
     o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
@@ -602,6 +603,20 @@ void Crowd::chats(const Sim& sim) {
     if (!b.route.empty() || !o.route.empty() || b.building != o.building || b.floor != o.floor || dist2(b.pos, o.pos) > 36.f) continue;
     b.chatUntil = o.chatUntil = clock_ + 1.2f;
     b.chatWith = o.agent, o.chatWith = b.agent;
+    b.quarrel = o.quarrel = false;
+    b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
+    o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
+  }
+  // two who are falling out, if their bodies have come as near to each other as they are
+  for (const Grudges::Quarrel& q : sim.grudges.quarrels) {
+    const int i = sim.families.person(q.a).agent, j = sim.families.person(q.b).agent, c = i >= 0 ? slot_[(size_t)i] : -1, d = j >= 0 ? slot_[(size_t)j] : -1;
+    if (c < 0 || d < 0) continue;
+    Body &b = bodies_[(size_t)c], &o = bodies_[(size_t)d];
+    if (b.held || o.held || b.building != o.building || b.floor != o.floor || dist2(b.pos, o.pos) > 25.f) continue;
+    b.chatUntil = o.chatUntil = clock_ + 1.2f;
+    b.chatWith = o.agent, o.chatWith = b.agent;
+    b.quarrel = o.quarrel = true;
+    b.walking = o.walking = false;
     b.yaw = std::atan2(o.pos.y - b.pos.y, o.pos.x - b.pos.x);
     o.yaw = std::atan2(b.pos.y - o.pos.y, b.pos.x - o.pos.x);
   }

@@ -260,19 +260,28 @@ void Sim::placeOrders(int32_t m) {
       // the nearest maker who can fill at least half of it, else whoever has most
       const Building& home = world.buildings[(size_t)a.storeB];
       int from = -1;
-      float bestD = 1e30f, most = 0;
-      bool half = false;
-      for (int c : sellers[(size_t)sid * R + (size_t)i.res]) {
-        const Agent& o = agents[(size_t)c];
-        const float q = stored(o, i.res);
-        if (c == (int)a.id || o.storeB < 0 || q <= 0.05f) continue;
-        if (i.resold && std::any_of(jobs.occ(o.occ).inputs.begin(), jobs.occ(o.occ).inputs.end(), [&](auto& x) { return x.resold && x.res == i.res; })) continue;  // not from another dealer
-        const Building& b = world.buildings[(size_t)o.storeB];
-        const float d = dist2({b.x, b.y}, {home.x, home.y});
-        if (q >= want * 0.5f ? (!half || d < bestD) : (!half && q > most)) from = c, half = q >= want * 0.5f, bestD = d, most = q;
+      std::vector<int> said;  // who bears them a grudge and has said no: they ask the next
+      while (true) {
+        float bestD = 1e30f, most = 0;
+        bool half = false;
+        from = -1;
+        for (int c : sellers[(size_t)sid * R + (size_t)i.res]) {
+          const Agent& o = agents[(size_t)c];
+          const float q = stored(o, i.res);
+          if (c == (int)a.id || o.storeB < 0 || q <= 0.05f || std::find(said.begin(), said.end(), c) != said.end()) continue;
+          if (i.resold && std::any_of(jobs.occ(o.occ).inputs.begin(), jobs.occ(o.occ).inputs.end(), [&](auto& x) { return x.resold && x.res == i.res; })) continue;  // not from another dealer
+          const Building& b = world.buildings[(size_t)o.storeB];
+          const float d = dist2({b.x, b.y}, {home.x, home.y});
+          if (q >= want * 0.5f ? (!half || d < bestD) : (!half && q > most)) from = c, half = q >= want * 0.5f, bestD = d, most = q;
+        }
+        if (!half && shelf > most) from = -1;
+        if (from < 0 || !grudges.refuses(agents[(size_t)from].person, a.person, Grudges::Goods)) break;
+        said.push_back(from);
       }
-      if (!half && shelf > most) from = -1;
-      if (i.resold && from < 0) continue;  // there is nothing to be made on what is on the stalls already
+      if (i.resold && from < 0) {  // there is nothing to be made on what is on the stalls already
+        grudges.tally.without += !said.empty();
+        continue;
+      }
       Order o;
       o.town = sid, o.buyer = (int)a.id, o.buyerWas = a.person, o.res = i.res, o.placed = m, o.to = a.storeB;
       if (from >= 0) {
@@ -287,17 +296,28 @@ void Sim::placeOrders(int32_t m) {
             if (world.buildings[(size_t)b].stallRes == i.res) o.from = b;
         }
       }
-      if (o.qty < i.qty * 0.1f) continue;
+      if (o.qty < i.qty * 0.1f) {
+        grudges.tally.without += !said.empty();
+        continue;
+      }
       if (o.from >= 0 && o.from != o.to) {
         std::vector<int>& idle = porters[(size_t)sid];
         const float fee = std::min(1.f, 0.2f + 0.05f * o.coin);
-        if (!idle.empty() && a.coin >= o.coin + fee + kFoodCoin) {
+        size_t best = idle.size();
+        if (a.coin >= o.coin + fee + kFoodCoin) {
           const Building& b = world.buildings[(size_t)o.from];
-          size_t best = 0;
-          for (size_t q = 1; q < idle.size(); ++q) {
-            const Agent &x = agents[(size_t)idle[q]], &y = agents[(size_t)idle[best]];
-            if (dist2({x.x, x.y}, {b.x, b.y}) < dist2({y.x, y.y}, {b.x, b.y})) best = q;
-          }
+          std::vector<size_t> no;
+          do {  // the nearest porter who will do it for them
+            best = idle.size();
+            for (size_t q = 0; q < idle.size(); ++q) {
+              if (std::find(no.begin(), no.end(), q) != no.end()) continue;
+              const Agent& x = agents[(size_t)idle[q]];
+              if (best == idle.size() || dist2({x.x, x.y}, {b.x, b.y}) < dist2({agents[(size_t)idle[best]].x, agents[(size_t)idle[best]].y}, {b.x, b.y})) best = q;
+            }
+            if (best < idle.size()) no.push_back(best);
+          } while (best < idle.size() && grudges.refuses(agents[(size_t)idle[best]].person, a.person, Grudges::Carrying));
+        }
+        if (best < idle.size()) {
           o.runner = idle[best], o.fee = fee;
           idle.erase(idle.begin() + (std::ptrdiff_t)best);
         } else if (free(a)) {
@@ -312,6 +332,7 @@ void Sim::placeOrders(int32_t m) {
       open.insert(key(a, i.res));
       ++dayOrders_;
       if (o.runner < 0) {  // from the next bench
+        if (o.seller >= 0) haggle(a, agents[(size_t)o.seller], m + 3);
         pickUp(o);
         deliver(o);
         continue;
@@ -354,6 +375,11 @@ void Sim::deliver(Order& o) {
   }
 }
 
+void Sim::haggle(const Agent& a, const Agent& b, int32_t until) {
+  if (a.id == b.id || !a.alive || !b.alive || a.moving || b.moving || a.locBuilding < 0 || a.locBuilding != b.locBuilding || b.activity == ACT_sleep || a.chatUntil > minute_ || b.chatUntil > minute_) return;
+  if (!grudges.between(a.person, b.person)) grudges.talk(*this, a, b, until, true);
+}
+
 // Every minute: whoever is out for materials walks to the shop, picks them up, and brings them home.
 void Sim::runOrders(int32_t m) {
   for (size_t k = 0; k < orders.size();) {
@@ -363,7 +389,11 @@ void Sim::runOrders(int32_t m) {
     if (!done && !r.inCombat && !r.spell && !r.moving) {
       const int at = o.picked ? o.to : o.from;
       if (r.loc == LOC_errand && r.locBuilding == at) {
-        if (o.waitUntil == 0) o.waitUntil = m + (o.picked ? 2 : 5);  // a word at the counter, and the loading
+        if (o.waitUntil == 0) {
+          o.waitUntil = m + (o.picked ? 2 : 5);  // a word at the counter, and the loading
+          if (o.picked) haggle(r, agents[(size_t)o.buyer], o.waitUntil);  // about the porter's fee
+          else if (o.seller >= 0 && o.buyer == o.runner) haggle(r, agents[(size_t)o.seller], o.waitUntil);
+        }
         if (m >= o.waitUntil) {
           if (o.picked) done = true;
           else pickUp(o), o.waitUntil = 0;

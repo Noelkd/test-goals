@@ -33,6 +33,7 @@ struct Body {
   int building = -1, room = -1; // the rooms they are in, -1 outdoors
   int floor = 0;                // 1 upstairs, 0 on the ground floor and outdoors; it changes halfway up the stairs
   int chatWith = -1;            // agent index of the one they are talking to, or -1
+  bool quarrel = false;         // and it is going badly
 
   // the walk they are on
   std::vector<Vec2> route;

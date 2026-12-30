@@ -20,7 +20,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
   static const std::map<std::string, std::vector<std::string>> k = {
       {"greeting", {}},
       {"work", {"makes", "price", "tool", "lacks", "was"}},
-      {"needs", {"owes", "was"}},
+      {"needs", {"owes", "was", "foe", "over"}},
       {"town", {"days"}},
       {"family", {"age", "spouse", "spouse_trade"}},
       {"family_children", {"children"}},
@@ -48,6 +48,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_works", {"building", "client"}},
       {"rumour_built", {"building", "client"}},
       {"rumour_fallen", {"other", "other_was"}},
+      {"rumour_grudge", {"other", "foe", "over"}},
       {"rumour_none", {}},
       {"trade_open", {}},
       {"trade_bought", {"ware", "price"}},
@@ -81,7 +82,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "debt", "overdue", "collecting", "collector", "beggar", "fallen",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "debt", "overdue", "collecting", "collector", "beggar", "fallen", "grudge",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -323,6 +324,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (const Taverns::House* h = taverns.houseOf(a)) t.insert(h->keeper == (int)a.id ? "keeper" : "bartender");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");
   if (debts.fellOn(a.person)) t.insert("fallen");
+  if (grudges.of(a.person)) t.insert("grudge");
   if (!lacks(a).empty()) t.insert("no_materials");
   if (!oc.outputs.empty() && !salaried(oc) && !econ.def(oc.outputs[0].res).service && stored(a, oc.outputs[0].res) > 6.f * oc.outputs[0].qty) t.insert("unsold");
   if (a.rank >= 2) t.insert("master");
@@ -392,6 +394,7 @@ TalkVars Sim::talkVars(const Agent& a) const {
   }
   if (const Debts::Debt* d = debts.of(a.person)) v["owes"] = util::fmt("%.0f", std::ceil(d->left));
   if (const Debts::Fallen* f = debts.fellOn(a.person)) v["was"] = withArticle(util::lower(jobs.occ(f->trade).name));
+  if (const Grudges::Grudge* g = grudges.of(a.person)) v["foe"] = families.person(g->against).name(), v["over"] = Grudges::overText(g->over);
   if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
   if (const std::string l = lacks(a); !l.empty()) v["lacks"] = l;
   if (!oc.outputs.empty()) {
@@ -512,6 +515,10 @@ std::string Sim::rumour(Conversation& c) const {
     facts.push_back({"rumour_fallen", {{"other", p.name()}, {"other_was", util::lower(jobs.occ(f.trade).name)}}, {}});
     break;
   }
+  const Grudges::Grudge* latest = nullptr;  // who in town is not talking to whom
+  for (auto& [id, g] : grudges.all())
+    if (g.who != a.person && g.against != a.person && families.person(g.who).town == s.id && day() - g.since <= kFreshNews && (!latest || hash2((int)g.who, (int)a.id, 81u) < hash2((int)latest->who, (int)a.id, 81u))) latest = &g;
+  if (latest) facts.push_back({"rumour_grudge", {{"other", families.person(latest->who).name()}, {"foe", families.person(latest->against).name()}, {"over", Grudges::overText(latest->over)}}, {}});
   facts.push_back({"rumour_food", {}, {}});
   facts.push_back({"rumour_order", {}, {}});
   // the last few things told of beasts and other folks go round before anything else

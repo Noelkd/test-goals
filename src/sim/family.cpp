@@ -390,7 +390,7 @@ void Families::matchmaking(float years, int32_t day) {
         const float gap = std::fabs((person(w).born - person(men[(size_t)i]).born) - 3.f);  // he is usually a little older
         if (gap < bestGap && canWed(men[(size_t)i], w)) best = i, bestGap = gap;
       }
-      if (best < 0) continue;
+      if (best < 0 || (refuses && refuses(w, men[(size_t)best]))) continue;  // he asks, and she may bear him a grudge
       wed(men[(size_t)best], w, day);
       men[(size_t)best] = men.back();
       men.pop_back();

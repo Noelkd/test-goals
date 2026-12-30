@@ -2430,7 +2430,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
         p.toolInHand = p.toolInHand && m.act == FigureAct::Stand;
       }
       if (!p.toolInHand) m.carry = 0;
-      if (chatting) m.act = FigureAct::Talk;
+      const bool quarrel = body.chatWith >= 0 && body.quarrel;
+      if (chatting) m.act = quarrel ? FigureAct::Scold : FigureAct::Talk;
       if (held.sips) {
         if (!chatting && a.activity != ACT_eat) m.act = FigureAct::Drink;
       } else if (a.asks >= 0 && body.arrived && !chatting && std::fmod(m.time, 9.f) < 3.5f) {
@@ -2481,7 +2482,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, const Sim& sim, const Crowd& 
                                                       {154, 148, 255}, {226, 134, 255}, {255, 140, 190}, {190, 210, 120}, {130, 200, 150}, {240, 160, 90}};
         const uint32_t lo = std::min<uint32_t>(a.id, (uint32_t)body.chatWith), hi = std::max<uint32_t>(a.id, (uint32_t)body.chatWith);
         const uint32_t pp = (lo * 2654435761u) ^ (hi * 40503u + 12345u);
-        const unsigned char* cc = kChatCol[pp % 12u];
+        static const unsigned char kAngry[3] = {214, 40, 30};
+        const unsigned char* cc = quarrel ? kAngry : kChatCol[pp % 12u];
         const SpriteInfo& bs = atlas_->info(idxBubble_);
         const float bh = 0.40f, bw = bh * bs.aspect;
         const float by = ground + hgt + 0.12f;
