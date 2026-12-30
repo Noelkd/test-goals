@@ -599,6 +599,7 @@ void Sim::spawnAgents() {
   dairy.found(*this);
   outfitters.found(*this);
   rustlers.found();
+  thefts.found();
   expeditions.found(*this);
   shareLanterns();
   settleLanterns();
@@ -1076,7 +1077,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   if (a.patrolDuty) {
     if (isShift && jobs.occ(a.occ).shift == SHIFT_lamps) {
       lampRound(a, td, m);
-    } else if (isShift) {
+    } else if (isShift && !a.fetching) {
       policePatrolTick(a, td, m);
       if (!a.moving && a.chatUntil <= m && a.travelPhase == 0) startPatrolLeg(a);
     }
@@ -2485,6 +2486,7 @@ void Sim::tick() {
   foraging.minute(*this);
   outfitters.minute(*this);
   rustlers.minute(*this);
+  thefts.minute(*this);
   expeditions.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
@@ -2513,6 +2515,7 @@ void Sim::finishDay() {
   foraging.settle(*this);
   outfitters.settle(*this);
   rustlers.settle(*this);
+  thefts.settle(*this);
   familyNight(d);
   grudges.night(*this);
   shareLanterns();

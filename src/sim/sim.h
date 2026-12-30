@@ -42,6 +42,7 @@
 #include "sim/rustlers.h"
 #include "sim/shows.h"
 #include "sim/taverns.h"
+#include "sim/theft.h"
 #include "world/world.h"
 #include "world/worldgen.h"
 
@@ -478,6 +479,7 @@ class Sim {
   Dairy dairy;                       // dairymaids, milkmen and their rounds
   Outfitters outfitters;             // the adventurers' shop, and what they carry
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
+  Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
   Harbour harbour;                   // the spice ship, and the mint
   Pets pets;                         // cats, dogs and mice
@@ -502,6 +504,7 @@ class Sim {
   friend class Feuds;
   friend class Planning;
   friend class Taverns;
+  friend class Thefts;
   friend class Nobility;  // moves households into their manors
   struct ThreadDelta {
     int sid0 = 0, sidN = 0;            // the settlements this chunk's agents live in

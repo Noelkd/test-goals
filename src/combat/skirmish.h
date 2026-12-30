@@ -113,11 +113,13 @@ class Skirmish {
   std::vector<Clash> takeClashes();
 
   Combatant* engage(Sim& sim, Crowd& crowd, int agent, int target);  // draws a villager into the fight
+  Combatant* goFor(Sim& sim, Crowd& crowd, int agent, int target);   // and one who means it: they take up what weapon they have
 
  private:
   Combatant* seek(int agent);
   void step(Sim& sim, Crowd& crowd, float dt);
   void lookAround(Sim& sim, Crowd& crowd);
+  void thieves(Sim& sim, Crowd& crowd);   // witnesses who go for one (sim/theft.h)
   void think(Sim& sim, Combatant& c, float dt);
   void walk(Sim& sim, Combatant& c, Vec2 dir, float speed, float dt);
   void playerSwing(Sim& sim, Crowd& crowd, float t0, float t1);

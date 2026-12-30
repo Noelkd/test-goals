@@ -29,6 +29,19 @@ uint8_t weaponOf(const Sim& sim, const Agent& a, Side side) {
   if (side == SIDE_outlaw) return id == "horses" ? WP_sword : (id == "bows" ? WP_knife : WP_cudgel);
   return id == "knives" ? WP_knife : WP_fists;
 }
+
+// What somebody finds to hit a thief with: a blade they own or work with, or else a stout stick.
+uint8_t armOf(const Sim& sim, const Agent& a) {
+  const int tool = sim.jobs.occ(a.occ).tool;
+  auto has = [&](const char* id) {
+    const int res = sim.econ.index(id);
+    if (res >= 0 && (res == tool || Sim::stored(a, res) >= 1.f)) return true;
+    for (size_t k = 0; k < a.wear.size() && k < sim.econ.wants().size(); ++k)
+      if (sim.econ.wants()[k] == res && a.wear[k] != Agent::kNoUse && a.wear[k] > 0) return true;
+    return false;
+  };
+  return has("weapons") ? WP_sword : has("knives") ? WP_knife : WP_cudgel;
+}
 }  // namespace
 
 bool clearLine(const World& w, const Vec2& a, const Vec2& b, int floorA, int floorB) {
@@ -214,6 +227,15 @@ Combatant* Skirmish::engage(Sim& sim, Crowd& crowd, int agent, int target) {
   return &them_.back();
 }
 
+Combatant* Skirmish::goFor(Sim& sim, Crowd& crowd, int agent, int target) {
+  Combatant* c = engage(sim, crowd, agent, target);
+  if (!c || c->f.phase == PH_down) return nullptr;
+  if (c->side == SIDE_folk && (c->fleeing || c->f.weapon == WP_fists)) c->f.weapon = armOf(sim, sim.agents[(size_t)agent]);
+  c->fleeing = false;
+  c->think = std::max(c->think, 0.6f);
+  return c;
+}
+
 void Skirmish::release(Sim& sim, Crowd& crowd, Combatant& c) {
   Agent& a = sim.agents[(size_t)c.agent];
   a.inCombat = false;
@@ -260,8 +282,15 @@ void Skirmish::lookAround(Sim& sim, Crowd& crowd) {
   std::vector<std::pair<int, int>> joining;  // agent, foe
   for (const Body& b : crowd.bodies()) {
     const Agent& a = sim.agents[(size_t)b.agent];
-    if (!a.alive || a.inCombat || b.building >= 0 || truce_.count(b.agent)) continue;
+    if (!a.alive || a.inCombat || truce_.count(b.agent)) continue;
     const Vec2 p = b.pos;
+    // whoever was called to a theft goes in after the thief as well
+    if (pl.bounty >= 1.f && pl.cave < 0 && (inside || b.building >= 0) && sim.thefts.byPlayer(a) && dist(p, pl.pos) < 14.f) {
+      say(Event::Bad, a.name + " of the watch comes for you: \"Put that down!\"");
+      joining.push_back({b.agent, kPlayer});
+      continue;
+    }
+    if (b.building >= 0) continue;
     const float d = dist(p, pl.pos);
     if (d > 150.f) continue;  // fights are always near the player
     if (!friendOfOutlaws && !inside && d < kSpotPlayer && lurking(sim, a, p, false)) {
@@ -281,6 +310,29 @@ void Skirmish::lookAround(Sim& sim, Crowd& crowd) {
     joining.push_back({b.agent, foe});
   }
   for (auto& [who, foe] : joining) engage(sim, crowd, who, foe);
+}
+
+// Those who have seen somebody steal whom they bear a grudge already. The fights nobody could see are left to Thefts.
+void Skirmish::thieves(Sim& sim, Crowd& crowd) {
+  Thefts& t = sim.thefts;
+  for (size_t i = 0; i < t.attacks.size();) {
+    const Thefts::Attack f = t.attacks[i];
+    const Agent& a = sim.agents[(size_t)f.who];
+    const Body *b = crowd.bodyOf(f.who), *foe = f.thief == Thefts::kPlayer ? nullptr : crowd.bodyOf(f.thief);
+    const bool mine = f.thief == Thefts::kPlayer;
+    const bool here = a.alive && a.person == f.whoWas && !a.inCombat && b && !b->lying && dist(b->pos, sim.player.pos) < 150.f;
+    if (here && (mine ? sim.player.cave < 0 : foe && !foe->lying && sim.agents[(size_t)f.thief].alive && dist(b->pos, foe->pos) < 25.f)) {
+      if (mine) goFor(sim, crowd, f.who, kPlayer);
+      else if (engage(sim, crowd, f.thief, f.who)) goFor(sim, crowd, f.who, f.thief);  // the thief runs
+    } else if (!mine) {
+      ++i;
+      continue;
+    }
+    t.attacks.erase(t.attacks.begin() + (std::ptrdiff_t)i);
+  }
+  for (const Thefts::News& n : t.news)
+    if (n.player || dist(n.at, sim.player.pos) < 40.f) say(n.level >= 2 ? Event::Bad : n.level == 1 ? Event::Warning : Event::Info, n.text);
+  t.news.clear();
 }
 
 // ============================================================ moving and thinking
@@ -534,6 +586,7 @@ void Skirmish::mauled(Sim& sim, int agent, const std::string& by, bool killed) {
 
 void Skirmish::layLow(Sim& sim, Combatant& v, bool blunt) {
   Agent& a = sim.agents[(size_t)v.agent];
+  sim.thefts.struckDown(sim, v.agent);
   v.downFor = 0;
   v.f.vel = {0, 0};
   a.health = 0;
@@ -578,7 +631,7 @@ void Skirmish::playerSwing(Sim& sim, Crowd& crowd, float t0, float t1) {
   }
   if (c->side != SIDE_outlaw && !wasEnemy) crime(sim, 10, "Assault");
   // a badly hurt fighter may lose heart; the law stands its ground
-  if (c->side == SIDE_outlaw && !c->fleeing && c->f.health < 25.f && rng_.chance(0.4f)) {
+  if ((c->side == SIDE_outlaw || (c->side == SIDE_folk && wasEnemy)) && !c->fleeing && c->f.health < 25.f && rng_.chance(0.4f)) {
     c->fleeing = true;
     say(Event::Info, sim.agents[(size_t)hit].name + " has had enough and runs!");
   }
@@ -630,6 +683,9 @@ void Skirmish::playerDown(Sim& sim, Crowd& crowd, Side by) {
     sim.world.settlements[(size_t)pl.settlement].treasury += fee;
     wake = sim.world.findPublic(pl.settlement, "healer");
     say(Event::Bad, util::fmt("You are mauled and left for dead. A woodcutter has carried you to the healer in %s, who asks %d coins.", s.name.c_str(), (int)fee));
+  } else if (by == SIDE_folk) {  // honest people: they want justice, not the purse
+    wake = sim.world.findPublic(pl.settlement, "healer");
+    say(Event::Bad, "They beat you senseless, and somebody has carried you to the healer in " + s.name + ". Nobody has touched your purse.");
   } else {
     const double lost = std::floor(pl.coin * 0.5);
     pl.coin -= lost;
@@ -708,6 +764,7 @@ void Skirmish::update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt) {
   scan_ -= dt;
   if (scan_ <= 0.f) {
     scan_ = 0.25f;
+    thieves(sim, crowd);
     lookAround(sim, crowd);
   }
 

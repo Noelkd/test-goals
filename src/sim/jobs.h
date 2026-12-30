@@ -141,6 +141,7 @@ struct Occupation {
   uint8_t dairy = 0;           // DairyWork (sim/dairy.h): milks the herds, or takes milk round to the houses
   bool shop = false;           // keeps the adventurers' shop (sim/outfitters.h)
   bool rustles = false;        // drives off other people's beasts at night (sim/rustlers.h)
+  uint8_t steals = 0;          // Steals (sim/theft.h): takes things from the stalls of the market, or out of people's homes
   std::vector<int> kit;        // gear they pack for a day out, what matters most first: index into Economy::gear()
   // Something they make when it is ordered and not otherwise.
   struct Bespoke { int res = -1; float days = 0; std::vector<Recipe::Item> inputs; };  // for one of them

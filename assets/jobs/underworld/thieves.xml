@@ -16,10 +16,10 @@
     <structure id="thieves_hall" name="Thieves' Den" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="thief" name="Thief" at="street" headcount="1.047" tool="knives" loot="6" shift="night"/>
-    <occupation id="pickpocket" name="Pickpocket" at="market" headcount="1.047" loot="5"/>
-    <occupation id="cutpurse" name="Cutpurse" at="market" headcount="1.047" tool="knives" loot="5"/>
-    <occupation id="burglar" name="Burglar" at="doors" headcount="0.323" tool="tools" outputs="stolen_goods:1.8"/>
+    <occupation id="thief" name="Thief" at="street" headcount="1.047" tool="knives" loot="6" shift="night" steals="homes"/>
+    <occupation id="pickpocket" name="Pickpocket" at="market" headcount="1.047" loot="5" steals="stalls"/>
+    <occupation id="cutpurse" name="Cutpurse" at="market" headcount="1.047" tool="knives" loot="5" steals="stalls"/>
+    <occupation id="burglar" name="Burglar" at="doors" headcount="0.323" tool="tools" outputs="stolen_goods:1.8" steals="homes"/>
     <occupation id="rogue" name="Rogue" at="tavern" headcount="1.047" tool="knives" loot="5" shift="late"/>
     <occupation id="grave_robber" name="Grave Robber" at="churchyard" headcount="1.047" tool="tools" outputs="trinkets:1"/>
     <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5"/>

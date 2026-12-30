@@ -425,6 +425,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (!pick("dairy", "", kDairy, 3, o.dairy)) return false;
         o.shop = od->attr("shop") == "true";
         o.rustles = od->attr("rustles") == "true";
+        static const char* kSteals[] = {"", "stalls", "homes"};
+        if (!pick("steals", "", kSteals, 3, o.steals)) return false;
         for (auto& part : util::split(od->attr("kit"), ',')) {
           const std::string id = util::trim(part);
           if (id.empty()) continue;

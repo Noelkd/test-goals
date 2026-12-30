@@ -3014,8 +3014,9 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         p.toolInHand = p.toolInHand && m.act == FigureAct::Stand;
       }
       if (!p.toolInHand) m.carry = 0;
-      const bool quarrel = body.chatWith >= 0 && body.quarrel;
-      if (chatting) m.act = quarrel ? FigureAct::Scold : FigureAct::Talk;
+      const bool cries = !body.walking && sim.thefts.crying(body.agent, sim.minute());  // for the watch
+      const bool quarrel = cries || (body.chatWith >= 0 && body.quarrel);
+      if (chatting || cries) m.act = quarrel ? FigureAct::Scold : FigureAct::Talk;
       if (held.sips) {
         if (!chatting && a.activity != ACT_eat) m.act = FigureAct::Drink;
       } else if (a.asks >= 0 && body.arrived && !chatting && std::fmod(m.time, 9.f) < 3.5f) {
@@ -3073,7 +3074,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         lamp(ground + hgt + 0.12f, bh, bh * atlas_->info(idxBubbleMug_).aspect, idxBubbleMug_, px, pz, 255, 255, 255, 40.f, 0.f);
       }
       // speech bubble while chatting; both speakers of a conversation share one colour
-      if (idxBubble_ >= 0 && body.chatWith >= 0) {
+      if (idxBubble_ >= 0 && (body.chatWith >= 0 || cries)) {
         static const unsigned char kChatCol[12][3] = {{255, 122, 122}, {255, 176, 84}, {250, 226, 104}, {150, 226, 120}, {96, 214, 190}, {110, 180, 255},
                                                       {154, 148, 255}, {226, 134, 255}, {255, 140, 190}, {190, 210, 120}, {130, 200, 150}, {240, 160, 90}};
         const uint32_t lo = std::min<uint32_t>(a.id, (uint32_t)body.chatWith), hi = std::max<uint32_t>(a.id, (uint32_t)body.chatWith);

@@ -5363,6 +5363,252 @@ TEST(combat_on_the_island) {
   for (auto& a : sim.agents) CHECK(!a.inCombat);
 }
 
+// ============================================================ stealing
+
+// A town square with nobody on it but those a test puts there.
+struct TheftScene {
+  Sim sim{4};
+  Crowd crowd;
+  combat::Skirmish sk;
+  Vec2 at;          // open ground, 10 m of it to the east
+  int stall = -1;
+  belongings::Thing thing;
+
+  bool start(uint32_t seed) {
+    std::string err;
+    if (!sim.loadAssets(gAssets, err) || !sim.createWorld(testParams(seed), &err)) return false;
+    sim.grudges.rules.falling = 0;
+    sim.thefts.rules.tries = 0;  // nobody steals but those who are told to
+    sk.reset(sim);
+    sim.setHour(12);
+    const Settlement& town = sim.world.settlements[(size_t)sim.world.portIndex];
+    auto open = [&](Vec2 p) {
+      for (float x = -2.f; x <= 10.f; x += 0.25f)
+        if (sim.world.blocked(p.x + x, p.y, 0.5f)) return false;
+      return true;
+    };
+    at = town.plaza;
+    for (int k = 0; k < 900 && !open(at); ++k) at = {town.plaza.x + std::cos((float)k * 0.7f) * 0.1f * (float)k, town.plaza.y + std::sin((float)k * 0.7f) * 0.1f * (float)k};
+    if (!open(at)) return false;
+    for (Agent& a : sim.agents)  // out of sight and hearing
+      if (dist({a.x, a.y}, at) < 60.f) put((int)a.id, {at.x + 900.f, at.y + 900.f});
+    sim.player.pos = at, sim.player.settlement = town.id, sim.player.floor = 0;
+    sim.player.weaponDrawn = false;
+    for (int s : town.marketStalls)
+      for (const std::vector<belongings::Inside> in = belongings::lookInto(sim, {s}); const belongings::Thing& t : in[0].things)
+        if (stall < 0 && t.there && sim.world.settlements[(size_t)town.id].marketStock[(size_t)t.res] >= 5.f) stall = s, thing = t;
+    crowd.reset(sim);
+    return stall >= 0;
+  }
+  void put(int i, Vec2 p, float yaw = 0) {
+    Agent& a = sim.agents[(size_t)i];
+    a.x = p.x, a.y = p.y, a.yaw = yaw;
+    a.room = -1, a.locBuilding = -1, a.loc = LOC_none, a.activity = ACT_idle, a.lying = false;
+    a.moving = false, a.travelPhase = 0, a.path.clear(), a.fetching = false, a.busyUntil = sim.minute() + 30, a.chatUntil = 0, a.chatWith = 0;
+  }
+  // somebody of a guild who is no kin of those already chosen
+  int someone(const char* job, bool onShift = false) {
+    for (const Agent& a : sim.agents) {
+      if (!a.alive || a.settlement != sim.player.settlement || sim.jobs.at(a.job).id != job || a.health < 60.f || a.boat >= 0 || a.spell || (onShift && !sim.onShift(a))) continue;
+      if (std::any_of(taken.begin(), taken.end(), [&](int o) { return o == (int)a.id || sim.agents[(size_t)o].homeB == a.homeB || sim.families.related(sim.agents[(size_t)o].person, a.person); })) continue;
+      taken.push_back((int)a.id);
+      return (int)a.id;
+    }
+    return -1;
+  }
+  std::vector<int> taken;
+  Thefts::Seen steal() {
+    crowd.reset(sim);
+    const Ware got = belongings::take(sim, stall, thing);
+    CHECK(got.qty > 0.f);
+    return sim.thefts.byPlayer(sim, crowd, stall, thing, got);
+  }
+  std::string play(int frames) {
+    std::string said;
+    for (int i = 0; i < frames; ++i) {
+      sk.update(sim, crowd, combat::PlayerInput{}, 1.f / 30.f);
+      for (auto& e : sk.takeEvents()) said += e.text + "\n";
+    }
+    return said;
+  }
+};
+
+TEST(who_sees_a_theft) {
+  TheftScene s;
+  CHECK(s.start(777));
+  if (s.stall < 0) return;
+  const Thefts& t = s.sim.thefts;
+  const float west = 3.14159f;
+  CHECK(t.sees(s.sim, {s.at.x + 6.f, s.at.y}, west, 0, s.at, 0));
+  CHECK(!t.sees(s.sim, {s.at.x + 6.f, s.at.y}, 0.f, 0, s.at, 0));     // behind their back
+  CHECK(t.sees(s.sim, {s.at.x + 1.2f, s.at.y}, 0.f, 0, s.at, 0));     // but so close they notice
+  CHECK(!t.sees(s.sim, {s.at.x + 40.f, s.at.y}, west, 0, s.at, 0));   // too far
+  s.sim.setHour(23);
+  CHECK(!t.sees(s.sim, {s.at.x + 9.f, s.at.y}, west, 0, s.at, 0));    // too dark
+  CHECK(t.sees(s.sim, {s.at.x + 4.f, s.at.y}, west, 0, s.at, 0));
+  // walls hide it: from the street into a house
+  for (const Building& b : s.sim.world.buildings) {
+    if (b.kind != BK_home || b.rooms.empty()) continue;
+    const Vec2 in = s.sim.world.roomSpot(b, 0, 1), back = b.toWorld(-b.w * 0.5f - 1.5f, 0.f);
+    CHECK(t.sees(s.sim, s.sim.world.roomSpot(b, 0, 2), std::atan2(in.y - s.sim.world.roomSpot(b, 0, 2).y, in.x - s.sim.world.roomSpot(b, 0, 2).x), 0, in, 0));
+    CHECK(!t.sees(s.sim, back, std::atan2(in.y - back.y, in.x - back.x), 0, in, 0));
+    break;
+  }
+}
+
+TEST(a_witness_calls_the_watch_and_bears_a_grudge) {
+  for (const uint32_t seed : {777u, 15u}) {
+    TheftScene s;
+    CHECK(s.start(seed));
+    if (s.stall < 0) return;
+    Sim& sim = s.sim;
+    const PersonId me = sim.player.person;
+    // ---- nobody there: nothing happens
+    Thefts::Seen seen = s.steal();
+    CHECK_EQ(seen.witnesses, 0);
+    CHECK_EQ(sim.player.bounty, 0.f);
+    CHECK(sim.grudges.all().empty());
+    // ---- one looks on, one looks away, and one is asleep
+    const int looks = s.someone("farm"), away = s.someone("farm"), sleeps = s.someone("farm"), guard = s.someone("police", true);
+    CHECK(looks >= 0 && away >= 0 && sleeps >= 0 && guard >= 0);
+    if (looks < 0 || away < 0 || sleeps < 0 || guard < 0) return;
+    s.put(looks, {s.at.x + 5.f, s.at.y}, 3.14159f);
+    s.put(away, {s.at.x + 8.f, s.at.y}, 0.f);
+    s.put(sleeps, {s.at.x + 3.f, s.at.y}, 3.14159f);
+    sim.agents[(size_t)sleeps].activity = ACT_sleep;
+    s.put(guard, {s.at.x + 100.f, s.at.y}, 0.f);
+    seen = s.steal();
+    CHECK_EQ(seen.witnesses, 1);
+    CHECK_EQ(seen.attackers, 0);
+    CHECK(seen.watch);
+    CHECK(sim.player.bounty >= sim.thefts.rules.fine);
+    CHECK(sim.grudges.bears(sim.personOf(looks), me));
+    CHECK_EQ((int)sim.grudges.of(sim.personOf(looks))->over, (int)Grudges::Theft);
+    CHECK(!sim.grudges.bears(sim.personOf(away), me) && !sim.grudges.bears(sim.personOf(sleeps), me));
+    CHECK(sim.grudges.text(sim, sim.personOf(looks)).find("you") != std::string::npos);
+    CHECK(sim.thefts.crying(looks, sim.minute()));
+    CHECK_EQ((int)sim.thefts.calls.size(), 1);
+    CHECK(s.play(20).find("Stop, thief!") != std::string::npos);
+    CHECK(s.sk.find(looks) == nullptr);  // they shout, and do not fight
+    // the watchman gets there
+    const Agent& g = sim.agents[(size_t)sim.thefts.calls[0].guard];
+    CHECK(sim.thefts.byPlayer(g));
+    float nearest = 1e9f;
+    for (int i = 0; i < 12; ++i) sim.tick(), nearest = std::min(nearest, dist({g.x, g.y}, s.at));
+    CHECK(nearest < 6.f);
+    // ---- who bears a grudge has no wares for the player
+    Conversation c;
+    Body face;
+    face.agent = looks, face.pos = {sim.player.pos.x + 1.f, sim.player.pos.y};
+    CHECK(sim.startTalk(face, c));
+    for (size_t i = 0; i < c.options.size(); ++i)
+      if (c.options[i].act == TalkAct::AskErrand) {
+        sim.talkChoose(c, i);
+        CHECK(c.page == Conversation::Page::Topics);
+        CHECK(sim.grudges.of(sim.personOf(looks))->refused > 0);
+        break;
+      }
+    // ---- put back, the watch lets it rest
+    const float before = sim.player.bounty;
+    sim.thefts.returned(sim, s.stall, s.thing);
+    CHECK(sim.player.bounty < before);
+    CHECK(sim.grudges.bears(sim.personOf(looks), me));
+    sim.advance(60);
+    CHECK(sim.thefts.calls.empty());
+    CHECK(!g.fetching || !sim.thefts.called(g));
+  }
+}
+
+TEST(a_witness_with_a_grudge_attacks) {
+  using namespace combat;
+  TheftScene s;
+  CHECK(s.start(777));
+  if (s.stall < 0) return;
+  Sim& sim = s.sim;
+  const int who = s.someone("farm");
+  CHECK(who >= 0);
+  if (who < 0) return;
+  s.put(who, {s.at.x + 5.f, s.at.y}, 3.14159f);
+  sim.grudges.bear(sim.personOf(who), sim.player.person, Grudges::Coin, sim.day(), 9);  // over something else
+  const Thefts::Seen seen = s.steal();
+  CHECK_EQ(seen.witnesses, 1);
+  CHECK_EQ(seen.attackers, 1);
+  CHECK(!sim.thefts.crying(who, sim.minute()));
+  s.play(10);
+  const Combatant* c = s.sk.find(who);
+  CHECK(c != nullptr);
+  if (!c) return;
+  CHECK(c->target == kPlayer && !c->fleeing);
+  CHECK(c->f.weapon != WP_fists);
+  // and they mean it: whoever stands still is beaten, but not robbed
+  sim.player.coin = 100;
+  bool beaten = false;
+  for (int i = 0; i < 90 * 30 && !beaten; ++i) beaten = s.play(1).find("beat you senseless") != std::string::npos;
+  CHECK(beaten);
+  CHECK_EQ(sim.player.coin, 100.0);
+}
+
+TEST(villagers_steal_from_each_other) {
+  using namespace combat;
+  for (const bool grudge : {false, true}) {
+    TheftScene s;
+    CHECK(s.start(grudge ? 777 : 15));
+    if (s.stall < 0) return;
+    Sim& sim = s.sim;
+    const int thief = s.someone("thieves"), who = s.someone("farm");
+    CHECK(thief >= 0 && who >= 0);
+    if (thief < 0 || who < 0) return;
+    s.put(thief, s.at);
+    s.put(who, {s.at.x + 5.f, s.at.y}, 3.14159f);
+    if (grudge) sim.grudges.bear(sim.personOf(who), sim.personOf(thief), Grudges::Words, sim.day(), 9);
+    sim.player.pos = {s.at.x + 3.f, s.at.y + 3.f};
+    s.crowd.reset(sim);
+    float& stock = sim.world.settlements[(size_t)sim.player.settlement].marketStock[(size_t)s.thing.res];
+    const float had = stock;
+    const Ware got = belongings::take(sim, s.stall, s.thing);
+    const Thefts::Seen seen = sim.thefts.byVillager(sim, thief, s.stall, s.thing, got);
+    CHECK_EQ(seen.witnesses, 1);
+    CHECK_EQ(seen.attackers, grudge ? 1 : 0);
+    CHECK_EQ(sim.player.bounty, 0.f);
+    CHECK(sim.grudges.bears(sim.personOf(who), sim.personOf(thief)));
+    if (!grudge) {
+      sim.thefts.struckDown(sim, thief);  // whoever beats the thief brings it back
+      CHECK(std::fabs(stock - had) < 0.01f);
+      continue;
+    }
+    s.play(10);
+    const Combatant *c = s.sk.find(who), *o = s.sk.find(thief);
+    CHECK(c && o);
+    if (c && o) CHECK(c->target == thief && !c->fleeing && o->fleeing);
+    s.sk.endAll(sim, s.crowd);
+  }
+}
+
+TEST(thieves_go_about_their_work) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.thefts.rules.tries = 0.6f;
+  double most = 0;
+  bool stood = false;
+  for (int i = 0; i < 2 * 1440; ++i) {
+    sim.tick();
+    most = std::max(most, (double)sim.thefts.jobs.size());
+    for (const Thefts::Job& j : sim.thefts.jobs) {
+      const Agent& a = sim.agents[(size_t)j.agent];
+      if (j.there >= 0 && a.loc == LOC_errand && !a.moving) stood = stood || (j.room < 0 || a.locBuilding == j.building);
+    }
+  }
+  const Thefts::Tally& t = sim.thefts.tally;
+  std::printf("    %d tries, %d given up, %d thefts, %d seen by %d, %d calls, %d caught, %d attacks\n", t.tries, t.gaveUp, t.thefts, t.seen, t.witnesses, t.calls, t.caught, t.attacks);
+  CHECK(most > 0 && stood);
+  CHECK(t.thefts > 0);
+  CHECK(t.seen <= t.thefts);
+  sim.thefts.rules.tries = 0;
+  sim.advance(300);  // and all of them go back to their day
+  CHECK(sim.thefts.jobs.empty() && sim.thefts.calls.empty() && sim.thefts.attacks.empty());
+  for (const Thefts::Theft& x : sim.thefts.thefts) CHECK(x.over);
+}
+
 // ============================================================ wild animals
 
 // An island with a player who can be put next to any kind of animal.

@@ -29,7 +29,7 @@ struct GrudgeRules {
 
 class Grudges {
  public:
-  enum Over : uint8_t { Words = 0, Coin, Craft, Drink };
+  enum Over : uint8_t { Words = 0, Coin, Craft, Drink, Theft };
   // What people ask of each other in person.
   enum Ask : uint8_t { Goods = 0, Carrying, Beasts, Building, Alms, Marriage, Talking, Guarding, ASK_COUNT };
   struct Grudge {
