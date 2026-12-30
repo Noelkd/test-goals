@@ -68,7 +68,7 @@ size_t atomCount() {
 }
 
 static const char* kNumNames[N_Count] = {"hunger", "thirst", "fatigue", "health", "warmth", "coin", "larder",
-                                         "skill", "standing", "rank", "maxrank", "hour", "day", "townfood", "foodprice"};
+                                         "skill", "standing", "rank", "maxrank", "hour", "day", "townfood", "foodprice", "drunk", "flask"};
 int numSlot(std::string_view n) {
   for (int i = 0; i < N_Count; ++i)
     if (n == kNumNames[i]) return i;

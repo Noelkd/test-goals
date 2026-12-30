@@ -74,7 +74,7 @@ std::vector<Lookout> overlooks(const World& w) {
 }
 }  // namespace
 
-// --at lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|signing|wedding|papers|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, tavern, drinker (an alcoholic with a flask at work), a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -326,6 +326,34 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         }
       }
     }
+  } else if (what == "drinker") {
+    // an alcoholic with the flask at work, out of doors and by daylight
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.advance(Sim::kMinutesPerDay);  // the flasks have to be filled first
+      sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
+    }
+    found = false;
+    for (int wait = 0; wait < (skipTime ? 300 : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      for (const Agent& a : sim_.agents) {
+        if (found || !a.alive || !a.nips || a.drink < 0 || a.drinkUntil - sim_.minute() < 5 || a.moving || a.room >= 0 || w.blocked(a.x, a.y, 0.1f)) continue;
+        const Player was = pl;  // people stand a little beside where the simulation has them, so look at the body
+        pl.pos = {a.x, a.y}, pl.settlement = a.settlement;
+        crowd_.reset(sim_);
+        const Body* body = crowd_.bodyOf((int)a.id);
+        pl.pos = was.pos, pl.settlement = was.settlement;
+        if (!body || body->building >= 0 || w.buildingAt(body->pos.x, body->pos.y, 1.5f) >= 0) continue;
+        const Vec2 at = body->pos;
+        for (const float side : {0.5f, -0.5f, 0.9f, -0.9f}) {  // from the front
+          const Vec2 p{at.x + std::cos(body->yaw + side) * 2.6f, at.y + std::sin(body->yaw + side) * 2.6f};
+          if (found || w.blocked(p.x, p.y, 0.6f) || !w.clearLine(p, at)) continue;
+          pl.pos = p, pl.settlement = a.settlement, pl.thirdPerson = false;
+          pl.yaw = facing(at), pl.pitch = -0.10f;
+          found = true;
+        }
+      }
+    }
   } else if (what == "debt" || what == "belongings" || what == "beggar" || what == "forager" || what == "quarrel") {
     // a collector talking to a debtor out of doors, one on the way back with a sack, a beggar on the square, somebody poor picking wild food, or two people falling out
     if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
@@ -568,6 +596,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else if (what.rfind("show", 0) == 0) toast("Nobody is performing in the streets now. Try again in the afternoon.", 1);
     else if (what == "signing" || what == "wedding") toast("Nobody is at the writer's desk now. Try again in the morning.", 1);
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
+    else if (what == "drinker") toast("Nobody has a flask at their lips out of doors now. Try again in a while.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "milking") toast("Nobody is milking now. Try again early in the morning.", 1);
     else if (what == "milkman") toast("No milkman is at a door now. Try again in the morning.", 1);

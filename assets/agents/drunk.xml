@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<!--
+  Alcoholics. A <habit> is no trade: it is added to the program of whatever trade somebody has, and only for those who have
+  the habit. They keep their work, their family and all of the usual rules; what stands here comes on top of them:
+    percept-rules and rules   run after the usual ones,
+    program                   is asked before the usual lines (the first line that fits wins). Where none fits they do
+                              what everybody else would do, so leave them room to work, eat and sleep.
+
+  share : of all grown people. 13.8 in 1,000 adults in England are dependent on alcohol (Office for Health Improvement and
+          Disparities / University of Sheffield, "Estimates of alcohol dependent adults in England", 2019 to 2020). Change
+          it here and save: it holds at once, also in a running world.
+  men   : times as likely as women. 3.8% of men and 1.7% of women drink harmfully or worse (NHS England, Adult Psychiatric
+          Morbidity Survey 2023/4, AUDIT 16 and over).
+  from  : age.
+  purse : coins they do not drink away. Everybody else stops at six.
+  flask : mugs that go into the flask they carry. They fill it at a tavern and pay for it like for any other drink.
+
+  Besides the percepts of the common files: drunk (0 sober .. 100), flask (mugs left in it), before_work (work begins within
+  two hours), drinking (there is something in their hand). Actions: fill_flask (in a tavern), swig (from the flask, anywhere).
+-->
+<habit id="drunk" label="Alcoholic" share="0.0138" men="2.2" from="18" purse="0" flask="6">
+  <goals>
+    <goal>drunk</goal>
+  </goals>
+
+  <rules>
+    <!-- After work it is the tavern first, and they stay until they have had enough, or have nothing left to pay with. -->
+    <rule>if G(drunk) and not on_shift and P(not before_work) and P(ge(hour, 12)) and P(not is_night) and P(lt(drunk, 45)) and P(ge(coin, 0.3)) and P(not no_room(tavern)) then adopt(tavern_first)</rule>
+    <rule>if G(tavern_first) and on_shift then drop(tavern_first)</rule>
+    <rule>if G(tavern_first) and P(is_night) then drop(tavern_first)</rule>
+    <rule>if G(tavern_first) and P(ge(drunk, 80)) then drop(tavern_first)</rule>
+    <rule>if G(tavern_first) and P(lt(coin, 0.3)) then drop(tavern_first)</rule>
+    <rule>if G(tavern_first) and P(no_room(tavern)) and not P(at(tavern)) then drop(tavern_first)</rule>
+  </rules>
+
+  <program>
+    <!-- One to steady the hands, before work -->
+    <line>if G(drunk) and not G(sleep) and P(before_work) and P(ge(flask, 1)) and P(not drinking) and P(lt(drunk, 25)) then a(swig)</line>
+
+    <!-- A cheeky one at work, or on the way there, when the last one wears off -->
+    <line>if G(drunk) and G(work) and P(ge(flask, 1)) and P(not drinking) and P(lt(drunk, 14)) then a(swig)</line>
+
+    <!-- On the way home: the tavern. The flask is filled first, while there is coin, for the morning -->
+    <line>if G(tavern_first) and not G(eat) and P(at(tavern)) and P(lt(flask, 6)) then a(fill_flask), a(socialize)</line>
+    <line>if G(tavern_first) and not G(eat) and P(at(tavern)) then a(socialize)</line>
+    <line>if G(tavern_first) and not G(eat) and not P(at(tavern)) then a(go(tavern))</line>
+
+    <!-- No room at the tavern, or no coin for it: what is in the flask, but the last two are for the morning -->
+    <line>if G(drunk) and not G(sleep) and not G(work) and P(ge(hour, 12)) and P(not at(tavern)) and P(ge(flask, 3)) and P(not drinking) and P(lt(drunk, 45)) then a(swig)</line>
+  </program>
+</habit>

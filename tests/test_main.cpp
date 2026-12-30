@@ -7523,6 +7523,116 @@ TEST(tavern_guests_leave_a_few_at_a_time) {
   CHECK_EQ(midnight, 0);
 }
 
+// ============================================================ alcoholics
+
+// The share in drunk.xml is what the island gets, always the same people, and all of them grown.
+TEST(alcoholics_are_as_many_as_the_file_says) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const uint16_t goalDrunk = goal::find("drunk");
+  CHECK(goalDrunk != goal::kNoAtom);
+  CHECK(sim.drunks.share > 0.005f && sim.drunks.share < 0.03f);
+  auto count = [&](float share, std::set<uint32_t>* who) {
+    sim.drunks.share = share;
+    int grown = 0, wrong = 0, men = 0;
+    who->clear();
+    for (Agent& a : sim.agents) {
+      if (!a.alive) continue;
+      sim.giveProgram(a, false);
+      const bool adult = sim.families.age(a.person) >= sim.drunks.from;
+      grown += adult;
+      wrong += a.alcoholic && !adult;
+      wrong += goal::holds(a.G, goalDrunk) != a.alcoholic;
+      if (a.alcoholic) who->insert(a.id), men += !sim.families.person(a.person).woman;
+    }
+    CHECK_EQ(wrong, 0);
+    std::printf("    share %.4f: %d of %d grown people, %d of them men\n", share, (int)who->size(), grown, men);
+    return std::make_pair((float)who->size() / (float)std::max(1, grown), (float)men / (float)std::max<size_t>(1, who->size()));
+  };
+  std::set<uint32_t> few, many, none;
+  count(sim.drunks.share, &few);
+  CHECK(!few.empty());
+  const auto [share, men] = count(0.2f, &many);
+  CHECK(share > 0.16f && share < 0.24f);
+  CHECK(men > 0.58f && men < 0.8f);
+  for (uint32_t id : few) CHECK(many.count(id) == 1);
+  count(0.f, &none);
+  CHECK(none.empty());
+  // a file that makes no sense is refused, and says why
+  xml::Node root;
+  root.tag = "habit";
+  root.attrs.emplace_back("share", "lots");
+  Habit h;
+  std::string err;
+  CHECK(!h.load(root, "drunk.xml", err));
+  CHECK(err.find("share") != std::string::npos);
+}
+
+// One before work, one at work, the tavern on the way home. All of it out of a cellar and paid for, and nobody else does it.
+TEST(alcoholics_drink_before_at_and_after_work) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.drunks.share = 0.1f;  // enough of them to look at
+  for (Agent& a : sim.agents) sim.giveProgram(a, false);
+  int before = 0, at = 0, after = 0, onWay = 0, others = 0, fills = 0, wrong = 0, shown = 0;
+  std::vector<uint8_t> flask(sim.agents.size(), 0);
+  std::vector<uint8_t> shift(sim.agents.size(), 0);
+  std::set<uint32_t> fromWork;
+  for (int m = 0; m < 3 * 1440; ++m) {
+    sim.tick();
+    for (const Agent& a : sim.agents) {
+      if (!a.alive) continue;
+      const int d = (int)a.flask - (int)flask[a.id];
+      flask[a.id] = a.flask;
+      others += !a.alcoholic && (a.flask > 0 || a.nips);
+      wrong += a.flask > sim.drunks.flask || (a.flask > 0) != (a.flaskOf >= 0);
+      if (d > 0) ++fills, wrong += a.loc != LOC_tavern && a.tavern < 0;
+      if (d < 0) {
+        const bool on = sim.onShift(a);
+        if (a.moving) ++onWay;
+        else if (on && a.loc == LOC_work) ++at;
+        else if (!on && a.loc == LOC_home && sim.hour() < 12) ++before;
+        shown += sim.drinkText(a).find("from a flask") != std::string::npos;
+      }
+      const bool on = sim.onShift(a);
+      if (a.alcoholic && shift[a.id] && !on) fromWork.insert(a.id);
+      if (a.alcoholic && a.loc == LOC_tavern && !a.moving && fromWork.erase(a.id)) ++after;
+      shift[a.id] = on;
+    }
+  }
+  std::printf("    %d drinks before work, %d at it, %d on the way, %d times from work to the tavern, %d flasks filled\n", before, at, onWay, after, fills);
+  CHECK_EQ(others, 0);
+  CHECK_EQ(wrong, 0);
+  CHECK(before > 10 && at > 10 && onWay > 0 && after > 10 && fills > 10);
+  CHECK(shown > 10);
+
+  // the money and the ale change hands, and none is made up
+  Taverns& t = sim.taverns;
+  Taverns::House* h = nullptr;
+  for (Taverns::House& o : t.houses)
+    if (!h && o.keeper >= 0 && sim.agents[(size_t)o.keeper].alive) h = &o;
+  CHECK(h != nullptr);
+  if (!h) return;
+  Agent& keeper = sim.agents[(size_t)h->keeper];
+  const int ale = h->drinks[0];
+  while (sim.hour() != 18) sim.tick();
+  Agent* g = nullptr;
+  for (Agent& a : sim.agents)
+    if (!g && a.alive && a.alcoholic && a.tavern < 0 && a.settlement == h->town && !a.moving && !a.fetching) g = &a;
+  CHECK(g != nullptr);
+  if (!g) return;
+  for (int r : h->drinks) Sim::stow(keeper, r, -Sim::stored(keeper, r));
+  Sim::stow(keeper, ale, 5.f);
+  const float mug = sim.econ.def(ale).mug, price = Taverns::mugPrice(sim, h->town, ale);
+  g->flask = 0, g->flaskOf = -1, g->coin = 3.5f * price;
+  const float had = g->coin + keeper.coin;
+  t.fillFlask(sim, *h, *g);
+  CHECK_EQ((int)g->flask, 3);  // to the last coin
+  CHECK(std::fabs(Sim::stored(keeper, ale) - (5.f - 3.f * mug)) < 1e-3f);
+  CHECK(g->coin < price && g->coin >= 0.f);
+  CHECK(g->coin + keeper.coin <= had + 1e-3f);  // less what the keeper owed the stalls
+}
+
 int main(int argc, char** argv) {
   gAssets = argc > 1 ? argv[1] : util::findAssetsDir();
   if (gAssets.empty()) {

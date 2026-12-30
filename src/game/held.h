@@ -1,6 +1,6 @@
 #pragma once
 // What somebody has in their hands instead of the tool of their trade: goods they fetch, a debtor's belongings, a tray of
-// ale, a mug. It is always worked out from the simulation and never kept by the renderer, so what one sees in a hand is
+// ale, a mug, a flask. It is always worked out from the simulation and never kept by the renderer, so what one sees in a hand is
 // something that somebody really has.
 //
 // To show another ware in the hand: give it a model in kToolNames / buildTool (figure.cpp) and a line in kModels (held.cpp).
