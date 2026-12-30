@@ -176,6 +176,8 @@
     <line if="debt" priority="1">I borrowed from the bank, and there are {owes} coins still to pay. I count them every night.</line>
     <line if="overdue" priority="2">I owe the bank {owes} coins and I have missed the day. Every knock at the door, I think it is the collector.</line>
     <line if="overdue" priority="2">Badly. I am behind with the bank. First they take the coin, then the pots, then the house.</line>
+    <line if="grudge" priority="1">I would be better if I never saw {foe} again. We quarrelled over {over}, and I have not forgotten it.</line>
+    <line if="grudge" priority="1">Do not talk to me about {foe}. Whatever they ask of me, the answer is no. It was over {over}, if you must know.</line>
     <line if="beggar" priority="1">I get by. Some days there is bread, and some days only the smell of it.</line>
     <line if="fallen" priority="3">I sleep on the floor of the temple. The bank took the rest. I used to be {was}, you know.</line>
     <line if="need:purpose master" priority="1">I have mastered my trade. I keep asking myself what comes next.</line>
@@ -337,6 +339,10 @@
   <section id="rumour_fallen">
     <line>You know {other}, the {other_was}? Could not pay the bank. Now there is no house, no trade, and a place on the square to beg.</line>
     <line>They put {other} out over a debt. That was the best {other_was} in the street. Be careful what you borrow.</line>
+  </section>
+  <section id="rumour_grudge">
+    <line>{other} and {foe} have fallen out over {over}. {other} will not lift a finger for {foe} now.</line>
+    <line>Do not send {foe} to {other} for anything. They quarrelled over {over}, and {other} says no to everything.</line>
   </section>
   <section id="rumour_none">
     <line>That is all I have heard. Ask somebody else.</line>

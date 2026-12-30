@@ -63,6 +63,7 @@ struct FamilyNews {
 class Families {
  public:
   FamilyRules rules;
+  std::function<bool(PersonId asked, PersonId by)> refuses;  // to marry, whatever canWed says; may be empty
 
   // A new island: towns with so many grown people each, after `foundingYears` of history.
   void found(uint64_t seed, const std::vector<int>& grownPerTown);

@@ -24,6 +24,7 @@
 #include "sim/foraging.h"
 #include "sim/goal.h"
 #include "sim/goods.h"
+#include "sim/grudges.h"
 #include "sim/livestock.h"
 #include "sim/jobs.h"
 #include "sim/needs.h"
@@ -339,7 +340,8 @@ class Sim {
   int squareLimit(const Settlement& s) const;  // and on the market square or the green
   bool onFarm(int occ) const;                  // whose work is at the farmsteads
   int peopleIn(int building) const;            // now there, or on their way
-  bool acquainted(const Agent& a, const Agent& b) const;
+  bool knows(const Agent& a, const Agent& b) const;
+  bool acquainted(const Agent& a, const Agent& b) const { return knows(a, b) && !grudges.between(a.person, b.person); }  // and on speaking terms
   // walking graph of a town: the nodes from one to another (both included), false if there is no way
   bool streetPath(int sid, int fromNode, int toNode, std::vector<int>& nodes) const;
   int villageOf(const Agent& a) const { return a.homeB >= 0 ? world.buildings[(size_t)a.homeB].village : -1; }  // where they live; -1 in the town
@@ -415,6 +417,7 @@ class Sim {
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
+  Grudges grudges;                   // between villagers who fell out: they refuse each other's requests
   Foraging foraging;                 // those short of coin, who look for food in the wild
   Shows shows;                       // musicians, jugglers and storytellers, and who listens
   Livestock livestock;               // cattle, sheep and goats
@@ -524,6 +527,7 @@ class Sim {
   void arriveWith(Drive& d);
   void settleDrives();
   void settleOrders();                  // whatever is still under way arrives
+  void haggle(const Agent& a, const Agent& b, int32_t until);  // a word at the counter, if both are there
   void pickUp(Order& o);
   void paySlate(Agent& a, float coin);  // of what they owe the stallkeepers for materials
   void deliver(Order& o);

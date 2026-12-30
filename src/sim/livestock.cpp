@@ -299,6 +299,12 @@ void Sim::placeDrives(int32_t m) {
       shelf -= q;
       continue;
     }
+    // One of the crew asks for all of them, so only a shop where nobody is on terms with the keeper or the drover is refused.
+    auto refused = [&](PersonId who) {
+      for (const Agent* a : crew)
+        if (!grudges.bears(who, a->person)) return false;
+      return grudges.refuses(who, crew[0]->person, Grudges::Beasts);
+    };
     // the nearest herd that has something of the right size; a cow where there are mouths enough for it
     Herd* from = nullptr;
     float bestD = 1e30f;
@@ -311,14 +317,14 @@ void Sim::placeDrives(int32_t m) {
       float d = dist({b.x, b.y}, {f.x, f.y});
       if (stock(k.kind).units * 2.f < all) d += 1500.f;
       if (least == kVealUnits) d -= 1500.f;  // calves will not wait
-      if (d < bestD) bestD = d, from = &k;
+      if (d < bestD && !refused(agents[(size_t)k.keeper].person)) bestD = d, from = &k;
     }
     if (!from) continue;
     Agent* driver = nullptr;
     const Building& farm = world.buildings[(size_t)from->farm];
     float near = 1e30f;
     for (Agent* a : drovers[(size_t)sid])
-      if (const float d = dist2({a->x, a->y}, {farm.x, farm.y}); !a->fetching && d < near) near = d, driver = a;
+      if (const float d = dist2({a->x, a->y}, {farm.x, farm.y}); !a->fetching && d < near && !refused(a->person)) near = d, driver = a;
     const bool hired = driver != nullptr;
     for (size_t i = 0; i < crew.size() && !driver; ++i)
       if (freeToFetch(*crew[i], m)) driver = crew[i];
@@ -408,7 +414,13 @@ void Sim::runDrives(int32_t m) {
     if (!done && !r.inCombat && !r.spell && !r.moving) {
       const int at = d.picked ? d.to : d.from;
       if (r.loc == LOC_errand && r.locBuilding == at) {
-        if (d.waitUntil == 0) d.waitUntil = m + (d.picked ? 2 : 6);
+        if (d.waitUntil == 0) {
+          d.waitUntil = m + (d.picked ? 2 : 6);
+          for (auto& s : d.shares) {
+            if (d.picked) haggle(r, agents[(size_t)s.buyer], d.waitUntil);
+            else if (s.buyer == d.driver) haggle(r, agents[(size_t)d.keeper], d.waitUntil);
+          }
+        }
         if (m >= d.waitUntil) {
           if (d.picked) done = true;
           else payKeeper(*this, d), dayMakerSales_ += d.coin, d.waitUntil = 0;

@@ -90,7 +90,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, boats, beach, weir, mountain, summit, gorge, cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), boats, beach, weir, mountain, summit, gorge, cave or chamber (in a cave),\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -1150,7 +1150,8 @@ void App::drawAgentCard(ScreenSize screen) {
     else if (const std::string s = sim_.storeText(a->store, 2); !s.empty()) trade += "  ·  has " + s;
   }
   const std::string debt = sim_.debts.debtText(*a);
-  const float more = debt.empty() ? 0.f : 20.f;
+  const std::string grudge = sim_.grudges.text(sim_, a->person);
+  const float more = (debt.empty() ? 0.f : 20.f) + (grudge.empty() ? 0.f : 20.f);
   float w = 440, h = (trade.empty() ? 218.f : 238.f) + more;
   Rectangle r{16, screen.h - h - 144, w, h};
   ui::panel(r);
@@ -1166,6 +1167,7 @@ void App::drawAgentCard(ScreenSize screen) {
   float bx = r.x + 14, by = r.y + (trade.empty() ? 126.f : 146.f);
   ui::label(trade.c_str(), r.x + 14, r.y + 122, 15, ui::th.dim);
   ui::label(debt.c_str(), r.x + 14, by, 15, ui::th.warn);
+  ui::label(grudge.c_str(), r.x + 14, debt.empty() ? by : by + 20, 15, ui::th.warn);
   by += more;
   ui::label((familyLine(a->person) + "  ·  T family tree").c_str(), r.x + 14, r.y + 100, 15, ui::th.dim);
   char buf[64];

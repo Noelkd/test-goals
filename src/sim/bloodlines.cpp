@@ -625,7 +625,7 @@ void Sim::nobleNight(DayStats& d) {
     PersonId best = kNoPerson;
     float bestGap = 14.f;
     for (PersonId o : singles)
-      if (families.person(o).town != seat && families.person(o).house != p.house && families.person(o).house >= 0 && !(bound(id) && bound(o)) && gap(id, o) < bestGap && families.canWed(id, o))
+      if (families.person(o).town != seat && families.person(o).house != p.house && families.person(o).house >= 0 && !(bound(id) && bound(o)) && gap(id, o) < bestGap && families.canWed(id, o) && !grudges.refuses(o, id, Grudges::Marriage))
         best = o, bestGap = gap(id, o);
     PersonId host = id, guest = best;
     if (best) {
@@ -642,7 +642,7 @@ void Sim::nobleNight(DayStats& d) {
         const PersonId o = town[(size_t)(r.next() % town.size())];
         const Person& q = families.person(o);
         const float has = q.agent >= 0 ? agents[(size_t)q.agent].coin + q.purse : q.purse;
-        if (q.house >= 0 || q.agent < 0 || !agents[(size_t)q.agent].alive || agents[(size_t)q.agent].inCombat || agents[(size_t)q.agent].spell == Agent::Away || agents[(size_t)q.agent].travelPhase != 0 || families.age(o) < 17.f || gap(id, o) > 12.f || has <= most || !families.canWed(id, o)) continue;
+        if (q.house >= 0 || q.agent < 0 || !agents[(size_t)q.agent].alive || agents[(size_t)q.agent].inCombat || agents[(size_t)q.agent].spell == Agent::Away || agents[(size_t)q.agent].travelPhase != 0 || families.age(o) < 17.f || gap(id, o) > 12.f || has <= most || !families.canWed(id, o) || grudges.refuses(o, id, Grudges::Marriage)) continue;
         most = has, best = o;
       }
       if (!best) continue;

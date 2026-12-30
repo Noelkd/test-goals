@@ -94,6 +94,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/feud.{h,cpp}` | What the houses do to each other: war, prisoners, ransom, murder (§5e). |
 | `src/sim/planning.{h,cpp}`, `src/game/planning_view.cpp` | Requests for buildings, lots, builders' work, the bank and its loans (§5g). |
 | `src/sim/debts.{h,cpp}` | Small loans to villagers, the collectors' rounds, who loses home and trade (§5g-2). |
+| `src/sim/grudges.{h,cpp}` | Quarrels between villagers, and what they refuse each other afterwards (§5g-3). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -319,6 +320,22 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
 * 90 days on the default island (10 521 people): 3 776 loans, 4 461 payments missed, 35 collectors with 6 128 visits, 1 246 loans called in, 8 people
   lost home and trade (2 found work again); 1 of 59 building loans ended with the bank taking the building. `takesGoods`, `callsIn`, `takesHome` and
   `sack` decide how many fall. It is a sharp edge: with other values it was nobody, or 114 in 60 days on two test islands of 3 250 people.
+
+### 5g-3. Quarrels and grudges
+
+`Grudges` (`src/sim/grudges.{h,cpp}`, `Sim::grudges`) between two villagers. Not to be mixed up with the grudges of the noble houses
+(`Feuds`) and of whole peoples (`Diplomacy`). All numbers are in `GrudgeRules` and are first guesses.
+
+* A talk may go badly: in the street, on the square and in the tavern (`streetChats`), and over the counter when a buyer or porter meets the
+  one they deal with (`Sim::haggle`). Temper is a hash of the person; drink, hunger and an empty purse make it likelier. People who share a home or are
+  close relatives are left out. Each of the two may then bear a grudge, for 5 to 20 days, and nothing else comes of it. It is kept by
+  `PersonId` and ends with a death.
+* **What a grudge refuses** (`Grudges::Ask`): materials from a maker, a porter's or drover's errand, beasts from a herd (only when it is against everybody in the
+  butcher's shop), work on a building that a villager or noble has ordered, a coin for a beggar, marriage, and stopping for a talk (`Sim::acquainted`).
+  The one who asks goes to the next, then to the market. New requests between two villagers should ask `grudges.refuses(who, by, what)`, which also counts.
+* **What it does not touch**: what people do by post (watch, doctors, collectors), the bank, guild chests, alms from the town, and the market stalls.
+* Crowd shows a quarrel between two bodies within 5 m (`Body::quarrel`: red bubbles, `FigureAct::Scold`). `test_goals --play --at quarrel` finds one.
+  `test_goals_sim` prints the tally; `--no-grudges` runs without, which gives the same island as before they existed.
 
 ### 5h. Villages and empty plots
 
