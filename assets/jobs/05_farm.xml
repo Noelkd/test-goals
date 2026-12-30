@@ -99,7 +99,7 @@
       <task id="mend"   name="hedging the meadow" on="meadow" months="sep-may" tool="axe"/>
       <task id="cart"   name="cutting hay from the stack" months="sep-may" tool="rake"/>
     </occupation>
-    <occupation id="osier_cutter" name="Osier Cutter" at="water" headcount="0.485" tool="knives" outputs="osiers:9"/>
+    <occupation id="osier_cutter" name="Osier Cutter" at="water" headcount="0.6" tool="knives" outputs="osiers:9"/>
     <occupation id="beekeeper" name="Beekeeper" at="home" headcount="1.833" tool="tools" outputs="wax:1.8"/>
   </occupations>
   <board>

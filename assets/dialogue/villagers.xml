@@ -187,7 +187,7 @@
     <line job="fishmongers" if="at:market on_shift task:other">You find me {doing}. Do not mind the smell. I stopped years ago.</line>
     <line job="grocers" if="at:wilds on_shift task:other">You find me {doing}. Free for the taking, if you know where to look.</line>
     <line job="grocers" if="at:forest on_shift task:other">You find me {doing}. I have to be quicker than the squirrels.</line>
-    <line job="grocers" if="at:water on_shift task:other">You find me {doing}. The tide brings it in, and I carry it to the cooks.</line>
+    <line job="grocers" if="at:water on_shift task:other">You find me {doing}. The tide brings it in, and I carry it to whoever has a use for it.</line>
     <line job="blacksmith">I am {a_trade}. Everything in {town} starts with ore, coal and a sore back.</line>
     <line job="carpenter">I am {a_trade}. Look up at any roof here and you are looking at our work.</line>
     <line job="wizard">I study what others are afraid to ask about. The {guild} pays for the candles.</line>

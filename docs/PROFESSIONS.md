@@ -51,6 +51,13 @@ More ways to write down what a trade uses and makes:
 
 * `inputs="fruit:3|berries:2.5|nuts:1.2"`: any one of these will do. They buy the cheapest that can be had, each to their own
   taste (`cheapest` in `goods.cpp`).
+* `leaves="tar:0.08,ash:0.7"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`): bark from felling, tar and ash from
+  charcoal burning. It is sold like any other ware, but nobody works for its sake: a collier whose charcoal does not sell stops, however
+  much tar is wanted, and what is over 40 days' worth is thrown away.
+* **Work that earns nothing** but uses something up, such as tarring a boat: a `<task>` with `inputs` and `outputs=""`. It is paid for out of what the
+  trade makes on other days, and they buy only enough for the day (`kUpkeepDays` in `goods.cpp`). A `step` does not get on without its materials.
+* **Fuel**: whoever heats something needs `wood:0.5|coal:1` or, at a forge, charcoal. More of it means more woodcutters and colliers as well:
+  raise their `headcount`, and the `share` of the guild with it, or the other trades of that guild shrink.
 * **Dealers**: a ware that stands in both `inputs` and `outputs` is `resold` (`Jobs`, `markResold`). They only sell what they
   bought, from makers and never from other dealers or the market, at 75 % of the price for the whole lot. It counts neither as made nor as
   wanted in the plan of the island, and an empty shelf of it does not stop them working. Hay dealers and gem merchants live like this, with `retail` for their time.

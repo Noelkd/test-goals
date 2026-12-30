@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="carpenter" name="Carpenter" colour="#ad8b5a" share="0.0311" wage="6.5" civic="true"
+<job id="carpenter" name="Carpenter" colour="#ad8b5a" share="0.0331" wage="6.5" civic="true"
      description="Fells timber at the edge of the forests and saws planks in the workshop.">
   <guild id="timber_guild" name="Timber Guild" join-fee="6" commission-item="planks" commission-qty="2" commission-standing="7"
          hall-sprite="guild_hall_timber">
@@ -19,9 +19,9 @@
   </structures>
   <occupations>
     <occupation id="carpenter" name="Carpenter" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="building:0.6"/>
-    <occupation id="woodcutter" name="Woodcutter" at="forest" headcount="21.5" tool="tools" outputs="wood:4.2"/>
+    <occupation id="woodcutter" name="Woodcutter" at="forest" headcount="23.5" tool="tools" outputs="wood:4.2" leaves="bark:0.35"/>
     <occupation id="sawyer" name="Sawyer" at="home" site="sawmill,workshop" headcount="1.443" tool="tools" inputs="wood:2" outputs="planks:2.5"/>
-    <occupation id="woodmonger" name="Woodmonger" at="market" headcount="1.239" tool="carts" outputs="retail:4.5" deals="wood,planks"/>
+    <occupation id="woodmonger" name="Woodmonger" at="market" headcount="1.239" tool="carts" outputs="retail:4.5" deals="wood,planks,bark"/>
     <occupation id="joiner" name="Joiner" at="home" site="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="furniture:0.682"/>
     <occupation id="coffrer" name="Coffrer" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="chests:1"/>
     <occupation id="casketmaker" name="Casketmaker" at="home" headcount="0.291" tool="tools" inputs="planks:0.5,leather:0.429" outputs="chests:1" aka="forcer"/>

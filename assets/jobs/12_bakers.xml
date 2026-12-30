@@ -21,10 +21,10 @@
     <occupation id="baker" name="Baker" at="home" gear="oven" site="bakers_workshop" headcount="12.454" tool="cauldron" inputs="flour:1.2,wood:1" outputs="bread:10" shift="early"/>
     <occupation id="miller" name="Miller" at="home" site="windmill,bakers_workshop" headcount="2.150" tool="sacks" inputs="grain:3" outputs="flour:6"/>
     <occupation id="mealman" name="Mealman" at="market" headcount="2.150" tool="sacks" inputs="grain:3" outputs="flour:6"/>
-    <occupation id="piebaker" name="Piebaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,meat:0.6" outputs="pies:3.75" aka="pastelar,pasteler"/>
-    <occupation id="pastrymaker" name="Pastrymaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,fruit:3|berries:2.5|nuts:1.2" outputs="pies:3.75"/>
-    <occupation id="waferer" name="Waferer" at="home" gear="oven" site="bakers_workshop" headcount="1.080" tool="cauldron" inputs="flour:2.4" outputs="wafers:10"/>
-    <occupation id="cook" name="Cook" at="market" site="cookshop" headcount="1.759" tool="cauldron" inputs="meat:0.6,vegetables:1.25|wild_greens:1.6|nuts:1|seaweed:2.5,red_pepper:0.08|spices:0.08" outputs="hot_meals:7.5">
+    <occupation id="piebaker" name="Piebaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,meat:0.6,wood:0.5|coal:1" outputs="pies:3.75" aka="pastelar,pasteler"/>
+    <occupation id="pastrymaker" name="Pastrymaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,fruit:3|berries:2.5|nuts:1.2,wood:0.5|coal:1" outputs="pies:3.75"/>
+    <occupation id="waferer" name="Waferer" at="home" gear="oven" site="bakers_workshop" headcount="1.080" tool="cauldron" inputs="flour:2.4,wood:0.5|coal:1" outputs="wafers:10"/>
+    <occupation id="cook" name="Cook" at="market" site="cookshop" headcount="1.759" tool="cauldron" inputs="meat:0.6,vegetables:1.25|wild_greens:1.6|nuts:1|seaweed:2.5,red_pepper:0.08|spices:0.08,wood:0.4|coal:0.8" outputs="hot_meals:7.5">
       <!-- five meals of whatever the town bakes, salts and smokes -->
       <makes item="food_pack" days="0.2" inputs="bread:1.4|pies:1.4,stockfish:1.1|cheese:1.4|poultry:1.1"/>
     </occupation>

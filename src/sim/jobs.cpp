@@ -454,6 +454,13 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         }
         if (!parseItems("occupation " + o.id, od->attr("inputs"), o.inputs)) return false;
         if (!parseItems("occupation " + o.id, od->attr("outputs"), o.outputs)) return false;
+        std::vector<Recipe::Item> leaves;
+        if (!parseItems("occupation " + o.id, od->attr("leaves"), leaves)) return false;
+        if (!leaves.empty() && o.outputs.empty()) {
+          err = path + ": occupation " + o.id + " leaves something and so needs outputs";
+          return false;
+        }
+        for (auto& i : leaves) i.leaves = true, o.outputs.push_back(i);
         const bool butcher = econ.livestock >= 0 && std::any_of(o.inputs.begin(), o.inputs.end(), [&](const Recipe::Item& i) { return i.res == econ.livestock; });
         for (auto& i : o.outputs) i.given = butcher && (i.res == econ.hides || i.res == econ.skins || i.res == econ.calfskins);
         o.soakDays = std::atoi(od->attr("soak-days", "0").c_str());

@@ -34,15 +34,15 @@
       <task id="trammel"  name="netting plaice and soles"             on="sea" months="may-aug" often="3" hours="5-14"  tool="line" outputs="fish:2.9"/>
       <task id="pots"     name="lifting the crab and lobster pots"    on="sea" months="jun-aug" often="2" hours="5-14"  tool="line" outputs="fish:2.6"/>
       <task id="herring"  name="drifting for herring"                 on="sea" months="sep-nov" often="7" hours="15-23" tool="line" outputs="fish:5"/>
-      <task id="tar"      name="scraping and tarring the boat"        step="tar" days="2" months="mar-oct" tool="tar brush"/>
-      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" outputs=""/>
-      <task id="bark"     name="steeping the nets in oak bark"        by="sea" months="apr,aug" tool="cauldron" outputs=""/>
+      <task id="tar"      name="scraping and tarring the boat"        step="tar" days="2" months="mar-oct" tool="tar brush" inputs="tar:0.5" outputs=""/>
+      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" inputs="mussels:0.5" outputs=""/>
+      <task id="bark"     name="steeping the nets in oak bark"        by="sea" months="apr,aug" tool="cauldron" inputs="bark:1" outputs=""/>
       <task id="salmon"   name="netting salmon"                       on="river" months="mar-aug" often="5" hours="6-14" tool="nets" outputs="fish:2.7"/>
       <task id="eels"     name="lifting eel baskets at the weir"      on="weir" months="sep-nov" often="6" hours="5-13" tool="eel basket" outputs="fish:3.2"/>
       <task id="bream"    name="netting bream and perch"              on="river" months="sep-oct" often="3" tool="nets" outputs="fish:2.3"/>
       <task id="pike"     name="fishing for pike and roach"           on="river" months="nov-feb" often="4" tool="nets" outputs="fish:2.1"/>
       <task id="stakes"   name="driving new stakes into the weir"     on="weir" months="jul-aug" tool="axe" outputs=""/>
-      <task id="willow"   name="weaving eel baskets from willow"      by="river" months="dec-mar" tool="torn net" outputs=""/>
+      <task id="willow"   name="weaving eel baskets from willow"      by="river" months="dec-mar" tool="torn net" inputs="osiers:0.8" outputs=""/>
       <task id="mend"     name="mending nets" often="2" tool="torn net" outputs=""/>
     </occupation>
     <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5" aka="pessoner">
