@@ -8030,11 +8030,7 @@ TEST(dairymaids_milk_the_herds) {
   bool beside = false, paid = false, said = false;
   const float had = Sim::stored(maid, milk);
   float most = had;
-  std::set<int> seen;
   for (int m = 0; m < 7 * 60; ++m) {
-    for (const Dairy::Milking& x : sim.dairy.milkings)
-      if (const Agent& a = sim.agents[(size_t)x.maid]; !x.out && !x.done && m > 20 && seen.insert(x.maid).second)
-        std::printf("    maid %d not out at %d: %s; loc %d act %d moving %d hall %d listening %d busy %d travel %d shift %d fetching %d\n", x.maid, m, sim.workText(a).c_str(), a.loc, a.activity, a.moving, a.hallDay, a.listening, a.busyUntil - sim.minute(), a.travelPhase, sim.onShift(a), a.fetching);
     const Dairy::Milking* k = sim.dairy.milkingOf(first.maid);
     const Herd* herd = nullptr;
     for (const Herd& h : sim.livestock.herds)
@@ -8063,8 +8059,9 @@ TEST(dairymaids_milk_the_herds) {
   CHECK(t.fees > 0);
   for (const Dairy::Milking& k : sim.dairy.milkings) {
     const Agent& a = sim.agents[(size_t)k.maid];
-    if (k.out || a.fetching) std::printf("    a maid %s: out %d, done %d, at stop %d of %d since %d, now %d\n", sim.workText(a).c_str(), k.out, k.done, (int)k.at, (int)k.stops.size(), k.began, sim.minute());
-    CHECK(!k.out && !a.fetching);
+    const bool errand = a.fetching && !sim.contracts.visitOf(a.person);  // they may be at the court by now, about something else
+    if (k.out || errand) std::printf("    a maid %s: out %d, at stop %d of %d since %d, now %d\n", sim.workText(a).c_str(), k.out, (int)k.at, (int)k.stops.size(), k.began, sim.minute());
+    CHECK(!k.out && !errand);
   }
   sim.advance(2 * 1440);
   CHECK(sim.dairy.all.spilt < 0.1 * sim.dairy.all.milked);
@@ -9147,6 +9144,24 @@ TEST(adventurers_camp_climb_and_come_home) {
   CHECK_EQ(hungry, 0);
   CHECK(wore > 0);
   CHECK(!x.pits.empty());  // where they were
+  // nobody is given another trade while they are out, not even those who are too old for this one
+  Expeditions::Member old;
+  for (int m = 0; m < 3 * 1440 && old.agent < 0; ++m) {
+    sim.tick();
+    for (const P& p : x.parties)
+      for (auto& k : p.who)
+        if (sim.hour() == 23 && k.deed == Expeditions::Sleeps) old = k;
+  }
+  CHECK(old.agent >= 0);
+  if (old.agent < 0) return;
+  const uint16_t trade = sim.agents[(size_t)old.agent].occ;
+  const float born = sim.families.person(old.was).born;
+  sim.families.person(old.was).born = sim.families.now() - 60;
+  while (sim.minute() % 1440) sim.tick();
+  sim.tick();
+  CHECK(x.out(sim.agents[(size_t)old.agent]));
+  CHECK_EQ(sim.agents[(size_t)old.agent].occ, trade);
+  sim.families.person(old.was).born = born;
   // whoever dies out there leaves the party; and when the clock is set, everybody is at home again
   for (int m = 0; m < 1440 && (x.parties.empty() || x.parties[0].stage < P::Setting); ++m) sim.tick();
   CHECK(!x.parties.empty());
