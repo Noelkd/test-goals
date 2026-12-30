@@ -3079,10 +3079,115 @@ bool Sim::playerBuyWare(int res, std::string* msg) {
   return say(util::fmt("You buy 1 %s for %.0f coins. (stowed in your pack)", rd.name.c_str(), price)), true;
 }
 
+float Sim::playerLoad() const {
+  float kg = 0.6f * (float)player.meals;
+  for (int r = 0; r < (int)player.goods.size() && r < econ.count(); ++r) kg += econ.def(r).weight * (float)player.goods[(size_t)r];
+  for (const belongings::Taken& t : player.taken) kg += belongings::weight(*this, t.ware, t.thing.kind);
+  return kg;
+}
+
+float Sim::playerStrength() const {
+  const int pack = econ.index("backpack");
+  bool has = pack >= 0 && pack < (int)player.goods.size() && player.goods[(size_t)pack] > 0;
+  for (const belongings::Taken& t : player.taken) has = has || (pack >= 0 && t.ware.res == pack);
+  return has ? 55.f : 40.f;
+}
+
+bool Sim::playerTake(int building, const belongings::Thing& t, std::string* msg) {
+  using namespace belongings;
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (building < 0 || building >= (int)world.buildings.size()) return false;
+  if (t.kind == Thing::Book) return say("It is chained to the desk."), false;
+  Taken got;
+  got.building = building, got.thing = t, got.name = nameOf(*this, t);
+  const float kg = weight(*this, {t.res, t.kind == Thing::Coin && t.owner >= 0 ? std::max(0.f, agents[(size_t)t.owner].coin) : 1.f}, t.kind);
+  if (playerLoad() + kg > playerStrength()) return say(util::fmt("You carry %.0f kg already, and this is another %.1f.", playerLoad(), kg)), false;
+  const bool mine = mayTake(*this, player.person, building, t);
+  got.ware = take(*this, building, t);
+  if (got.ware.qty <= 0.f) return say("It is gone."), false;
+  got.stolen = !mine;
+  if (t.kind == Thing::Coin && mine) player.coin += got.ware.qty;
+  else player.taken.push_back(got);
+  return say((mine ? "You take the " : "You steal the ") + (t.kind == Thing::Paper ? got.name : util::lower(got.name)) + "."), true;
+}
+
+bool Sim::playerPutBack(size_t i, std::string* msg) {
+  if (i >= player.taken.size()) return false;
+  const belongings::Taken t = player.taken[i];
+  const std::string what = t.thing.kind == belongings::Thing::Paper ? t.name : util::lower(t.name);
+  if (!belongings::putBack(*this, t.building, t.thing, t.ware)) {
+    if (msg) *msg = "There is no place for the " + what + " here any more.";
+    return false;
+  }
+  player.taken.erase(player.taken.begin() + (std::ptrdiff_t)i);
+  if (msg) *msg = "You put the " + what + " back.";
+  return true;
+}
+
+int Sim::sellerOf(int building, const belongings::Thing& t) const {
+  if (t.kind != belongings::Thing::Store || t.res < 0) return -1;
+  bool open = false;
+  int from = -1;
+  for (const Agent& a : agents) {
+    if (!a.alive || a.storeB != building || a.moving) continue;
+    if ((a.loc == LOC_work && a.workB == building) || (a.loc == LOC_home && a.homeB == building && a.activity != ACT_sleep)) {
+      open = true;
+      if (t.owner >= 0 && t.owner != (int)a.id) continue;
+      if (stored(a, t.res) >= 1.f && (from < 0 || stored(a, t.res) > stored(agents[(size_t)from], t.res))) from = (int)a.id;
+    }
+  }
+  return open ? from : -1;
+}
+
+bool Sim::playerBuyThing(int building, const belongings::Thing& t, std::string* msg) {
+  auto say = [&](const std::string& s) {
+    if (msg) *msg = s;
+  };
+  if (building < 0 || building >= (int)world.buildings.size() || t.res < 0) return false;
+  const int town = world.buildings[(size_t)building].settlement;
+  if (t.kind == belongings::Thing::OnSale) return player.settlement == town ? playerBuyWare(t.res, msg) : (say("That stall is in another town"), false);
+  const int from = sellerOf(building, t);
+  if (from < 0) return say("Nobody is here to sell it."), false;
+  const ResourceDef& rd = econ.def(t.res);
+  const float price = priceOf(town, t.res);
+  if (player.coin + 1e-6 < price) return say(util::fmt("You need %.0f coins for 1 %s", price, rd.name.c_str())), false;
+  Agent& a = agents[(size_t)from];
+  stow(a, t.res, -1.f);
+  player.coin -= price, a.coin += price;
+  sales.sold(*this, (int)from, building, t.res, 1.f, price, Sales::Someone, player.person);
+  daySold_ += price, dayMakerSales_ += price;
+  if (rd.food) player.meals += 1;
+  else {
+    if ((int)player.goods.size() < econ.count()) player.goods.resize((size_t)econ.count(), 0);
+    player.goods[(size_t)t.res] += 1;
+  }
+  return say(util::fmt("You buy 1 %s from %s for %.0f coins.", rd.name.c_str(), a.name.c_str(), price)), true;
+}
+
 bool Sim::playerEat(std::string* msg) {
   auto say = [&](const std::string& t) {
     if (msg) *msg = t;
   };
+  if (player.meals <= 0 && player.hunger >= 12.f)  // then something they have picked up
+    for (size_t i = 0; i < player.taken.size(); ++i) {
+      const belongings::Taken& t = player.taken[i];
+      if (t.ware.res < 0 || (!econ.def(t.ware.res).food && econ.def(t.ware.res).larder <= 0.f)) continue;
+      const std::string what = util::lower(t.name);
+      player.hunger = std::max(0.f, player.hunger - 55.f * std::clamp(t.ware.qty, 0.2f, 1.f));
+      player.health = std::min(100.f, player.health + 15.f * std::clamp(t.ware.qty, 0.2f, 1.f));
+      player.taken.erase(player.taken.begin() + (std::ptrdiff_t)i);
+      return say("You eat the " + what + "."), true;
+    }
+  if (player.meals <= 0 && player.hunger >= 12.f)  // or bread and the like from the market
+    for (int r = 0; r < (int)player.goods.size() && r < econ.count(); ++r)
+      if (player.goods[(size_t)r] > 0 && econ.def(r).larder > 0.f) {
+        player.goods[(size_t)r] -= 1;
+        player.hunger = std::max(0.f, player.hunger - 55.f);
+        player.health = std::min(100.f, player.health + 15.f);
+        return say("You eat 1 " + econ.def(r).name + "."), true;
+      }
   if (player.meals <= 0) return say("Your satchel is empty - buy a meal at a market stall."), false;
   if (player.hunger < 12.f) return say("You are not hungry."), false;
   player.meals -= 1;

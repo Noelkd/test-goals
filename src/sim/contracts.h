@@ -136,6 +136,7 @@ class Contracts {
   int bookLines(int building) const { return (int)linesIn(building).size(); }  // 0: no book
   uint32_t version() const { return index(), version_; }    // another one when anything above has changed
   bool lose(uint32_t key);                                  // a copy that lay somewhere is gone; false if it was not there
+  bool recover(uint32_t key);                               // it is back where it was; false if there is a new one by now
   bool proven(uint32_t id) const { const Contract* c = find(id); return c && !c->over() && c->proven(); }
   void carry(uint32_t id, PersonId by);     // a warrant in the hands of a collector
   void putBack(uint32_t id);

@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "core/rng.h"
+#include "core/util.h"
 #include "sim/sim.h"
 
 namespace belongings {
@@ -478,6 +479,90 @@ Ware take(Sim& sim, int building, const Thing& t) {
     sim.world.settlements[a.settlement].demandToday[(size_t)t.res] += 1.f;
   }
   return got;
+}
+
+bool putBack(Sim& sim, int building, const Thing& t, const Ware& w) {
+  if (w.qty <= 0.f || building < 0 || building >= (int)sim.world.buildings.size()) return false;
+  if (t.kind == Thing::Paper) return sim.contracts.recover(t.paper);
+  if (t.kind == Thing::OnSale) {
+    sim.world.settlements[(size_t)sim.world.buildings[(size_t)building].settlement].marketStock[(size_t)t.res] += w.qty;
+    return true;
+  }
+  if (t.kind == Thing::Book) return false;
+  if (t.owner < 0) {  // the workshop's: to whoever has a place for it
+    const int to = ownerOf(sim, building, t).agent;
+    if (to < 0) return false;
+    Sim::stow(sim.agents[(size_t)to], t.res, w.qty);
+    return true;
+  }
+  if (t.owner >= (int)sim.agents.size() || !sim.agents[(size_t)t.owner].alive) return false;
+  Agent& a = sim.agents[(size_t)t.owner];
+  if ((t.kind == Thing::Store ? a.storeB : a.homeB) != building) return false;
+  if (t.kind == Thing::Store) Sim::stow(a, t.res, w.qty);
+  else if (t.kind == Thing::Coin) a.coin += w.qty;
+  else {
+    if (t.want < 0 || t.want >= (int)a.wear.size() || a.wear[(size_t)t.want] != 0) return false;  // they have another by now
+    a.wear[(size_t)t.want] = (uint8_t)std::clamp((int)std::lround(w.qty * 250.f), 1, 250);
+    float& wanted = sim.world.settlements[a.settlement].demandToday[(size_t)t.res];
+    wanted = std::max(0.f, wanted - 1.f);
+  }
+  return true;
+}
+
+Owner ownerOf(const Sim& sim, int building, const Thing& t) {
+  Owner o;
+  const Building& b = sim.world.buildings[(size_t)building];
+  if (t.kind == Thing::OnSale) return {Owner::Market, -1, "the market of " + sim.world.settlements[(size_t)b.settlement].name};
+  if (t.owner >= 0 && t.owner < (int)sim.agents.size()) return {Owner::Person, t.owner, sim.agents[(size_t)t.owner].name};
+  const std::string house = "the " + util::lower(b.name);
+  if (t.kind == Thing::Paper)
+    for (const Contracts::Lying& l : sim.contracts.lyingIn(building))
+      if (l.key == t.paper && !l.record()) return {Owner::Person, -1, sim.families.person(l.owner).name()};  // whoever has no hand in the game yet
+  if (t.kind == Thing::Paper || t.kind == Thing::Book) return {Owner::Office, -1, house};
+  if (t.kind != Thing::Store) return o;
+  o.kind = Owner::Workshop, o.name = house;
+  float most = -1.f;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.storeB == building && !a.store.empty() && Sim::stored(a, t.res) > most) most = Sim::stored(a, t.res), o.agent = (int)a.id;
+  return o;
+}
+
+bool mayTake(const Sim& sim, PersonId who, int building, const Thing& t) {
+  if (who == kNoPerson || t.kind == Thing::Book) return false;
+  const Person& p = sim.families.person(who);
+  const Owner o = ownerOf(sim, building, t);
+  if (o.kind == Owner::Workshop) return p.agent >= 0 && sim.agents[(size_t)p.agent].alive && sim.agents[(size_t)p.agent].person == who && sim.agents[(size_t)p.agent].storeB == building;
+  if (o.kind != Owner::Person || o.agent < 0) return false;
+  const PersonId owner = sim.agents[(size_t)o.agent].person;
+  if (owner == who) return true;
+  if (owner == kNoPerson) return false;
+  const Person& q = sim.families.person(owner);
+  return p.home >= 0 && p.home == q.home && (q.spouse == who || q.mother == who || q.father == who || p.mother == owner || p.father == owner);
+}
+
+float condition(const Sim& sim, const Thing& t) {
+  if (t.kind != Thing::Owned || t.owner < 0 || t.want < 0) return 1.f;
+  const uint8_t w = sim.agents[(size_t)t.owner].wear[(size_t)t.want];
+  return w == Agent::kNoUse ? 0.f : (float)w / 250.f;
+}
+
+float worth(const Sim& sim, int town, const Ware& w) { return w.res < 0 ? 0.f : w.qty * sim.priceOf(town, w.res); }
+
+float weight(const Sim& sim, const Ware& w, uint8_t kind) {
+  if (kind == Thing::Coin) return 0.003f * w.qty;
+  if (kind == Thing::Paper) return 0.05f;
+  if (w.res < 0) return kind == Thing::Book ? 4.f : 0.f;
+  return sim.econ.def(w.res).weight * (kind == Thing::Owned ? 1.f : w.qty);  // worn things weigh what they did
+}
+
+std::string nameOf(const Sim& sim, const Thing& t) {
+  if (t.kind == Thing::Coin) return "Coins";
+  if (t.kind == Thing::Book) return "Book of records";
+  if (t.kind == Thing::Paper) {
+    const Contracts::Contract* c = sim.contracts.find(t.paper / 4);
+    return c ? sim.contracts.title(sim, *c) : "Paper";
+  }
+  return t.res >= 0 ? sim.econ.def(t.res).name : "";
 }
 
 }  // namespace belongings

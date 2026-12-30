@@ -31,6 +31,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     d.name = r->attr("name", d.id);
     d.category = r->attr("category", "goods");
     d.price = std::strtof(r->attr("price", "1").c_str(), nullptr);
+    d.weight = std::strtof(r->attr("weight", "1").c_str(), nullptr);
     d.nutrition = std::strtof(r->attr("nutrition", "0").c_str(), nullptr);
     d.stockPerCapita = std::strtof(r->attr("stock-per-capita", "0").c_str(), nullptr);
     d.initialShare = std::strtof(r->attr("initial-share", "0").c_str(), nullptr);
