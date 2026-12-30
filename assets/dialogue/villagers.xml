@@ -151,6 +151,8 @@
     <line if="rustling" priority="4">Keep your voice down and walk on. This is no business of yours.</line>
     <line if="gold_near" priority="1">There is gold in the hills, and it is ours. Now watch every loafer in {town} ask for a pick.</line>
     <line if="gold_near" priority="1">They say the bars lie in the vault of the town hall, one on top of the other. I would like to see that once.</line>
+    <line if="thin_seam" priority="2">I am {a_trade}. We go deeper every week and bring up less. The town had better look for new ground.</line>
+    <line if="worked_out" priority="3">I am {a_trade}, and there is nothing left to dig. Until the town opens new ground I can lean on my pick.</line>
     <line if="robbed" priority="2">Rustlers came for my beasts by night. The watch saw nothing, so it does nothing. Now I pay a sellsword.</line>
     <line if="robbed" priority="2">I have put up a notice in the Adventurers' Hall. Whoever comes for my beasts again will meet somebody with a sword.</line>
     <line if="outfitter on_shift" priority="3">Rope, packs, spades, lanterns: what you do not take with you, you will miss out there. Most of it is made to order.</line>

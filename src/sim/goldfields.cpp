@@ -1100,10 +1100,10 @@ void Goldfields::step(Sim& sim, Raid& r, bool& over) {
       }
       gone |= std::all_of(r.gang.begin(), r.gang.end(), [&](const Member& k) { const Agent& a = sim.agents[(size_t)k.agent]; return !a.moving && dist2({a.x, a.y}, r.trail[0]) <= 25.f; });
       if (!gone) return;
-      const int precious = sim.econ.index("precious");
+      const int gold = sim.econ.index("gold");
       for (auto& k : r.gang) {
         Agent& a = sim.agents[(size_t)k.agent];
-        if (const float q = r.ore * rules.worth / (float)r.gang.size(); precious >= 0 && q > 0) Sim::stow(a, precious, q), tally.loot += q;
+        if (const float q = r.ore * rules.worth / (float)r.gang.size(); gold >= 0 && q > 0) Sim::stow(a, gold, q), tally.loot += q;
         release(a);
       }
       r.ore = 0, over = true;
@@ -1272,5 +1272,32 @@ void Goldfields::night(Sim& sim) {
     const double missing = s.wagesDue - s.wagesPaid;
     h.bars = missing > 0.03 * s.wagesDue ? (float)std::ceil(missing * rules.wageDays / rules.coins) : 0.f;
     if (s.treasury < 0.3 * s.wagesDue) h.bars += 1.f;
+  }
+  sellBars(sim);
+}
+
+// Goldsmiths work with silver when there is no gold, so they do not bid for it: the towns look how many there are.
+void Goldfields::sellBars(Sim& sim) {
+  const int gold = sim.econ.index("gold");
+  if (gold < 0) return;
+  double have = 0, daily = 0;
+  for (const Settlement& s : sim.world.settlements) have += s.marketStock[(size_t)gold];
+  for (const Agent& a : sim.agents) {
+    if (!a.alive) continue;
+    for (auto& i : sim.jobs.occ(a.occ).inputs) {
+      if (i.res == gold) daily += i.qty;
+      for (auto& [res, qty] : i.instead) daily += res == gold ? qty : 0.f;
+    }
+    have += Sim::stored(a, gold);
+  }
+  for (size_t t = 0; t < houses.size() && have < daily * rules.smithDays; ++t) {
+    Settlement& s = sim.world.settlements[t];
+    float& vault = sim.planning.banks[t].bars;
+    const double price = sim.priceOf((int)t, gold) * 0.88;  // as for any maker
+    if (vault - houses[t].bars < rules.keeps + 1.f || s.marketCoin < price) continue;
+    vault -= 1.f, s.marketStock[(size_t)gold] += 1.f, have += 1;
+    s.supplyToday[(size_t)gold] += 1.f;
+    s.marketCoin -= price, s.treasury += price;
+    tally.sold += 1;
   }
 }

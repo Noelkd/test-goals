@@ -9414,7 +9414,7 @@ TEST(only_the_ship_brings_imports) {
   auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
   CHECK(!sim.econ.def(sim.econ.index("peppers")).import && !sim.econ.def(sim.econ.index("red_pepper")).import);
   CHECK(trade("pepperer").uses(sim.econ.index("peppers")) && trade("cook").uses(sim.econ.index("red_pepper")));
-  CHECK(trade("moneyer").uses(sim.econ.index("precious")));
+  CHECK(trade("moneyer").uses(sim.econ.index("silver")));
   int sows = 0, picks = 0;
   for (auto& t : trade("pepper_grower").tasks) sows += t.id == "sow", picks += t.id == "pick";
   CHECK(sows == 1 && picks == 1);
@@ -9450,7 +9450,7 @@ TEST(the_mint_strikes_what_is_missing) {
   CHECK(smallPort(sim));
   Harbour& h = sim.harbour;
   CHECK(std::fabs(h.coinage - sim.coinOnIsland()) < 1.0);
-  const int moneyer = sim.jobs.occIndex("moneyer"), silver = sim.econ.index("precious");
+  const int moneyer = sim.jobs.occIndex("moneyer"), silver = sim.econ.index("silver");
   int n = 0;
   for (auto& a : sim.agents)
     if (a.alive && a.homeB >= 0 && a.occ == sim.jobs.occIndex("laborer") && n < 2) n += sim.changeTrade(a, moneyer);
@@ -9862,7 +9862,7 @@ TEST(bandits_come_for_the_gold) {
     for (auto& c : g.companies)
       for (auto& k : c.who) sim.agents[(size_t)k.agent].skill = t.robbed ? 95.f : 5.f;
   }
-  std::printf("    day %d: %d raids, %d beaten off, %d not; %.0f ore stolen, %.1f gold and silver for the bandits\n", sim.day(), t.raids, t.beaten, t.robbed, t.stolen, t.loot);
+  std::printf("    day %d: %d raids, %d beaten off, %d not; %.0f ore stolen, %.1f gold for the bandits\n", sim.day(), t.raids, t.beaten, t.robbed, t.stolen, t.loot);
   CHECK(t.beaten >= 1 && t.robbed >= 1);
   CHECK(t.stolen > 5 && t.loot > 0);
   CHECK_EQ((int)stages.size(), 4);

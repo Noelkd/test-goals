@@ -10,6 +10,7 @@
 //  4. The mint is a building of its own, which a town raises when gold has been found. Moneyers and smiths smelt the ore
 //     into bars there, and carry them to the vault of the bank (Planning::Vault::bars), in the town hall.
 //  5. A town that cannot pay the full wages of its people has bars fetched from the vault and struck into coin.
+//  6. Of the bars it can spare it sells some on the market, where goldsmiths buy them (the ware "gold").
 //
 // Bandits know about all this. They creep up on a camp at night, or wait beside the way for a cart with ore.
 //
@@ -49,7 +50,9 @@ struct GoldRules {
   float raid = 0.16f, ambush = 0.16f;  // chance a night in camp, and on the way of a cart
   size_t gang = 4;
   float grabs = 12;                    // ore that one of them carries off
-  float worth = 0.12f;                 // of gold and silver from a goldsmith's back door, for a piece of ore
+  float worth = 0.05f;                 // of a bar of gold from a goldsmith's back door, for a piece of ore
+  float keeps = 2;                     // bars that stay in a vault; of the others the goldsmiths may buy
+  float smithDays = 10;                // of gold for all goldsmiths, up to which the towns sell them bars
   int layLow = 8;                      // days after they were beaten
 };
 
@@ -131,7 +134,7 @@ class Goldfields {
   };
   struct Tally {
     int parties = 0, barren = 0, found = 0, recruits = 0, caravans = 0, people = 0, nights = 0, pickups = 0, raids = 0, beaten = 0, robbed = 0, killed = 0;
-    double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0;  // loot: gold and silver that bandits got for stolen ore; struck: bars; coin: made of them
+    double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0, sold = 0;  // loot: gold that bandits got for stolen ore; struck: bars; coin: made of them; sold: bars, to the goldsmiths
   };
 
   void found(Sim& sim);
@@ -188,6 +191,7 @@ class Goldfields {
   void step(Sim& sim, Raid& r, bool& over);
   void fight(Sim& sim, Raid& r, Company& c);
   void mint(Sim& sim, int hour);
+  void sellBars(Sim& sim);
   void step(Sim& sim, Minting& k, bool& over);
   void tell(Sim& sim, const std::string& text);
   Company* find(uint32_t id);

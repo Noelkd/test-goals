@@ -127,6 +127,11 @@ int Jobs::occIndex(std::string_view id) const {
   return -1;
 }
 
+bool Task::picksByPrice(const Economy& econ) const {
+  if (step != LS_none || outputs.empty() || outputs[0].resold) return false;
+  return !econ.def(outputs[0].res).plants.empty() || (ownInputs && !inputs.empty());
+}
+
 bool Occupation::uses(int res) const {
   auto in = [&](const std::vector<Recipe::Item>& items) {
     for (auto& i : items) {
@@ -344,6 +349,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         s.guildHall = sd->attr("guild-hall", "false") == "true" || s.id == "guild_hall";
         s.publicBuilding = sd->attr("public", "false") == "true";
         s.hands = std::atoi(sd->attr("hands", "0").c_str());
+        s.lasts = std::max(0.f, std::strtof(sd->attr("lasts", "0").c_str(), nullptr));
         s.like = sd->attr("like");
         if (s.like.empty() && s.id.size() > 6 && s.id.compare(s.id.size() - 6, 6, "_great") == 0) s.like = s.id.substr(0, s.id.size() - 6);
         s.said = sd->attr("said", "at the " + lowered(s.name));
@@ -514,6 +520,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " has old-clothes and so needs cast_offs among its inputs";
           return false;
         }
+        o.digs = od->attr("digs", "false") == "true";
         o.onlyAtSite = od->attr("only-at-site", "false") == "true";
         o.begs = od->attr("begs", "false") == "true";
         o.collects = od->attr("collects", "false") == "true";
@@ -676,6 +683,11 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
     j.occCount = (int)occs.size() - j.occFirst;
   }
   if (!findSites(err)) return false;
+  for (auto& o : occs)
+    if (o.digs && (o.sites.empty() || sites[(size_t)o.sites[0]].guild < 0 || jobs[(size_t)sites[(size_t)o.sites[0]].guild].structures[(size_t)sites[(size_t)o.sites[0]].structure].lasts <= 0)) {
+      err = "occupation " + o.id + " digs, and so needs a site whose structure has lasts";
+      return false;
+    }
   for (auto& o : occs) {
     JobDef& j = jobs[(size_t)o.guild];
     if (o.shop) continue;  // the shop is only a room in the hall

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <job id="swindlers" name="Swindler" colour="#77603f" share="0.0071" wage="6" civic="false" agent="underworld" underworld="true"
      description="Home to swindlers, cardsharps and forgers, and 4 more trades.">
-  <guild id="swindlers_guild" name="Court of Beggars" join-fee="8" commission-item="precious" commission-qty="1" commission-standing="7"
+  <guild id="swindlers_guild" name="Court of Beggars" join-fee="8" commission-item="silver" commission-qty="1" commission-standing="7"
          hall-sprite="lodge" hall-name="Beggars' Court">
     <ranks>
       <rank name="Member" standing="0" fee="0" skill="0"/>
@@ -19,7 +19,7 @@
     <occupation id="swindler" name="Swindler" at="market" headcount="1.047" loot="5"/>
     <occupation id="cardsharp" name="Cardsharp" at="tavern" headcount="0.861" outputs="gambling:9" shift="late"/>
     <occupation id="forger" name="Forger" at="home" headcount="1.047" tool="quills" inputs="parchment:0.375" loot="7" shift="night"/>
-    <occupation id="coin_clipper" name="Coin Clipper" at="home" headcount="1.047" tool="knives" outputs="precious:0.36"/>
+    <occupation id="coin_clipper" name="Coin Clipper" at="home" headcount="1.047" tool="knives" outputs="silver:0.36"/>
     <occupation id="quack" name="Quack" at="market" headcount="1.047" outputs="care:1.5" deals="potions,beads"/>
     <occupation id="beggar" name="Beggar" at="market" headcount="1.047" begs="true" shift="late"/>
     <occupation id="false_relic_seller" name="False Relic Seller" at="market" headcount="1.047" tool="knives" inputs="horn:3" outputs="beads:3.75"/>

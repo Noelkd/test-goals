@@ -26,6 +26,7 @@
 #include "sim/economy.h"
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
+#include "sim/mines.h"
 #include "sim/family.h"
 #include "sim/farming.h"
 #include "sim/fishing.h"
@@ -514,6 +515,7 @@ class Sim {
   FoldTables tables;                 // of those who sell on the market
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
+  Mines mines;                       // what is left in the mines, quarries and clay pits
   Goldfields gold;                   // the gold in the hills, from the scouts to the coin
   Harbour harbour;                   // the spice ship, and the mint
   Pets pets;                         // cats, dogs and mice
