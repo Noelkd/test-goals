@@ -470,6 +470,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   taverns.found(*this);
   grudges.found();
   harbour.found(*this);
+  gold.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -2500,6 +2501,7 @@ void Sim::tick() {
   rustlers.minute(*this);
   thefts.minute(*this);
   expeditions.minute(*this);
+  gold.minute(*this);
   nobility.minute(*this);
   planning.minute(*this);
   debts.minute(*this);
@@ -2579,6 +2581,7 @@ void Sim::finishDay() {
     if (a.alive) giveProgram(a, false);  // some have come of age
   planWork();
   expeditions.night(*this);
+  gold.night(*this);  // before the budgets, which forget what the wages came to
   planning.placeBuilders(*this);
   d.tradeChanges = dayTradeChanges_;
   d.goodsSold = (float)daySold_;
@@ -2841,7 +2844,7 @@ void Sim::changeTrades() {
       Agent& a = agents[(size_t)i];
       const Occupation& cur = jobs.occ(a.occ);
       const JobDef& guild = jobs.at(a.job);
-      if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
+      if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || gold.out(a) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.shop) continue;  // the guild pays them
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       const bool spare = spared(cur);

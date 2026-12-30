@@ -17,6 +17,7 @@
 enum class CampProp : uint8_t { Hearth = 0, HideTent, WarTent, Totem, Hold, Anvil, Stump, Stone,
   Boat, BoatSailing, BoatKeelUp, Floats, NetRack, FishRack, Weir,  // of the fishers, see game/fishing_view.cpp
   FirePit, FirePitLaid, Flames, Pot, CanvasTent, CanvasDown, CampRoll, RopeLine, Stake,  // of adventurers, see game/camp_view.cpp
+  Outcrop, OutcropGold, OreHeap, Cart, CartLoad, CartSacks,  // of those who dig for gold, see game/gold_view.cpp
   Ship, ShipSailing, Cargo, COUNT };                          // the spice ship, moored and under sail, and what she unloads
 
 class CreatureRenderer {

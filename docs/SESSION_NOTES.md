@@ -104,6 +104,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/grudges.{h,cpp}` | Quarrels between villagers, and what they refuse each other afterwards (§5g-3). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/sim/expeditions.{h,cpp}`, `src/world/climbs.{h,cpp}`, `src/game/camp_view.cpp` | Adventurers' camps, the rock faces they climb, and how both are drawn (§5g-5). |
+| `src/sim/goldfields.{h,cpp}`, `src/world/lodes.{h,cpp}`, `src/game/gold_view.cpp` | Gold: outcrops, scouts, caravans, carts, mints and bars, and how they are drawn (§5g-6). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/world/sightline.{h,cpp}`, `src/game/shade.{h,cpp}` | What can be seen from a place; the shade of mountains and clouds (§6b). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -429,6 +430,22 @@ Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_mo
 - Drawn in `App::drawExpeditions` (tents, pit, flames, pot, camp rolls, rope) and `poseCamper` in `render.cpp`; `FigureAct::Climb` and `Dig`, `FigureMotion::legs` (sit, kneel) and `Person::lean` (parallel to the rock) are new. No plants grow within 16 m of a camp site.
 
 Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_come_home`, `climbers_are_seen_on_the_rock`. `test_goals_sim --market` prints the tally.
+
+### 5g-6. Gold
+
+`src/world/lodes.{h,cpp}` fills `World::lodes` at the end of world generation: 8 to 40 outcrops (one per 14 km² of land), about half with 220 to 900 ore, each with a level camp near by that a cart can reach (`climbs::trail` with `kCartSteep`). Every town with an outcrop within 7.5 km has at least one with gold.
+
+`src/sim/goldfields.{h,cpp}` (`Sim::gold`). All numbers are in `GoldRules`, and first guesses.
+- `Claim` is what is known about a lode, `Company` is a party on the way (Scouts, Caravan or Pickup), `Job` a pickup that is posted, `Raid` a gang of bandits, `Minting` somebody at work in the mint, `House` what a town has to do with gold.
+- The town and its villages take turns to send scouts, but the town pays for all, because villages have no chest. The caravan is always the town's. A town digs one lode at a time and sends no scouts meanwhile, and nobody sets out in winter.
+- The coin for pay and food is taken from the treasury when a company sets out (`Company::purse`) and the rest goes back. `Goldfields::held` is part of `Sim::coinOnIsland`; **anything new that holds coin has to be added there**.
+- The mint is `structure id="mint"` of the goldsmiths. Its `hands="500"` keeps the guild and world generation from raising it: only `Planning::townAsks` does, when gold has been found. The town may spend 60 % of its treasury on it, where other buildings must leave it 2 coins a head.
+- `night` runs before the budgets, which reset `wagesDue`, and orders bars for three days of what was missing for full wages. Coin struck from gold is added to `Harbour::coinage`, so the silver moneyers go on replacing only what the ship takes.
+- Setting the clock sends everybody home, and ore on carts goes to the mint.
+- Seen in `App::drawGold`; an ox and cart follow the leader's body like a trailer (`tows_`). Poses are in `poseDigger`.
+- Measured against main, one run each on seed 777 (so differences of this size may partly be chance): small island (1535 people, 140 days) 10,000 coins struck, 181 poor on average in the second half against 249, treasuries 7,300 against 7,700, price level the same within 1 %; larger one (3290 people, 60 days) 11,700 struck, 334 poor against 369, treasuries 11,400 against 9,500, price level 3 % higher.
+
+Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold_makes_only_the_coin_that_is_struck`, `bandits_come_for_the_gold`, `gold_diggers_come_home_when_the_clock_is_set`. `test_goals_sim --market` prints the tally.
 
 ### 5h. Villages and empty plots
 

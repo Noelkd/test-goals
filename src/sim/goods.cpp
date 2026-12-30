@@ -114,7 +114,7 @@ double Sim::coinOnIsland() const {
   for (auto& d : livestock.drives) c += d.fee + (d.picked ? 0.f : d.coin);
   for (PersonId p = 1; p <= families.count(); ++p) c += families.person(p).purse;
   for (auto& r : debts.rounds) c += r.coin;
-  return c + outfitters.held();
+  return c + outfitters.held() + gold.held();
 }
 
 float Sim::materialsCost(const Agent& a) const { return salaried(jobs.occ(a.occ)) ? 0.f : dayWorth(materialsOf(a), *this, a.settlement) * kMakerPrice; }
@@ -223,6 +223,7 @@ std::string Sim::fetchText(const Agent& a) const {
   if (const std::string s = rustlers.text(*this, a); !s.empty()) return s;
   if (const std::string s = thefts.text(*this, a); !s.empty()) return s;
   if (const std::string s = expeditions.text(*this, a); !s.empty()) return s;
+  if (const std::string s = gold.text(*this, a); !s.empty()) return s;
   if (const std::string s = outfitters.text(*this, a); !s.empty()) return s;
   const Order* o = orderFetchedBy(a);
   if (!o) {

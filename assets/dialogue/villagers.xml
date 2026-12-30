@@ -136,8 +136,17 @@
     <line if="camping" priority="4">We sleep out here tonight. Dig the pit first, then the fire, then the pot. In that order, or you sit in the dark.</line>
     <line if="camping" priority="4">There are old graves where no cart ever comes, and nobody has looked there in a hundred years. That is what the hooks are for.</line>
     <line if="camping" priority="4">Look at that rock. One goes ahead with the hooks and leaves the rope, and the next one has it easier.</line>
+    <line if="scouting_gold" priority="4">I am {doing}. White rock with a yellow gleam, that is what the town pays for. Most of it is only pretty.</line>
+    <line if="scouting_gold" priority="4">If there is gold up there, we split the finder's money. If there is none, we have had a walk.</line>
+    <line if="gold_camp" priority="4">A week of this, and then home. The cook has the best place, right by the fire.</line>
+    <line if="gold_camp" priority="4">Do you see the heap over there? Ten baskets of that make one bar, and none of it is mine.</line>
+    <line if="gold_camp" priority="4">I sleep with my boots on. Bandits can smell gold.</line>
+    <line if="gold_cart" priority="4">I am {doing}. Mind the wheels, and tell nobody what is under the sacking.</line>
+    <line if="at_the_mint" priority="4">I am {doing}. They count every bar twice before I go home.</line>
     <line if="rustling" priority="4">You saw nobody. I was never here, and neither were they.</line>
     <line if="rustling" priority="4">Keep your voice down and walk on. This is no business of yours.</line>
+    <line if="gold_near" priority="1">There is gold in the hills, and it is ours. Now watch every loafer in {town} ask for a pick.</line>
+    <line if="gold_near" priority="1">They say the bars lie in the vault of the town hall, one on top of the other. I would like to see that once.</line>
     <line if="robbed" priority="2">Rustlers came for my beasts by night. The watch saw nothing, so it does nothing. Now I pay a sellsword.</line>
     <line if="robbed" priority="2">I have put up a notice in the Adventurers' Hall. Whoever comes for my beasts again will meet somebody with a sword.</line>
     <line if="outfitter on_shift" priority="3">Rope, packs, spades, lanterns: what you do not take with you, you will miss out there. Most of it is made to order.</line>

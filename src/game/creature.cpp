@@ -666,6 +666,74 @@ void buildProp(Shape& S, CampProp what) {
     case CampProp::Stump:
       S.loft({{{0, -0.12f, 0.25f, 0.25f}, shade(kWood, 0.8f), {0, 0, 1}}, {{0, 0.30f, 0.21f, 0.21f}, kWood, {0, 0, 1}}, {{0, 0.36f, 0.20f, 0.20f}, {166, 132, 88, 255}, {0, 0, 1}}, {{0, 0.365f, 0.02f, 0.02f}, {176, 142, 96, 255}, {0, 0, 1}}}, 0, 9);
       break;
+    case CampProp::Outcrop: case CampProp::OutcropGold: {  // white quartz, which breaks in slabs; with gold in the cracks
+      const Color quartz{214, 208, 196, 255};
+      static const float kLump[9][6] = {{0.0f, 0.55f, 0.0f, 0.85f, 1.30f, 0.75f}, {0.75f, 0.35f, 0.25f, 0.70f, 0.85f, 0.65f}, {-0.70f, 0.40f, 0.35f, 0.65f, 1.05f, 0.60f}, {0.15f, 0.30f, -0.80f, 0.75f, 0.90f, 0.55f}, {-0.35f, 0.25f, 0.95f, 0.60f, 0.60f, 0.55f},
+                                        {-1.15f, 0.10f, -0.45f, 0.60f, 0.55f, 0.60f}, {1.25f, 0.05f, -0.40f, 0.60f, 0.50f, 0.65f}, {0.75f, 0.05f, 1.10f, 0.55f, 0.45f, 0.50f}, {-0.45f, 0.10f, -1.15f, 0.50f, 0.50f, 0.45f}};
+      for (int k = 0; k < 9; ++k) {
+        const float* q = kLump[k];
+        S.ball({q[0], q[1], q[2]}, {q[3], q[4], q[5]}, 0, k == 5 || k == 8 ? rock : shade(quartz, 0.84f + 0.05f * (float)(k * 3 % 4)), 5 + k % 3);
+        if (what == CampProp::Outcrop || k == 5 || k == 8) continue;
+        for (int v = 0; v < (k < 4 ? 4 : 2); ++v) {  // veins that wander over the stone
+          float turn = 1.7f * (float)v + 0.9f * (float)k, up = 1.05f;
+          auto at = [&] { return Vector3{q[0] + 0.95f * q[3] * std::cos(up) * std::cos(turn), q[1] + 0.95f * q[4] * std::sin(up), q[2] + 0.95f * q[5] * std::cos(up) * std::sin(turn)}; };
+          Vector3 last = at();
+          for (int n = 0; n < 5; ++n) {
+            turn += 0.22f * (float)((n * 7 + v * 5 + k) % 5 - 2), up -= 0.24f;
+            const Vector3 next = at();
+            const float w = 0.030f + 0.014f * (float)((n + v) % 3);
+            S.spike(last, next, w, w * 0.8f, 0, n % 2 ? Color{238, 190, 70, 255} : Color{214, 160, 48, 255}, 5);
+            last = next;
+          }
+        }
+      }
+      for (int k = 0; k < 14; ++k) {  // what has fallen off
+        const float a = 1.7f * (float)k, r = 1.55f + 0.13f * (float)(k * 7 % 9), s = 0.10f + 0.035f * (float)(k * 5 % 4);
+        S.ball({std::cos(a) * r, 0.02f, std::sin(a) * r}, {s * 1.2f, s * 0.8f, s}, 0, k % 3 ? shade(quartz, 0.85f) : rock, 5);
+      }
+    } break;
+    case CampProp::OreHeap:  // about a metre and a half across
+      for (int k = 0; k < 46; ++k) {
+        const float u = (float)k / 45.f, a = 2.4f * (float)k, r = 0.80f * std::sqrt(u), s = 0.13f + 0.03f * (float)(k * 5 % 4);
+        const Color c = k % 5 == 2 ? Color{222, 172, 62, 255} : k % 3 ? Color{188, 180, 166, 255} : rock;
+        S.ball({std::cos(a) * r, 0.50f * (1.f - u) + 0.03f, std::sin(a) * r}, {s * 1.15f, s * 0.85f, s}, 0, shade(c, 0.88f + 0.05f * (float)(k % 4)), 5);
+      }
+      break;
+    case CampProp::Cart: {  // two wheels, the shafts ahead along x; the axle is at 0
+      const Color plank{138, 104, 66, 255};
+      for (float z : {-0.78f, 0.78f}) {
+        for (int k = 0; k < 14; ++k) {
+          const float a = 0.4488f * (float)k, b = a + 0.4488f;
+          S.spike({std::cos(a) * 0.55f, 0.58f + std::sin(a) * 0.55f, z}, {std::cos(b) * 0.55f, 0.58f + std::sin(b) * 0.55f, z}, 0.045f, 0.045f, 0, shade(kWood, 0.8f), 5);
+          if (k % 2 == 0) S.spike({0, 0.58f, z}, {std::cos(a) * 0.54f, 0.58f + std::sin(a) * 0.54f, z}, 0.028f, 0.022f, 0, kWood, 5);
+        }
+        S.spike({0, 0.58f, z - 0.10f}, {0, 0.58f, z + 0.10f}, 0.085f, 0.085f, 0, shade(kWood, 0.7f), 8);
+      }
+      S.spike({0, 0.58f, -0.80f}, {0, 0.58f, 0.80f}, 0.045f, 0.045f, 0, kIron, 6);
+      for (int k = 0; k < 5; ++k) S.box({-1.05f, 0.70f, -0.62f + 0.25f * (float)k}, {1.05f, 0.75f, -0.385f + 0.25f * (float)k}, 0, shade(plank, 0.92f + 0.05f * (float)(k % 3)));
+      for (float z : {-0.64f, 0.60f})
+        for (int k = 0; k < 2; ++k) S.box({-1.08f, 0.80f + 0.20f * (float)k, z}, {1.08f, 0.96f + 0.20f * (float)k, z + 0.04f}, 0, shade(plank, 0.95f + 0.08f * (float)k));
+      for (float x : {-1.08f, 1.04f}) S.box({x, 0.78f, -0.62f}, {x + 0.04f, 1.10f, 0.62f}, 0, shade(plank, 0.9f));
+      for (float x : {-1.0f, 0.f, 1.0f})
+        for (float z : {-0.66f, 0.66f}) S.spike({x, 0.66f, z}, {x, 1.24f, z}, 0.030f, 0.026f, 0, kWood, 5);
+      for (float z : {-0.46f, 0.46f}) S.spike({0.95f, 0.70f, z}, {3.15f, 0.92f, z}, 0.040f, 0.030f, 0, kWood, 6);
+      S.spike({3.05f, 0.93f, -0.50f}, {3.05f, 0.93f, 0.50f}, 0.045f, 0.045f, 0, shade(kWood, 0.8f), 6);
+    } break;
+    case CampProp::CartLoad:  // ore, in the cart
+      for (int k = 0; k < 60; ++k) {
+        const float x = -0.90f + 0.20f * (float)(k % 10), z = -0.45f + 0.18f * (float)(k / 10), up = 1.f - 0.55f * (x * x + 2.f * z * z), s = 0.13f + 0.025f * (float)(k * 7 % 4);
+        const Color c = k % 6 == 2 ? Color{222, 172, 62, 255} : k % 3 ? Color{188, 180, 166, 255} : rock;
+        S.ball({x, 0.82f + 0.30f * std::max(0.f, up), z}, {s, s * 0.85f, s}, 0, shade(c, 0.88f + 0.05f * (float)(k % 4)), 5);
+      }
+      break;
+    case CampProp::CartSacks:  // food, tents and tools
+      for (int k = 0; k < 7; ++k) {
+        const float x = -0.72f + 0.48f * (float)(k % 4), z = k < 4 ? -0.28f : 0.28f;
+        S.ball({x, 0.96f, z}, {0.28f, 0.23f, 0.26f}, 0, k % 3 ? Color{186, 162, 118, 255} : Color{168, 128, 84, 255}, 8);
+        S.ball({x, 1.18f, z}, {0.07f, 0.08f, 0.07f}, 0, {150, 126, 88, 255}, 6);
+      }
+      S.spike({-1.0f, 1.24f, 0.05f}, {1.15f, 1.24f, 0.05f}, 0.11f, 0.11f, 0, {196, 180, 146, 255}, 8);
+      break;
     case CampProp::Boat: buildBoat(S, false, false); break;
     case CampProp::BoatSailing: buildBoat(S, true, false); break;
     case CampProp::BoatKeelUp: buildBoat(S, false, true); break;

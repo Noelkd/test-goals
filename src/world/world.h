@@ -240,6 +240,13 @@ struct ClimbSite {
   Vec2 beyond;
 };
 
+// White quartz that breaks through the ground in the hills (world/lodes.h).
+struct Lode {
+  Vec2 at;
+  float gold = 0;            // ore that can be dug out of it; 0: it only looks as if there were any
+  Vec2 camp;                 // the middle of level ground near by
+};
+
 // By a road, with an arm for each place one comes to that way (world/signposts.h).
 struct SignArm {
   Vec2 dir;                  // along the road
@@ -265,6 +272,7 @@ struct World {
   std::vector<Vec2> peaks;   // summits, the highest first
   std::vector<Cave> caves;
   std::vector<ClimbSite> climbs;
+  std::vector<Lode> lodes;
   std::vector<Signpost> signposts;
   std::vector<Vec2> gorges;  // places on the bed of a river that runs in a gorge
 

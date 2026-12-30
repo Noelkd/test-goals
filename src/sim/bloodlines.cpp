@@ -21,11 +21,11 @@ bool Sim::tooOldFor(PersonId id, int occ) const {
 void Sim::retire() {
   Rng r = Rng::fromSeed(world.params.seed + (uint64_t)minute_, 6064);
   for (auto& a : agents) {
-    if (!a.alive || a.travelPhase != 0 || a.inCombat || a.spell || expeditions.out(a) || !tooOldFor(a.person, a.occ)) continue;
+    if (!a.alive || a.travelPhase != 0 || a.inCombat || a.spell || expeditions.out(a) || gold.out(a) || !tooOldFor(a.person, a.occ)) continue;
     for (int k = 0; k < 200; ++k) {
       Agent& b = agents[(size_t)(r.next() % agents.size())];
       const JobDef& g = jobs.at(b.job);
-      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || b.spell || expeditions.out(b) || g.appointed || g.underworld || jobs.occ(b.occ).begs || tooOldFor(a.person, b.occ)) continue;
+      if (!b.alive || b.settlement != a.settlement || b.travelPhase != 0 || b.inCombat || b.spell || expeditions.out(b) || gold.out(b) || g.appointed || g.underworld || jobs.occ(b.occ).begs || tooOldFor(a.person, b.occ)) continue;
       const Person &p = families.person(a.person), &q = families.person(b.person);
       if (families.age(q.id) < 18.f || families.age(q.id) > 35.f || q.celibate || !suits(p, b.occ) || !suits(q, a.occ)) continue;
       const int was = a.occ;

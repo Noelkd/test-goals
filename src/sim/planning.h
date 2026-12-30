@@ -62,6 +62,7 @@ class Planning {
   };
   struct Vault {                           // the bank of a town
     double coin = 0, lent = 0;             // in the chest; earned back so far is not in `lent`
+    float bars = 0;                        // of gold, which are the town's (sim/goldfields.h)
     std::unordered_map<PersonId, double> savings;
     double saved = 0;                      // the sum of them
     std::vector<Loan> loans;
@@ -91,6 +92,7 @@ class Planning {
   double priceOf(const Sim& sim, int town, int guild, const std::string& structure) const;
   // The player asks for a building in a town and gets the lot at once. With `loan` the bank pays all but ownPart.
   Reply playerAsks(Sim& sim, int town, int guild, const std::string& structure, bool loan, std::string* msg);
+  void townAsks(Sim& sim, int town, int guild, const std::string& structure);  // unless it has asked already
   const Loan* playerLoan(int town) const;
   bool playerRepays(Sim& sim, int town);   // all that is left
   bool playerSaves(Sim& sim, int town, double coin);  // puts coin in the bank; a negative sum takes it out

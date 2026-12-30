@@ -234,6 +234,10 @@ class App {
   // goblins, orcs, dwarves and beasts (myth_view.cpp)
   void drawFishing();         // boats, nets and weirs, likewise; after drawMyth
   void drawExpeditions();     // the camps of adventurers, and their ropes in the rock, likewise
+  void drawGold();            // outcrops, the camps and carts of the gold diggers, and their ore (gold_view.cpp)
+  void drawGoldMarks(const Rectangle& map, float k);  // on the map of the island: what has been found
+  struct Tow { Vec2 ox, cart; float yaw = 0, stride = 0; bool seen = false; };
+  std::unordered_map<uint32_t, Tow> tows_;  // Goldfields::Company::id -> its cart on the way
   void drawMyth();            // hands them and their camps to the renderer; after poseFighters, before drawWorld
   bool startParley();
   void updateParley();
