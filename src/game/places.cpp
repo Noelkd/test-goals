@@ -10,7 +10,7 @@
 #include "world/signs.h"
 
 namespace {
-struct Lookout { Vec2 pos; float yaw = 0, worth = 0; };
+struct Lookout { Vec2 pos; float yaw = 0, worth = 0, pitch = 0; };
 
 // Where one sees the most of the island from high up: one place to a mountain, the best first.
 std::vector<Lookout> lookouts(const World& w) {
@@ -46,9 +46,35 @@ std::vector<Lookout> lookouts(const World& w) {
   std::sort(out.begin(), out.end(), [](const Lookout& a, const Lookout& b) { return a.worth > b.worth; });
   return out;
 }
+
+// For each town and village a height a few kilometres off with a clear view down on it, the best first.
+std::vector<Lookout> overlooks(const World& w) {
+  std::vector<Lookout> out;
+  for (const Settlement* s : w.places()) {
+    const Vec2 to = s->center;
+    const float low = w.heightAt(to.x, to.y);
+    Lookout best;
+    for (float r = 3000.f + s->radius; r < 7000.f; r += 100.f)
+      for (int k = 0; k < 96; ++k) {
+        const float a = (float)k * 2.f * PI / 96.f, size = std::sqrt(s->radius);
+        const Vec2 p{to.x + std::cos(a) * r, to.y + std::sin(a) * r};
+        const float eye = w.surfaceAt(p.x, p.y) + 1.6f, down = (eye - low) / r;
+        if (down * size <= best.worth || w.heightAt(p.x, p.y) < 1.f) continue;
+        bool clear = true;
+        for (float side : {0.f, -1.f, 1.f}) {
+          const Vec2 e{to.x - std::sin(a) * s->radius * side, to.y + std::cos(a) * s->radius * side};
+          for (float t = 0.0015f; t < 0.96f && clear; t += 0.004f) clear = w.surfaceAt(Lerp(p.x, e.x, t), Lerp(p.y, e.y, t)) < Lerp(eye, low + 2.f, t) - 0.3f;
+        }
+        if (clear) best = {p, std::atan2(to.y - p.y, to.x - p.x), down * size, -std::atan(down)};
+      }
+    if (best.worth > 0.f) out.push_back(best);
+  }
+  std::sort(out.begin(), out.end(), [](const Lookout& a, const Lookout& b) { return a.worth > b.worth; });
+  return out;
+}
 }  // namespace
 
-// --at lookout|lookout:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
+// --at lookout|lookout:2|overlook|overlook:2|hills|plain|farm|show|show:juggle|debt|belongings|beggar|quarrel|boats|beach|weir|mountain|summit|gorge|cave|chamber|sign:TRADE, a place of work such as quarry or in:brewers_workshop, patient, or X,Z,YAW,PITCH.
 void App::startAtPlace(const std::string& what, bool skipTime) {
   const World& w = sim_.world;
   Player& pl = sim_.player;
@@ -72,6 +98,14 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     if (found) {
       const Lookout& l = all[std::min(n, all.size() - 1)];
       pl.pos = l.pos, pl.yaw = l.yaw, pl.pitch = -0.14f, pl.thirdPerson = false;
+    }
+  } else if (what.rfind("overlook", 0) == 0) {
+    const std::vector<Lookout> all = overlooks(w);
+    const size_t n = what.size() > 9 ? (size_t)std::max(0, std::atoi(what.c_str() + 9) - 1) : 0;
+    found = !all.empty();
+    if (found) {
+      const Lookout& l = all[std::min(n, all.size() - 1)];
+      pl.pos = l.pos, pl.yaw = l.yaw, pl.pitch = l.pitch, pl.thirdPerson = false;
     }
   } else if ((what == "mountain" || what == "summit") && !w.peaks.empty()) {
     std::vector<Vec2> high;
@@ -430,7 +464,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     return;
   }
   static const char* const kClockSet[] = {"hills", "plain", "mountain", "summit", "gorge", "cave", "chamber"};
-  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("lookout", 0) == 0)) {
+  if (skipTime && (std::sscanf(what.c_str(), "%f,%f", &x, &z) == 2 || std::any_of(std::begin(kClockSet), std::end(kClockSet), [&](const char* k) { return what == k; }) || what.rfind("sign:", 0) == 0 || what.rfind("lookout", 0) == 0 || what.rfind("overlook", 0) == 0)) {
     if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
     sim_.setHour(opt_.hour >= 0 ? opt_.hour : 10);
   }

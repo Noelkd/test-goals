@@ -39,6 +39,7 @@ struct AppOptions {
   std::string at;             // ... or at a sight of the island: see App::startAtPlace
   int hour = -1;              // of the day to start at there
   int dayOfYear = -1;         // to start on, 0 = the first of March
+  float zoom = 1;             // a spyglass: how much larger things look
   bool spin = false;          // turn round once, print how long the frames took and exit
   std::string shot;           // take a picture there, write it to this file and exit
   int width = 1440, height = 860;
