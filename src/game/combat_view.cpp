@@ -8,6 +8,9 @@
 #include "game/ui.h"
 #include "raymath.h"
 #include "rlgl.h"
+#ifdef TEST_GOALS_MOBILE
+#include "mobile/mobile.h"
+#endif
 
 using namespace combat;
 
@@ -119,13 +122,19 @@ const char* bearing(Vec2 from, Vec2 to) {  // the map has north at the top
   return n[((int)std::lround(std::atan2(to.y - from.y, to.x - from.x) / (PI / 4.f)) + 8) % 8];
 }
 
+#ifdef TEST_GOALS_MOBILE
+constexpr const char* kHowToFight = ". Hold Strike, push to a side and let go; hold Block and push to a side to guard it.";
+#else
+constexpr const char* kHowToFight = ". Hold left mouse and release to strike, right mouse to block.";
+#endif
+
 }  // namespace
 
 void App::updateCombat(float dt) {
   Player& pl = sim_.player;
   if (IsKeyPressed(KEY_Q)) {
     combat_.drawWeapon(sim_, !pl.weaponDrawn);
-    toast(pl.weaponDrawn ? std::string("You draw your ") + weapon(pl.weapon).name + ". Hold left mouse and release to strike, right mouse to block."
+    toast(pl.weaponDrawn ? std::string("You draw your ") + weapon(pl.weapon).name + kHowToFight
                          : "You put your weapon away.", 0);
   }
   if (IsKeyPressed(KEY_X)) {
@@ -133,7 +142,11 @@ void App::updateCombat(float dt) {
     toast(util::fmt("%s in hand", weapon(pl.weapon).name), 0);
   }
   // the last push of the mouse picks the side
+#ifdef TEST_GOALS_MOBILE
+  const Vector2 md = mobile::push();
+#else
   const Vector2 md = GetMouseDelta();
+#endif
   const float keep = std::exp(-dt * 9.f);
   mousePush_ = {mousePush_.x * keep + md.x, mousePush_.y * keep + md.y};
   PlayerInput in;

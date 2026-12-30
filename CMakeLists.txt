@@ -10,6 +10,8 @@ endif()
 
 option(TEST_GOALS_BUILD_GAME "Build the raylib game client" ON)
 option(TEST_GOALS_BUILD_TESTS "Build the test suite" ON)
+# On its own (Linux only) this gives a window that behaves like the phone, to try things out: see android/README.md.
+option(TEST_GOALS_MOBILE "Touch controls, lighter graphics and OpenGL ES 3, as on Android" ${ANDROID})
 
 find_package(Threads REQUIRED)
 
@@ -97,8 +99,10 @@ else()
 endif()
 
 # Headless world generator + simulation runner
-add_executable(test_goals_sim src/sim_main.cpp)
-target_link_libraries(test_goals_sim PRIVATE goalsim)
+if(NOT ANDROID)
+  add_executable(test_goals_sim src/sim_main.cpp)
+  target_link_libraries(test_goals_sim PRIVATE goalsim)
+endif()
 
 if(TEST_GOALS_BUILD_TESTS)
   enable_testing()
@@ -130,14 +134,22 @@ if(TEST_GOALS_BUILD_GAME)
   set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(SUPPORT_CUSTOM_FRAME_CONTROL OFF CACHE BOOL "" FORCE)
+  if(TEST_GOALS_MOBILE)
+    set(OPENGL_VERSION "ES 3.0" CACHE STRING "" FORCE)
+    if(ANDROID)
+      set(PLATFORM "Android" CACHE STRING "" FORCE)
+      set(RAYLIB_PATCH PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/android/patch_raylib.cmake)
+    endif()
+  endif()
   FetchContent_Declare(raylib
     GIT_REPOSITORY https://github.com/raysan5/raylib.git
     GIT_TAG 5.5
     GIT_SHALLOW TRUE
+    ${RAYLIB_PATCH}
   )
   FetchContent_MakeAvailable(raylib)
 
-  add_executable(test_goals
+  set(GAME_SOURCES
     src/game/main.cpp
     src/game/app.cpp
     src/game/combat_view.cpp
@@ -173,8 +185,27 @@ if(TEST_GOALS_BUILD_GAME)
     src/game/lamps.cpp
     src/game/ui.cpp
   )
+  if(ANDROID)
+    add_library(test_goals SHARED ${GAME_SOURCES})  # an app is a library that Android loads
+  else()
+    add_executable(test_goals ${GAME_SOURCES})
+  endif()
   target_link_libraries(test_goals PRIVATE goalsim raylib)
   target_include_directories(test_goals PRIVATE src/game)
+  if(TEST_GOALS_MOBILE)
+    target_sources(test_goals PRIVATE src/mobile/screen.cpp src/mobile/touch.cpp src/mobile/assets.cpp)
+    target_compile_definitions(test_goals PRIVATE TEST_GOALS_MOBILE)
+    # Sends the calls to raylib that differ on a phone to src/mobile; see there.
+    target_compile_options(test_goals PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/src/mobile/remap.h")
+    set_source_files_properties(src/mobile/screen.cpp src/mobile/touch.cpp src/mobile/assets.cpp PROPERTIES COMPILE_DEFINITIONS MOBILE_REAL_RAYLIB)
+    if(ANDROID)
+      target_include_directories(test_goals PRIVATE ${ANDROID_NDK}/sources/android/native_app_glue)
+      target_link_libraries(test_goals PRIVATE GLESv3 EGL OpenSLES android log)
+      target_link_options(test_goals PRIVATE -u ANativeActivity_onCreate -Wl,-z,max-page-size=16384)
+    else()
+      target_link_libraries(test_goals PRIVATE GLESv2)
+    endif()
+  endif()
   if(NOT MSVC)
     target_compile_options(test_goals PRIVATE -Wall -Wextra -Wno-unused-parameter)
   endif()

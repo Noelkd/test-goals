@@ -8,6 +8,13 @@
 #include <string>
 #include <unordered_map>
 
+#ifdef TEST_GOALS_MOBILE
+#include "mobile/mobile.h"
+#define PLAIN_TEXT const mobile::NoHints plainText
+#else
+#define PLAIN_TEXT (void)0
+#endif
+
 namespace ui {
 
 Theme th;
@@ -53,6 +60,9 @@ float textH(float size) { return size * 1.25f; }
 void label(const char* text, float x, float y, float size, Color c) {
   drawText(text, x + 1, y + 1, size, {0, 0, 0, 150});
   drawText(text, x, y, size, c);
+#ifdef TEST_GOALS_MOBILE
+  mobile::hint(text, x, y, size);
+#endif
 }
 
 void labelf(float x, float y, float size, Color c, const char* fmt, ...) {
@@ -75,6 +85,7 @@ void labelIn(const char* text, Rectangle r, float size, Color c, int align) {
 
 // Wraps the text into r, draws it if asked to, and returns the height it takes.
 static float wrap(const char* text, Rectangle r, float size, Color c, float lineGap, bool draw) {
+  PLAIN_TEXT;
   std::string line, word;
   float y = r.y;
   auto flush = [&](bool force) {
@@ -123,6 +134,7 @@ bool hovered(Rectangle r) {
 }
 
 bool button(Rectangle r, const char* text, bool enabled, bool primary) {
+  PLAIN_TEXT;
   std::string id = widgetId("btn", text, r);
   bool hov = enabled && hovered(r);
   if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) gActive = id;

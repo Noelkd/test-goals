@@ -1215,7 +1215,12 @@ void App::drawTravelList(Rectangle r) {
                                           {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
+#ifdef TEST_GOALS_MOBILE
+  const float width = (r.width - 24) / 3 - 8;  // three columns, for thumbs
+  float x = r.x + 12;
+#else
   const float x = r.x + 12, width = r.width - 24;
+#endif
   // one row for each of the other peoples and beasts that are on the map
   static const std::pair<myth::Race, const char*> folks[] = {{myth::RC_dwarf, "Dwarf hold"}, {myth::RC_goblin, "Goblin camp"}, {myth::RC_orc, "Orc camp"},
                                                              {myth::RC_unicorn, "Unicorn glade"}, {myth::RC_treant, "Treant grove"}, {myth::RC_werewolf, "Werewolf"}, {myth::RC_vampire, "Vampire"}};
@@ -1230,15 +1235,28 @@ void App::drawTravelList(Rectangle r) {
     }
     if (next >= 0) camps.push_back({next, name});
   }
+#ifdef TEST_GOALS_MOBILE
+  const float step = 44;
+#else
   const float step = std::min(32.f, (r.height - 118.f) / (float)(w.settlements.size() + !w.villages.empty() + std::size(sights) + camps.size()));
+#endif
   float y = r.y + 10;
+  auto heading = [&](const char* text) {
+#ifdef TEST_GOALS_MOBILE
+    if (y + 28.f + step > r.y + r.height - 4.f) x += width + 12, y = r.y + 10;  // not without a row under it
+#endif
+    ui::label(text, x, y, 18, ui::th.accent);
+    y += 28;
+  };
   auto row = [&](const char* text) {
+#ifdef TEST_GOALS_MOBILE
+    if (y + step > r.y + r.height - 4.f) x += width + 12, y = r.y + 38;
+#endif
     const bool hit = ui::button({x, y, width, step - 4.f}, text);
     y += step;
     return hit;
   };
-  ui::label("Go to a town", x, y, 18, ui::th.accent);
-  y += 28;
+  heading("Go to a town");
   for (const Settlement& s : w.settlements)
     if (row(s.name.c_str())) modal_ = Modal::None, travelTo(s.plaza);
   const Settlement* next = nullptr;  // the nearest village; from there the next nearest
@@ -1249,14 +1267,12 @@ void App::drawTravelList(Rectangle r) {
   }
   if (next && row(("Village: " + next->name).c_str())) modal_ = Modal::None, travelTo(next->plaza);
   y += 8;
-  ui::label("Go to a sight", x, y, 18, ui::th.accent);
-  y += 28;
+  heading("Go to a sight");
   for (const auto& s : sights)
     if (row(s[1])) modal_ = Modal::None, startAtPlace(s[0], false);
   if (camps.empty()) return;
   y += 8;
-  ui::label("Go to other folk", x, y, 18, ui::th.accent);
-  y += 28;
+  heading("Go to other folk");
   for (const auto& [band, name] : camps)
     if (row(name)) modal_ = Modal::None, visitCamp(band);
 }

@@ -723,7 +723,11 @@ void BeastRenderer::add(const Animal& a, const World& w, const float* floor) {
   const float dx = a.f.pos.x - cam_.x, dz = a.f.pos.y - cam_.z, d = std::sqrt(dx * dx + dz * dz);
   // a hare cannot be made out as far away as a bear
   const float far = tame(a.species) && !ofHerd(a.species) ? 320.f * kind(a.species).height + 12.f : std::min(radius, 100.f + 500.f * kind(a.species).height);
+#ifdef TEST_GOALS_MOBILE
+  if (d > (ofHerd(a.species) || !tame(a.species) ? far * 0.5f : far * 0.3f)) return;
+#else
   if (d > far) return;
+#endif
   Memory& mem = memory_[a.id];
   const BeastPose want = poseFor(a, time_);
   const bool quick = a.f.phase == combat::PH_windup || a.f.phase == combat::PH_swing || a.speed > 1.f;
@@ -769,7 +773,11 @@ void BeastRenderer::add(const Animal& a, const World& w, const float* floor) {
   queue_.push_back(q);
 }
 
+#ifdef TEST_GOALS_MOBILE
+static constexpr float kShadowFar = 16.f;
+#else
 static constexpr float kShadowFar = 110.f;  // a whole herd further off has no shadows one could make out
+#endif
 
 void BeastRenderer::drawList(LitShader& sh, bool shadow) {
   mat_.shader = sh.sh;

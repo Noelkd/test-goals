@@ -6,6 +6,9 @@
 
 #include "game/app.h"
 #include "game/ui.h"
+#ifdef TEST_GOALS_MOBILE
+#include "mobile/mobile.h"
+#endif
 
 static audio::Mixer* gMixer = nullptr;  // raylib's callback carries no pointer of ours
 
@@ -23,7 +26,12 @@ void App::initSound() {
   }
   gMixer = &mixer_;
   soundOut_ = LoadAudioStream(audio::kRate, 32, 2);
-  SetAudioStreamCallback(soundOut_, [](void* out, unsigned int frames) { gMixer->render((float*)out, (int)frames); });
+  SetAudioStreamCallback(soundOut_, [](void* out, unsigned int frames) {
+#ifdef TEST_GOALS_MOBILE
+    if (!mobile::awake()) return (void)std::fill_n((float*)out, (size_t)frames * 2, 0.f);  // somebody uses the phone for something else
+#endif
+    gMixer->render((float*)out, (int)frames);
+  });
   PlayAudioStream(soundOut_);
   soundBank_ = std::async(std::launch::async, [] { return std::make_shared<const audio::Bank>(audio::makeBank()); });
 }

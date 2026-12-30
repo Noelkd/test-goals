@@ -1465,7 +1465,7 @@ Vector3 FigureRenderer::add(const Person& p) {
   const Outfit& o = worn(p);
   const Dress d = dress(p);
   Queued q;
-  q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > 60.f);
+  q.body = bodyFor(o, d.woman, d.hair, d.face, p.distance > kSimple);
   const int tool = p.lantern ? lanternTool_ : (p.toolInHand ? (p.tool >= 0 ? p.tool : o.tool) : -1);
   q.tool = tool >= 0 && p.distance < 160.f ? &tools_[(size_t)tool] : nullptr;
   q.pack = p.pack && p.distance < 160.f ? &tools_[(size_t)packTool_] : nullptr;
@@ -1518,7 +1518,11 @@ void FigureRenderer::drawList(LitShader& sh, int cascade) {
   const bool shadow = cascade >= 0;
   mat_.shader = sh.sh;
   for (const Queued& q : people_) {
+#ifdef TEST_GOALS_MOBILE
+    if (shadow ? q.distance > ShadowMaps::radius(0) + 2.f : !q.visible) continue;
+#else
     if (shadow ? q.distance > ShadowMaps::radius(cascade) * 1.5f + 10.f : !q.visible) continue;
+#endif
     rlEnableShader(sh.sh.id);  // DrawMesh leaves no shader bound
     rlSetUniformMatrices(bonesLoc_[shadow ? 1 : 0], q.bones, FB_COUNT);
     if (!shadow) {

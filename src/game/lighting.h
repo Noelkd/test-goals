@@ -62,14 +62,22 @@ struct LitShader {
 
 class ShadowMaps {
  public:
+#ifdef TEST_GOALS_MOBILE
+  bool init(int size = 1024);
+#else
   bool init(int size = 2048);
+#endif
   void unload();
   bool ready() const { return fbo_[0] != 0; }
   void aim(SceneLight& s) const;         // fits the cascades around the camera
   void begin(int cascade) const;         // bind for drawing
   void end(int screenW, int screenH) const;
   void bindTextures() const;             // to the slots the lit shaders read
+#ifdef TEST_GOALS_MOBILE
+  static float radius(int cascade) { return cascade == 0 ? 20.f : 80.f; }
+#else
   static float radius(int cascade) { return cascade == 0 ? 28.f : 170.f; }
+#endif
 
  private:
   unsigned int fbo_[kShadowCascades] = {}, tex_[kShadowCascades] = {};

@@ -1,0 +1,72 @@
+plugins {
+    id "com.android.application"
+}
+
+def repo = rootDir.parentFile
+def packed = layout.buildDirectory.dir("packedAssets")
+
+// The assets of the game go in under game/, with a list of them: an app cannot ask which folders its APK holds.
+def packAssets = tasks.register("packAssets") {
+    def from = new File(repo, "assets")
+    inputs.dir(from)
+    outputs.dir(packed)
+    doLast {
+        def to = packed.get().asFile
+        delete to
+        def names = []
+        fileTree(from).matching { exclude "params/sound.xml", "params/current.xml" }.visit { d ->
+            if (!d.directory) names << d.relativePath.pathString
+        }
+        copy { from(new File(repo, "assets")) { include names }; into new File(to, "game") }
+        new File(to, "files.txt").text = names.sort().join("\n") + "\n"
+    }
+}
+
+android {
+    namespace = "io.github.noelkd.goalisland"
+    compileSdk = 36
+    ndkVersion = "28.2.13676358"
+
+    defaultConfig {
+        applicationId = "io.github.noelkd.goalisland"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = (findProperty("versionCode") ?: "1") as int
+        versionName = findProperty("versionName") ?: "dev"
+        ndk { abiFilters "arm64-v8a" }
+        externalNativeBuild {
+            cmake {
+                arguments "-DCMAKE_BUILD_TYPE=Release", "-DTEST_GOALS_BUILD_TESTS=OFF", "-DANDROID_STL=c++_static"
+                targets "test_goals"
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = new File(repo, "CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    signingConfigs {
+        // Android only installs a new version over an old one if both are signed with the same key: see README.md.
+        sideload {
+            def key = System.getenv("GOAL_ISLAND_KEYSTORE")
+            if (key) {
+                storeFile = file(key)
+                storePassword = System.getenv("GOAL_ISLAND_KEYSTORE_PASSWORD")
+                keyAlias = "goalisland"
+                keyPassword = System.getenv("GOAL_ISLAND_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = System.getenv("GOAL_ISLAND_KEYSTORE") ? signingConfigs.sideload : signingConfigs.debug
+            minifyEnabled = false
+        }
+    }
+    sourceSets.main.assets.srcDir(packed)
+    lint { checkReleaseBuilds = false }
+}
+
+tasks.named("preBuild") { dependsOn packAssets }
