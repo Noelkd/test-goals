@@ -476,6 +476,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   elders.found(*this);
   harbour.found(*this);
   gold.found(*this);
+  mines.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -1504,7 +1505,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     // Nobody fills a storeroom that is already overflowing. Only steady trades go on: land that is not tended is lost.
     const bool upkeep = task && outputs.empty() && !inputs.empty();  // a boat is tarred however many fish are unsold
     bool glut = true, full = !post && !side && !upkeep;
-    for (auto& out : task && task->step == LS_none && !outputs.empty() && !econ.def(outputs[0].res).plants.empty() ? outputs : oc.outputs) {  // foragers look at what they pick today
+    for (auto& out : task && task->picksByPrice(econ) ? outputs : oc.outputs) {  // foragers and smelters look at what they bring in today
       if (out.side || out.given || out.leaves) continue;
       const ResourceDef& rd = econ.def(out.res);
       if (!rd.service) glut = false;
@@ -1517,7 +1518,8 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     if (mints(oc) && a.offered * outputs[0].qty >= harbour.quota) eff = 0.f;  // no more coin than is missing
   }
   const float flow = eff / 480.f;
-  bool ok = true;
+  const float grade = oc.digs && !toOrder ? mines.grade(*this, a) : 1.f;
+  bool ok = grade > 0.f;  // there has to be something left in the ground
   auto using_ = [&](const Recipe::Item& in, float* qty) {  // the material itself, or what they have that does as well
     *qty = in.qty;
     int res = in.res;
@@ -1567,7 +1569,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
       if (out.leaves && stored(a, out.res) >= out.qty * kBarnDays) continue;
-      const float q = out.qty * flow;
+      const float q = out.qty * flow * grade;
       if (oc.soakDays > 0) {
         const int32_t ready = m / kMinutesPerDay + oc.soakDays;
         if (a.pits.empty() || a.pits.back().ready != ready || a.pits.back().res != out.res) a.pits.push_back({out.res, 0.f, ready});
@@ -2597,6 +2599,7 @@ void Sim::finishDay() {
   clothes.night(*this);
   candles.night(*this);
   liftPits();
+  mines.night(*this);
   sales.retail(*this, retail_);
   std::fill(retail_.begin(), retail_.end(), 0.f);
   sellToMarket();
@@ -2878,6 +2881,7 @@ void Sim::changeTrades() {
       const JobDef& guild = jobs.at(a.job);
       if (!a.alive || a.travelPhase != 0 || expeditions.out(a) || gold.out(a) || apprentices.of(a) || apprentices.teaches(a.person) || apprentices.bound(a.person, day) || guild.appointed || day - a.tradeSince < (a.coin < 2.f && a.income < 1.5f ? 6 : 12) + cur.soakDays) continue;  // a tanner has to wait for the first leather
       if (cur.shop) continue;  // the guild pays them
+      if (a.bespoke > 0) continue;  // half-way through something to order, with the materials used up
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       const bool spare = spared(cur);
       // farmers see the harvest in first, and even then most would not dream of leaving the land
@@ -2902,6 +2906,7 @@ void Sim::changeTrades() {
         if (caught && g.underworld) continue;
         if (oc.herd != SK_none || oc.dairy || oc.shop) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
         if (oc.onlyAtSite && std::none_of(oc.sites.begin(), oc.sites.end(), [&](int k) { return !sites_[(size_t)s.id * jobs.sites.size() + (size_t)k].empty(); })) continue;
+        if (oc.digs && !mines.anyFor(s.id, oc.sites[0])) continue;
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first

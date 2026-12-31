@@ -20,6 +20,7 @@ struct StructureDef {
   bool guildHall = false;     // this structure is the guild's hall
   bool publicBuilding = false;
   // Places of work beyond the guild's first workshop. A town raises them by itself when enough people need one.
+  float lasts = 0;            // days of work until it is dug out (sim/mines.h); 0: for ever
   int hands = 0;              // workers a town needs before it raises this one; 0: goes up with the guild (and can be commissioned)
   uint8_t ground = 0;         // Ground: where it stands
   std::string like;           // counts as another building of that id: a grand forge is a forge
@@ -122,6 +123,7 @@ struct Task {
   WorkPlace place;
   std::string siteSpec;       // as written, until Jobs::load has read every guild
   bool trip = false;          // a day out in the wilds: what they carry in their pack counts, and wears (sim/outfitters.h)
+  bool picksByPrice(const Economy& econ) const;  // one of several wares they could bring in or make, and so whichever sells
   bool always() const { return (step == LS_none || step == LS_stack) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
   bool gathers() const { return name.find("{plant}") != std::string::npos; }  // picks what grows wild
 };
@@ -159,6 +161,7 @@ struct Occupation {
   std::vector<Recipe::Item> finds;            // comes to light now and then, whole: the chance in a day
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
+  bool digs = false;           // takes what it makes out of the ground at the first of `sites` (sim/mines.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
   std::vector<int> deals;     // sold for others, out of the stock of the market: what a shopkeeper has on the table

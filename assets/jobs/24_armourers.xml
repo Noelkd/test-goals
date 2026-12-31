@@ -22,7 +22,7 @@
     <occupation id="kisser" name="Kisser" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:1.05,leather:0.6,coal:1.5" outputs="armour:0.348"/>
     <occupation id="furbisher" name="Furbisher" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348" aka="fourbour"/>
     <occupation id="cutler" name="Cutler" at="home" site="armourers_workshop" headcount="0.303" tool="tools" inputs="iron:0.75,sheaths:1,coal:1" outputs="knives:3"/>
-    <occupation id="bladesmith" name="Bladesmith" at="home" site="armourers_workshop" headcount="0.303" tool="tools" inputs="iron:0.75,coal:2" outputs="knives:3"/>
+    <occupation id="bladesmith" name="Bladesmith" at="home" site="armourers_workshop" headcount="0.303" tool="tools" inputs="iron:0.75,sheaths:1,coal:2" outputs="knives:3"/>
     <occupation id="arrowsmith" name="Arrowsmith" at="home" site="armourers_workshop" headcount="0.332" tool="tools" inputs="iron:1.5,coal:1.5" outputs="arrows:15"/>
     <occupation id="fletcher" name="Fletcher" at="home" headcount="0.332" tool="knives" inputs="wood:1,feathers:1.5" outputs="arrows:15"/>
     <occupation id="bowyer" name="Bowyer" at="home" headcount="0.291" tool="knives" inputs="wood:1,hemp:1.5" outputs="bows:1.07"/>

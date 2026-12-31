@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<job id="blacksmith" name="Blacksmith" colour="#b06a3b" share="0.0171" wage="6.5" civic="true"
-     description="Smelts iron from the hills and forges tools and weapons at the forge.">
+<job id="blacksmith" name="Blacksmith" colour="#b06a3b" share="0.0198" wage="6.5" civic="true"
+     description="Digs ore in the hills, smelts it with charcoal and forges tools and weapons at the forge.">
   <guild id="order_of_the_anvil" name="Order of the Anvil" join-fee="8" commission-item="iron" commission-qty="2" commission-standing="7"
          hall-sprite="guild_hall_smith">
     <ranks>
@@ -15,22 +15,32 @@
     <structure id="grand_forge" like="forge" name="Grand Forge" sprite="grand_forge" width="14" depth="11" height="11" capacity="3" cost-coin="160" cost-wood="18" cost-iron="14" cost-tools="2" min-rank="1"/>
     <structure id="crucible" like="forge" name="Crucible" sprite="grand_forge" width="15" depth="12" height="13" capacity="3" cost-coin="260" cost-wood="20" cost-iron="20" cost-tools="4" min-rank="2"/>
     <structure id="guild_hall" name="Hall of the Anvil" sprite="guild_hall_smith" width="14" depth="10" height="10" capacity="6" cost-coin="100" cost-wood="18" cost-iron="4" guild-hall="true" min-rank="3"/>
-    <structure id="mine" name="Mine" said="down the mine" sprite="mine" width="18" depth="16" height="4" capacity="14" hands="2" ground="hills"/>
+    <structure id="mine" name="Mine" said="down the mine" sprite="mine" width="18" depth="16" height="4" capacity="14" hands="1" ground="hills" lasts="2400"/>
+    <structure id="smelting_house" name="Smelting House" said="at the smelting house" sprite="forge" width="12" depth="9" height="8" capacity="6" cost-coin="60" cost-wood="12" cost-stone="8" hands="1" ground="edge"/>
     <structure id="charcoal_clamp" name="Charcoal Clamps" said="at the charcoal clamps" sprite="charcoal_clamp" width="14" depth="12" height="3" capacity="8" hands="2" ground="woods"/>
   </structures>
   <occupations>
-    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:2" outputs="tools:1.5" aka="blackmith,smith,ferrour">
+    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:2,wood:0.5" outputs="tools:1.5" aka="blackmith,smith,ferrour">
       <makes item="spade" days="0.4" inputs="iron:0.5,coal:1,wood:0.5"/>
       <makes item="climbing_hooks" days="0.4" inputs="iron:0.5,coal:1.5"/>
       <makes item="tinderbox" days="0.15" inputs="iron:0.1,coal:0.2,flint:0.5,rags:0.15"/>
     </occupation>
-    <occupation id="weaponsmith" name="Weaponsmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:2" outputs="weapons:1.25"/>
-    <occupation id="iron_miner" name="Iron Miner" at="forest" site="mine" headcount="1.843" tool="tools" outputs="iron:5.5" finds="gems:0.0015"/>
-    <occupation id="copper_miner" name="Copper Miner" at="forest" site="mine" headcount="1.132" tool="tools" outputs="copper:1.8" finds="gems:0.0015"/>
-    <occupation id="tin_miner" name="Tin Miner" at="forest" site="mine" headcount="0.569" tool="tools" outputs="tin:1.8" finds="gems:0.0015"/>
-    <occupation id="lead_miner" name="Lead Miner" at="forest" site="mine" headcount="0.431" tool="tools" outputs="lead:2.25" finds="gems:0.0015"/>
-    <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" headcount="1.067" tool="tools" outputs="precious:0.36" finds="gems:0.0015"/>
-    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="8.000" tool="tools" inputs="wood:1.5" outputs="coal:9" leaves="tar:0.08,ash:0.7"/>
+    <occupation id="weaponsmith" name="Weaponsmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:2,sheaths:1.25" outputs="weapons:1.25"/>
+    <occupation id="iron_miner" name="Iron Miner" at="forest" site="mine" digs="true" headcount="1.930" tool="tools" outputs="iron_ore:8" finds="gems:0.0015"/>
+    <occupation id="copper_miner" name="Copper Miner" at="forest" site="mine" digs="true" headcount="0.970" tool="tools" outputs="copper_ore:4.5" finds="gems:0.0015"/>
+    <occupation id="tin_miner" name="Tin Miner" at="forest" site="mine" digs="true" headcount="0.483" tool="tools" outputs="tin_ore:4.5" finds="gems:0.0015"/>
+    <occupation id="lead_miner" name="Lead Miner" at="forest" site="mine" digs="true" headcount="0.322" tool="tools" outputs="lead_ore:4.5" finds="gems:0.0015"/>
+    <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" digs="true" headcount="0.970" tool="tools" outputs="silver_ore:4.5" finds="gems:0.0015"/>
+    <!-- one trade for all ores: every few days the ore whose metal fetches most. What stands here is the average of the tasks -->
+    <occupation id="smelter" name="Smelter" at="home" site="smelting_house,forge" headcount="2.200" tool="tools" aka="bloomer,finer"
+                inputs="iron_ore:7.02,copper_ore:1.98,tin_ore:0.99,lead_ore:0.66,silver_ore:1.98,coal:4.61" outputs="iron:4.68,copper:0.99,tin:0.49,lead:0.41,silver:0.2">
+      <task id="iron"   name="smelting iron ore"                 often="24" inputs="iron_ore:12,coal:5"     outputs="iron:8"/>
+      <task id="copper" name="smelting copper ore"               often="6"  inputs="copper_ore:13.5,coal:4" outputs="copper:6.75"/>
+      <task id="tin"    name="smelting tin ore"                  often="3"  inputs="tin_ore:13.5,coal:3"    outputs="tin:6.75"/>
+      <task id="lead"   name="smelting lead ore"                 often="2"  inputs="lead_ore:13.5,coal:3"   outputs="lead:8.4"/>
+      <task id="silver" name="parting silver from its ore"       often="6"  inputs="silver_ore:13.5,coal:5" outputs="silver:1.35"/>
+    </occupation>
+    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="9.200" tool="tools" inputs="wood:1.5" outputs="coal:9" leaves="tar:0.08,ash:0.7"/>
     <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5,coal:1.5" outputs="hardware:3.75"/>
     <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5" deals="hardware,tools,knives"/>
     <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5,coal:1.5" outputs="hardware:3.75"/>
@@ -42,7 +52,7 @@
   </occupations>
   <board>
     <posting id="iron_for_forge" title="Iron for the forge" item="iron" qty="3" reward-coin="24" reward-standing="6"
-             description="The forges are short of ore; deliver three iron to the guild hall."/>
+             description="The forges are short of iron; deliver three bars to the guild hall."/>
     <posting id="tools_for_the_forge" title="Tools for the forge" item="tools" qty="1" reward-coin="16" reward-standing="4" min-rank="1"
              description="Senior smiths only: bring a finished tool to show the apprentices."/>
   </board>

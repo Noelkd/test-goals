@@ -75,7 +75,15 @@
   <resource id="copper" name="Copper" category="material" price="5" weight="3" stock-per-capita="0.03433"/>
   <resource id="lead" name="Lead" category="material" price="4" weight="6" stock-per-capita="0.01634"/>
   <resource id="tin" name="Tin" category="material" price="5" weight="3" stock-per-capita="0.01724"/>
-  <resource id="precious" name="Gold and Silver" category="material" price="25" weight="0.3" stock-per-capita="0.006468"/>
+  <resource id="silver" name="Silver" category="material" price="25" weight="0.3" stock-per-capita="0.006468"/>
+  <!-- by the bar. It comes out of the vaults of the towns and from nowhere else (src/sim/goldfields.h) -->
+  <resource id="gold" name="Gold" category="material" price="60" weight="0.5" stock-per-capita="0.0005"/>
+  <!-- what the miners bring up; the smelters make metal of it -->
+  <resource id="iron_ore" name="Iron Ore" category="material" price="1.2" weight="6" stock-per-capita="0.26"/>
+  <resource id="copper_ore" name="Copper Ore" category="material" price="1.5" weight="6" stock-per-capita="0.074"/>
+  <resource id="tin_ore" name="Tin Ore" category="material" price="1.5" weight="6" stock-per-capita="0.037"/>
+  <resource id="lead_ore" name="Lead Ore" category="material" price="1.5" weight="6" stock-per-capita="0.025"/>
+  <resource id="silver_ore" name="Silver Ore" category="material" price="1.5" weight="6" stock-per-capita="0.074"/>
   <resource id="gems" name="Gemstones" category="material" price="30" weight="0.02" stock-per-capita="0.000686"/>
   <resource id="silk" name="Raw Silk" category="material" price="15" weight="0.5" stock-per-capita="0.00588" import="true"/>
   <resource id="yarn" name="Yarn" category="material" price="4" weight="0.8" stock-per-capita="0.07792"/>

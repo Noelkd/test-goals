@@ -105,6 +105,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
 | `src/sim/expeditions.{h,cpp}`, `src/world/climbs.{h,cpp}`, `src/game/camp_view.cpp` | Adventurers' camps, the rock faces they climb, and how both are drawn (§5g-5). |
 | `src/sim/goldfields.{h,cpp}`, `src/world/lodes.{h,cpp}`, `src/game/gold_view.cpp` | Gold: outcrops, scouts, caravans, carts, mints and bars, and how they are drawn (§5g-6). |
+| `src/sim/mines.{h,cpp}` | Mines, quarries and clay pits that run out (§5g-7). |
 | `src/game/fishing_view.cpp` | Boats, net racks and weirs; the crews are drawn by `WorldRenderer::drawCrews`. |
 | `src/world/sightline.{h,cpp}`, `src/game/shade.{h,cpp}` | What can be seen from a place; the shade of mountains and clouds (§6b). |
 | `src/game/cave_view.{h,cpp}`, `places.cpp` | Rock walls, mouths and mushrooms of caves; `--at PLACE`, `--hour`, `--shot` (§5d). |
@@ -211,7 +212,7 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   Dealers (`Occupation::imports`: pepperers, spicers, dealers in cloth and silk) pay `dock-price` of the market price; those of the port fetch it themselves (`Order::ship`), the others get it by cart (`Harbour::loads`).
   What they lack the stallkeepers advance (`Agent::slate`). Of a sale only the margin counts as earned, the rest goes back to the slate first (`Sim::takeFor`).
   The takings are spent in the port: harbour dues to the treasury, unloading, the taverns, repairs and stores (`<ship>` in `economy.xml`); only `profit` leaves the island.
-* **The mint**: `Harbour::coinage` is the coin there was at the start. Each night the moneyers get a `quota`: what is missing, spread over seven days and over all of them. They strike it from silver (`precious`) straight into their purses.
+* **The mint**: `Harbour::coinage` is the coin there was at the start. Each night the moneyers get a `quota`: what is missing, spread over seven days and over all of them. They strike it from `silver` straight into their purses.
   `coinage` is never sold. So coin holds steady without a limit on anybody's purse; `test_goals_sim` prints lines that start with "Spice ship:" and "Mint:", and the test `coins_hold_steady_over_a_year` watches it.
 * **Peppers**: grown by pepper growers (`05_farm.xml`: sown in March under cover, picked from August to October), ground to `red_pepper` by pepperers as side work, used by cooks and at home in place of spices.
 * **At the dock**: `World::pierLength` says how far out a ship floats; the pier is drawn with the dock (`render.cpp`), the ship, her cargo and her crew each frame (`App::drawFishing`, `WorldRenderer::drawSailors`). `--at ship` goes to the day of her next visit.
@@ -447,6 +448,16 @@ Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_c
 - Measured against main, one run each on seed 777 (so differences of this size may partly be chance): small island (1535 people, 140 days) 10,000 coins struck, 181 poor on average in the second half against 249, treasuries 7,300 against 7,700, price level the same within 1 %; larger one (3290 people, 60 days) 11,700 struck, 334 poor against 369, treasuries 11,400 against 9,500, price level 3 % higher.
 
 Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold_makes_only_the_coin_that_is_struck`, `bandits_come_for_the_gold`, `gold_diggers_come_home_when_the_clock_is_set`. `test_goals_sim --market` prints the tally.
+
+### 5g-7. Ore, smelting and pits that run out
+
+`src/sim/mines.{h,cpp}` (`Sim::mines`). A `<structure lasts="...">` is a pit, and a trade with `digs="true"` works in it. The numbers in `MineRules` and the `lasts` are first guesses: a mine for four holds 2400 days of work, a quarry 800, a clay pit 300, times 0.6 to 1.4.
+- Pits are counted in `Mines::night`, on the main thread and before `sellToMarket`, which clears `Agent::offered`. `Sim::doWork` only reads them (`grade`).
+- An empty pit keeps its sprite and becomes `structureId "old_..."`, so nothing finds it as a workplace. The town asks for a new one through `Planning::townAsks` and may spend 60 % of its treasury on it, as for the mint. All metals of a town come out of the same mine.
+- Smelters (`06_blacksmith.xml`) have a task for each ore; `Sim::pickTask` weighs them by the price of the metal and by the ore they have or can get.
+- `gold` is counted in bars. `Goldfields::sellBars` puts spare bars on the market when goldsmiths run low; they can use silver instead, so they never bid for gold. The mint of `Harbour::coinage` uses `silver`.
+
+Tests: `metal_is_smelted_from_ore`, `mines_run_out_and_towns_dig_new_ones`, `towns_sell_spare_gold_to_goldsmiths`. `test_goals_sim` prints every pit in the line "Pits:".
 
 ### 5h. Villages and empty plots
 

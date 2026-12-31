@@ -423,6 +423,7 @@ std::string Sim::workText(const Agent& a) const {
     if (const Show* s = a.onStage ? shows.of((int)a.id) : nullptr) return util::fmt("%s for %d listeners", kDoing[act], s->listeners());
     return "between two performances";
   }
+  if (jobs.occ(a.occ).digs && !mines.of(*this, a)) return "with nothing left to dig, until the town opens new ground";
   return workPlaceText(a);
 }
 
