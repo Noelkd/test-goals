@@ -8498,7 +8498,14 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   bool worked = false, open = false, bought = false;
   int late = 0;
   for (int m = 0; m < 4 * 1440; ++m) {
+    const auto orders = o.commissions;
+    const int gone = o.tally.givenUp;
     sim.tick();
+    if (o.tally.givenUp > gone)  // say why
+      for (auto& c : orders) {
+        const Agent& a = sim.agents[(size_t)c.maker];
+        if (!o.hired(a)) std::printf("    minute %d: %s no longer makes %d %s ordered at %d, stage %d; %s, %s%s\n", m, sim.families.person(c.makerWas).first.c_str(), c.qty, sim.econ.def(gear[(size_t)c.gear]).id.c_str(), c.placed, (int)c.stage, sim.jobs.occ(a.occ).id.c_str(), a.alive ? "alive" : "dead", a.person == c.makerWas ? "" : ", another");
+      }
     open |= o.open(sim);
     for (auto& c : o.commissions) worked |= c.stage == Outfitters::Commission::Making && sim.agents[(size_t)c.maker].bespoke > 0.f;
     for (auto& v : o.visits) bought |= v.until > 0, late += sim.minute() - v.began > 250;
@@ -8508,6 +8515,8 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   CHECK(worked && open && bought);
   CHECK_EQ(late, 0);
   CHECK(o.tally.made > 5 && o.tally.sold > 5);
+  for (auto& c : o.commissions)
+    if (c.gear == spade) std::printf("    %d spades ordered at minute %d, stage %d, %.2f days of work left\n", c.qty, c.placed, (int)c.stage, sim.agents[(size_t)c.maker].bespoke);
   CHECK(o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f);
   CHECK(o.shop.till >= 0);
   // the clock stands still at half past nine: orders and payments change hands, and no coin is lost
