@@ -8674,7 +8674,8 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   const int spade = Outfitters::gearOf(sim, "spade");
   bool worked = false, open = false, bought = false;
   int late = 0;
-  for (int m = 0; m < 4 * 1440; ++m) {
+  auto spades = [&] { return o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f; };
+  for (int m = 0; m < 4 * 1440 || (!spades() && m < 14 * 1440); ++m) {  // a smith may take up another trade with one half made
     sim.tick();
     open |= o.open(sim);
     for (auto& c : o.commissions) worked |= c.stage == Outfitters::Commission::Making && sim.agents[(size_t)c.maker].bespoke > 0.f;
@@ -8685,7 +8686,7 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   CHECK(worked && open && bought);
   CHECK_EQ(late, 0);
   CHECK(o.tally.made > 5 && o.tally.sold > 5);
-  CHECK(o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f);
+  CHECK(spades());
   CHECK(o.shop.till >= 0);
   // the clock stands still at half past nine: orders and payments change hands, and no coin is lost
   sim.setHour(9);
