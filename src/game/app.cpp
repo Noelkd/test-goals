@@ -102,7 +102,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, vault (of a town; try --days 25 for gold in it), cave or chamber (in a cave),\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, vault (of a town; try --days 25 for gold in it), cave or chamber (in a cave), horses (on the farm), stables or horsecart,\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -686,7 +686,7 @@ void App::enterGame() {
     if (!b.tents.empty()) renderer_.camps.push_back(b.home);
   for (const ClimbSite& c : sim_.world.climbs) renderer_.camps.push_back(c.camp);
   for (const Lode& l : sim_.world.lodes) renderer_.camps.push_back(l.camp), renderer_.camps.push_back(l.at);
-  tows_.clear();
+  tows_.clear(), led_.clear(), horsesHere_.clear();
   parley_ = {};
   combat_.setBeasts(&wild_, &realm_);
   soundscape_.reset();
@@ -1127,6 +1127,7 @@ void App::drawGame() {
   drawFishing();
   drawExpeditions();
   drawGold();
+  drawHorses();
   renderer_.minuteOfDay = (float)(sim_.minute() % Sim::kMinutesPerDay) + std::min(simAccum_, 1.f);
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);
@@ -1287,7 +1288,8 @@ void App::drawAgentCard(ScreenSize screen) {
   char buf[64];
   std::string how = a->fetching ? "Out " + sim_.workText(*a) : sim_.taskOf(*a) || a->bespoke > 0.f ? "Today: " + sim_.workText(*a) : "Works " + sim_.workText(*a);
   if (jd.closed) how = sim_.feuds.prisoner(*a) ? "Held here for a ransom" : "Works at the manor";
-  if (oc.tool >= 0 && !a->fetching) {
+  if (oc.horse && !a->horse) how += "  ·  needs a horse";
+  if (oc.tool >= 0 && oc.tool != sim_.econ.horses && !a->fetching) {
     std::string tn = sim_.econ.def(oc.tool).name;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
   }
@@ -1451,6 +1453,7 @@ void App::drawHud() {
     }
     if (prompt.empty() && !hall)
       if (const wild::HerdAnimal* beast = herds_.inFront(sim_)) prompt = herds_.title(sim_, *beast);
+    if (prompt.empty() && !hall) prompt = horseText();
     if (hall && sim_.jobs.at(hall->job).closed) prompt += util::fmt("%s  %s", who || pet ? "     [F]" : "[E]", hall->name.c_str());
     else if (hall) prompt += util::fmt("%s  Enter the %s Hall", who || pet ? "     [F]" : "[E]", sim_.jobs.at(hall->job).guildName.c_str());
     else if ((who || pet) && stallNearPlayer() >= 0) prompt += "     [F]  Market stall";

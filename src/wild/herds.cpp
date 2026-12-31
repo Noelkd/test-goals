@@ -19,10 +19,10 @@ float turnTo(float from, float to, float most) {
 }
 }  // namespace
 
-Species speciesOfStock(uint8_t k) { return k == SK_cattle ? SP_cow : (k == SK_sheep ? SP_sheep : SP_goat); }
+Species speciesOfStock(uint8_t k) { return k == SK_cattle ? SP_cow : (k == SK_sheep ? SP_sheep : k == SK_goats ? SP_goat : SP_horse); }
 
 float Herds::spreadOf(const Herd& h, bool yard) {
-  const float room = h.kind == SK_cattle ? 3.2f : 1.7f;  // metres of grass to each
+  const float room = h.kind == SK_cattle || h.kind == SK_horses ? 3.2f : 1.7f;  // metres of grass to each
   return std::min(yard ? 9.f : 17.f, room * std::sqrt((float)h.beasts.size()) * (yard ? 0.6f : 1.f));
 }
 
@@ -335,7 +335,7 @@ std::string Herds::title(const Sim& sim, const HerdAnimal& h) const {
       if (b.id == h.beast) return name(b, k.kind).first + name(b, k.kind).second + ", gone wild";
   for (const Party& p : parties_)
     for (const Beast& b : p.beasts)
-      if (b.id == h.beast) return name(b, p.kind).first + ", sold to the butcher";
+      if (b.id == h.beast) return name(b, p.kind).first + (p.kind == SK_horses ? ", sold to a dealer" : ", sold to the butcher");
   return {};
 }
 

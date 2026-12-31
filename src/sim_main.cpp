@@ -464,6 +464,16 @@ int main(int argc, char** argv) {
         }
         std::printf("  %-16s %4.0f on the shelf (likes %d), %.2f asked for a day, %d sold, %d times not there, %d orders given up; %d of %d who go out have one\n", sim.econ.def(sim.econ.gear()[g]).name.c_str(), s.have, o.target(sim, (int)g), s.asked, s.sold, s.missed, s.unmade, have, want);
       }
+      {
+        const Stables& st = sim.stables;
+        int sale = 0, owned = 0, groomed = 0, old = 0, needs = 0, dealers = 0;
+        double shoes = 0, care = 0;
+        for (const Horse& h : st.all) sale += h.sale, owned += h.owner >= 0 && !h.sale, groomed += h.groomed, care += h.care, shoes += h.sale ? 0 : h.shoes, old += sim.day() - h.beast.born > Stables::kOld;
+        for (auto& a : sim.agents) needs += a.alive && sim.jobs.occ(a.occ).horse, dealers += a.alive && Stables::deals(sim, a);
+        std::printf("Horses: %d owned by the %d who need one, %d for sale by %d dealers, %d in the herds; %d stood with a groom last night, care %.2f, %d old, %d without shoes, %d without hay\n", owned, needs, sale, dealers,
+                    sim.livestock.heads()[SK_horses], groomed, care / std::max<size_t>(1, st.all.size()), old, st.tally.unshod, st.tally.unfed);
+        std::printf("  since the start: %d came from the farms, %d sold, %d handed on, %d turned out to grass, %d died; %.0f coins for stabling, %.0f for hay at home, %.0f for shoes\n", st.tally.bred, st.tally.sold, st.tally.returned, st.tally.turnedOut, st.tally.died, st.tally.livery, st.tally.hay, st.tally.shoeing);
+      }
       const Rustlers::Tally& r = sim.rustlers.tally;
       int rustlers = 0;
       double income = 0;

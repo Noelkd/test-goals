@@ -578,7 +578,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.settlement = pick->town, pl.thirdPerson = false;
       pl.yaw = facing(pick->at + Vec2{std::cos(pick->yaw), std::sin(pick->yaw)}), pl.pitch = -0.08f;
     }
-  } else if (what == "cattle" || what == "sheep" || what == "goats" || what == "drover") {
+  } else if (what == "cattle" || what == "sheep" || what == "goats" || what == "horses" || what == "stables" || what == "horsecart" || what == "drover") {
     // beside the nearest big herd, or beasts on their way to the butcher
     if (skipTime) {
       if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
@@ -607,8 +607,39 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
           if (d.picked && a.moving && d.beasts.size() >= least && d.beasts.size() > most && dist2({a.x, a.y}, {from.x, from.y}) > 40.f * 40.f) most = d.beasts.size(), beside({a.x, a.y}, 7.f);
         }
       }
+    } else if (what == "stables") {  // before the stables with the most horses at its rails
+      found = false;
+      std::map<int, int> at;
+      for (const Horse& h : sim_.stables.all)
+        if (Vec2 p; w.buildings[(size_t)std::max(0, h.at)].structureId.rfind("carters", 0) == 0 && sim_.stables.standsAt(sim_, h, &p, nullptr)) ++at[h.at];
+      int best = -1;
+      for (auto& [b, n] : at)
+        if (best < 0 || n > at[best]) best = b;
+      Vec2 mid;
+      int n = 0;
+      for (const Horse& h : sim_.stables.all)
+        if (Vec2 p; h.at == best && best >= 0 && h.slot < 4 && sim_.stables.standsAt(sim_, h, &p, nullptr)) mid = mid + p, ++n;
+      if (n) beside(mid * (1.f / (float)n), 7.f);
+    } else if (what == "horsecart") {  // a carter on the way through the town
+      found = false;
+      for (int wait = 0; wait < (skipTime ? 120 : 1) && !found; ++wait) {
+        if (wait) sim_.advance(1);
+        for (const Agent& a : sim_.agents) {
+          const Horse* h = a.alive && a.horse && (a.moving || wait > 60) ? sim_.stables.of(a) : nullptr;
+          if (h && sim_.jobs.occ(a.occ).tool == sim_.econ.carts && sim_.stables.with(sim_, *h) >= 0 && w.buildingAt(a.x, a.y, 1.f) < 0) {
+            beside({a.x, a.y}, 7.f);
+            const Vec2 was{a.x, a.y};
+            if (skipTime) sim_.advance(1);
+            if (const float d = dist(was, {a.x, a.y}); d > 1.f) {  // abreast of the cart
+              const Vec2 on = (Vec2{a.x, a.y} - was) * (1.f / d), p = Vec2{a.x, a.y} + Vec2{-on.y, on.x} * 6.5f;
+              if (!w.blocked(p.x, p.y, 0.6f)) pl.pos = p, pl.yaw = facing(Vec2{a.x, a.y} - on * 2.f);
+            }
+            break;
+          }
+        }
+      }
     } else {
-      const uint8_t kind = what == "cattle" ? SK_cattle : (what == "sheep" ? SK_sheep : SK_goats);
+      const uint8_t kind = what == "cattle" ? SK_cattle : (what == "sheep" ? SK_sheep : what == "horses" ? SK_horses : SK_goats);
       float best = 1e30f;
       for (const Herd& h : sim_.livestock.herds) {
         bool yard = false;
@@ -1156,6 +1187,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
     else if (what == "drinker") toast("Nobody has a flask at their lips out of doors now. Try again in a while.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
+    else if (what == "horsecart") toast("No carter is on the road now. Try again in the morning.", 1);
     else if (what == "guard") toast("Nobody guards a herd now. Try again after dark.", 1);
     else if (what == "rustlers") toast("No rustlers are about now. Try again after dark.", 1);
     else if (what == "milking") toast("Nobody is milking now. Try again early in the morning.", 1);
@@ -1212,7 +1244,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"}, {"camp", "Adventurers' camp"}, {"climb", "Climbers in the rock"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"horses", "Mares and foals"}, {"stables", "Stables"}, {"horsecart", "Carter with a horse"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
 #ifdef TEST_GOALS_MOBILE

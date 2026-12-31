@@ -135,6 +135,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   }
   hay = index("hay"), hens = index("hens");
   livestock = index("livestock");
+  carts = index("carts"), horses = index("horses"), farriery = index("farriery"), saddlery = index("saddlery"), livery = index("livery");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");
   rags = index("rags"), castOffs = index("cast_offs");
   retail = index("retail");

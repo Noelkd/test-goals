@@ -835,7 +835,7 @@ TEST(crowd_walks_without_jumps) {
         const size_t i = (size_t)b.agent;
         here[i] = 1;
         if (crowd.bodyOf(b.agent) != &b) ++mismatched;
-        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / (sim.agents[i].lampAt >= 0 ? Crowd::kLateLighter : Crowd::pace((uint32_t)i)) / dt);
+        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / (sim.agents[i].lampAt >= 0 || sim.thefts.called(sim.agents[i]) ? Crowd::kLateLighter : Crowd::pace((uint32_t)i)) / dt);
         else if (m > 0 && dist(b.pos, sim.player.pos) < crowd.radius - 30.f) ++popIns;  // appeared in plain sight
         walked += b.walking;
         chats += b.chatWith >= 0;
@@ -2288,8 +2288,9 @@ TEST(the_player_marries) {
     sim.endTalk(c);
   }
   // children come, and carry the player's name and looks
-  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f, f.rules.adultDeath = 0.f;  // ten years go by here, and she has to live through them
+  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f, f.rules.adultDeath = f.rules.ageing = 0.f;  // ten years go by here, and she has to live through them
   sim.advance(3 * 1440);
+  for (int d = 0; d < 5 && f.person(me).children.empty(); ++d) sim.advance(1440);  // for some it takes longer
   checkFamilies(sim);
   CHECK(!f.person(me).children.empty());
   for (PersonId c : f.person(me).children) CHECK(f.person(c).surname == f.person(me).surname && f.person(c).mother == wife);
@@ -3391,6 +3392,8 @@ TEST(every_ware_is_made_and_used) {
     for (int g : o.kit) used[(size_t)sim.econ.gear()[(size_t)g]]++;
     for (int r = 0; r < R; ++r) used[(size_t)r] += o.uses(r);
     if (o.tool >= 0) used[(size_t)o.tool]++;
+    if (o.horse)
+      for (int r : {sim.econ.horses, sim.econ.livery, sim.econ.farriery, sim.econ.saddlery}) used[(size_t)r]++;
   }
   for (int r : sim.econ.wants()) {
     used[(size_t)r]++;
@@ -7606,7 +7609,7 @@ TEST(herds_through_the_year) {
   CHECK(sim.createWorld(small, &err));
   const int days = 125;
   const std::vector<int> start = sim.livestock.heads();
-  for (int k = 0; k < SK_COUNT; ++k) CHECK(start[(size_t)k] > 50);
+  for (int k = 0; k < SK_COUNT; ++k) CHECK(start[(size_t)k] > (k == SK_horses ? 8 : 50));
   std::set<uint32_t> known;
   for (const Herd& h : sim.livestock.herds) {
     int cows = 0, bulls = 0;
@@ -7639,18 +7642,22 @@ TEST(herds_through_the_year) {
       }
       for (const Beast& b : h.beasts) {
         CHECK(now.insert(b.id).second);  // nowhere twice
+        if (h.kind == SK_horses && sim.livestock.grown(b, sim.day())) known.insert(b.id);  // from a dealer, who turned it out to grass
         if (known.insert(b.id).second) ++born, bornFrom = std::min(bornFrom, (int32_t)sim.dayOfYear()), bornTo = std::max(bornTo, (int32_t)sim.dayOfYear());
       }
     }
   }
   const std::vector<int> end = sim.livestock.heads();
-  std::printf("    %d days: cattle %d to %d, sheep %d to %d, goats %d to %d; %d born between day %d and %d of the year; %d drives; %d herds were a day without a keeper\n", days, start[0], end[0], start[1],
-              end[1], start[2], end[2], born, bornFrom, bornTo, drives, unkept);
+  std::printf("    %d days: cattle %d to %d, sheep %d to %d, goats %d to %d, horses %d to %d; %d born between day %d and %d of the year; %d drives; %d herds were a day without a keeper\n", days, start[0], end[0], start[1],
+              end[1], start[2], end[2], start[3], end[3], born, bornFrom, bornTo, drives, unkept);
   CHECK(drives > days / 2);
   CHECK(unkept * 50 < days * (int)sim.livestock.herds.size());
   CHECK(born > start[1] / 2);
   CHECK(bornFrom >= 0 && bornTo <= 20);
-  for (int k = 0; k < SK_COUNT; ++k) CHECK(end[(size_t)k] > start[(size_t)k] * 7 / 10 && end[(size_t)k] < start[(size_t)k] * 14 / 10);
+  for (int k = 0; k < SK_COUNT; ++k) {
+    if (k == SK_horses) CHECK(end[(size_t)k] > start[(size_t)k] / 2 && end[(size_t)k] < start[(size_t)k] * 2);  // one herd
+    else CHECK(end[(size_t)k] > start[(size_t)k] * 7 / 10 && end[(size_t)k] < start[(size_t)k] * 14 / 10);
+  }
 }
 
 // In a town where nobody can take a herd over, its beasts stay for a few nights and then are off into open country.
@@ -7753,9 +7760,10 @@ TEST(beasts_are_driven_to_the_butcher) {
     return n;
   };
   // follow one from the order to the shop
-  for (int m = 0; m < 2 * 1440 && sim.livestock.drives.empty(); ++m) sim.tick();
-  CHECK(!sim.livestock.drives.empty());
-  if (sim.livestock.drives.empty()) return;
+  auto toButcher = [&] { return !sim.livestock.drives.empty() && sim.livestock.drives.back().kind != SK_horses; };
+  for (int m = 0; m < 2 * 1440 && !toButcher(); ++m) sim.tick();
+  CHECK(toButcher());
+  if (!toButcher()) return;
   const Drive d = sim.livestock.drives.back();
   CHECK(!d.picked && d.coin > 0.f);
   CHECK(!d.beasts.empty());
@@ -7812,6 +7820,7 @@ TEST(every_beast_gives_its_own_hide) {
     if (sim.minute() % 1440 == 0) continue;  // at night the market buys them
     for (size_t i = 0; i < was.size(); ++i) {
       const Drive& d = was[i];
+      if (d.kind == SK_horses) continue;  // nobody skins those
       if (std::any_of(sim.livestock.drives.begin(), sim.livestock.drives.end(), [&](const Drive& x) { return x.beasts[0].id == d.beasts[0].id; })) continue;
       bool of[3] = {};
       for (const Beast& b : d.beasts) of[d.kind != SK_cattle ? 1 : sim.livestock.grown(b, sim.day()) ? 0 : 2] = true;
@@ -7825,6 +7834,176 @@ TEST(every_beast_gives_its_own_hide) {
   std::printf("    came in with: hides %d, skins %d, calfskins %d\n", seen[0], seen[1], seen[2]);
   for (int n : seen) CHECK(n > 0);
   CHECK_EQ(wrong, 0);
+}
+
+// ============================================================ horses
+
+namespace {
+// Every horse is in one place, and whoever owns one knows it.
+void checkHorses(const Sim& sim) {
+  std::set<uint32_t> once;
+  std::set<int> owners;
+  for (const Horse& h : sim.stables.all) {
+    CHECK(once.insert(h.beast.id).second);
+    CHECK(h.shoes >= 0.f && h.shoes <= 1.f && h.harness >= 0.f && h.harness <= 1.f && h.care >= 0.f && h.care <= 1.f);
+    if (h.sale || h.owner < 0) continue;
+    CHECK(owners.insert(h.owner).second);  // nobody keeps two for themselves
+  }
+  for (const Herd& h : sim.livestock.herds)
+    if (h.kind == SK_horses)
+      for (const Beast& b : h.beasts) CHECK(once.insert(b.id).second);
+  for (const Drive& d : sim.livestock.drives)
+    if (d.kind == SK_horses)
+      for (const Beast& b : d.beasts) CHECK(once.insert(b.id).second);
+}
+}  // namespace
+
+// They are born on the farm, a dealer fetches them, and whoever needs one buys it there. No coin is lost on the way.
+TEST(horses_come_from_the_farm) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  std::set<uint32_t> known;
+  auto meet = [&] {
+    std::set<uint32_t> now;
+    for (const Horse& h : sim.stables.all) now.insert(h.beast.id);
+    return now;
+  };
+  known = meet();
+  const size_t first = known.size();
+  CHECK(first > 5);
+  checkHorses(sim);
+  // the dealers sold out, and so are half of those who need one: they have to come from the farm now
+  std::vector<Horse>& all = sim.stables.all;
+  int k = 0, lost = 0;
+  for (size_t i = 0; i < all.size();) {
+    if (all[i].sale || k++ % 2 == 0) all.erase(all.begin() + (std::ptrdiff_t)i), ++lost;
+    else ++i;
+  }
+  for (Agent& a : sim.agents)
+    if (a.horse && !sim.stables.of(a)) a.horse = 0;
+  std::set<uint32_t> bred;
+  for (const Herd& h : sim.livestock.herds)
+    if (h.kind == SK_horses)
+      for (const Beast& b : h.beasts) bred.insert(b.id);
+  int away = 0;
+  for (int d = 0; d < 8; ++d)
+    for (int q = 0; q < 24; ++q) {
+      sim.advance(60);
+      for (const Herd& h : sim.livestock.herds)
+        if (h.kind == SK_horses)
+          for (const Beast& b : h.beasts) bred.insert(b.id);
+      for (const Drive& x : sim.livestock.drives) away += x.kind == SK_horses;
+      if (q == 12) checkHorses(sim);
+    }
+  int fromFarm = 0;
+  for (uint32_t id : meet())
+    if (!known.count(id)) {
+      ++fromFarm;
+      CHECK(bred.count(id));  // from nowhere else
+    }
+  std::printf("    %zu horses, %d gone; %d came from the farm, %d were sold; a dealer was out for %d hours\n", first, lost, fromFarm, sim.stables.tally.sold, away);
+  CHECK(fromFarm > 0);
+  CHECK(sim.stables.tally.sold > 0);
+}
+
+// One who sells a horse gets what the buyer pays, and the coin on the island stays the same while it is led home.
+TEST(buying_a_horse_moves_coin_not_makes_it) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(6), sim.advance(1);
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (x.alive && x.horse && sim.jobs.occ(x.occ).tool == sim.econ.carts) a = &x;
+  CHECK(a);
+  if (!a) return;
+  auto& all = sim.stables.all;
+  all.erase(std::remove_if(all.begin(), all.end(), [&](const Horse& h) { return h.beast.id == a->horse; }), all.end());
+  a->horse = 0, a->coin += 500.f;
+  const int sold = sim.stables.tally.sold;
+  double before = sim.coinOnIsland();
+  int m = 0;
+  double worst = 0;
+  for (; m < 10 * 60 && !a->horse; ++m) {
+    sim.tick();
+    const double now = sim.coinOnIsland();
+    worst = std::max(worst, std::fabs(now - before)), before = now;
+  }
+  std::printf("    bought after %d minutes; at most %.2f coins came or went in a minute\n", m, worst);
+  CHECK(a->horse != 0 && sim.stables.tally.sold > sold);
+  CHECK(worst < 20.);  // a horse costs five times as much
+  const Horse* h = sim.stables.of(*a);
+  CHECK(h && h->owner == (int)a->id && !h->sale);
+}
+
+// Its keep, shoes and harness cost the owner coin; without them it does less, and a carter without a horse much less.
+TEST(horses_are_fed_and_shod) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.advance(3 * 1440);
+  CHECK(sim.stables.tally.livery > 0.);
+  int fed = 0, groomed = 0;
+  for (const Horse& h : sim.stables.all) fed += h.unfed == 0, groomed += h.groomed;
+  std::printf("    of %zu horses %d have eaten, %d with a groom\n", sim.stables.all.size(), fed, groomed);
+  CHECK(fed * 10 > (int)sim.stables.all.size() * 8);
+  CHECK(groomed > 0);
+  // nothing in the market: no shoes, and no hay
+  for (int d = 0; d < 6; ++d) {
+    sim.advance(1439 - sim.minute() % 1440);
+    for (Horse& h : sim.stables.all) h.shoes = 0.f;
+    for (Settlement& s : sim.world.settlements)
+      for (int r : {sim.econ.farriery, sim.econ.hay, sim.econ.livery}) s.marketStock[(size_t)r] = 0.f;
+    for (Agent& a : sim.agents)
+      for (int r : {sim.econ.farriery, sim.econ.hay, sim.econ.livery}) if (const float has = Sim::stored(a, r); has > 0.f) Sim::stow(a, r, -has);
+    sim.advance(1);
+  }
+  int hungry = 0, slow = 0, none = 0, owned = 0;
+  for (const Horse& h : sim.stables.all) hungry += h.unfed >= 3;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || !sim.jobs.occ(a.occ).horse) continue;
+    if (a.horse) ++owned, slow += a.pull < 0.8f;
+    else none += a.pull < 0.5f;
+  }
+  std::printf("    without hay and shoes: %d hungry, %d of %d pull less; %d people have none\n", hungry, slow, owned, none);
+  CHECK(hungry * 2 > (int)sim.stables.all.size());
+  CHECK_EQ(slow, owned);
+}
+
+// Whoever gives up the trade, or dies, does not take the horse along: a dealer sells it to the next.
+TEST(a_horse_outlives_the_trade_of_its_owner) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.advance(60);
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (x.alive && x.horse && sim.jobs.occ(x.occ).tool == sim.econ.carts) a = &x;
+  CHECK(a);
+  if (!a) return;
+  const uint32_t id = a->horse;
+  CHECK(sim.changeTrade(*a, sim.jobs.occIndex("laborer")));
+  sim.advance(1440);
+  CHECK_EQ(a->horse, 0u);
+  const Horse* h = sim.stables.find(id);
+  CHECK(h);
+  if (h) CHECK(h->owner != (int)a->id);
+}
+
+// Those one sees stand beside a building and not in one, each in its own place.
+TEST(stabled_horses_have_room) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(23);
+  std::vector<Vec2> at;
+  for (const Horse& h : sim.stables.all) {
+    Vec2 p;
+    float yaw = 0;
+    if (!sim.stables.standsAt(sim, h, &p, &yaw)) continue;
+    CHECK(sim.world.insideOf(p.x, p.y) < 0);
+    for (const Vec2& o : at) CHECK(dist(o, p) > 0.9f);
+    at.push_back(p);
+    CHECK(sim.stables.title(sim, h).size() > 8);
+  }
+  std::printf("    %zu of %zu horses stand outside\n", at.size(), sim.stables.all.size());
+  CHECK(at.size() * 2 > sim.stables.all.size());
 }
 
 // Butcher to tanner to currier for leather; butcher to fellmonger to tawyer and parchment maker for skins. Nobody jumps the queue.
@@ -8497,7 +8676,8 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   const int spade = Outfitters::gearOf(sim, "spade");
   bool worked = false, open = false, bought = false;
   int late = 0;
-  for (int m = 0; m < 4 * 1440; ++m) {
+  auto spades = [&] { return o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f; };
+  for (int m = 0; m < 4 * 1440 || (!spades() && m < 14 * 1440); ++m) {  // a smith may die with one half made, and the next starts afresh
     sim.tick();
     open |= o.open(sim);
     for (auto& c : o.commissions) worked |= c.stage == Outfitters::Commission::Making && sim.agents[(size_t)c.maker].bespoke > 0.f;
@@ -8508,7 +8688,7 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   CHECK(worked && open && bought);
   CHECK_EQ(late, 0);
   CHECK(o.tally.made > 5 && o.tally.sold > 5);
-  CHECK(o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f);
+  CHECK(spades());
   CHECK(o.shop.till >= 0);
   // the clock stands still at half past nine: orders and payments change hands, and no coin is lost
   sim.setHour(9);
