@@ -22,7 +22,7 @@ const std::unordered_map<std::string, Kept>& places() {
     put(Kept::Chest, {"garments", "old_clothes", "hats", "veils", "hose", "gloves", "shoes", "pattens", "belts", "purses", "embroidery", "linen", "furs", "jewellery", "beads", "pins",
                       "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "stolen_goods", "climbing_hooks", "tinderbox"});
     put(Kept::Wall, {"paintings", "tapestry", "clocks", "bows", "instruments"});
-    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "tar", "ash", "mussels", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
+    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "tar", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
     put(Kept::Hearth, {"cauldron"});
     put(Kept::Bed, {"bedding"});
     put(Kept::Nowhere, {"furniture", "chests", "carts", "boats", "horses", "hay", "livestock", "loom"});
@@ -132,7 +132,7 @@ float stepOf(const Sim& sim, const Thing& t) {
   if (t.at == Kept::Chest) return 0.05f;
   if (t.res < 0) return 0.03f;
   static const std::unordered_map<std::string, float> tall = {{"ale", 0.16f}, {"beer", 0.16f}, {"wine", 0.16f}, {"milk", 0.16f}, {"bottles", 0.17f}, {"lanterns", 0.17f}, {"cauldron", 0.21f},
-                                                              {"barrels", 0.21f}, {"wood", 0.17f}, {"coal", 0.10f}, {"bark", 0.10f}, {"ash", 0.10f}, {"tar", 0.21f}, {"saddlery", 0.17f}, {"baskets", 0.10f}, {"paintings", 0.03f}, {"tapestry", 0.02f}};
+                                                              {"barrels", 0.21f}, {"wood", 0.17f}, {"coal", 0.10f}, {"bark", 0.10f}, {"iron_ore", 0.10f}, {"copper_ore", 0.10f}, {"tin_ore", 0.10f}, {"lead_ore", 0.10f}, {"silver_ore", 0.10f}, {"ash", 0.10f}, {"tar", 0.21f}, {"saddlery", 0.17f}, {"baskets", 0.10f}, {"paintings", 0.03f}, {"tapestry", 0.02f}};
   const auto it = tall.find(sim.econ.def(t.res).id);
   return it == tall.end() ? 0.065f : it->second;
 }
@@ -140,7 +140,7 @@ float stepOf(const Sim& sim, const Thing& t) {
 bool heavy(const Sim& sim, int res) {
   if (res < 0) return false;
   const std::string& id = sim.econ.def(res).id;
-  return id == "wood" || id == "coal" || id == "bark" || id == "tar" || id == "ash" || id == "planks" || id == "barrels" || id == "cauldron" || id == "saddlery";
+  return id == "wood" || id == "coal" || id == "bark" || id == "tar" || id == "ash" || id.ends_with("_ore") || id == "planks" || id == "barrels" || id == "cauldron" || id == "saddlery";
 }
 
 // Puts things into places. When there are more things than places, those of one kind are piled up, the most numerous

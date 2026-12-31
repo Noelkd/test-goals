@@ -15,14 +15,14 @@
     <structure id="masons_workshop_great" name="Great Masons' Yard" sprite="workshop" width="13" depth="9" height="9" capacity="6" cost-coin="150" cost-wood="20" cost-planks="4" min-rank="1"/>
     <structure id="masons_hall" name="Masons' Lodge Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
     <structure id="building_site" like="masons_workshop" name="House being built" said="on the house being built" sprite="building_site" width="11" depth="10" height="5" capacity="10" hands="1"/>
-    <structure id="quarry" name="Quarry" sprite="quarry" width="18" depth="14" height="4" capacity="12" hands="1" ground="hills"/>
-    <structure id="clay_pit" name="Clay Pit" sprite="clay_pit" width="14" depth="12" height="2" capacity="8" hands="1" ground="water"/>
+    <structure id="quarry" name="Quarry" sprite="quarry" width="18" depth="14" height="4" capacity="12" hands="1" ground="hills" lasts="800"/>
+    <structure id="clay_pit" name="Clay Pit" sprite="clay_pit" width="14" depth="12" height="2" capacity="8" hands="1" ground="water" lasts="300"/>
     <structure id="kiln_yard" name="Kiln Yard" sprite="kiln_yard" width="16" depth="13" height="4" capacity="12" hands="1" ground="edge"/>
   </structures>
   <occupations>
     <occupation id="mason" name="Mason" at="street" site="building_site" headcount="0.291" tool="tools" inputs="stone:1.5,lime:1.5" outputs="building:0.6"/>
-    <occupation id="quarryman" name="Quarryman" at="forest" site="quarry" headcount="1.073" tool="tools" outputs="stone:4.5" finds="flint:1"/>
-    <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" headcount="0.364" tool="tools" outputs="clay:9"/>
+    <occupation id="quarryman" name="Quarryman" at="forest" site="quarry" digs="true" headcount="1.073" tool="tools" outputs="stone:4.5" finds="flint:1"/>
+    <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" digs="true" headcount="0.364" tool="tools" outputs="clay:9"/>
     <occupation id="marbler" name="Marbler" at="home" site="masons_workshop" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>
     <occupation id="imager" name="Imager" at="home" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="paintings:0.435"/>
     <occupation id="painter" name="Painter" at="street" site="building_site" headcount="0.291" tool="dyestuff" inputs="dyestuff:0.84,linen:0.467" outputs="paintings:0.435"/>

@@ -173,6 +173,7 @@ double Planning::available(const Sim& sim, const Works& k) const {
     case Town: {
       const Settlement& s = sim.world.settlements[(size_t)k.town];
       if (k.structure == "mint") return std::max(0.0, 0.6 * s.treasury);  // which makes more coin than it costs
+      if (const StructureDef* d = k.guild >= 0 ? sim.jobs.at(k.guild).structure(k.structure) : nullptr; d && d->lasts > 0) return std::max(0.0, 0.6 * s.treasury);  // or nobody has iron, or stone
       return std::max(0.0, s.treasury - 2.0 * s.population);
     }
     case Noble: return std::max(0.0, sim.nobility.seats[(size_t)k.town].coffer);

@@ -32,7 +32,8 @@ const std::unordered_map<std::string, Look>& looks() {
       {"ale", {Jug, D_clay, D_cream, B}}, {"beer", {Jug, D_leather, D_cream, B}}, {"wine", {Jug, D_green, D_red, B}}, {"milk", {Jug, D_cream, D_paper, B}},
       // materials
       {"wood", {Logs, D_wood, D_straw}}, {"planks", {Boards, D_straw, D_wood}}, {"wood_frames", {Boards, D_wood, D_leather}}, {"iron", {Bars, D_steel, D_dark}}, {"copper", {Bars, D_copper, D_copper}},
-      {"lead", {Bars, D_stone, D_dark}}, {"tin", {Bars, D_steel, D_steel}}, {"brass", {Bars, D_gold, D_ochre}}, {"precious", {Bars, D_gold, D_steel}}, {"soap", {Bars, D_cream, D_cream}},
+      {"lead", {Bars, D_stone, D_dark}}, {"tin", {Bars, D_steel, D_steel}}, {"brass", {Bars, D_gold, D_ochre}}, {"silver", {Bars, D_steel, D_paper}}, {"gold", {Bars, D_gold, D_gold}}, {"soap", {Bars, D_cream, D_cream}},
+      {"iron_ore", {Heap, D_crust, D_stone, S}}, {"copper_ore", {Heap, D_green, D_stone, S}}, {"tin_ore", {Heap, D_dark, D_stone, S}}, {"lead_ore", {Heap, D_steel, D_dark, S}}, {"silver_ore", {Heap, D_stone, D_steel, S}},
       {"wax", {Bars, D_gold, D_gold}}, {"tallow", {Bars, D_paper, D_cream, B}}, {"clay", {Heap, D_clay, D_clay, S}}, {"stone", {Heap, D_stone, D_stone, S}}, {"lime", {Sack, D_cream, D_paper, S}},
       {"coal", {Heap, D_coal, D_coal, S}}, {"bark", {Heap, D_wood, D_leather, S}}, {"tar", {Keg, D_dark, D_coal, B}}, {"ash", {Sack, D_stone, D_cream, S}}, {"mussels", {Heap, D_dark, D_blue, S}}, {"malt", {Sack, D_ochre, D_straw, S}}, {"flour", {Sack, D_paper, D_cream, S}}, {"salt", {Pouch, D_paper, D_cream, S}}, {"spices", {Pouch, D_red, D_ochre}},
       {"dyestuff", {Pouch, D_blue, D_purple}}, {"feathers", {Sack, D_cream, D_paper, S}}, {"horn", {Heap, D_cream, D_leather, S}}, {"hay", {Bunch, D_straw, D_straw, S}}, {"osiers", {Bunch, D_ochre, D_green}},

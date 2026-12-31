@@ -256,7 +256,7 @@ void Realm::reset(Sim& sim) {
   };
   makes(RC_goblin, "hides", 0.30f), makes(RC_goblin, "horn", 0.25f), makes(RC_goblin, "stolen_goods", 0.06f);
   makes(RC_orc, "hides", 0.35f), makes(RC_orc, "furs", 0.06f), makes(RC_orc, "stone", 0.45f);
-  makes(RC_dwarf, "iron", 0.50f), makes(RC_dwarf, "copper", 0.12f), makes(RC_dwarf, "tools", 0.04f), makes(RC_dwarf, "weapons", 0.03f), makes(RC_dwarf, "precious", 0.008f);
+  makes(RC_dwarf, "iron", 0.50f), makes(RC_dwarf, "copper", 0.12f), makes(RC_dwarf, "tools", 0.04f), makes(RC_dwarf, "weapons", 0.03f), makes(RC_dwarf, "silver", 0.004f), makes(RC_dwarf, "gold", 0.0017f);
   if (sim.world.settlements.empty()) return;
   // a big island has room for all of these; a small one takes as many as find a place
   const float land = std::clamp(sim.world.worldSizeMeters() / 38000.f, 0.35f, 1.5f);

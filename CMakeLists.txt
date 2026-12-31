@@ -40,6 +40,7 @@ add_library(goalsim STATIC
   src/sim/grudges.cpp
   src/sim/harbour.cpp
   src/sim/goldfields.cpp
+  src/sim/mines.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
   src/sim/outfitters.cpp

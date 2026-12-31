@@ -143,14 +143,22 @@ bool Sim::takes(const Agent& a, const Task& t) const {
 
 int Sim::pickTask(const Agent& a, uint64_t key) const {
   const std::vector<Task>& tasks = jobs.occ(a.occ).tasks;
-  // foragers go after what sells
-  const auto wild = [&](const Task& t) { return !t.outputs.empty() && !econ.def(t.outputs[0].res).plants.empty(); };
+  // foragers and smelters go after what sells
+  const auto wild = [&](const Task& t) { return t.picksByPrice(econ); };
   const int unit = std::any_of(tasks.begin(), tasks.end(), wild) ? 10 : 1;
   auto weight = [&](const Task& t) {
     if (!takes(a, t)) return 0;
     if (!wild(t)) return t.often * unit;
     const float price = world.settlements[a.settlement].priceMul[(size_t)t.outputs[0].res];
-    return (int)((float)(t.often * unit) * std::clamp(price * price, 0.1f, 4.f));
+    float w = std::clamp(price * price, 0.1f, 4.f);
+    if (!t.inputs.empty()) {  // and for what there are materials: their own first, then those in the town
+      const Recipe::Item& i = t.inputs[0];
+      const size_t at = (size_t)a.settlement * (size_t)econ.count() + (size_t)i.res;
+      const float own = stored(a, i.res), all = own + world.settlements[a.settlement].marketStock[(size_t)i.res] + (at < shelves_.size() ? shelves_[at] : 0.f);
+      w *= own >= i.qty ? 3.f : std::clamp(all / (2.f * i.qty), 0.05f, 1.f);
+      return std::max(1, (int)((float)(t.often * unit) * w));
+    }
+    return (int)((float)(t.often * unit) * w);
   };
   int n = 0;
   for (auto& t : tasks) n += weight(t);
