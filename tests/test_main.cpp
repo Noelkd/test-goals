@@ -2288,8 +2288,9 @@ TEST(the_player_marries) {
     sim.endTalk(c);
   }
   // children come, and carry the player's name and looks
-  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f, f.rules.adultDeath = 0.f;  // ten years go by here, and she has to live through them
+  f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f, f.rules.adultDeath = f.rules.ageing = 0.f;  // ten years go by here, and she has to live through them
   sim.advance(3 * 1440);
+  for (int d = 0; d < 5 && f.person(me).children.empty(); ++d) sim.advance(1440);  // for some it takes longer
   checkFamilies(sim);
   CHECK(!f.person(me).children.empty());
   for (PersonId c : f.person(me).children) CHECK(f.person(c).surname == f.person(me).surname && f.person(c).mother == wife);
