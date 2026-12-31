@@ -261,7 +261,7 @@ void Livestock::night(Sim& sim) {
         n += roll(b.id, year, 4) < expect - (float)n;
         for (int k = 0; k < n; ++k) born.push_back(add(day, mix(b.id, year, 5 + k) & 1, false));
       }
-    h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return roll(b.id, day, 6) < (h.care < 0.3f ? 0.002f : 0.0003f); }), h.beasts.end());
+    h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return roll(b.id, day, 6) < (h.kind == SK_horses && ageOf(b, day) > Stables::kOld ? 0.008f : h.care < 0.3f ? 0.002f : 0.0003f); }), h.beasts.end());
     h.beasts.insert(h.beasts.end(), born.begin(), born.end());
     // ---- who is kept for breeding: old ones make way for the young
     breeders = sires = 0;

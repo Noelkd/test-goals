@@ -16,6 +16,7 @@ constexpr int kKeeps = 2, kMostKept = 5;  // horses a dealer likes to have, and 
 constexpr int kOpen = 7, kShut = 16;  // o'clock
 constexpr float kPace = 70.f;        // metres a minute from town to town
 constexpr int kStarved = 8;          // days without hay after which the owner gives it up
+constexpr int kUnsold = 3;           // and after which a dealer turns it out to grass
 // GUESS: what the work loses
 constexpr float kNoHorse = 0.35f, kNoShoes = 0.75f, kNoHarness = 0.85f;
 
@@ -84,6 +85,19 @@ void Stables::place(Sim& sim, Horse& h) {
   if (at == h.at) return;
   h.at = at;
   for (h.slot = 0; std::any_of(all.begin(), all.end(), [&](const Horse& o) { return &o != &h && o.at == at && o.slot == h.slot; });) ++h.slot;
+}
+
+// A dealer who has too many, or no hay for one, turns it out with the nearest herd of mares, whose keeper sells it another day.
+bool Stables::toGrass(Sim& sim, const Horse& h) {
+  Herd* best = nullptr;
+  float bestD = 1e30f;
+  for (Herd& k : sim.livestock.herds) {
+    if (k.kind != SK_horses || k.farm < 0 || k.keeper < 0) continue;
+    if (const float d = dist2(sim.world.settlements[(size_t)h.town].center, center(sim.world.buildings[(size_t)k.farm])); d < bestD) bestD = d, best = &k;
+  }
+  if (!best) return false;
+  best->beasts.push_back(h.beast), ++tally.turnedOut;
+  return true;
 }
 
 // Somebody has no use for it any more, or has died: the dealer with the fewest takes it, in this town if there is one.
@@ -326,6 +340,13 @@ void Stables::night(Sim& sim) {
     const bool still = a && a->alive && theirs(h, *a);
     if (h.sale ? !still || !deals(sim, *a) : !still || !needs(sim, *a)) toDealer(sim, h, still ? a : nullptr);
     else if (!h.sale && h.unfed >= kStarved) toDealer(sim, h, a);
+  }
+  for (size_t i = 0; i < all.size();) {
+    const Horse& h = all[i];
+    const auto same = [&](const Horse& o) { return o.sale && !o.promised && o.owner == h.owner; };
+    const bool spare = h.sale && !h.promised && h.arrives <= sim.minute() && (h.owner < 0 || h.unfed >= kUnsold || std::count_if(all.begin(), all.end(), same) > kMostKept);
+    if (spare && toGrass(sim, h)) all.erase(all.begin() + (std::ptrdiff_t)i);
+    else ++i;
   }
   // ---- their keep, shoes and harness; nobody is always the first the groom sees to
   tally.unshod = tally.unfed = tally.lacking = 0;

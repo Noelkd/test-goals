@@ -52,7 +52,7 @@ class Stables {
   float worth(const Sim& sim, const Horse& h, int town) const;  // coins there, at its age
 
   std::vector<Horse> all;
-  struct Tally { int bred = 0, sold = 0, died = 0, returned = 0; double livery = 0, hay = 0, shoeing = 0; int unshod = 0, unfed = 0, lacking = 0; } tally;  // the last three: last night
+  struct Tally { int bred = 0, sold = 0, died = 0, returned = 0, turnedOut = 0; double livery = 0, hay = 0, shoeing = 0; int unshod = 0, unfed = 0, lacking = 0; } tally;  // the last three: last night
 
  private:
   Horse* get(uint32_t id);
@@ -60,6 +60,7 @@ class Stables {
   bool fund(Sim& sim, Agent& a, float need) const;
   void own(Sim& sim, Horse& h, Agent& a);
   void toDealer(Sim& sim, Horse& h, Agent* from);
+  bool toGrass(Sim& sim, const Horse& h);
   void place(Sim& sim, Horse& h);
   void customers(Sim& sim);
   void restock(Sim& sim);

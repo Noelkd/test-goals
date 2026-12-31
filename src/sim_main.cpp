@@ -468,7 +468,7 @@ int main(int argc, char** argv) {
         for (auto& a : sim.agents) needs += a.alive && sim.jobs.occ(a.occ).horse, dealers += a.alive && Stables::deals(sim, a);
         std::printf("Horses: %d owned by the %d who need one, %d for sale by %d dealers, %d in the herds; %d stood with a groom last night, care %.2f, %d old, %d without shoes, %d without hay\n", owned, needs, sale, dealers,
                     sim.livestock.heads()[SK_horses], groomed, care / std::max<size_t>(1, st.all.size()), old, st.tally.unshod, st.tally.unfed);
-        std::printf("  since the start: %d came from the farms, %d sold, %d handed on, %d died; %.0f coins for stabling, %.0f for hay at home, %.0f for shoes\n", st.tally.bred, st.tally.sold, st.tally.returned, st.tally.died, st.tally.livery, st.tally.hay, st.tally.shoeing);
+        std::printf("  since the start: %d came from the farms, %d sold, %d handed on, %d turned out to grass, %d died; %.0f coins for stabling, %.0f for hay at home, %.0f for shoes\n", st.tally.bred, st.tally.sold, st.tally.returned, st.tally.turnedOut, st.tally.died, st.tally.livery, st.tally.hay, st.tally.shoeing);
       }
       const Rustlers::Tally& r = sim.rustlers.tally;
       int rustlers = 0;
