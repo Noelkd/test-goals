@@ -7640,6 +7640,7 @@ TEST(herds_through_the_year) {
       }
       for (const Beast& b : h.beasts) {
         CHECK(now.insert(b.id).second);  // nowhere twice
+        if (h.kind == SK_horses && sim.livestock.grown(b, sim.day())) known.insert(b.id);  // from a dealer, who turned it out to grass
         if (known.insert(b.id).second) ++born, bornFrom = std::min(bornFrom, (int32_t)sim.dayOfYear()), bornTo = std::max(bornTo, (int32_t)sim.dayOfYear());
       }
     }
