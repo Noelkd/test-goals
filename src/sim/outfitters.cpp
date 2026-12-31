@@ -33,6 +33,10 @@ void Outfitters::use(Agent& a, int gear, float days) {
   k = left <= (float)kAsked + 0.5f ? 0 : (uint8_t)(left + 0.5f);
 }
 
+bool Outfitters::hired(const Agent& a) const {
+  return std::any_of(commissions.begin(), commissions.end(), [&](const Commission& c) { return c.maker == (int)a.id && c.makerWas == a.person; });
+}
+
 int Outfitters::gearOf(const Sim& sim, const char* res) { return sim.econ.gearIndex(sim.econ.index(res)); }
 
 float Outfitters::tripFactor(const Sim& sim, const Agent& a) const {
