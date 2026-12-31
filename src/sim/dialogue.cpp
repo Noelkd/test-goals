@@ -356,7 +356,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
     if (grudges.all().at((uint64_t)a.person << 32 | player.person).over == Grudges::Theft) t.insert("saw_you_steal");
   }
   if (!lacks(a).empty()) t.insert("no_materials");
-  if (!oc.outputs.empty() && !salaried(oc) && !econ.def(oc.outputs[0].res).service && stored(a, oc.outputs[0].res) > 6.f * oc.outputs[0].qty) t.insert("unsold");
+  if (!oc.outputs.empty() && !salaried(oc) && !econ.def(oc.outputs[0].res).service && daysIn(a, oc.outputs[0]) > 6.f) t.insert("unsold");
   if (a.rank >= 2) t.insert("master");
   const Person& self = families.person(a.person);
   t.insert(families.spouseOf(self.id) ? "married" : (self.spouse ? "widowed" : "single"));
@@ -425,11 +425,12 @@ TalkVars Sim::talkVars(const Agent& a) const {
   if (const Debts::Debt* d = debts.of(a.person)) v["owes"] = util::fmt("%.0f", std::ceil(d->left));
   if (const Debts::Fallen* f = debts.fellOn(a.person)) v["was"] = withArticle(util::lower(jobs.occ(f->trade).name));
   if (const Grudges::Grudge* g = grudges.of(a.person)) v["foe"] = g->against == player.person ? std::string("you") : families.person(g->against).name(), v["over"] = Grudges::overText(g->over);
-  if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).name);
+  if (oc.tool >= 0) v["tool"] = util::lower(econ.def(oc.tool).item);
   if (const std::string l = lacks(a); !l.empty()) v["lacks"] = l;
   if (!oc.outputs.empty()) {
-    v["makes"] = util::lower(econ.def(oc.outputs[0].res).name);
-    v["price"] = coins(priceOf(a.settlement, oc.outputs[0].res));
+    const int makes = oc.outputs[0].choice(oc.outputs[0].picks ? madeOf(a) : 0).first;
+    v["makes"] = util::lower(econ.def(makes).name);
+    v["price"] = coins(priceOf(a.settlement, makes));
   }
   return v;
 }
@@ -589,11 +590,11 @@ Errand Sim::errandFrom(const Agent& a) const {
     const float price = priceOf(s.id, res);
     return !econ.def(res).service && s.marketStock[(size_t)res] >= 1.f && affordable(price * 1.15f + 3.f);
   };
-  if (oc.tool >= 0 && oc.tool != econ.horses && a.toolWear >= 0.85f && fetch(oc.tool)) return e;
+  if (oc.tool >= 0 && oc.tool != econ.horses && a.toolWear >= 0.85f && fetch(kindFor(a, oc.tool, a.coin))) return e;
   const size_t W = std::min(econ.wants().size(), a.wear.size());
   for (size_t i = 0; i < W; ++i) {
     const size_t k = (i + (size_t)hash2((int)a.id, day(), 33u)) % W;
-    if (a.wear[k] == 0 && fetch(econ.wants()[k])) return e;
+    if (a.wear[k] == 0 && fetch(kindFor(a, econ.wants()[k]))) return e;
   }
   e.kind = Errand::Message;
   e.res = -1;
@@ -678,20 +679,24 @@ void Sim::talkOptions(Conversation& c) const {
   const bool here = player.settlement == a.settlement;  // wares are kept in the town they live in
   std::vector<TalkOption> trade;
   if (here) {
-    for (auto& o : oc.outputs) {
-      if (econ.def(o.res).service) continue;
-      const float price = priceOf(s.id, o.res) * kDirectDiscount;
-      const bool stock = stored(a, o.res) >= 1.f || s.marketStock[(size_t)o.res] >= 1.f;
-      trade.push_back({TalkAct::Buy, util::fmt("Buy 1 %s for %s coins%s", util::lower(econ.def(o.res).name).c_str(), coins(price).c_str(), stock ? "" : " (none left)"),
-                       o.res, stock && player.coin >= price});
-    }
-    for (auto& i : oc.inputs) {
-      if (econ.def(i.res).service || econ.def(i.res).food) continue;
-      const float price = priceOf(s.id, i.res) * kDirectDiscount;
-      const int have = (size_t)i.res < player.goods.size() ? player.goods[(size_t)i.res] : 0;
-      trade.push_back({TalkAct::Sell, util::fmt("Sell 1 %s for %s coins (you have %d)", util::lower(econ.def(i.res).name).c_str(), coins(price).c_str(), have),
-                       i.res, have > 0 && a.coin >= price + kFoodMoney});
-    }
+    auto each = [&](const std::vector<Recipe::Item>& items, auto&& with) {
+      for (auto& i : items)
+        for (int k = 0; k < (i.picks ? oc.choices : 1); ++k) with(i.choice(k).first);
+    };
+    each(oc.outputs, [&](int res) {
+      if (econ.def(res).service) return;
+      const float price = priceOf(s.id, res) * kDirectDiscount;
+      const bool stock = stored(a, res) >= 1.f || s.marketStock[(size_t)res] >= 1.f;
+      trade.push_back({TalkAct::Buy, util::fmt("Buy 1 %s for %s coins%s", util::lower(econ.def(res).name).c_str(), coins(price).c_str(), stock ? "" : " (none left)"),
+                       res, stock && player.coin >= price});
+    });
+    each(oc.inputs, [&](int res) {
+      if (econ.def(res).service || econ.def(res).food) return;
+      const float price = priceOf(s.id, res) * kDirectDiscount;
+      const int have = (size_t)res < player.goods.size() ? player.goods[(size_t)res] : 0;
+      trade.push_back({TalkAct::Sell, util::fmt("Sell 1 %s for %s coins (you have %d)", util::lower(econ.def(res).name).c_str(), coins(price).c_str(), have),
+                       res, have > 0 && a.coin >= price + kFoodMoney});
+    });
   }
   c.options.clear();
   auto add = [&](TalkAct act, const std::string& text) { c.options.push_back({act, text, -1, true}); };
@@ -874,9 +879,9 @@ void Sim::talkChoose(Conversation& c, size_t option) {
         a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
       } else if (e.kind == Errand::Ware) {
         player.goods[(size_t)e.res] -= 1;
-        if (jobs.occ(a.occ).tool == e.res) a.toolWear = 0.f, a.toolAsked = false;
+        if (econ.sameItem(jobs.occ(a.occ).tool, e.res)) a.toolWear = 0.f, a.toolAsked = false;
         for (size_t k = 0; k < econ.wants().size() && k < a.wear.size(); ++k)
-          if (econ.wants()[k] == e.res) clothes.renew(*this, a, k, false);
+          if (econ.wants()[k] == econ.base(e.res)) clothes.renew(*this, a, k, false), giveKind(a, k, e.res);
       }
       player.coin += e.reward;
       player.known[e.giver].favours += 1;

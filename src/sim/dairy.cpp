@@ -48,7 +48,7 @@ void work(Sim& sim, Agent& a) {
   const int tool = sim.jobs.occ(a.occ).tool;
   if (tool < 0) return;
   if (a.toolWear < 1.f) a.toolWear += 1.f / (sim.econ.def(tool).toolDays * 480.f);
-  if (a.toolWear >= 1.f && !a.toolAsked) a.toolAsked = true, sim.world.settlements[a.settlement].demandToday[(size_t)tool] += 1.f;
+  if (a.toolWear >= 1.f && !a.toolAsked) a.toolAsked = true, sim.world.settlements[a.settlement].demandToday[(size_t)sim.kindFor(a, tool, a.coin)] += 1.f;
 }
 
 Vec2 doorstep(const Building& b) { return {b.doorX - std::sin(b.rot) * 0.6f, b.doorY + std::cos(b.rot) * 0.6f}; }

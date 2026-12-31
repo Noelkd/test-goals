@@ -98,7 +98,7 @@ class Contracts {
   struct Tally {
     int written[KIND_COUNT] = {}, dropped[KIND_COUNT] = {}, absent[KIND_COUNT] = {};
     double waited[KIND_COUNT] = {};  // days in all from asking to signing
-    int copies = 0, lost = 0, unproven = 0, noSheet = 0, sealed = 0;  // unproven: contracts whose last copy went; noSheet: visits that found nothing to write on
+    int copies = 0, lost = 0, unproven = 0, noSheet = 0, sealed = 0, seals = 0, noSeal = 0;  // seals: used up; noSeal: times the market had none; unproven: contracts whose last copy went; noSheet: visits that found nothing to write on
     double parchment = 0, vellum = 0, fees = 0;
   };
 
@@ -108,6 +108,7 @@ class Contracts {
 
   void found(Sim& sim);            // marriages and guild books from before the story begins
   void minute(Sim& sim);
+  double takeSeal(Sim& sim, int town);  // one from the market, for a paper or a letter; returns the price for whoever uses it to pay, or -1 when there is none
   void settle(Sim& sim);           // at midnight: whoever is out goes home, to try again tomorrow
   void night(Sim& sim);            // what the day has changed: weddings, new members, the dead, papers that moved house or got lost
 
@@ -173,6 +174,7 @@ class Contracts {
   void payFee(Sim& sim, int writer, int town, double fee);
   void copyOut(Sim& sim, Visit& v);
   void sealIt(Sim& sim, Visit& v);
+  static bool sealToBeHad(const Sim& sim, int town);
   void register_(Sim& sim, uint8_t kind, PersonId who, int when);  // a birth or a death of last night
   void toNotary(Sim& sim);                             // those who have a new paper and the coin for a seal
   bool pointless(const Sim& sim, const Visit& v) const;

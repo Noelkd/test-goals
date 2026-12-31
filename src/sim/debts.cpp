@@ -361,15 +361,15 @@ void Debts::collect(Sim& sim, Round& r, Agent& a) {
   for (size_t k = 0; k < wants.size() && k < a.wear.size(); ++k) {
     const ResourceDef& rd = sim.econ.def(wants[k]);
     if (rd.service || rd.larder > 0 || rd.lifeDays < 200.f || a.wear[k] == 0 || a.wear[k] == Agent::kNoUse) continue;
-    things.push_back({sim.priceOf(a.settlement, a.secondHand && rd.second >= 0 ? rd.second : wants[k]) * rules.usedWorth * (float)a.wear[k] / 250.f, k});
+    things.push_back({sim.priceOf(a.settlement, a.secondHand && rd.second >= 0 ? rd.second : sim.ownKind(a, k)) * rules.usedWorth * (float)a.wear[k] / 250.f, k});
   }
   std::sort(things.begin(), things.end(), std::greater<>());
   for (auto& [worth, k] : things) {
     if (due <= 0.01f || worth < 0.1f) break;
     if (worth > room) continue;
-    seize(a.secondHand && sim.econ.def(wants[k]).second >= 0 ? sim.econ.def(wants[k]).second : wants[k], (float)a.wear[k] / 250.f, worth);
+    seize(a.secondHand && sim.econ.def(wants[k]).second >= 0 ? sim.econ.def(wants[k]).second : sim.ownKind(a, k), (float)a.wear[k] / 250.f, worth);
     a.wear[k] = 0;
-    sim.world.settlements[a.settlement].demandToday[(size_t)wants[k]] += 1.f;
+    sim.world.settlements[a.settlement].demandToday[(size_t)sim.kindFor(a, wants[k])] += 1.f;
   }
   if (const int tool = sim.jobs.occ(a.occ).tool; tool >= 0 && tool != sim.econ.horses && due > 0.01f && room > 0.01f && a.toolWear < 0.9f) {
     seize(tool, 1.f - a.toolWear, sim.priceOf(a.settlement, tool) * rules.usedWorth * (1.f - a.toolWear));

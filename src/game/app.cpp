@@ -1290,7 +1290,7 @@ void App::drawAgentCard(ScreenSize screen) {
   if (jd.closed) how = sim_.feuds.prisoner(*a) ? "Held here for a ransom" : "Works at the manor";
   if (oc.horse && !a->horse) how += "  ·  needs a horse";
   if (oc.tool >= 0 && oc.tool != sim_.econ.horses && !a->fetching) {
-    std::string tn = sim_.econ.def(oc.tool).name;
+    std::string tn = sim_.econ.def(oc.tool).item;
     how += a->toolWear >= 1.f ? "  ·  needs new " + tn : util::fmt("  ·  %s %d%% worn", tn.c_str(), (int)(a->toolWear * 100.f));
   }
   if (const std::string drink = sim_.drinkText(*a); !drink.empty()) how = drink, how[0] = (char)std::toupper((unsigned char)how[0]);
@@ -1577,7 +1577,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     if (ci >= 0) {
       double cost = (double)sim_.priceOf(pl.settlement, ci) * jd.commissionQty;
       bool can = s.marketStock[(size_t)ci] + 1e-4f >= jd.commissionQty && pl.coin + 1e-6 >= cost;
-      if (ui::button({x, y, bw, 38}, util::fmt("Deliver commission: %.0f %s (◈ %.0f)", jd.commissionQty, sim_.econ.def(ci).name.c_str(), cost).c_str(), can)) {
+      if (ui::button({x, y, bw, 38}, util::fmt("Deliver commission: %.0f %s (◈ %.0f)", jd.commissionQty, sim_.econ.def(ci).item.c_str(), cost).c_str(), can)) {
         guildMsgLevel_ = sim_.playerDoCommission(guildJob_, &guildMsg_) ? 0 : 1;
       }
     }
@@ -1999,7 +1999,9 @@ void App::drawMarketPanel(ScreenSize screen) {
     const float cx = x + (float)(k / 7) * (colW + 16), cy = y + (float)(k % 7) * 31.f;
     const float price = sim_.priceOf(b.settlement, res), mul = st.priceMul[(size_t)res];
     const Color c = mul > 1.15f ? Color{232, 150, 110, 255} : (mul < 0.85f ? ui::th.good : ui::th.dim);
-    ui::label(sim_.econ.def(res).name.c_str(), cx, cy + 4, 15, res == b.stallRes ? ui::th.accent : ui::th.text);
+    const char* name = sim_.econ.def(res).name.c_str();
+    const float size = std::min(15.f, 15.f * 150.f / std::max(1.f, ui::textW(name, 15)));  // "Wood Writing Tablets" is a long one
+    ui::label(name, cx, cy + 4, size, res == b.stallRes ? ui::th.accent : ui::th.text);
     ui::labelf(cx + 158, cy + 4, 15, c, "%.1f (%+.0f%%)", price, (mul - 1.f) * 100.f);
     ui::labelf(cx + 254, cy + 4, 14, ui::th.dim, "x%.0f", st.marketStock[(size_t)res]);
     if (ui::button({cx + colW - 56, cy, 56, 26}, "Buy", pl.coin + 1e-6 >= price)) sim_.playerBuyWare(res, &marketMsg_);
@@ -2037,12 +2039,12 @@ void App::drawBoardPanel(ScreenSize screen) {
     const bool mine = active && pl.activeJob == boardJob_ && active->id == post.id;
     const bool other = active && !mine;
     const bool locked = !member || pl.rank < post.minRank;
-    const int have = (post.res >= 0 && post.res < (int)pl.goods.size()) ? pl.goods[(size_t)post.res] : 0;
+    const int have = sim_.playerHas(post.res);
     Rectangle card{x, y, cw, 94};
     DrawRectangleRounded(card, 0.08f, 6, mine ? Color{34, 40, 56, 255} : Color{28, 32, 44, 255});
     DrawRectangleRoundedLinesEx(card, 0.08f, 6, 1.0f, mine ? ui::th.accent : ui::th.border);
     ui::label(post.title.c_str(), x + 12, y + 7, 18, mine ? ui::th.accent : (locked ? ui::th.dim : ui::th.text));
-    std::string req = util::fmt("Bring %d %s  (you carry %d)   ->   +%.0f coins, +%.0f standing", post.qty, sim_.econ.def(post.res).name.c_str(), have,
+    std::string req = util::fmt("Bring %d %s  (you carry %d)   ->   +%.0f coins, +%.0f standing", post.qty, sim_.econ.def(post.res).item.c_str(), have,
                                 post.rewardCoin, post.rewardStanding);
     if (post.minRank > 0) req += util::fmt("  ·  rank %d+", post.minRank + 1);
     ui::label(req.c_str(), x + 12, y + 30, 15, mine ? ui::th.text : ui::th.dim);

@@ -616,6 +616,18 @@ Tests: `metal_is_smelted_from_ore`, `mines_run_out_and_towns_dig_new_ones`, `tow
   `canopyTex_` (one texel per cell for the whole island), the chunk meshes made at the start and the loop over all `zones_` must be cut into
   pieces that come and go.
 
+### 5h. Things made of one material or another (`Economy::kindsOf`)
+
+Each kind is a resource with its own price, stock and shelf, named `{material} {item}`: "Silver Jewellery", "Clay Bowl". The first of them keeps the old id (`cups`, `jewellery`, `cauldron`) and is the family's: `ResourceDef::base` is its index, `kinds` lists them all.
+- **Wants, tools and belongings go by the family**: `Economy::wants()` has only the first kinds, and `Agent::made` remembers which kind somebody has (`ownKind`, `giveKind`). Compare with `Economy::sameItem`, never `==`, when any bowl will do; the player's pack goes through `playerHas` and `playerGives`.
+- `Sim::kindFor` is what somebody would ask for: a taste of their own, weighed with how common the kind is and how dear it is today, and never for more than 60 % of what they can spare unless nothing is cheaper.
+- `Occupation::meanIn/meanOut` are the averages over the choices, for whoever plans ahead. `inputs` and `outputs` have only the first choice in `res`; ask `Item::choice(k)`.
+- What only comes in one material has `material` alone ("Leather Shoes"). Candles, saddlery, sheaths, laces, arrows, carts, wheels, boats and trinkets are named after what they are only: they are made of several things at once, or nobody would say it.
+- `seals` are wax. A notary uses one for each paper, paid out of their own purse, and each ruling house two a day for its letters (`Contracts::takeSeal`, `kLetters`). Without one the notary's visit is put off to the next day.
+- The prices and `stock-per-capita` of the kinds are first guesses.
+
+Tests: `things_come_in_kinds`, `wax_seals_are_used_up`. `test_goals_sim --market` lists every kind with price, stock, demand and supply.
+
 ### 5z. Written contracts (`sim/contracts.*`)
 
 * `Sim::contracts` is the only place that knows which documents exist and where each copy lies. Ask with `of(kind, person)`,

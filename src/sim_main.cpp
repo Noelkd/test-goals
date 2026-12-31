@@ -183,9 +183,15 @@ int main(int argc, char** argv) {
       for (int o = jd.occFirst; o < jd.occFirst + jd.occCount; ++o) {
         const Occupation& oc = sim.jobs.occ(o);
         std::string io;
-        for (auto& i : oc.inputs) io += (io.empty() ? "" : " + ") + sim.econ.def(i.res).name;
+        for (auto& i : oc.inputs) {
+          io += (io.empty() ? "" : " + ") + sim.econ.def(i.res).name;
+          for (auto& x : i.instead) io += " or " + sim.econ.def(x.first).name;
+        }
         if (!oc.outputs.empty()) io += " ->";
-        for (auto& i : oc.outputs) io += " " + sim.econ.def(i.res).name;
+        for (auto& i : oc.outputs) {
+          io += " " + sim.econ.def(i.res).name;
+          for (auto& x : i.instead) io += " or " + sim.econ.def(x.first).name;
+        }
         std::printf("    job %-22s %-20s tool=%-10s %s\n", oc.name.c_str(), workAtText(oc.at), oc.tool >= 0 ? sim.econ.def(oc.tool).id.c_str() : "-", io.c_str());
       }
       for (auto& r : jd.structures)

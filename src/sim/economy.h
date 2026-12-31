@@ -27,7 +27,13 @@ struct ShipDef {
 };
 
 struct ResourceDef {
-  std::string id, name, category;
+  std::string id, name, category;  // name: with what it is made of, "Silver Jewellery"
+  // Many things can be made from one material or another. Each kind is a ware of its own, with its own price and stock;
+  // whoever only needs "a bowl" takes any of them. In the XML the others name the first one with kind-of="...".
+  std::string item, material;      // "Jewellery" and "Silver"; no material: named after what it is only
+  std::string family;              // id of the first kind, or its own
+  int base = -1;                   // index of the first kind, or its own
+  std::vector<int> kinds;          // of the first kind: all of them, itself included
   float price = 1;
   float weight = 1;         // kg
   float nutrition = 0;      // food units per item unit (0 = not food)
@@ -66,6 +72,9 @@ class Economy {
   int count() const { return (int)res_.size(); }
   const ResourceDef& def(int i) const { return res_[(size_t)i]; }
   const std::vector<ResourceDef>& all() const { return res_; }
+  int base(int i) const { return i >= 0 && i < count() ? res_[(size_t)i].base : i; }
+  bool sameItem(int a, int b) const { return a >= 0 && base(a) == base(b); }  // both are bowls, whatever they are made of
+  const std::vector<int>& kindsOf(int i) const { return res_[(size_t)base(i)].kinds; }
   const std::vector<int>& foods() const { return foods_; }  // foods sorted by price per food-unit ascending
 
   float mealFoodUnits = 0.5f;
@@ -92,6 +101,7 @@ class Economy {
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours
+  int seals = -1;    // wax for papers and letters (sim/contracts.h)
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;
   ShipDef ship;

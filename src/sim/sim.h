@@ -187,6 +187,7 @@ struct Agent {
   float pull = 1;           // for those who need one: how well the work goes with the horse they have, or without
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
+  std::vector<uint8_t> made;  // likewise, what it is made of: index into Economy::kindsOf() that want
   static constexpr uint8_t kNoUse = 255;
   std::vector<uint8_t> kit;   // per Economy::gear(): what they own for days out in the wilds, 0 none .. 250 new (sim/outfitters.h)
   float bespoke = 0;          // days of work left on something they make to order; it comes before their usual wares
@@ -359,6 +360,14 @@ class Sim {
   std::string householdName(int homeB) const;
   int workersOf(int settlement, int job) const;
   float priceOf(int settlement, int res) const;  // coins asked for one unit there today
+  // Things that are made of one material or another (Economy::kindsOf)
+  int kindFor(const Agent& a, int res, float budget) const;  // the one they would ask for: by taste and purse, and by what it costs today
+  int kindFor(const Agent& a, int res) const { return kindFor(a, res, toSpare(a)); }
+  int ownKind(const Agent& a, size_t want) const;            // the one they have
+  void giveKind(Agent& a, size_t want, int res) const;       // and have from now on
+  int madeOf(const Agent& a) const;                          // which choice of material they are working with: see Recipe::Item::picks
+  int playerHas(int res) const;                              // in the pack, of whatever material
+  void playerGives(int res, int qty);
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
   // goods (goods.cpp)
   std::vector<Order> orders;                      // on their way

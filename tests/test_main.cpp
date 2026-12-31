@@ -3399,6 +3399,9 @@ TEST(every_ware_is_made_and_used) {
     used[(size_t)r]++;
     if (const int second = sim.econ.def(r).second; second >= 0) used[(size_t)second]++, made[(size_t)sim.econ.castOffs]++;  // left over when people get another
   }
+  for (int r = 0; r < R; ++r)  // who wants a bowl may take a clay one
+    if (const int first = sim.econ.base(r); first != r) used[(size_t)r] += used[(size_t)first];
+  if (sim.econ.seals >= 0) used[(size_t)sim.econ.seals]++;  // on papers and letters
   for (int f : sim.econ.foods()) used[(size_t)f]++;
   used[(size_t)sim.econ.haulage]++;
   used[(size_t)sim.econ.retail]++;
@@ -9108,7 +9111,7 @@ TEST(belongings_have_a_place_at_home) {
       twice += seen[{t.owner, t.want}]++ > 0;
       const Agent& a = sim.agents[(size_t)t.owner];
       const uint8_t wear = a.wear[(size_t)t.want];
-      wrong += t.res != wants[(size_t)t.want] || a.homeB != in.building || t.there != (wear > 0 && wear != Agent::kNoUse && a.bought != t.res);
+      wrong += t.res != sim.ownKind(a, (size_t)t.want) || a.homeB != in.building || t.there != (wear > 0 && wear != Agent::kNoUse && a.bought != t.res);
       if (t.at == Kept::Bed) continue;  // seen as covers
       bool inside = false;
       for (const Room& r : b.rooms) inside = inside || (r.floor == t.floor && t.u > r.u0 && t.u < r.u1 && t.v > r.v0 && t.v < r.v1);
@@ -9282,18 +9285,20 @@ TEST(sellers_bring_fold_out_tables) {
   CHECK(makeTestWorld(sim));
   const World& w = sim.world;
   sim.setHour(5);
-  int carried = 0;
-  for (int m = 0; m < 3 * 60; m += 10) {
-    sim.advance(10);
-    int now = 0;
-    for (const Agent& a : sim.agents) now += sim.tables.carries(a);
-    carried = std::max(carried, now);
+  std::set<int32_t> carriers;
+  for (int m = 0; m < 5 * 60; ++m) {  // till ten in the morning
+    sim.advance(1);
+    for (const Agent& a : sim.agents)
+      if (sim.tables.carries(a)) carriers.insert((int32_t)a.id);
   }
-  sim.advance(2 * 60);  // ten in the morning
-  int sellers = 0, without = 0, bare = 0, things = 0;
+  const int carried = (int)carriers.size();
+  int sellers = 0, without = 0, bare = 0, things = 0, far = 0, farWithout = 0;
   for (const Agent& a : sim.agents) {
     if (!a.alive || a.workB >= 0 || a.workAt != AT_market || !sim.jobs.occ(a.occ).table || a.loc != LOC_work || a.moving) continue;
     ++sellers, without += !sim.tables.of((int)a.id);
+    if (a.homeB < 0) continue;
+    const Building& home = w.buildings[(size_t)a.homeB];
+    if (dist({home.x, home.y}, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who lives nearer is there within the minute
   }
   const std::vector<FoldTable>& all = sim.tables.all();
   int close = 0, walled = 0, off = 0;
@@ -9314,8 +9319,8 @@ TEST(sellers_bring_fold_out_tables) {
       off += dist(at, t.at) > 1.f || !sim.tables.hit(at, 0.05f);
     }
   }
-  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()));
-  CHECK(sellers > 100 && without * 10 < sellers && carried * 2 > sellers);
+  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d live far off, %d of them came without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
+  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 3 && farWithout == 0);
   CHECK(close == 0 && walled == 0 && off == 0);
   CHECK(bare * 10 < sellers && things > 5 * sellers);
 
@@ -10022,6 +10027,100 @@ TEST(gold_makes_only_the_coin_that_is_struck) {
   std::printf("    %d times somebody set out, was paid or came home, and at most %.3f coins were off\n", changes, worst);
   CHECK(changes > 8);
   CHECK(worst < 0.5);  // the least that anybody is paid is 5
+}
+
+TEST(things_come_in_kinds) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Economy& e = sim.econ;
+  auto res = [&](const char* id) { return e.index(id); };
+  // {what it is made of} {what it is}
+  for (auto& [id, name] : std::vector<std::pair<const char*, const char*>>{{"jewellery", "Silver Jewellery"}, {"wood_jewellery", "Wood Jewellery"}, {"brass_jewellery", "Brass Jewellery"}, {"cups", "Wood Bowl"}, {"clay_cups", "Clay Bowl"}, {"iron_cups", "Iron Bowl"}, {"clay_cauldron", "Clay Pot"}}) {
+    CHECK(res(id) >= 0);
+    if (res(id) >= 0) CHECK_EQ(e.def(res(id)).name, std::string(name));
+  }
+  CHECK(e.sameItem(res("cups"), res("clay_cups")) && !e.sameItem(res("cups"), res("jewellery")) && !e.sameItem(-1, -1));
+  std::set<int> made;
+  for (int o = 0; o < sim.jobs.occCount(); ++o)
+    for (int w : sim.jobs.occ(o).wares) made.insert(w);
+  std::set<std::string> names;
+  for (int r = 0; r < e.count(); ++r) {
+    CHECK(names.insert(e.def(r).name).second);
+    if (e.def(r).kinds.size() < 2) continue;
+    for (int k : e.kindsOf(r)) {
+      CHECK(e.base(k) == r && e.def(k).name == e.def(k).material + " " + e.def(k).item);
+      if (!made.count(k)) std::printf("    nobody makes %s\n", e.def(k).name.c_str());
+      CHECK(made.count(k));
+    }
+  }
+  // the ones people need are the item, not the kind
+  for (int w : e.wants()) CHECK_EQ(e.base(w), w);
+  // what a maker has decides what they make: clay bowls of clay, copper pots of copper; nobody makes pots or bowls of brass by accident
+  const Occupation& potter = sim.jobs.occ(sim.jobs.occIndex("potter"));
+  CHECK(potter.uses(res("clay")) && !potter.uses(res("brass")));
+  for (auto& w : potter.wares) CHECK(e.def(w).material == "Clay" || !e.sameItem(w, res("cauldron")));
+  int tried = 0;
+  for (Agent& a : sim.agents) {
+    if (!a.alive) continue;
+    const Occupation& oc = sim.jobs.occ(a.occ);
+    if (oc.id != "goldsmith") continue;
+    for (const char* metal : {"silver", "gold"}) {
+      a.store = {{res(metal), 3.f}};
+      const int k = sim.madeOf(a);
+      for (auto& out : oc.outputs)
+        if (out.picks && e.sameItem(out.res, res("jewellery"))) CHECK_EQ(e.def(out.choice(k).first).name, std::string(metal[0] == 's' ? "Silver Jewellery" : "Gold Jewellery")), ++tried;
+    }
+    break;
+  }
+  CHECK_EQ(tried, 2);
+  // everybody has their own, and the poor do not have gold
+  const size_t want = (size_t)(std::find(e.wants().begin(), e.wants().end(), res("cups")) - e.wants().begin());
+  CHECK(want < e.wants().size());
+  std::map<int, int> owned;
+  Agent* one = nullptr;
+  for (Agent& a : sim.agents)
+    if (a.alive) ++owned[sim.ownKind(a, want)], one = &a;
+  CHECK(owned.size() >= 3);
+  for (int k : e.kindsOf(res("cups"))) {
+    sim.giveKind(*one, want, k);
+    CHECK_EQ(sim.ownKind(*one, want), k);
+  }
+  for (size_t i = 0; i < 40; ++i)  // with next to nothing to spend they take the cheapest
+    if (const Agent& a = sim.agents[i]; a.alive)
+      for (int k : e.kindsOf(res("jewellery"))) CHECK(sim.priceOf(a.settlement, sim.kindFor(a, res("jewellery"), 0.01f)) <= sim.priceOf(a.settlement, k));
+  // any bowl will do for whoever asks for a bowl, and the cheap one goes first
+  sim.player.goods.assign((size_t)e.count(), 0);
+  sim.player.goods[(size_t)res("silver_cups")] = 1, sim.player.goods[(size_t)res("clay_cups")] = 2;
+  CHECK_EQ(sim.playerHas(res("cups")), 3);
+  sim.playerGives(res("cups"), 2);
+  CHECK(sim.player.goods[(size_t)res("silver_cups")] == 1 && sim.player.goods[(size_t)res("clay_cups")] == 0);
+}
+
+TEST(wax_seals_are_used_up) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int seals = sim.econ.seals;
+  CHECK(seals >= 0);
+  if (seals < 0) return;
+  const Occupation& maker = sim.jobs.occ(sim.jobs.occIndex("seal_maker"));
+  CHECK(maker.outputs[0].res == seals && maker.uses(sim.econ.index("wax")));
+  for (Agent& a : sim.agents) a.coin += 30;
+  for (auto& s : sim.world.settlements) s.marketStock[(size_t)seals] = 200;
+  sim.advance(2 * Sim::kMinutesPerDay);
+  const auto& t = sim.contracts.tally;
+  std::printf("    %d seals used, %d papers sealed by notaries, %d times there was none\n", t.seals, t.sealed, t.noSeal);
+  CHECK(t.sealed > 0 && t.seals > t.sealed && t.noSeal == 0);  // the lords have their letters
+  // without one no notary can seal anything, but it is asked for
+  Sim none(4);
+  CHECK(makeTestWorld(none));
+  for (Agent& a : none.agents) a.coin += 30;
+  for (int i = 0; i < 2 * 48; ++i) {
+    for (auto& s : none.world.settlements) s.marketStock[(size_t)seals] = 0;
+    for (Agent& a : none.agents)
+      if (a.occ == none.jobs.occIndex("seal_maker")) a.store.clear();
+    none.advance(30);
+  }
+  CHECK(none.contracts.tally.noSeal > 0 && none.contracts.tally.seals <= 2);
 }
 
 TEST(metal_is_smelted_from_ore) {

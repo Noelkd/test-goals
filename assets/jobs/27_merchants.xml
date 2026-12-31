@@ -22,10 +22,10 @@
     <occupation id="mercer" name="Mercer" at="market" headcount="0.291" inputs="silk:1" outputs="silk:1,retail:2.5" deals="silk_thread,embroidery"/>
     <occupation id="draper" name="Draper" at="market" headcount="1.239" outputs="retail:4.5" deals="cloth,garments,hose"/>
     <occupation id="linendraper" name="Linendraper" at="market" headcount="1.239" outputs="retail:4.5" deals="linen,linen_yarn,veils"/>
-    <occupation id="haberdasher" name="Haberdasher" at="market" headcount="0.291" inputs="laces:3,pins:3" outputs="hats:2.14"/>
+    <occupation id="haberdasher" name="Haberdasher" at="market" headcount="0.291" inputs="felt:0.3,laces:2,pins:2" outputs="hats:2.14"/>
     <occupation id="broker" name="Broker" at="market" site="merchants_workshop" headcount="0.495" tool="quills" outputs="haulage:4.5"/>
     <occupation id="galleyman" name="Galleyman" at="water" site="dock" headcount="1" tool="boats" inputs="spices:3,silk:0.3" outputs="spices:3,silk:0.3,haulage:2"/>
-    <occupation id="opener" name="Opener" at="market" site="merchants_workshop" headcount="0.291" inputs="pins:3,cups:1" outputs="purses:3"/>
+    <occupation id="opener" name="Opener" at="market" site="merchants_workshop" headcount="0.291" inputs="white_leather:0.3,pins:3" outputs="purses:3"/>
     <!-- Dealers in horses: they buy them from the farms that breed them, and sell them to whoever needs one (src/sim/stables.h). -->
     <occupation id="corsour" name="Corsour" at="market" site="carters_workshop" headcount="0.291" inputs="horses:0.05" outputs="horses:0.05,retail:2.5"/>
     <occupation id="horsemonger" name="Horsemonger" at="market" site="carters_workshop" headcount="0.291" per-city="1" inputs="horses:0.05" outputs="horses:0.05,retail:2.5"/>
