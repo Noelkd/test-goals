@@ -835,7 +835,7 @@ TEST(crowd_walks_without_jumps) {
         const size_t i = (size_t)b.agent;
         here[i] = 1;
         if (crowd.bodyOf(b.agent) != &b) ++mismatched;
-        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / (sim.agents[i].lampAt >= 0 ? Crowd::kLateLighter : Crowd::pace((uint32_t)i)) / dt);
+        if (seen[i]) longest = std::max(longest, dist(was[i], b.pos) / (sim.agents[i].lampAt >= 0 || sim.thefts.called(sim.agents[i]) ? Crowd::kLateLighter : Crowd::pace((uint32_t)i)) / dt);
         else if (m > 0 && dist(b.pos, sim.player.pos) < crowd.radius - 30.f) ++popIns;  // appeared in plain sight
         walked += b.walking;
         chats += b.chatWith >= 0;
