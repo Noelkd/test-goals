@@ -81,6 +81,7 @@ class Outfitters {
   void night(Sim& sim);                // wear, the keeper's pay, and what goes to the other towns. Before Sim::settlePrices
 
   void receive(Sim& sim, const Order& o);  // goods for the shelves have arrived
+  bool hired(const Agent& a) const;    // has something to make for the shop
   bool open(const Sim& sim) const;     // the keeper is behind the counter
   std::string text(const Sim& sim, const Agent& a) const;  // "off to buy gear for the road"; empty unless they are
   std::string makingText(const Sim& sim, const Agent& a) const;  // "2 spades for the adventurers' shop"; empty unless they have such an order
