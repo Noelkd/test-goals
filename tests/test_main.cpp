@@ -8678,7 +8678,14 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   int late = 0;
   auto spades = [&] { return o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f; };
   for (int m = 0; m < 4 * 1440 || (!spades() && m < 14 * 1440); ++m) {  // a smith may die with one half made, and the next starts afresh
+    const auto orders = o.commissions;
+    const int gone = o.tally.givenUp;
     sim.tick();
+    if (o.tally.givenUp > gone)  // say why
+      for (auto& c : orders) {
+        const Agent& a = sim.agents[(size_t)c.maker];
+        if (!o.hired(a)) std::printf("    minute %d: %s no longer makes %d %s ordered at %d, stage %d; %s, %s%s\n", m, sim.families.person(c.makerWas).first.c_str(), c.qty, sim.econ.def(gear[(size_t)c.gear]).id.c_str(), c.placed, (int)c.stage, sim.jobs.occ(a.occ).id.c_str(), a.alive ? "alive" : "dead", a.person == c.makerWas ? "" : ", another");
+      }
     open |= o.open(sim);
     for (auto& c : o.commissions) worked |= c.stage == Outfitters::Commission::Making && sim.agents[(size_t)c.maker].bespoke > 0.f;
     for (auto& v : o.visits) bought |= v.until > 0, late += sim.minute() - v.began > 250;
