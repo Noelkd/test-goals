@@ -8,7 +8,7 @@
                  need:esteem need:purpose  (the need that presses most, see needs/maslow.xml), or content
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
-                 tool worn_tool makes | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
+                 tool worn_tool makes | thin_seam (their pit gives less and less) worked_out (there is none left to dig in) | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one) | apprenticed (away from home to learn a trade) gathering (of the village) helping_build (a house, for a neighbour)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays) |
                  alcoholic (see agents/drunk.xml) | in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker

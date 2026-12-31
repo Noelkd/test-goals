@@ -74,6 +74,10 @@ More ways to write down what a trade uses and makes:
   (`src/sim/clothes.cpp`). `ClothesRules` has the numbers. In `economy.xml`, `second="old_clothes"` names what people buy who cannot
   pay for the thing itself, and `rags="0.4"` says how much linen is left of one that is past mending.
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
+* `digs="true"`: what they make comes out of a pit, the first building of their `site`. That `<structure>` needs `lasts`, the days of work for
+  one pair of hands in it (each pit gets 60 to 140 % of that). Without a pit they bring up nothing, and nobody new takes up the trade there. `src/sim/mines.h` has the rest.
+* **One of several things a day**: `<task>`s without a calendar, each with its own `outputs`, as the smelters have for the five ores. When these `outputs` are raw materials
+  (`Task::picksByPrice`), the dearer ones are picked more often, and with `inputs` those there are materials for. Give the trade itself the average of them as `inputs` and `outputs`: the plan of the island goes by that.
 * `hens="2"`: how many layers each hand of a farm keeps, see below.
 
 ## Where a trade is done
@@ -98,6 +102,7 @@ A `<task>` can have `at` and `site` as well, for work that is somewhere else on 
 | `ground` | where it stands: `street`, or in the country at the `edge` of town, by the `water`, in the `woods` or in the `hills` |
 | `like` | counts as this other building when a guild looks whether its members may rise (`Sim::structuresFor`) |
 | `said` | how people say they work there: "at the brewhouse" |
+| `lasts` | for a pit: days of work for one pair of hands until it is empty. The town asks for a new one before that |
 
 Places under the open sky (`town::isYard`: mine, quarry, building site, boatyard ...) have no walls, only what `layYard`
 puts there; `addGear` in `src/game/render.cpp` draws it, and the big tools indoors. `test_goals_sim --places` prints where
