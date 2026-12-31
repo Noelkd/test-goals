@@ -8517,7 +8517,8 @@ TEST(the_adventurers_shop_sells_gear_made_on_the_island) {
   CHECK(o.tally.made > 5 && o.tally.sold > 5);
   for (auto& c : o.commissions)
     if (c.gear == spade) std::printf("    %d spades ordered at minute %d, stage %d, %.2f days of work left\n", c.qty, c.placed, (int)c.stage, sim.agents[(size_t)c.maker].bespoke);
-  CHECK(o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f);
+  // a smith may die over the first order for spades, and there are only two in this city: then it takes about a week
+  CHECK(waitFor(sim, 4 * 1440, [&] { return o.shop.shelves[(size_t)spade].have + (float)o.shop.shelves[(size_t)spade].sold > 0.f; }));
   CHECK(o.shop.till >= 0);
   // the clock stands still at half past nine: orders and payments change hands, and no coin is lost
   sim.setHour(9);
