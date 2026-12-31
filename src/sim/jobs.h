@@ -156,6 +156,7 @@ struct Occupation {
       if (b.res == res) return &b;
     return nullptr;
   }
+  bool horse = false;          // needs one: pulls a cart, rides, or simply has one (sim/stables.h)
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day
   std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it

@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="carters" name="Carter" colour="#9b8560" share="0.0084" wage="6" civic="false" agent="townsfolk"
+<job id="carters" name="Carter" colour="#9b8560" share="0.0098" wage="6" civic="false" agent="townsfolk"
      description="Home to carters, porters and bermans, and 7 more trades.">
   <guild id="carters_guild" name="Carters' Fellowship" join-fee="5" commission-item="rope" commission-qty="2" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Carters' Fellowship Hall">
@@ -16,15 +16,16 @@
     <structure id="carters_hall" name="Carters' Fellowship Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="carter" name="Carter" at="road" headcount="0.495" tool="carts" inputs="hay:6" outputs="haulage:7.5"/>
+    <occupation id="carter" name="Carter" at="road" headcount="0.495" tool="carts" outputs="haulage:7.5"/>
     <occupation id="porter" name="Porter" at="street" site="dock" headcount="0.825" tool="rope" outputs="haulage:4.5"/>
     <occupation id="berman" name="Berman" at="street" site="dock" headcount="0.825" tool="rope" outputs="haulage:4.5"/>
     <occupation id="winedrawer" name="Winedrawer" at="road" headcount="0.495" tool="carts" inputs="barrels:1.2" outputs="haulage:7.5"/>
     <occupation id="wolleberer" name="Wolleberer" at="street" headcount="0.825" tool="sacks" outputs="haulage:4.5"/>
     <occupation id="woolpacker" name="Woolpacker" at="market" site="merchants_workshop" headcount="0.495" tool="sacks" inputs="wool:3" outputs="haulage:7.5"/>
     <occupation id="waterbearer" name="Waterbearer" at="street" site="well" headcount="3.016" tool="barrels" outputs="water:22.5"/>
-    <occupation id="groom" name="Groom" at="street" site="carters_workshop" headcount="0.291" tool="tools" inputs="hay:6" outputs="farriery:5"/>
-    <occupation id="palfreyman" name="Palfreyman" at="street" site="carters_workshop" headcount="0.291" tool="tools" inputs="hay:6" outputs="farriery:5"/>
+    <!-- They feed and groom ten horses each, and are paid for it by the owners (src/sim/stables.h). -->
+    <occupation id="groom" name="Groom" at="street" site="carters_workshop" headcount="1" tool="tools" inputs="hay:7" outputs="livery:10"/>
+    <occupation id="palfreyman" name="Palfreyman" at="street" site="carters_workshop" headcount="1" tool="tools" inputs="hay:7" outputs="livery:10"/>
     <occupation id="laborer" name="Laborer" at="street" site="building_site" headcount="0.838" tool="tools" outputs="labour:4.5"/>
   </occupations>
   <board>

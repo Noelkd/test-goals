@@ -239,6 +239,7 @@ void Soundscape::herds(Mixer& mix, const Sim& sim, const std::vector<wild::HerdA
     if (dist(h.a.f.pos, sim.player.pos) < 55.f && rng_.f() * (float)++n < 1.f) who = &h;
   if (!who) return;
   herdRest_ = rng_.range(3.f, 9.f) / std::min(2.f, 0.6f + 0.02f * (float)n);
+  if (who->a.species == wild::SP_horse) return;  // GUESS: no neighing yet
   const SoundId call = who->a.species == wild::SP_cow ? SND_moo : (who->a.species == wild::SP_sheep ? SND_baa : SND_bleat);
   // the young have thin, high voices, and every beast its own
   const float pitch = (1.f + 1.1f * std::max(0.f, 0.95f - who->a.size)) * (0.92f + 0.02f * (float)(who->beast % 9));

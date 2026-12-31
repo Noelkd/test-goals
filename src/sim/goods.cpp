@@ -242,6 +242,7 @@ std::string Sim::lacks(const Agent& a) const {
 std::string Sim::fetchText(const Agent& a) const {
   if (const Drive* d = livestock.driveOf(a)) {
     const std::string beasts = describe(d->kind, d->beasts, d->placed / kMinutesPerDay);
+    if (d->kind == SK_horses) return (d->picked ? "leading " + beasts + " to the stables" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name);
     return d->stolen ? "driving off " + beasts + " that are not theirs" : d->picked ? "driving " + beasts + " to the butcher" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name;
   }
   if (const std::string s = dairy.workText(*this, a); !s.empty()) return s;
@@ -260,6 +261,7 @@ std::string Sim::fetchText(const Agent& a) const {
     return round.empty() ? contracts.visitText(*this, a) : round;
   }
   const std::string ware = util::lower(econ.def(o->res).name);
+  if (o->horse) return o->picked ? "leading a new horse home" : "off to buy a horse" + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string());
   if (o->forShop && o->picked) return "carrying " + ware + (o->buyer == o->runner ? " back to the shop" : " to the adventurers' shop");
   if (!o->picked) return "fetching " + ware + (o->seller >= 0 ? " from " + agents[(size_t)o->seller].name : std::string(o->ship ? " from the ship" : " from the market"));
   return "carrying " + ware + (o->buyer == o->runner ? std::string(" back to work") : " to " + agents[(size_t)o->buyer].name);
@@ -359,7 +361,7 @@ void Sim::placeOrders(int32_t m) {
       return i.qty;
     };
     auto enough = [&](const Recipe::Item& i) { return i.side ? !sold || stored(a, i.res) >= perDay(i) * kSideLeft : daysIn(a, i) >= kReorderDays; };
-    auto elsewhere = [&](const Recipe::Item& i) { return i.res == econ.livestock || (i.resold && econ.def(i.res).import); };  // see placeDrives, and Harbour
+    auto elsewhere = [&](const Recipe::Item& i) { return i.res == econ.livestock || i.res == econ.horses || (i.resold && econ.def(i.res).import); };  // see placeDrives, Stables, and Harbour
     for (auto& i : inputs) lacking += !elsewhere(i) && !enough(i) && !coming(i);
     for (auto& wanted : inputs) {
       if (elsewhere(wanted)) continue;
@@ -565,7 +567,8 @@ void Sim::deliver(Order& o) {
   if (o.forShop) outfitters.receive(*this, o);
   const std::vector<Recipe::Item>& needs = materialsOf(b);
   const bool uses = jobs.occ(b.occ).uses(o.res) || std::any_of(needs.begin(), needs.end(), [&](auto& i) { return i.res == o.res; });
-  if (o.forShop) {}
+  if (o.horse) stables.handOver(*this, o);
+  else if (o.forShop) {}
   else if (b.alive && b.person == o.buyerWas && uses) stow(b, o.res, o.qty);
   else world.settlements[(size_t)o.town].marketStock[(size_t)o.res] += o.qty;
   if (o.runner >= 0) {
@@ -744,6 +747,7 @@ void Sim::sellToMarket() {
   if (econ.livestock >= 0)  // of the herds, what may be sold in the next fortnight or so
     for (auto& h : livestock.herds)
       shelves_[(size_t)h.town * R + (size_t)econ.livestock] += (float)livestock.forSale(h, day()) * stock(h.kind).units * 15.f / (float)Livestock::daysToSpread(dayOfYear());
+  stables.onOffer(*this, shelves_);
   // the guild keeps its poorest members in bread
   for (size_t t = 0; t < S; ++t)
     for (Agent* a : makers[t]) {

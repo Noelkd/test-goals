@@ -371,7 +371,7 @@ void Debts::collect(Sim& sim, Round& r, Agent& a) {
     a.wear[k] = 0;
     sim.world.settlements[a.settlement].demandToday[(size_t)sim.kindFor(a, wants[k])] += 1.f;
   }
-  if (const int tool = sim.jobs.occ(a.occ).tool; tool >= 0 && due > 0.01f && room > 0.01f && a.toolWear < 0.9f) {
+  if (const int tool = sim.jobs.occ(a.occ).tool; tool >= 0 && tool != sim.econ.horses && due > 0.01f && room > 0.01f && a.toolWear < 0.9f) {
     seize(tool, 1.f - a.toolWear, sim.priceOf(a.settlement, tool) * rules.usedWorth * (1.f - a.toolWear));
     a.toolWear = 1.f;
   }

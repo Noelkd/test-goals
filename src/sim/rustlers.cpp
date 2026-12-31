@@ -186,7 +186,7 @@ void Rustlers::plan(Sim& sim) {
       const Herd* herd = nullptr;
       float best = 1e30f;
       for (const Herd& h : sim.livestock.herds) {
-        if (h.town != (int)t || h.keeper < 0 || h.farm < 0) continue;
+        if (h.town != (int)t || h.keeper < 0 || h.farm < 0 || h.kind == SK_horses) continue;  // no butcher takes a horse
         if (std::none_of(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return !b.keep && sim.livestock.grown(b, day) && stock(h.kind).units <= most; })) continue;
         if (guarded(h.id) && hashFloat((int)h.id, day, 9603) < rules.scouted) continue;
         if (std::any_of(raids.begin(), raids.end(), [&](const Raid& r) { return r.herd == h.id; })) continue;
@@ -525,7 +525,7 @@ void Rustlers::tempt(Sim& sim) {
   if (trade < 0) return;
   for (size_t t = 0; t < sim.world.settlements.size(); ++t) {
     int herds = 0;
-    for (const Herd& h : sim.livestock.herds) herds += h.town == (int)t && h.keeper >= 0 && !guarded(h.id);
+    for (const Herd& h : sim.livestock.herds) herds += h.kind != SK_horses && h.town == (int)t && h.keeper >= 0 && !guarded(h.id);
     if ((float)(sim.world.settlements[t].occCounts[(size_t)trade] + 1) * rules.herdsEach > (float)herds || hashFloat((int)t, sim.day(), 9609) > rules.tempted) continue;
     Agent* worst = nullptr;
     for (Agent& a : sim.agents) {
