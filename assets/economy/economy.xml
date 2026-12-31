@@ -169,12 +169,12 @@
   <resource id="candles" name="Candles" category="goods" price="1" weight="0.4" stock-per-capita="1.212" life-days="20" want="1" burn-hours="8" bundle="7"/>
   <resource id="lanterns" name="Lanterns" material="Horn" category="goods" price="6" weight="1.2" stock-per-capita="0.01249" life-days="800" want="0.5" tool-days="300" trip-days="120" trip-finds="0.15"/>
   <resource id="soap" name="Soap" category="goods" price="1.5" weight="0.3" stock-per-capita="0.4528" life-days="50" want="0.6"/>
-  <resource id="jewellery" name="Jewellery" material="Silver" category="goods" price="60" weight="0.05" stock-per-capita="0.0002" life-days="3000" want="0.12"/>
-  <resource id="gold_jewellery" kind-of="jewellery" material="Gold" price="90" weight="0.06" stock-per-capita="0.00008"/>
-  <resource id="copper_jewellery" kind-of="jewellery" material="Copper" price="30" weight="0.05" stock-per-capita="0.00015"/>
-  <resource id="brass_jewellery" kind-of="jewellery" material="Brass" price="30" weight="0.05" stock-per-capita="0.00012"/>
-  <resource id="horn_jewellery" kind-of="jewellery" material="Horn" price="9" weight="0.02" stock-per-capita="0.0001"/>
-  <resource id="wood_jewellery" kind-of="jewellery" material="Wood" price="7" weight="0.02" stock-per-capita="0.00015"/>
+  <resource id="jewellery" name="Jewellery" material="Silver" category="goods" price="60" weight="0.05" stock-per-capita="0.0008" life-days="3000" want="0.12"/>
+  <resource id="gold_jewellery" kind-of="jewellery" material="Gold" price="90" weight="0.06" stock-per-capita="0.0003"/>
+  <resource id="copper_jewellery" kind-of="jewellery" material="Copper" price="30" weight="0.05" stock-per-capita="0.0009"/>
+  <resource id="brass_jewellery" kind-of="jewellery" material="Brass" price="30" weight="0.05" stock-per-capita="0.0008"/>
+  <resource id="horn_jewellery" kind-of="jewellery" material="Horn" price="9" weight="0.02" stock-per-capita="0.001"/>
+  <resource id="wood_jewellery" kind-of="jewellery" material="Wood" price="7" weight="0.02" stock-per-capita="0.0016"/>
   <!-- signet, wax and all: one goes on every paper that is sealed, and on the letters of the ruling houses (src/sim/contracts.h) -->
   <resource id="seals" name="Seals" material="Wax" category="goods" price="0.9" weight="0.05" stock-per-capita="0.012"/>
   <resource id="beads" name="Prayer Beads" material="Horn" category="goods" price="4" weight="0.05" stock-per-capita="0.0075" life-days="900" want="0.5"/>
@@ -199,7 +199,7 @@
   <resource id="sacks" name="Sacks" material="Hemp" category="goods" price="2" weight="0.6" stock-per-capita="0.02856" life-days="300" want="0.4" tool-days="120"/>
   <resource id="books" name="Books" material="Parchment" category="goods" price="35" weight="2.5" stock-per-capita="0.0007" life-days="2000" want="0.1" tool-days="1500"/>
   <resource id="paper_books" kind-of="books" material="Paper" price="31" weight="1.5" stock-per-capita="0.0003"/>
-  <resource id="wood_tablets" kind-of="books" name="Writing Tablets" material="Wood" price="12.5" weight="0.8" stock-per-capita="0.00012"/>
+  <resource id="wood_tablets" kind-of="books" name="Writing Tablets" material="Wood" price="12.5" weight="0.8" stock-per-capita="0.0008"/>
   <resource id="spindle" name="Spindles" material="Wood" category="goods" price="1.5" weight="0.2" stock-per-capita="0.0004181" tool-days="120"/>
   <resource id="cards" name="Wool Cards and Combs" category="goods" price="4" weight="0.5" stock-per-capita="0.0001075" tool-days="180"/>
   <resource id="loom" name="Looms" material="Wood" category="goods" price="35" weight="70" stock-per-capita="7.708e-05" tool-days="1200"/>
