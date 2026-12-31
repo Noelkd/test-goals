@@ -15,7 +15,7 @@ Vector3 dyeColor(int dye) {
 
 namespace {
 enum Shape : unsigned char {
-  Crate, Loaf, Pie, Cheese, Heap, Greens, Fish, Bird, Joint, Jug, Bottle, Cup, Pewter, Candles, Candle, Bars, Folded, Bolt, Skein, Shoes, Clogs, Hat, Belt, Coil,
+  Crate, Bowl, Crock, Ring, Relief, Loaf, Pie, Cheese, Heap, Greens, Fish, Bird, Joint, Jug, Bottle, Pewter, Candles, Candle, Bars, Folded, Bolt, Skein, Shoes, Clogs, Hat, Belt, Coil,
   Pouch, Book, Scroll, Casket, Beads, Tray, Lock, Picture, Hanging, Clock, Sword, Knife, Bow, Arrows, Lantern, Basket, Pot, Keg, Sack, Logs, Boards,
   Hammer, Lute, Wheel, Helmet, Hide, Stool, Saddle, Bunch, Vial, Coins, Panes
 };
@@ -45,15 +45,18 @@ const std::unordered_map<std::string, Look>& looks() {
       {"glass", {Panes, D_steel, D_green}}, {"tiles", {Boards, D_clay, D_clay}}, {"hardware", {Tray, D_wood, D_steel}}, {"buckles", {Tray, D_wood, D_gold}}, {"laces", {Skein, D_red, D_blue}},
       {"wheels", {Wheel, D_wood, D_dark}},
       // clothes
-      {"garments", {Folded, D_red, D_blue}}, {"old_clothes", {Folded, D_ochre, D_stone}}, {"cast_offs", {Folded, D_stone, D_dark}}, {"hose", {Folded, D_green, D_blue}}, {"veils", {Folded, D_paper, D_cream}}, {"gloves", {Folded, D_leather, D_leather}},
-      {"embroidery", {Folded, D_cream, D_gold}}, {"bedding", {Folded, D_paper, D_blue}}, {"hats", {Hat, D_leather, D_red}}, {"shoes", {Shoes, D_leather, D_dark}}, {"pattens", {Clogs, D_straw, D_leather}},
-      {"belts", {Belt, D_leather, D_gold}}, {"purses", {Pouch, D_leather, D_gold}}, {"sheaths", {Knife, D_leather, D_leather}}, {"armour", {Helmet, D_steel, D_gold}},
+      {"garments", {Folded, D_red, D_blue}}, {"linen_garments", {Folded, D_paper, D_green}}, {"fur_garments", {Folded, D_leather, D_cream}}, {"old_clothes", {Folded, D_ochre, D_stone}}, {"cast_offs", {Folded, D_stone, D_dark}}, {"hose", {Folded, D_green, D_blue}}, {"veils", {Folded, D_paper, D_cream}}, {"silk_veils", {Folded, D_purple, D_gold}}, {"gloves", {Folded, D_leather, D_leather}},
+      {"embroidery", {Folded, D_cream, D_gold}}, {"bedding", {Folded, D_paper, D_blue}}, {"feather_bedding", {Folded, D_cream, D_paper}}, {"sheepskin_bedding", {Folded, D_cream, D_ochre}}, {"hats", {Hat, D_leather, D_red}}, {"wool_hats", {Hat, D_blue, D_dark}}, {"shoes", {Shoes, D_leather, D_dark}}, {"pattens", {Clogs, D_straw, D_leather}},
+      {"belts", {Belt, D_leather, D_gold}}, {"purses", {Pouch, D_leather, D_gold}}, {"sheaths", {Knife, D_leather, D_leather}}, {"armour", {Helmet, D_steel, D_gold}}, {"linen_armour", {Folded, D_straw, D_leather}},
       // things of the house
-      {"cups", {Cup, D_clay, D_wood}}, {"tableware", {Pewter, D_steel, D_steel}}, {"bottles", {Bottle, D_leather, D_dark}}, {"candles", {Candles, D_cream, D_paper}}, {"candle", {Candle, D_cream, D_paper}}, {"lanterns", {Lantern, D_dark, D_glow}},
-      {"cauldron", {Pot, D_dark, D_steel}}, {"baskets", {Basket, D_straw, D_ochre}}, {"barrels", {Keg, D_wood, D_dark}}, {"sacks", {Folded, D_straw, D_straw}}, {"furniture", {Stool, D_wood, D_straw}},
-      {"chests", {Casket, D_wood, D_dark}}, {"tapestry", {Hanging, D_red, D_gold}}, {"paintings", {Picture, D_gold, D_green}}, {"clocks", {Clock, D_wood, D_paper}}, {"locks", {Lock, D_steel, D_dark}},
-      {"jewellery", {Casket, D_red, D_gold}}, {"beads", {Beads, D_dark, D_gold}}, {"pins", {Tray, D_red, D_steel}}, {"needles", {Tray, D_blue, D_steel}}, {"trinkets", {Beads, D_blue, D_gold}},
-      {"books", {Book, D_red, D_paper}}, {"maps", {Scroll, D_paper, D_blue}}, {"quills", {Vial, D_dark, D_paper}}, {"potions", {Vial, D_green, D_wood}}, {"elixirs", {Vial, D_purple, D_gold}},
+      {"cups", {Bowl, D_wood, D_leather}}, {"clay_cups", {Bowl, D_clay, D_leather}}, {"horn_cups", {Bowl, D_cream, D_ochre}}, {"iron_cups", {Bowl, D_dark, D_coal}},
+      {"copper_cups", {Bowl, D_copper, D_leather}}, {"silver_cups", {Bowl, D_steel, D_stone}},
+      {"tableware", {Pewter, D_steel, D_steel}}, {"clay_tableware", {Pewter, D_clay, D_clay}}, {"wood_tableware", {Pewter, D_wood, D_straw}}, {"bottles", {Bottle, D_leather, D_dark}}, {"candles", {Candles, D_cream, D_paper}}, {"candle", {Candle, D_cream, D_paper}}, {"lanterns", {Lantern, D_dark, D_glow}},
+      {"cauldron", {Pot, D_copper, D_dark}}, {"iron_cauldron", {Pot, D_dark, D_steel}}, {"brass_cauldron", {Pot, D_gold, D_ochre}}, {"clay_cauldron", {Crock, D_clay, D_ochre}}, {"baskets", {Basket, D_straw, D_ochre}}, {"barrels", {Keg, D_wood, D_dark}}, {"sacks", {Folded, D_straw, D_straw}}, {"furniture", {Stool, D_wood, D_straw}},
+      {"chests", {Casket, D_wood, D_dark}}, {"tapestry", {Hanging, D_red, D_gold}}, {"linen_tapestry", {Hanging, D_cream, D_blue}}, {"paintings", {Picture, D_gold, D_green}}, {"stone_carvings", {Relief, D_stone, D_paper}}, {"wood_carvings", {Relief, D_wood, D_straw}}, {"clocks", {Clock, D_wood, D_paper}}, {"locks", {Lock, D_steel, D_dark}},
+      {"jewellery", {Ring, D_steel, D_red}}, {"gold_jewellery", {Ring, D_gold, D_purple}}, {"copper_jewellery", {Ring, D_copper, D_blue}}, {"brass_jewellery", {Ring, D_ochre, D_green}},
+      {"horn_jewellery", {Ring, D_cream, D_leather}}, {"wood_jewellery", {Ring, D_wood, D_straw}}, {"seals", {Tray, D_wood, D_red}}, {"beads", {Beads, D_cream, D_gold}}, {"wood_beads", {Beads, D_wood, D_dark}}, {"pins", {Tray, D_red, D_steel}}, {"needles", {Tray, D_blue, D_steel}}, {"trinkets", {Beads, D_blue, D_gold}},
+      {"books", {Book, D_red, D_paper}}, {"paper_books", {Book, D_blue, D_paper}}, {"wood_tablets", {Book, D_wood, D_gold}}, {"maps", {Scroll, D_paper, D_blue}}, {"quills", {Vial, D_dark, D_paper}}, {"potions", {Vial, D_green, D_wood}}, {"elixirs", {Vial, D_purple, D_gold}},
       {"instruments", {Lute, D_wood, D_dark}}, {"contraband", {Pouch, D_coal, D_leather}}, {"stolen_goods", {Sack, D_dark, D_leather, S}},
       // tools and gear
       {"tools", {Hammer, D_wood, D_steel}}, {"weapons", {Sword, D_steel, D_gold}}, {"knives", {Knife, D_dark, D_steel}}, {"bows", {Bow, D_wood, D_paper}}, {"arrows", {Arrows, D_straw, D_paper}},
@@ -120,7 +123,19 @@ std::vector<WarePart> warePartsOf(const std::string& name) {
       rod({0.045f, 0.075f, 0}, {0.072f, 0.105f, 0}, 0.007f, 0.007f, one, 4), rod({0.072f, 0.105f, 0}, {0.028f, 0.142f, 0}, 0.007f, 0.007f, one, 4);
       break;
     case Bottle: up(0, 0.10f, 0.042f, 0.046f, one, 7), up(0.10f, 0.13f, 0.046f, 0.016f, one, 7), up(0.13f, 0.17f, 0.014f, 0.016f, two, 6); break;
-    case Cup: up(0, 0.075f, 0.027f, 0.038f, one, 8), up(0.0745f, 0.077f, 0.031f, 0.031f, D_dark, 8), up(0.05f, 0.058f, 0.037f, 0.038f, two, 8); break;
+    case Bowl: up(0, 0.008f, 0.024f, 0.026f, two, 9), up(0.008f, 0.034f, 0.028f, 0.054f, one, 10), up(0.034f, 0.054f, 0.054f, 0.060f, one, 10), up(0.0535f, 0.056f, 0.052f, 0.052f, two, 10); break;
+    case Crock:  // stands on its flat foot at the edge of the fire
+      up(0, 0.09f, 0.062f, 0.105f, one, 9), up(0.09f, 0.16f, 0.105f, 0.070f, one, 9), up(0.16f, 0.185f, 0.070f, 0.085f, two, 9), up(0.184f, 0.187f, 0.068f, 0.068f, D_coal, 9);
+      rod({0.095f, 0.11f, 0}, {0.13f, 0.14f, 0}, 0.011f, 0.011f, one, 4), rod({0.13f, 0.14f, 0}, {0.078f, 0.172f, 0}, 0.011f, 0.011f, one, 4);
+      break;
+    case Ring:  // an arm ring with a stone or a knob on it, a finger ring and a brooch
+      ring(-0.022f, 0.008f, 0, 0.038f, 0.008f, one, 9, true), ball(-0.022f, 0.016f, 0.038f, 0.012f, 0.010f, 0.012f, two, 5);
+      ring(0.044f, 0.006f, 0.030f, 0.014f, 0.005f, one, 7, true), ball(0.044f, 0.011f, 0.044f, 0.007f, 0.006f, 0.007f, two, 4);
+      rod({0.044f, 0, -0.026f}, {0.044f, 0.008f, -0.026f}, 0.021f, 0.018f, one, 8), ball(0.044f, 0.010f, -0.026f, 0.009f, 0.007f, 0.009f, two, 5);
+      break;
+    case Relief:  // a figure in a niche
+      box(0, 0, 0, 0.17f, 0.24f, 0.016f, one), box(0, 0.05f, 0.014f, 0.12f, 0.19f, 0.006f, two), box(0, 0.06f, 0.026f, 0.055f, 0.10f, 0.016f, one), ball(0, 0.31f, 0.028f, 0.040f, 0.048f, 0.026f, one, 7), box(0, 0.19f, 0.03f, 0.085f, 0.025f, 0.012f, one);
+      break;
     case Pewter: up(0, 0.008f, 0.040f, 0.064f, one, 10), up(0.010f, 0.018f, 0.040f, 0.062f, two, 10), up(0.018f, 0.07f, 0.024f, 0.029f, one, 8), up(0.069f, 0.072f, 0.024f, 0.024f, D_dark, 8); break;
     case Candles:
       // "candles 3": what is left of the bundle

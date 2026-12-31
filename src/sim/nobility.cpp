@@ -10,6 +10,7 @@
 
 namespace {
 // First guesses, meant to be tuned by playing.
+constexpr int kLetters = 2;  // a day, under the seal of the house
 constexpr int kPromiseDays = 14;      // how long a lord keeps a promise made to the player
 constexpr int kPleaEvery = 3;         // days between two requests to the same lord
 constexpr int kRiotEvery = 10;        // days before people have the heart to riot again
@@ -557,6 +558,8 @@ void Nobility::night(Sim& sim) {
       sim.player.coin += pay;
       s.coffer -= pay;
     }
+    for (int letters = 0; letters < kLetters && (governs((int)i) || s.playerRules) && s.coffer >= 10.0; ++letters)
+      if (const double seal = sim.contracts.takeSeal(sim, (int)i); seal > 0) s.coffer -= seal;
     if (!governs((int)i) && !s.playerRules) {  // nobody to decide anything
       s.tax = std::max(rules.taxMin, s.tax - rules.taxStep());
       target = std::min(target, 45.f);

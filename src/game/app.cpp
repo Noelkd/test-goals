@@ -1996,7 +1996,9 @@ void App::drawMarketPanel(ScreenSize screen) {
     const float cx = x + (float)(k / 7) * (colW + 16), cy = y + (float)(k % 7) * 31.f;
     const float price = sim_.priceOf(b.settlement, res), mul = st.priceMul[(size_t)res];
     const Color c = mul > 1.15f ? Color{232, 150, 110, 255} : (mul < 0.85f ? ui::th.good : ui::th.dim);
-    ui::label(sim_.econ.def(res).name.c_str(), cx, cy + 4, 15, res == b.stallRes ? ui::th.accent : ui::th.text);
+    const char* name = sim_.econ.def(res).name.c_str();
+    const float size = std::min(15.f, 15.f * 150.f / std::max(1.f, ui::textW(name, 15)));  // "Wood Writing Tablets" is a long one
+    ui::label(name, cx, cy + 4, size, res == b.stallRes ? ui::th.accent : ui::th.text);
     ui::labelf(cx + 158, cy + 4, 15, c, "%.1f (%+.0f%%)", price, (mul - 1.f) * 100.f);
     ui::labelf(cx + 254, cy + 4, 14, ui::th.dim, "x%.0f", st.marketStock[(size_t)res]);
     if (ui::button({cx + colW - 56, cy, 56, 26}, "Buy", pl.coin + 1e-6 >= price)) sim_.playerBuyWare(res, &marketMsg_);

@@ -446,6 +446,21 @@ bool Contracts::takeSheet(Sim& sim, int town, uint8_t kind, int writer) {
   return true;
 }
 
+bool Contracts::sealToBeHad(const Sim& sim, int town) {
+  return sim.econ.seals < 0 || sim.world.settlements[(size_t)town].marketStock[(size_t)sim.econ.seals] >= 1.f;
+}
+
+double Contracts::takeSeal(Sim& sim, int town) {
+  if (sim.econ.seals < 0) return 0;
+  Settlement& s = sim.world.settlements[(size_t)town];
+  s.demandToday[(size_t)sim.econ.seals] += 1.f;
+  if (!sealToBeHad(sim, town)) return ++tally.noSeal, -1;
+  s.marketStock[(size_t)sim.econ.seals] -= 1.f;
+  const double price = sim.priceOf(town, sim.econ.seals);
+  s.marketCoin += price;
+  return ++tally.seals, price;
+}
+
 void Contracts::payFee(Sim& sim, int writer, int town, double fee) {
   if (fee <= 0) return;
   tally.fees += fee;
@@ -566,6 +581,11 @@ void Contracts::summon(Sim& sim) {
       v.notBefore = tomorrow(sim);
       continue;
     }
+    if (v.seal && !sealToBeHad(sim, v.town)) {
+      takeSeal(sim, v.town);  // asks for one
+      v.notBefore = tomorrow(sim);
+      continue;
+    }
     if (k.guests && !v.copy) {  // parents, brothers and sisters are asked first, then whoever they live with
       std::vector<PersonId> kin;
       for (PersonId who : {v.a, v.b}) {
@@ -647,6 +667,16 @@ void Contracts::minute(Sim& sim) {
         release(sim, v);
         v.notBefore = tomorrow(sim);
         continue;
+      }
+      if (v.seal) {
+        const double seal = takeSeal(sim, v.town);
+        if (seal < 0) {
+          release(sim, v);
+          v.notBefore = tomorrow(sim);
+          continue;
+        }
+        Agent& notary = sim.agents[(size_t)w];
+        notary.coin -= (float)seal, notary.earned -= (float)seal;
       }
       v.stage = Visit::Writing, v.writer = w, v.writerWas = sim.agents[(size_t)w].person, v.until = m + (v.seal ? rules.sealing : k.minutes);
       uint8_t seat = 0;

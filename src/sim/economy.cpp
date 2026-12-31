@@ -153,7 +153,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   livestock = index("livestock");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");
   rags = index("rags"), castOffs = index("cast_offs");
-  retail = index("retail");
+  retail = index("retail"), seals = index("seals");
   if (auto* t = root.child("tuning")) {
     mealFoodUnits = std::strtof(t->attr("meal-food-units", "0.5").c_str(), nullptr);
     larderCap = std::strtof(t->attr("larder-cap", "6").c_str(), nullptr);

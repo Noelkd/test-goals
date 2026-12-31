@@ -100,6 +100,7 @@ class Economy {
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours
+  int seals = -1;    // wax for papers and letters (sim/contracts.h)
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;
   ShipDef ship;

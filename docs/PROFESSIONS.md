@@ -51,6 +51,11 @@ More ways to write down what a trade uses and makes:
 
 * `inputs="fruit:3|berries:2.5|nuts:1.2"`: any one of these will do. They buy the cheapest that can be had, each to their own
   taste (`cheapest` in `goods.cpp`).
+* `inputs="silver:0.336|gold:0.14" outputs="jewellery:0.29|gold_jewellery:0.2"`: **one thing or another, by the material**. When an output has as many choices
+  as an input, what comes out is made of what went in: the first with the first, the second with the second (`Recipe::Item::picks`). They buy what
+  leaves them most at today's prices (`bestToMake` in `goods.cpp`) and use whatever they have most of (`Sim::madeOf`).
+* **Another material for something there is already**: `<resource id="clay_cups" kind-of="cups" material="Clay" price=... stock-per-capita=.../>` in `economy.xml`, after the first one.
+  It is called "Clay Bowl", after its `material` and the `name` of the first. Give it a maker, or the test `things_come_in_kinds` fails, and a look in `wares.cpp`.
 * `leaves="tar:0.08,ash:0.7"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`): bark from felling, tar and ash from
   charcoal burning. It is sold like any other ware, but nobody works for its sake: a collier whose charcoal does not sell stops, however
   much tar is wanted, and what is over 40 days' worth is thrown away.
