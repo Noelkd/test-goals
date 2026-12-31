@@ -607,6 +607,7 @@ void Sim::spawnAgents() {
   startFarms();
   stockWorkshops();
   livestock.found(*this);
+  stables.found(*this);
   dairy.found(*this);
   candles.found(*this);
   outfitters.found(*this);
@@ -1406,7 +1407,7 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
     return true;
   };
   const Occupation& oc = jobs.occ(a.occ);
-  if (oc.tool >= 0 && a.toolWear >= 1.f && buy(oc.tool, a.coin - 1.f)) {  // the tool of the trade comes first
+  if (oc.tool >= 0 && oc.tool != econ.horses && a.toolWear >= 1.f && buy(oc.tool, a.coin - 1.f)) {  // the tool of the trade comes first
     a.toolWear = 0.f;
     a.toolAsked = false;
   }
@@ -1483,7 +1484,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   float pay = 1.f;
   // Tools wear with use. Without a sound one the work goes on by hand, slowly, until it is replaced.
   if (oc.tool >= 0) {
-    if (a.toolWear < 1.f) a.toolWear += 1.f / (econ.def(oc.tool).toolDays * 480.f);
+    if (a.toolWear < 1.f && oc.tool != econ.horses) a.toolWear += 1.f / (econ.def(oc.tool).toolDays * 480.f);  // a horse grows old by itself
     if (a.toolWear >= 1.f) {
       if (!a.toolAsked) td.demand[base + (size_t)oc.tool] += 1.f;
       a.toolAsked = true;
@@ -1491,6 +1492,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       pay *= 0.6f;
     }
   }
+  if (oc.horse && !post && (a.horse || oc.tool != econ.horses)) eff *= a.pull;  // a hand cart, or a horse that has lost its shoes; for a rider no horse is a worn-out tool, above
   const Task* task = taskOf(a);
   const bool toOrder = a.bespoke > 0.f;
   if (task && task->trip) eff *= outfitters.tripFactor(*this, a);
@@ -2519,6 +2521,7 @@ void Sim::tick() {
   if (m % 60 == 0) placeOrders(m), placeDrives(m);
   harbour.minute(*this);
   runOrders(m);
+  stables.minute(*this);
   runDrives(m);
   dairy.minute(*this);
   clothes.minute(*this);
@@ -2594,6 +2597,7 @@ void Sim::finishDay() {
   feuds.night(*this);
   planning.night(*this);
   livestock.night(*this);
+  stables.night(*this);
   dairy.night(*this);
   outfitters.night(*this);
   clothes.night(*this);
@@ -2945,7 +2949,8 @@ bool Sim::changeTrade(Agent& a, int occ) {
   a.task = -1, a.afield = false, a.labour = 0, a.boat = -1;  // planWork finds them something for tomorrow
   families.person(a.person).trade = occ;
   families.person(a.person).celibate = to.celibate;
-  if (to.tool != oldTool) {  // the new trade's tool has to be bought
+  if (to.tool == econ.horses && a.horse) a.toolWear = 0, a.toolAsked = false;
+  else if (to.tool != oldTool) {  // the new trade's tool has to be bought
     a.toolWear = to.tool >= 0 ? 1.f : 0.f;
     a.toolAsked = to.tool >= 0;
     if (to.tool >= 0) s.demandToday[(size_t)to.tool] += 1.f;

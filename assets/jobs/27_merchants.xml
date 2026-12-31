@@ -26,9 +26,10 @@
     <occupation id="broker" name="Broker" at="market" site="merchants_workshop" headcount="0.495" tool="quills" outputs="haulage:4.5"/>
     <occupation id="galleyman" name="Galleyman" at="water" site="dock" headcount="1" tool="boats" inputs="spices:3,silk:0.3" outputs="spices:3,silk:0.3,haulage:2"/>
     <occupation id="opener" name="Opener" at="market" site="merchants_workshop" headcount="0.291" inputs="pins:3,cups:1" outputs="purses:3"/>
-    <occupation id="corsour" name="Corsour" at="market" site="carters_workshop" headcount="0.291" outputs="horses:0.2"/>
-    <occupation id="horsemonger" name="Horsemonger" at="market" site="carters_workshop" headcount="0.291" inputs="hay:8.4" outputs="horses:0.387"/>
-    <occupation id="hackneyman" name="Hackneyman" at="street" site="carters_workshop" headcount="0.495" tool="horses" inputs="hay:6" outputs="haulage:7.5"/>
+    <!-- Dealers in horses: they buy them from the farms that breed them, and sell them to whoever needs one (src/sim/stables.h). -->
+    <occupation id="corsour" name="Corsour" at="market" site="carters_workshop" headcount="0.291" inputs="horses:0.05" outputs="horses:0.05,retail:2.5"/>
+    <occupation id="horsemonger" name="Horsemonger" at="market" site="carters_workshop" headcount="0.291" per-city="1" inputs="horses:0.05" outputs="horses:0.05,retail:2.5"/>
+    <occupation id="hackneyman" name="Hackneyman" at="street" site="carters_workshop" headcount="0.495" tool="horses" outputs="haulage:7.5"/>
   </occupations>
   <board>
     <posting id="merchants_supplies" title="Carts wanted" item="carts" qty="1" reward-coin="59" reward-standing="5"

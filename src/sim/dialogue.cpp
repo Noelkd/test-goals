@@ -589,7 +589,7 @@ Errand Sim::errandFrom(const Agent& a) const {
     const float price = priceOf(s.id, res);
     return !econ.def(res).service && s.marketStock[(size_t)res] >= 1.f && affordable(price * 1.15f + 3.f);
   };
-  if (oc.tool >= 0 && a.toolWear >= 0.85f && fetch(oc.tool)) return e;
+  if (oc.tool >= 0 && oc.tool != econ.horses && a.toolWear >= 0.85f && fetch(oc.tool)) return e;
   const size_t W = std::min(econ.wants().size(), a.wear.size());
   for (size_t i = 0; i < W; ++i) {
     const size_t k = (i + (size_t)hash2((int)a.id, day(), 33u)) % W;
