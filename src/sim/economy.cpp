@@ -35,7 +35,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
         err = path + ": resource " + kindOf + " cannot come in kinds";
         return false;
       }
-      d.tripDays = d.tripFinds = 0, d.second = -1, d.kinds.clear();
+      d.tripDays = d.tripFinds = 0, d.second = -1, d.kinds.clear(), d.scrap.clear();
     }
     d.id = r->attr("id");
     if (d.id.empty()) {
@@ -113,6 +113,20 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
         err = path + ": resource " + d.id + " has second=\"" + r->attr("second") + "\", which is no resource with life-days";
         return false;
       }
+    }
+  scraps.clear();
+  for (auto* r : root.childrenOf("resource"))
+    for (auto& part : util::split(r->attr("scrap"), ',')) {
+      const auto kv = util::split(util::trim(part), ':');
+      if (kv[0].empty()) continue;
+      const int left = index(util::trim(kv[0]));
+      const float qty = kv.size() == 2 ? std::strtof(kv[1].c_str(), nullptr) : 0.f;
+      if (left < 0 || !(qty > 0.f) || res_[(size_t)left].service) {
+        err = path + ": resource " + r->attr("id") + " has the scrap \"" + util::trim(part) + "\"; write it like scrap_iron:0.4";
+        return false;
+      }
+      res_[(size_t)index(r->attr("id"))].scrap.push_back({left, qty});
+      if (res_[(size_t)left].want <= 0 && std::find(scraps.begin(), scraps.end(), left) == scraps.end()) scraps.push_back(left);
     }
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[(size_t)i].tripDays > 0) gear_.push_back(i);

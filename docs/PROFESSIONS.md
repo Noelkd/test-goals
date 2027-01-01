@@ -76,6 +76,9 @@ More ways to write down what a trade uses and makes:
 * `old-clothes="true"`: buys the old clothes of everybody who gets new ones, mends the `cast_offs` and sells the `rags`
   (`src/sim/clothes.cpp`). `ClothesRules` has the numbers. In `economy.xml`, `second="old_clothes"` names what people buy who cannot
   pay for the thing itself, and `rags="0.4"` says how much linen is left of one that is past mending.
+* **Scrap**: `scrap="scrap_iron:0.4"` on a resource says what else is left of one that is worn out, of a villager's own or a tool of the trade (`Clothes::leave`). A kind (`kind-of`)
+  has its own, or none. It goes to the same dealers. A trade takes it with `iron:1.5|scrap_iron:2.5`, which loses some on the way; the test `worn_out_things_are_used_again` fails if
+  more could be left of a thing than went into it. `wood` goes on the fire of whoever owned the furniture.
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
 * `digs="true"`: what they make comes out of a pit, the first building of their `site`. That `<structure>` needs `lasts`, the days of work for
   one pair of hands in it (each pit gets 60 to 140 % of that). Without a pit they bring up nothing, and nobody new takes up the trade there. `src/sim/mines.h` has the rest.

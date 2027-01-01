@@ -58,6 +58,8 @@ struct ResourceDef {
   bool shopOnly = false;    // sold="shop": over the counter of the adventurers' shop, which has it made to order; no maker brings it to the market
   int second = -1;          // of clothes: what those buy instead who cannot pay for new ones; it lasts lifeDays of its own
   float rags = 0;           // linen rags left of one that is past mending
+  struct Left { int res = -1; float qty = 0; };
+  std::vector<Left> scrap;  // and what else is left of one that is worn out: old iron, copper, leather, wool, or wood for the fire (sim/clothes.h)
   bool import = false;      // comes from over the sea, and from nowhere else
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
@@ -114,9 +116,10 @@ class Economy {
   int grain = -1, straw = -1, bran = -1, barrels = -1;
   int armour = -1, bows = -1;  // what soldiers wear, and archers shoot with (sim/arms.h)
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
+  std::vector<int> scraps;  // all there is in ResourceDef::scrap for the trades to use again; not wood, which is burnt
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours
-  int lampOil = -1;  // what has lamp-night
+  int lampOil = -1;  // what has lamp-night; the lanterns burn any kind of it
   int potions = -1, elixirs = -1, care = -1;  // what makes people well again (Sim::treat)
   int seals = -1;    // wax for papers and letters (sim/contracts.h)
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware

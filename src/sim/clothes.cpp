@@ -26,6 +26,8 @@ float mendsADay(const Sim& sim, const Agent& dealer) {
     if (i.res == sim.econ.castOffs) return i.qty;
   return 0.f;
 }
+
+void count(const Sim& sim, Clothes::Tally& t, const Ware& w) { (w.res == sim.econ.castOffs ? t.mendable : w.res == sim.econ.rags ? t.rags : t.scrap) += w.qty; }
 }  // namespace
 
 float Clothes::ease(float coin) { return 1.f + std::clamp((coin - kEasyPurse) / kEasyPurse, 0.f, 6.f); }
@@ -33,8 +35,8 @@ float Clothes::ease(float coin) { return 1.f + std::clamp((coin - kEasyPurse) / 
 void Clothes::renew(const Sim& sim, Agent& a, size_t want, bool second) const {
   const int res = sim.econ.wants()[want];
   const ResourceDef& rd = sim.econ.def(res);
+  const int worn = rd.second >= 0 && a.secondHand ? rd.second : sim.ownKind(a, want);
   a.wear[want] = 250;
-  if (rd.second < 0 && rd.rags <= 0.f) return;
   bool mendable = false;
   if (rd.second >= 0) {
     // the purse as it was before they paid
@@ -44,8 +46,20 @@ void Clothes::renew(const Sim& sim, Agent& a, size_t want, bool second) const {
     if (second) a.wear[want] = (uint8_t)std::clamp(250.f * sim.econ.def(rd.second).lifeDays / std::max(1.f, rd.lifeDays), 1.f, 250.f);
   }
   if (a.bundle.empty()) a.bundledOn = sim.day();
-  if (mendable) add(a.bundle, sim.econ.castOffs, 1.f);
-  else add(a.bundle, sim.econ.rags, rd.rags);
+  if (mendable) return add(a.bundle, sim.econ.castOffs, 1.f);
+  add(a.bundle, sim.econ.rags, rd.rags);
+  leave(sim, a, worn);
+}
+
+void Clothes::leave(const Sim& sim, Agent& a, int res) const {
+  for (auto& left : sim.econ.def(res).scrap) {
+    if (const int fire = sim.hearths.isFuel(left.res) ? sim.econ.wantIndex(left.res) : -1; fire >= 0 && (size_t)fire < a.wear.size() && a.wear[(size_t)fire] != Agent::kNoUse) {
+      a.wear[(size_t)fire] = (uint8_t)std::min(250.f, (float)a.wear[(size_t)fire] + 250.f * left.qty);
+      continue;
+    }
+    if (a.bundle.empty()) a.bundledOn = sim.day();
+    add(a.bundle, left.res, left.qty);
+  }
 }
 
 float Clothes::worn(const Sim& sim, const Agent& a) const {
@@ -65,29 +79,43 @@ void Clothes::minute(Sim& sim) {
   for (Agent& a : sim.agents) {
     if (a.bundle.empty() || !a.alive || a.activity == ACT_sleep || a.spell || a.aboard) continue;
     Settlement& town = sim.world.settlements[a.settlement];
-    float worth = 0;
-    for (const Ware& w : a.bundle) worth += w.qty * sim.priceOf(a.settlement, w.res) * rules.dealerPays;
-    // the nearest who can pay for it, has room, and will deal with them
+    // the nearest who has room for some of it, can pay for that, and will deal with them
+    auto takes = [&](const Agent& d, const Ware& w) {
+      const bool mends = w.res == sim.econ.castOffs, rag = w.res == sim.econ.rags;
+      if (!mends && !rag && std::find(sim.econ.scraps.begin(), sim.econ.scraps.end(), w.res) == sim.econ.scraps.end()) return false;
+      return Sim::stored(d, w.res) + w.qty <= (mends ? std::max(1.f, rules.keepDays * mendsADay(sim, d)) : rag ? rules.ragStore : rules.scrapStore);
+    };
+    auto worthTo = [&](const Agent& d) {
+      float worth = 0;
+      for (const Ware& w : a.bundle)
+        if (takes(d, w)) worth += w.qty * sim.priceOf(a.settlement, w.res) * rules.dealerPays;
+      return worth;
+    };
     Agent* to = nullptr;
     float best = 1e30f;
     for (Agent* d : dealers[a.settlement]) {
-      if (d == &a || d->coin < worth + kKeeps) continue;
-      const bool room = std::all_of(a.bundle.begin(), a.bundle.end(), [&](const Ware& w) {
-        return Sim::stored(*d, w.res) + w.qty <= (w.res == sim.econ.castOffs ? std::max(1.f, rules.keepDays * mendsADay(sim, *d)) : rules.ragStore);
-      });
+      if (d == &a) continue;
       const float away = dist2({d->x, d->y}, {a.x, a.y});
-      if (!room || away >= best || sim.grudges.refuses(d->person, a.person, Grudges::Goods)) continue;
+      if (away >= best) continue;
+      const float worth = worthTo(*d);
+      if (worth <= 0.f || d->coin < worth + kKeeps || sim.grudges.refuses(d->person, a.person, Grudges::Goods)) continue;
       to = d, best = away;
     }
     if (!to) continue;
+    const float worth = worthTo(*to);
+    std::vector<Ware> rest;
     for (const Ware& w : a.bundle) {
+      if (!takes(*to, w)) {
+        rest.push_back(w);
+        continue;
+      }
       Sim::stow(*to, w.res, w.qty);
       town.supplyToday[(size_t)w.res] += w.qty;
-      (w.res == sim.econ.castOffs ? tally.mendable : tally.rags) += w.qty;
+      count(sim, tally, w);
     }
     to->coin -= worth, to->earned -= worth, a.coin += worth;
     tally.paid += worth, ++tally.bundles;
-    a.bundle.clear();
+    a.bundle = std::move(rest);
   }
 }
 
@@ -108,7 +136,7 @@ void Clothes::night(Sim& sim) {
         const float worth = (float)std::min<double>(w.qty * sim.priceOf(a.settlement, w.res) * rules.dealerPays, std::max(0.0, town.marketCoin) * 0.05);
         stock += w.qty, town.supplyToday[(size_t)w.res] += w.qty;
         town.marketCoin -= worth, a.coin += worth, tally.paid += worth;
-        (w.res == castOffs ? tally.mendable : tally.rags) += w.qty;
+        count(sim, tally, w);
       }
       ++tally.bundles;
       a.bundle.clear();
@@ -120,6 +148,7 @@ void Clothes::night(Sim& sim) {
       const float made = extra * sim.econ.def(castOffs).rags;
       Sim::stow(a, castOffs, -extra), Sim::stow(a, rags, made);
       town.supplyToday[(size_t)rags] += made;
+      for (auto& left : sim.econ.def(castOffs).scrap) Sim::stow(a, left.res, extra * left.qty), town.supplyToday[(size_t)left.res] += extra * left.qty;
       tally.torn += extra;
     }
   }
