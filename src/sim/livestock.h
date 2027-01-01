@@ -19,7 +19,7 @@
 
 class Sim;
 struct Agent;
-struct Economy;
+class Economy;
 
 enum StockKind : uint8_t { SK_cattle = 0, SK_sheep, SK_goats, SK_horses, SK_COUNT, SK_none = 255 };
 
