@@ -202,12 +202,17 @@ void Sim::startFarms() {
 }
 
 void Sim::skipToDay(int dayOfYear) {
-  const int farmer = jobs.occIndex("farmer");
+  const int farmer = jobs.occIndex("farmer"), before = day();
   while (this->dayOfYear() != std::clamp(dayOfYear, 0, kDaysPerYear - 1)) {
     minute_ += kMinutesPerDay;
     if (this->dayOfYear() == 0) farmland.newYear();
   }
   if (farmer >= 0) farmland.settle(jobs.occ(farmer).tasks, this->dayOfYear());
+  const float skipped = (float)(day() - before);  // the fishers' gear is as good as it was
+  for (auto& b : fishery.boats)
+    for (float& until : b.ready) until += skipped;
+  for (auto& a : agents)
+    for (float& until : a.ready) until += skipped;
   for (auto& a : agents) a.task = -1, a.labour = 0;
   planWork();
   settleBoats();

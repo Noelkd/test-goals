@@ -262,7 +262,7 @@ void shapePlant(Shaper& S, int plant, int variant, bool far) {
       const int n = far ? 5 : 9;
       S.limb({0, -0.20f, 0}, {0, 0.30f, 0}, 0.72f, 0.50f, n, C_bark, brown);
       S.limb({0, 0.30f, 0}, {0, 1.f, 0}, 0.50f, 0.46f, n, C_bark, brown);
-      const Vector3 wood{1.9f, 1.55f, 1.05f};  // over the grain of the bark, so that the fresh cut is pale
+      const Vector3 wood{1.f, 0.80f, 0.52f};  // over the grain of the bark, so that the fresh cut is pale
       const int mid = S.vert({0, 1.f, 0}, {0, 1, 0}, 0.5f, 0.5f, C_bark, wood, 0);
       int last = -1;
       for (int i = 0; i <= n; ++i) {
