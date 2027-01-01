@@ -24,7 +24,7 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `on` | outdoors on land of their farm: `fallow`, `winter_corn`, `spring_corn`, `garden`, `meadow`; or on the water: `sea` (in a boat with a crew), `river` (from the bank), `weir` |
 | `by` | only in towns by the `sea`, or only in the others (`river`) |
 | `often` | how often it is picked against the other tasks of the month: `3` is three times as often as `1` |
-| `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh`; `stack` puts the hay on the farm's stack; or to a boat: `tar` |
+| `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh`; `stack` puts the hay on the farm's stack; `muck`, `ditch` and `mend` fill the day, and what they do is in `src/sim/teams.cpp`; or to a boat: `tar` |
 | `days` | for a step: days of work a year it takes per worker |
 | `yield` | for `sow`: what a field sown by one worker brings in |
 | `seed` | for `sow`: the corn that goes into it. It is kept back from the harvest (`Farm::seed`) |
@@ -194,7 +194,7 @@ Beggars are not `salaried`.
    `test_goals_sim --days 250 --quiet --market` (`--farms` prints the farming year, `--work fisher` what the people of a trade did, its price and its stores). Small islands (a params file with
    `city-population="300"` and small towns) take a few minutes.
 6. Look at it: `test_goals --at farm --day 53 --hour 11 --shot view.png` skips to a day of the year.
-   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the spice ship `ship`, for the herds `cattle`, `sheep`, `goats`, `horses` and `drover`, for carters' horses `stables` and `horsecart`, for the milk `milking` and `milkman`. Any place of work can be named by its id: `--at quarry`,
+   For the taverns there is `tavern`, for the fishers there are `boats`, `beach` and `weir`, for the spice ship `ship`, for the herds `cattle`, `sheep`, `goats`, `horses` and `drover`, for the ox teams `plough`, for carters' horses `stables` and `horsecart`, for the milk `milking` and `milkman`. Any place of work can be named by its id: `--at quarry`,
    `--at in:brewers_workshop` for the inside, `--at patient` for a physician's visit.
 
 ## How the farms work
@@ -207,7 +207,12 @@ Beggars are not `salaried`.
   the barn lasts until the next harvest, and in the harvest by up to a fifth of the hands, if the others can still bring everything in on time. That is why food does not swing with the seasons. Its `outputs` are corn first, then the straw.
 * A quarter of what is reaped is put by as seed (`kSeedShare`) until there is enough for all the fields. Sowing takes that first, then corn from the barn,
   and with too little of both the field stands thin the next summer.
-* The hens get bran, which one of the hands buys in the market, and only what is lacking in corn.
+* **Ploughs and oxen** (`src/sim/teams.cpp`): a plough and two oxen for every ten hands. A team keeps four people busy; whoever ploughs without one does half as much in a day (`Sim::plough`).
+  The hands pay for both together. Ploughs come from the market (`<side>` work of carpenters and wheelwrights) and wear out by the days they are used. Oxen are real beasts (`Farm::oxen`): steers from
+  the nearest cowherd, who takes the old one back in part payment and sells it to the butcher.
+* **Dung** falls where the herds and oxen stand, mostly in winter, and lies on the heap of the farm. `muck` carts it to the fallow, from the biggest heap of the town when their own is empty. The corn sown there gets
+  the most of it, the spring corn of the year after the rest (`Field::dunged`, `Sim::heart`). `ditch` keeps the winter corn dry (`Farm::ditches`), `mend` gives tools and ploughs some days of service back.
+* The hens get whey and bran, which one of the hands buys in the market, and only what is lacking in corn.
 * **Hay** is made in June and July only, by as many hands as it takes to fill the stack by August (10 a hand, `kStackPerHand`),
   and the farm sells it bit by bit until the next June. Every farm gives a lot to one of its hands every 8 days
   (`Sim::sellFromFarm`), who sells it as their own.
