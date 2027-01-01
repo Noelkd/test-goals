@@ -14,10 +14,12 @@ constexpr int kTurn = 20;              // the last of them, to come alongside
 constexpr int kSighted = 330;          // minute of the day: half past five
 constexpr int kLastSighted = 9 * 60;   // she does not come in later than that
 constexpr int kOpens = 8, kCloses = 15;  // o'clock; what the dealers have not fetched by then is sent to them
+constexpr int kDark = 21, kLastRun = 23;   // when the smugglers come, and what they have not fetched by then is sent to them
 constexpr int kStores = 9 * 60, kSails = 11 * 60;
 constexpr float kShelves = 15.f;       // days of use at which a ware has its usual price (Sim::settlePrices)
 constexpr float kKeep = 8.f;           // coins a dealer does not spend at the dock
 constexpr double kAdvance = 0.35;      // of the coin in a town's tills, at most, for all its dealers together
+constexpr double kRunAdvance = 0.03;   // and for its smugglers, if the dealers have left less than that
 constexpr double kPerLoad = 25.0;      // coins' worth in a cart
 constexpr float kCartPace = 50.f;      // metres a minute
 constexpr double kMostOfShelf = 0.5;   // of a ware in the market that the ship may carry off
@@ -120,8 +122,9 @@ void Harbour::minute(Sim& sim) {
     case Moored: {
       const int nights = day - since / Sim::kMinutesPerDay;
       if (at % 60 == 0 && nights == 0 && hour >= kOpens && hour <= kCloses) sell(sim, hour == kCloses);
+      if (at % 60 == 0 && nights == 0 && hour >= kDark && hour <= kLastRun) sell(sim, hour == kLastRun, true);
       if (at % 60 == 0 && hour >= 19 && hour <= 22) ashore(sim, hour);
-      if (nights >= 1 && !wants.empty()) sell(sim, true);  // time has jumped
+      if (nights >= 1 && !wants.empty()) sell(sim, true), sell(sim, true, true);  // time has jumped
       if (nights >= 1 && at >= kStores && !provisioned_) provision(sim);
       if (nights >= 1 && at >= kSails && at < 17 * 60 && !sim.roughSea(day)) sail(sim);
     } break;
@@ -134,7 +137,7 @@ void Harbour::minute(Sim& sim) {
 // She has come alongside: what the island needs is in the hold, and every dealer reckons what to take of it.
 void Harbour::moor(Sim& sim) {
   stage = Moored, since = sim.minute();
-  takings = 0, provisioned_ = false, share_ = sim.econ.ship.profit;
+  takings = undeclared = 0, provisioned_ = false, share_ = sim.econ.ship.profit;
   hold.clear(), wants.clear();
   credit_.clear();
   for (auto& s : sim.world.settlements) credit_.push_back(kAdvance * std::max(0.0, s.marketCoin));
@@ -149,7 +152,7 @@ void Harbour::moor(Sim& sim) {
     if (h.brought < 1.f) continue;
     double mul = 0, people = 0;
     for (auto& s : sim.world.settlements) mul += (double)s.priceMul[(size_t)r] * s.population, people += s.population;
-    h.price = sim.econ.def(r).price * (float)(mul / std::max(1.0, people)) * sim.econ.ship.dockPrice;
+    h.price = sim.econ.def(r).price * (float)(mul / std::max(1.0, people)) * sim.econ.landed(r);
     // those who have least left take most, so that all have the same to sell in the days to come
     std::vector<int> dealers;
     float all = h.left;
@@ -163,7 +166,7 @@ void Harbour::moor(Sim& sim) {
         if (const float q = std::max(0.f, even - Sim::stored(sim.agents[(size_t)i], r)) * h.left / std::max(1e-3f, lacking); q > 0.05f)
           wants.push_back({i, sim.agents[(size_t)i].person, r, q});
     }
-    cargo += (cargo.empty() ? "" : ", ") + util::fmt("%.0f %s", h.brought, util::lower(sim.econ.def(r).name).c_str());
+    if (!sim.econ.def(r).untaxed) cargo += (cargo.empty() ? "" : ", ") + util::fmt("%.0f %s", h.brought, util::lower(sim.econ.def(r).name).c_str());
     hold.push_back(h);
   }
   tell(sim, "The spice ship has come in at " + sim.world.settlements[(size_t)town].name + (cargo.empty() ? "." : " with " + cargo + "."));
@@ -181,12 +184,19 @@ float Harbour::pay(Sim& sim, Agent& a, float cost) {
 }
 
 // Every hour: dealers of the port who can get away walk down to the dock. In the end the rest is carted to whoever wants it.
-void Harbour::sell(Sim& sim, bool last) {
+// By night the same with what is untaxed, and the smugglers.
+void Harbour::sell(Sim& sim, bool last, bool untaxed) {
   const int32_t m = sim.minute();
+  if (untaxed)
+    for (size_t t = 0; t < credit_.size(); ++t) credit_[t] = std::max(credit_[t], kRunAdvance * std::max(0.0, sim.world.settlements[t].marketCoin));
   const Settlement& port = sim.world.settlements[(size_t)town];
   double carted = 0;
   for (size_t k = 0; k < wants.size();) {
     const Want w = wants[k];
+    if (sim.econ.def(w.res).untaxed != untaxed) {
+      ++k;
+      continue;
+    }
     Agent& a = sim.agents[(size_t)w.who];
     const bool there = a.alive && a.person == w.was && sim.dealsIn(a, w.res);
     const bool comes = !last && there && dock >= 0 && a.settlement == town && a.storeB >= 0 && sim.freeToFetch(a, m);
@@ -210,15 +220,16 @@ void Harbour::sell(Sim& sim, bool last) {
       sim.orders.push_back(o);
       continue;
     }
-    earn(paid);
+    earn(paid, untaxed);
     if (a.settlement != town) carted += paid;
     const float way = dist(port.center, sim.world.settlements[a.settlement].center);
     loads.push_back({w.who, w.was, (int)a.settlement, w.res, qty, m + 60 + (int32_t)(way / kCartPace)});
   }
-  if (last) {
+  if (last && !untaxed) {
     // what no dealer could take the stallkeepers of the port buy
     Settlement& s = sim.world.settlements[(size_t)town];
     for (Hold& h : hold) {
+      if (sim.econ.def(h.res).untaxed) continue;
       const float paid = (float)std::min({(double)h.left * h.price, credit_[(size_t)town], std::max(0.0, s.marketCoin)});
       if (paid <= 0.f) continue;
       s.marketCoin -= paid, credit_[(size_t)town] -= paid, h.left = std::max(0.f, h.left - paid / h.price);
@@ -233,6 +244,21 @@ void Harbour::unload(Sim& sim, const Load& l) {
   if (l.who >= 0)
     if (Agent& a = sim.agents[(size_t)l.who]; a.alive && a.person == l.was && sim.dealsIn(a, l.res)) return Sim::stow(a, l.res, l.qty);
   sim.world.settlements[(size_t)l.town].marketStock[(size_t)l.res] += l.qty;
+}
+
+bool Harbour::carting(int to) const {
+  return std::any_of(loads.begin(), loads.end(), [&](const Load& l) { return l.town == to && l.qty > 0.1f; });
+}
+
+Ware Harbour::pilfer(const Sim& sim, int to, float worth) {
+  Load* best = nullptr;  // the dearest load
+  auto value = [&](const Load& l) { return l.qty * sim.priceOf(to, l.res); };
+  for (Load& l : loads)
+    if (l.town == to && l.qty > 0.1f && (!best || value(l) > value(*best))) best = &l;
+  if (!best) return {};
+  const float q = std::min(best->qty / 3.f, worth / sim.priceOf(to, best->res));
+  best->qty -= q;
+  return {best->res, q};
 }
 
 double Harbour::left() const { return std::max(0.0, purse - takings * (double)share_); }
@@ -278,8 +304,9 @@ void Harbour::provision(Sim& sim) {
   Settlement& s = sim.world.settlements[(size_t)town];
   const ShipDef& ship = sim.econ.ship;
   double cargo = 0;
-  for (auto& h : hold) cargo += (double)(h.brought - h.left) * h.price;
-  const double dues = std::min(left(), takings * ship.dues);
+  for (auto& h : hold)
+    if (!sim.econ.def(h.res).untaxed) cargo += (double)(h.brought - h.left) * h.price;
+  const double dues = std::min(left(), (takings - undeclared) * ship.dues);
   s.treasury += dues, spend(dues);
   if (sim.econ.haulage >= 0) serve(sim, (size_t)sim.econ.haulage, std::min(left(), cargo / kPerLoad * sim.priceOf(town, sim.econ.haulage)));
   if (const int r = sim.econ.index("labour"); r >= 0) serve(sim, (size_t)r, std::min(left(), takings * ship.repairs));

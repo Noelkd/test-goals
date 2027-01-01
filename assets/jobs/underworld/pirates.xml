@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <job id="pirates" name="Pirate" colour="#6a3f3f" share="0.0027" wage="6" civic="false" agent="underworld" underworld="true"
      description="Home to pirates, corsairs and wreckers.">
-  <guild id="pirates_guild" name="Brethren of the Coast" join-fee="8" commission-item="stolen_goods" commission-qty="2" commission-standing="7"
+  <guild id="pirates_guild" name="Brethren of the Coast" join-fee="8" commission-item="wine" commission-qty="2" commission-standing="7"
          hall-sprite="lodge" hall-name="Pirate Cove House">
     <ranks>
       <rank name="Member" standing="0" fee="0" skill="0"/>
@@ -18,7 +18,7 @@
   <occupations>
     <occupation id="pirate" name="Pirate" at="water" headcount="1.047" tool="boats" loot="9" shift="night"/>
     <occupation id="corsair" name="Corsair" at="water" headcount="1.047" tool="weapons" inputs="rope:0.375" loot="8" shift="night"/>
-    <occupation id="wrecker" name="Wrecker" at="water" headcount="0.647" tool="lanterns" outputs="stolen_goods:0.9,planks:0.75"/>
+    <occupation id="wrecker" name="Wrecker" at="water" headcount="0.647" tool="lanterns" loot="7" shift="late" steals="cargo"/>
   </occupations>
   <board>
     <posting id="pirates_supplies" title="Boats wanted" item="boats" qty="1" reward-coin="129" reward-standing="5"

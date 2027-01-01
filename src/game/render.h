@@ -128,6 +128,7 @@ class WorldRenderer {
   void buildDetailTexture();
   bool buildTerrain();
   void buildMapTexture();
+  void refreshWoods(const Woodland& woods);    // what has been felled, and what has grown back
   void refreshFarmland(const Farmland& land);  // the fields as they are today
   uint8_t fieldLook(size_t cell) const { return cell < looks_.size() ? looks_[cell] : (uint8_t)FL_none; }
   bool buildBuildings();
@@ -236,6 +237,8 @@ class WorldRenderer {
   void clearGroves();
   static Planted gardenTree(const World& w, const Vec2& at);
   std::vector<uint8_t> looks_;  // of the fields, as they are drawn (FieldLook per cell)
+  const Woodland* woods_ = nullptr;
+  int woodsSeen_ = 0;           // Woodland::version() when trees_, groves_ and canopyTex_ were last brought up to date
   int looksVersion_ = -1;
   void growFields(const Vector3& cam);
   void clearFields();

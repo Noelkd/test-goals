@@ -258,6 +258,21 @@ void shapePlant(Shaper& S, int plant, int variant, bool far) {
       S.limb({bend, 0.45f, bend2}, {bend * 3.f, 0.95f, bend2 * 2.f}, 0.026f, 0.004f, far ? 4 : 6, C_bark, grey);
       boughs(0.30f, 0.80f, far ? 4 : 7, 0.24f, 0.20f, 0.013f, grey, C_bark);
       break;
+    case PL_stump: {  // a short bole, cut across
+      const int n = far ? 5 : 9;
+      S.limb({0, -0.20f, 0}, {0, 0.30f, 0}, 0.72f, 0.50f, n, C_bark, brown);
+      S.limb({0, 0.30f, 0}, {0, 1.f, 0}, 0.50f, 0.46f, n, C_bark, brown);
+      const Vector3 wood{1.f, 0.80f, 0.52f};  // over the grain of the bark, so that the fresh cut is pale
+      const int mid = S.vert({0, 1.f, 0}, {0, 1, 0}, 0.5f, 0.5f, C_bark, wood, 0);
+      int last = -1;
+      for (int i = 0; i <= n; ++i) {
+        const float a = (float)i / (float)n * 2 * PI;
+        const int v = S.vert({std::cos(a) * 0.46f, 1.f, std::sin(a) * 0.46f}, {0, 1, 0}, 0.5f + 0.1f * std::cos(a), 0.5f + 0.1f * std::sin(a), C_bark, wood, 0);
+        if (i)
+          for (int q : {mid, v, last}) S.idx.push_back((unsigned short)q);
+        last = v;
+      }
+    } break;
     case PL_bush:
       S.crown({0, 0.40f, 0}, {0.52f, 0.46f, 0.52f}, far ? 8 : 26, far ? 0.95f : 0.62f, C_bush, rng);
       break;
@@ -631,7 +646,7 @@ void FoliageRenderer::begin(const Vector3& cam) {
 
 void FoliageRenderer::add(Plant p, const Vector3& base, float height, float yaw, float tint, uint32_t variant) {
   const float x = base.x - cam_.x, y = base.y - cam_.y, z = base.z - cam_.z, d = std::sqrt(x * x + z * z);
-  static const float kSway[PL_COUNT] = {0.05f, 0.05f, 0.07f, 0, 0.025f, 0, 0.05f, 0.07f, 0.07f};
+  static const float kSway[PL_COUNT] = {0.05f, 0.05f, 0.07f, 0, 0.025f, 0, 0.05f, 0.07f, 0.07f, 0};
   const int part = d < ShadowMaps::radius(0) + height ? 0 : (d < ShadowMaps::radius(1) + height ? 1 : 2);
   auto put = [&](bool far, int share) {  // share: of the pixels, see kPlantFS
     Shape& s = shapes_[(size_t)((far ? PL_COUNT * kVariants : 0) + p * kVariants + (int)(variant % kVariants))];

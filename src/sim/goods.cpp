@@ -84,7 +84,7 @@ int cheapest(const Sim& sim, const Agent& a, const Recipe::Item& i, const std::f
 bool Sim::salaried(const Occupation& o) const {
   if (o.begs) return false;
   if (o.onCall > 0 || o.later == AT_patients) return true;  // paid to be there when they are wanted
-  return jobs.at(o.guild).appointed || (o.outputs.empty() && o.loot <= 0);
+  return jobs.at(o.guild).appointed || (o.outputs.empty() && !o.robs());
 }
 
 float Sim::fullWage(const Agent& a) const {
@@ -147,6 +147,15 @@ bool Sim::dealsIn(const Agent& a, int res) const {
   return oc.imports && econ.def(res).import && std::any_of(oc.inputs.begin(), oc.inputs.end(), [&](const Recipe::Item& i) { return i.res == res && i.resold; });
 }
 
+std::vector<int> Sim::waresOf(const Agent& a) const {
+  const Occupation& oc = jobs.occ(a.occ);
+  std::vector<int> wares = oc.wares;
+  if (oc.fences)  // whatever thieves have brought them
+    for (auto& w : a.store)
+      if (w.qty > 0.f && std::find(wares.begin(), wares.end(), w.res) == wares.end()) wares.push_back(w.res);
+  return wares;
+}
+
 double Sim::coinOnIsland() const {
   double c = 0;
   for (auto& a : agents)
@@ -160,7 +169,7 @@ double Sim::coinOnIsland() const {
   for (auto& d : livestock.drives) c += d.fee + (d.picked ? 0.f : d.coin);
   for (PersonId p = 1; p <= families.count(); ++p) c += families.person(p).purse;
   for (auto& r : debts.rounds) c += r.coin;
-  return c + outfitters.held() + gold.held() + elders.held();
+  return c + outfitters.held() + gold.held() + elders.held() + fishery.held();
 }
 
 float Sim::materialsCost(const Agent& a) const {
@@ -571,14 +580,14 @@ void Sim::paySlate(Agent& a, float coin) {
 // Whoever sells what came by ship has mostly the coin of others in the till: what it cost at the dock comes off the slate first.
 void Sim::takeFor(Agent& a, int res, float coin) {
   const bool import = dealsIn(a, res);
-  const float cost = econ.ship.dockPrice / kMarketPrice;
+  const float cost = econ.landed(res) / kMarketPrice;
   a.coin += coin, a.earned += import ? coin * (1.f - cost) : coin;
   paySlate(a, coin * (import ? cost : kSlateShare));
 }
 
 void Sim::pickUp(Order& o) {
   o.picked = true;
-  if (o.ship) return harbour.earn(o.coin);
+  if (o.ship) return harbour.earn(o.coin, econ.def(o.res).untaxed);
   if (o.seller < 0) {
     world.settlements[(size_t)o.town].marketCoin += o.coin;
     sales.sold(*this, -1, o.from, o.res, o.qty, o.coin, Sales::Someone, o.buyerWas);
@@ -805,7 +814,7 @@ void Sim::sellToMarket() {
   std::vector<float> offered(S * R, 0.f), served(S * R, 0.f);
   for (size_t t = 0; t < S; ++t)
     for (Agent* a : makers[t])
-      for (int r : jobs.occ(a->occ).wares)
+      for (int r : waresOf(*a))
         if (econ.def(r).service) served[t * R + (size_t)r] += servedBy(*a, r);
         else offered[t * R + (size_t)r] += forTheStalls(*a, r);
   // what the island as a whole is short of, a town with more than it needs sends abroad
@@ -855,7 +864,7 @@ void Sim::sellToMarket() {
     const float canFood = foodCost > 0 ? (float)std::min(1.0, purse / foodCost) : 0.f;
     const float canRest = cost > 0 ? (float)std::min(1.0, std::max(0.0, purse - foodCost) / cost) : 0.f;
     for (Agent* a : makers[t]) {
-      for (const int res : jobs.occ(a->occ).wares) {
+      for (const int res : waresOf(*a)) {
         const size_t r = (size_t)res;
         float coin, q;
         if (const Occupation& oc = jobs.occ(a->occ); oc.assize && econ.def(res).assize) {  // what was advanced comes off at once, so it takes little coin

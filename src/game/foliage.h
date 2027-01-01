@@ -11,7 +11,7 @@
 // Uploads an atlas of power-of-two tiles with mipmaps that never mix two tiles, and frees the image.
 Texture2D loadTiledTexture(Image& im, bool cutout);
 
-enum Plant { PL_oak = 0, PL_pine, PL_birch, PL_dead, PL_bush, PL_rock, PL_grass, PL_corn, PL_green_corn, PL_COUNT };
+enum Plant { PL_oak = 0, PL_pine, PL_birch, PL_dead, PL_bush, PL_rock, PL_grass, PL_corn, PL_green_corn, PL_stump, PL_COUNT };  // stump: of a felled tree, seen from near by only
 
 class FoliageRenderer {
  public:
