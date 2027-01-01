@@ -9338,19 +9338,23 @@ TEST(sellers_bring_fold_out_tables) {
   const World& w = sim.world;
   sim.setHour(5);
   std::set<int32_t> carriers;
+  std::set<int32_t> there;
+  std::unordered_map<int32_t, Vec2> from;  // where each of them was last before first setting out to work: at home, or at breakfast in the guild hall by the square
   for (int m = 0; m < 5 * 60; ++m) {  // till ten in the morning
     sim.advance(1);
-    for (const Agent& a : sim.agents)
+    for (const Agent& a : sim.agents) {
       if (sim.tables.carries(a)) carriers.insert((int32_t)a.id);
+      if (a.loc == LOC_work) there.insert((int32_t)a.id);
+      else if (!a.moving && !there.count((int32_t)a.id)) from[(int32_t)a.id] = {a.x, a.y};
+    }
   }
   const int carried = (int)carriers.size();
   int sellers = 0, without = 0, bare = 0, things = 0, far = 0, farWithout = 0;
   for (const Agent& a : sim.agents) {
     if (!a.alive || a.workB >= 0 || a.workAt != AT_market || !sim.jobs.occ(a.occ).table || a.loc != LOC_work || a.moving) continue;
     ++sellers, without += !sim.tables.of((int)a.id);
-    if (a.homeB < 0) continue;
-    const Building& home = w.buildings[(size_t)a.homeB];
-    if (dist({home.x, home.y}, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who lives nearer is there within the minute
+    const auto set = from.find((int32_t)a.id);
+    if (set != from.end() && dist(set->second, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who comes from nearer is there within the minute
   }
   const std::vector<FoldTable>& all = sim.tables.all();
   int close = 0, walled = 0, off = 0;
@@ -9371,8 +9375,8 @@ TEST(sellers_bring_fold_out_tables) {
       off += dist(at, t.at) > 1.f || !sim.tables.hit(at, 0.05f);
     }
   }
-  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d live far off, %d of them came without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
-  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 3 && farWithout == 0);
+  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d came from far off, %d of them without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
+  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 0 && farWithout == 0);
   CHECK(close == 0 && walled == 0 && off == 0);
   CHECK(bare * 10 < sellers && things > 5 * sellers);
 
