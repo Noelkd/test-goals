@@ -204,7 +204,7 @@ Beggars are not `salaried`.
 * Every field knows how far it is ploughed, sown, weeded and reaped (0 to 1). Cells change their look one after the other,
   so one sees the work move over the field (`Farmland::paint`, `WorldRenderer::refreshFarmland`).
 * The corn goes into the farm's barn in the sheaf. Only threshing brings grain to the market, by just so many people that
-  the barn lasts until the next harvest, and, on farms of five hands and more, by a fifth of them at least while the others reap. That is why food does not swing with the seasons. Its `outputs` are corn first, then the straw.
+  the barn lasts until the next harvest, and in the harvest by up to a fifth of the hands, if the others can still bring everything in on time. That is why food does not swing with the seasons. Its `outputs` are corn first, then the straw.
 * A quarter of what is reaped is put by as seed (`kSeedShare`) until there is enough for all the fields. Sowing takes that first, then corn from the barn,
   and with too little of both the field stands thin the next summer.
 * The hens get bran, which one of the hands buys in the market, and only what is lacking in corn.

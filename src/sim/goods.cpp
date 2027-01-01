@@ -676,7 +676,11 @@ void Sim::spoil() {
   };
   for (auto& s : world.settlements)
     for (int r = 0; r < econ.count(); ++r)
-      if (econ.def(r).keeps > 0) s.marketStock[(size_t)r] -= lose(r, s.marketStock[(size_t)r], s.demandAvg[(size_t)r]);
+      if (const ResourceDef& d = econ.def(r); d.keeps > 0) {
+        // of food, by what the town eats in an ordinary week: otherwise a dear one is bought less, rots for it and gets dearer still
+        const float usual = d.food ? econ.dietShare(r) * (float)s.population / d.nutrition : 0.f;
+        s.marketStock[(size_t)r] -= lose(r, s.marketStock[(size_t)r], std::max(usual, s.demandAvg[(size_t)r]));
+      }
   for (auto& a : agents) {
     if (!a.alive) continue;
     const Occupation& oc = jobs.occ(a.occ);
@@ -824,16 +828,19 @@ void Sim::sellToMarket() {
       else s.treasury += pay;  // done by people in the town's own pay
     }
     std::vector<float> part(R, 0.f);
-    double cost = 0;
+    double cost = 0, foodCost = 0;
     for (size_t r = 0; r < R; ++r) {
       const float have = offered[t * R + r];
       if (have <= 1e-4f) continue;
       const float target = econ.def((int)r).food ? kFoodPlenty * foodTarget(s, (int)r) : marketDays(econ.def((int)r)) * s.demandAvg[r] + 1.f;
       const float out = abroad[r] > 0 ? abroad[r] * have / offeredAll[r] : 0.f;
       part[r] = std::clamp((target + out - s.marketStock[r]) / have, 0.f, 1.f);
-      if (!econ.def((int)r).assize) cost += (double)part[r] * have * priceOf((int)t, (int)r) * kMarketPrice;
+      if (!econ.def((int)r).assize) (econ.def((int)r).food ? foodCost : cost) += (double)part[r] * have * priceOf((int)t, (int)r) * kMarketPrice;
     }
-    const float can = cost > 0 ? (float)std::min(1.0, std::max(0.0, s.marketCoin) * 0.9 / cost) : 0.f;
+    // a market short of coin buys what people eat before anything else
+    const double purse = std::max(0.0, s.marketCoin) * 0.9;
+    const float canFood = foodCost > 0 ? (float)std::min(1.0, purse / foodCost) : 0.f;
+    const float canRest = cost > 0 ? (float)std::min(1.0, std::max(0.0, purse - foodCost) / cost) : 0.f;
     for (Agent* a : makers[t]) {
       for (const int res : jobs.occ(a->occ).wares) {
         const size_t r = (size_t)res;
@@ -855,7 +862,7 @@ void Sim::sellToMarket() {
         if (econ.def(res).service) {
           q = servedBy(*a, res), coin = (float)(perUnit[r] * q);
         } else {
-          q = forTheStalls(*a, res) * part[r] * can;
+          q = forTheStalls(*a, res) * part[r] * (econ.def(res).food ? canFood : canRest);
           coin = q * priceOf((int)t, res) * kMarketPrice;
           stow(*a, res, -q);
           s.marketStock[r] += q, s.marketCoin -= coin;
