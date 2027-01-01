@@ -144,6 +144,7 @@ class WorldRenderer {
   std::vector<ZoneMesh> streets_;   // paving of the lanes and squares (in `wall`)
   std::vector<Mesh> near_;          // insides of the buildings around the camera
   std::vector<Mesh> shut_;          // doors too far off to see in through
+  std::vector<std::pair<int, bool>> nearLit_;  // the houses in near_, and whether the hearth burns there
   Vector3 nearAt_{1e9f, 0, 0};      // camera position near_ was built for
   void buildStreets();
   struct Goods {                    // the things in a building, or on a stall
@@ -186,7 +187,7 @@ class WorldRenderer {
   std::vector<uint8_t> stores_;     // Sim::storeLevels, looked up now and then
   int32_t storesAt_ = -1;
   void refreshStores(const Sim& sim, const Vector3& cam);  // goods come and go: the insides around the camera are built anew
-  void buildNear(const Vector3& cam);
+  void buildNear(const Sim& sim, const Vector3& cam);
   Mesh spriteMesh_{};
   Material spriteMat_{}, wallMat_{}, roofMat_{}, paveMat_{}, earthMat_{}, planMat_{};
   Texture2D roofTex_{}, paveTex_{}, earthTex_{};

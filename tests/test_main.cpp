@@ -3834,6 +3834,14 @@ TEST(player_joins_a_new_guild) {
   CHECK(sim.playerBuyWare(shoes, &msg));
   CHECK_EQ(sim.player.goods[(size_t)shoes], 1);
   CHECK(!sim.playerBuyWare(sim.econ.index("shaves"), &msg));
+  const int straw = sim.econ.index("straw");  // a good deal less than a coin, and it must not say that it costs nothing
+  Settlement& here = sim.world.settlements[(size_t)sim.player.settlement];
+  here.marketStock[(size_t)straw] = 10.f, here.priceMul[(size_t)straw] = 1.f;
+  CHECK(sim.playerBuyWare(straw, &msg));
+  CHECK(msg.find("for 0.25 coins") != std::string::npos);
+  CHECK_EQ(util::price(0.001), std::string("0.01"));
+  CHECK_EQ(util::price(0.997), std::string("1"));
+  CHECK_EQ(util::price(12.4), std::string("12"));
 }
 
 // ------------------------------------------------------------------ collision

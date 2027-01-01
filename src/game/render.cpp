@@ -1987,8 +1987,9 @@ void WorldRenderer::dropPlans() {
 namespace {
 
 // Floors, plaster, partitions, stairs and furniture of one building, with or without its upper floor.
+// In a hearth that is not `lit` the logs lie in cold ash.
 // What lies on it and in it comes from addThings.
-void addInterior(MB& m, const Building& b, bool upper) {
+void addInterior(MB& m, const Building& b, bool upper, bool lit) {
   const SpriteAtlas* A = m.atlas;
   const Rectangle tFlat = A->tileUv("flat"), tWood = A->tileUv("wood_plain"), tStone = A->tileUv("stone_plain");
   const float hw = b.w * 0.5f - 0.2f, hd = b.d * 0.5f - 0.2f, dw = doorHalf(b);
@@ -2174,7 +2175,7 @@ void addInterior(MB& m, const Building& b, bool upper) {
       case FU_hearth: {
         box(u0, u1, v0, v1, y0, y0 + 0.3f, tStone, Color{170, 160, 150, 255});
         const float iu = f.w > f.d ? 0.3f : 0.12f, iv = f.w > f.d ? 0.12f : 0.3f;
-        box(u0 + iu, u1 - iu, v0 + iv, v1 - iv, y0 + 0.3f, y0 + 0.5f, tFlat, Color{214, 74, 22, kEmber});
+        box(u0 + iu, u1 - iu, v0 + iv, v1 - iv, y0 + 0.3f, y0 + 0.5f, tFlat, lit ? Color{214, 74, 22, kEmber} : Color{92, 88, 84, 255});
         for (int q = -1; q <= 1; ++q)  // logs across the embers
           box(f.u + (float)q * 0.24f - 0.05f, f.u + (float)q * 0.24f + 0.05f, v0 + iv * 0.8f, v1 - iv * 0.8f, y0 + 0.47f, y0 + 0.57f, tWood, Color{70, 52, 42, 255});
         box(u0, u1, v0, v1, y0 + 1.5f, y1, tStone, Color{150, 142, 134, 255}, false);  // hood
@@ -2551,10 +2552,12 @@ void WorldRenderer::refreshGoods(const Sim& sim, const Vector3& cam) {
   }
 }
 
-void WorldRenderer::buildNear(const Vector3& cam) {
+void WorldRenderer::buildNear(const Sim& sim, const Vector3& cam) {
   const float dx = cam.x - nearAt_.x, dz = cam.z - nearAt_.z;
-  if (dx * dx + dz * dz < 16.f) return;
+  const bool same = std::all_of(nearLit_.begin(), nearLit_.end(), [&](const auto& h) { return sim.hearths.lit(h.first) == h.second; });
+  if (dx * dx + dz * dz < 16.f && same) return;
   nearAt_ = cam;
+  nearLit_.clear();
   for (auto& m : near_)
     if (m.vboId) UnloadMesh(m);
   near_.clear();
@@ -2571,7 +2574,9 @@ void WorldRenderer::buildNear(const Vector3& cam) {
     if (b.rooms.empty()) continue;
     const float d = dist({b.x, b.y}, {cam.x, cam.z});
     if (d < tune.interiorRadius) {
-      addInterior(m, b, upstairsShown(b, cam));
+      const bool lit = sim.hearths.lit(bi);
+      addInterior(m, b, upstairsShown(b, cam), lit);
+      nearLit_.push_back({bi, lit});
     } else if (!doors.full()) {  // too far to see in: the door is shut
       const float w = doorHalf(b), v = b.d * 0.5f - 0.04f, y = b.floorY - 0.02f;
       const Vec2 p = b.toWorld(-w, v), q = b.toWorld(w, v);
@@ -3576,7 +3581,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
   rlDisableBackfaceCulling();
   rlEnableDepthTest();
   refreshGoods(sim, cam.position);
-  buildNear(cam.position);
+  buildNear(sim, cam.position);
   notices_.refresh(sim, cam.position);
 
   // ---- shadow maps: the scene as the sun sees it
