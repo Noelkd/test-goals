@@ -10375,7 +10375,11 @@ TEST(contraband_comes_off_the_ship_at_night) {
   const double landed = contraband(sim) - before;
   std::printf("    %.1f of %.0f run ashore for %.0f coins\n", landed, brought, h.tally.untaxed);
   CHECK(h.tally.untaxed > 0 && h.undeclared == h.tally.untaxed && h.undeclared < h.takings);
-  CHECK(landed > 0.3 && landed <= brought);
+  double left = 0;
+  for (auto& x : h.hold)
+    if (sim.econ.def(x.res).untaxed) left += x.left;
+  CHECK(landed > 0.3);
+  CHECK(landed <= brought - left + 0.01);  // no more than went out of the hold, but for rounding
 }
 
 // What the clippers sell as silver is missing from the coin in the tills.
