@@ -2959,7 +2959,8 @@ void Sim::tradeBetweenTowns() {
       }
       if (from != to && gap(to) >= 0.5 && world.settlements[from].marketStock[i] >= 1.f) mv[to] = 1.f, mv[from] = -1.f;
     } else {
-      for (size_t k = 0; k < n; ++k) mv[k] = (float)(0.15 * (stock * need[k] / sum - world.settlements[k].marketStock[i]));
+      const double soon = rd.raw || rd.assize ? 0.4 : 0.15;  // the corn carts go first: every town mills and bakes its own, whether it has farms or not
+      for (size_t k = 0; k < n; ++k) mv[k] = (float)(soon * (stock * need[k] / sum - world.settlements[k].marketStock[i]));
     }
     for (size_t k = 0; k < n; ++k)
       if (mv[k] < 0) {
