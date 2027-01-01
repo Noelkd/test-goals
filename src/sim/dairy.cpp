@@ -260,6 +260,18 @@ void Dairy::night(Sim& sim) {
     }
     if (best && sim.changeTrade(*best, man)) takeOver(*best);
   }
+  // Nobody new for a round that is left behind: whoever walks the shortest in that town takes it over, if it is the longer one,
+  // with as many of their own regulars as fit. The rest of those wait for the next milkman.
+  for (Round& left : rounds) {
+    if (left.milkman >= 0 || left.regulars.empty()) continue;
+    Round* least = nullptr;
+    for (Round& r : rounds)
+      if (r.milkman >= 0 && r.town == left.town && r.regulars.size() < left.regulars.size() && (!least || r.regulars.size() < least->regulars.size())) least = &r;
+    if (!least) continue;
+    std::swap(left.milkman, least->milkman), std::swap(left.milkmanWas, least->milkmanWas);
+    std::swap(left.doneOn, least->doneOn), std::swap(left.eveningOn, least->eveningOn);
+    while (!least->regulars.empty() && left.regulars.size() < (size_t)kRegulars) left.regulars.push_back(least->regulars.back()), least->regulars.pop_back();
+  }
   std::erase_if(rounds, [](const Round& r) { return r.milkman < 0 && r.regulars.empty(); });
   for (Round& r : rounds) {  // households that moved out, or where nobody drinks milk any more
     const size_t was = r.regulars.size();

@@ -16,8 +16,8 @@
   <line>if G(sleep) and not at_home then a(go(home))</line>
   <line>if G(rest) and not G(work) and not G(sleep) and not at_home then a(go(home))</line>
   <line>if G(rest) and not G(work) and not G(sleep) and at_home then a(rest)</line>
-  <line>if G(warm_up) and not G(work) and not at_home then a(go(home))</line>
-  <line>if G(warm_up) and not G(work) and at_home then a(warm_up)</line>
+  <line>if G(warm_up) and not G(work) and P(not cold_home) and not at_home then a(go(home))</line>
+  <line>if G(warm_up) and not G(work) and P(not cold_home) and at_home then a(warm_up)</line>
 
   <!-- Thirst -->
   <line>if G(drink) and P(at(work)) then a(drink)</line>
@@ -39,6 +39,10 @@
   <!-- Health -->
   <line>if G(heal) and P(at(healer)) then a(heal)</line>
   <line>if G(heal) and not G(work) and not P(at(healer)) then a(go(healer))</line>
+
+  <!-- Cold, and nothing to burn at home: by the fire in the tavern, when there is no wood to be bought either -->
+  <line>if G(warm_up) and not G(work) and P(cold_home) and P(at(tavern)) then a(socialize)</line>
+  <line>if G(warm_up) and not G(work) and P(cold_home) and P(not is_night) and P(not no_room(tavern)) then a(go(tavern))</line>
 
   <!-- Job duty -->
   <line>if G(work) and P(at(work)) then a(work)</line>

@@ -1677,6 +1677,7 @@ void App::drawRoomPanel() {
   std::string goods = sim_.storeText(sim_.storeOf(bi), 6);
   if (!goods.empty()) goods = "In store: " + goods;
   if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "In the pits: " : ".  In the pits: ") + pits;
+  if (!sim_.hearths.lit(bi)) goods += (goods.empty() ? "" : ".  ") + std::string("The hearth is cold: there is no wood in the house");
   const int papers = papersHere();
   if (papers == bi) goods += (goods.empty() ? "" : ".  ") + std::string("[C] Papers: ") + papersLine(bi);
   if (const std::string pit = sim_.mines.text(bi); !pit.empty()) goods += (goods.empty() ? "" : ".  ") + pit;

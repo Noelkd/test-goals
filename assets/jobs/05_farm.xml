@@ -106,7 +106,7 @@
       <task id="cart"   name="cutting hay from the stack" months="sep-may" tool="rake"/>
     </occupation>
     <occupation id="osier_cutter" name="Osier Cutter" at="water" headcount="0.6" tool="knives" outputs="osiers:9"/>
-    <occupation id="beekeeper" name="Beekeeper" at="home" headcount="1.833" tool="tools" outputs="wax:1.8"/>
+    <occupation id="beekeeper" name="Beekeeper" at="home" headcount="1.833" tool="tools" outputs="wax:1.8,honey:4"/>
   </occupations>
   <board>
     <posting id="tools_for_harvest" title="Tools for the harvest" item="tools" qty="1" reward-coin="14" reward-standing="4"

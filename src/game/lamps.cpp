@@ -133,7 +133,7 @@ bool Lamps::hasLight(const Sim& sim, int building, int floor) const {
   if (building >= (int)sim.candles.houses.size()) return true;
   const Candles::House& h = sim.candles.houses[(size_t)building];
   for (size_t r = 0; r < rooms.size(); ++r)
-    if (rooms[r].floor == floor && (h.hearths >> r & 1u)) return true;
+    if (rooms[r].floor == floor && sim.hearths.lit(building) && (h.hearths >> r & 1u)) return true;
   for (const Candles::Stick& s : h.sticks)
     if (s.left > 0.f && (size_t)s.room < rooms.size() && rooms[(size_t)s.room].floor == floor) return true;
   return h.sticks.empty() && h.hearths == 0;
@@ -241,7 +241,7 @@ void Lamps::update(const Sim& sim, const Crowd& crowd, const Vector3& cam, int c
         burns = f, top = kDish + kCandleTall * stepOfCandle(stick->left);  // the flame sinks with the candle
       }
       // a fire is banked when nobody is up
-      const float level = fire ? 0.16f + 0.84f * on : burns * (r.always ? 0.8f : 1.f) * (0.30f + 0.70f * dark_);
+      const float level = fire ? (r.kind == LampKind::Hearth && !sim.hearths.lit(bi) ? 0.f : 0.16f + 0.84f * on) : burns * (r.always ? 0.8f : 1.f) * (0.30f + 0.70f * dark_);
       const float f = level * flicker(seed * 40.f, fire ? 0.13f : 0.06f);
       if (level < 0.01f) continue;
       Lamp l;

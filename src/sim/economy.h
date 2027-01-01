@@ -50,6 +50,7 @@ struct ResourceDef {
   float tripDays = 0, tripFinds = 0;
   float burnHours = 0;      // of candles: how long one gives light, and how many are sold together (sim/candles.h)
   int bundle = 1;
+  float lampNight = 0;      // of lamp oil: how much a street lantern burns in a night (Sim::lampRound)
   bool shopOnly = false;    // sold="shop": over the counter of the adventurers' shop, which has it made to order; no maker brings it to the market
   int second = -1;          // of clothes: what those buy instead who cannot pay for new ones; it lasts lifeDays of its own
   float rags = 0;           // linen rags left of one that is past mending
@@ -89,6 +90,11 @@ class Economy {
   float reliefReserve = 0.5f;  // coins an agent keeps before buying food
 
   const std::vector<int>& wants() const { return wants_; }  // resources villagers use up in daily life
+  int wantIndex(int res) const {  // its place in wants(), and so in Agent::wear; -1 if it is none of them
+    for (size_t k = 0; k < wants_.size(); ++k)
+      if (res >= 0 && wants_[k] == res) return (int)k;
+    return -1;
+  }
   const std::vector<int>& gear() const { return gear_; }    // what adventurers pack; Agent::kit is in this order
   int gearIndex(int res) const {
     for (size_t i = 0; i < gear_.size(); ++i)
@@ -102,6 +108,8 @@ class Economy {
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours
+  int lampOil = -1;  // what has lamp-night
+  int potions = -1, elixirs = -1, care = -1;  // what makes people well again (Sim::treat)
   int seals = -1;    // wax for papers and letters (sim/contracts.h)
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;

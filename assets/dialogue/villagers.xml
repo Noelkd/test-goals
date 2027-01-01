@@ -11,7 +11,7 @@
                  tool worn_tool makes | thin_seam (their pit gives less and less) worked_out (there is none left to dig in) | hunting (knows where the animals are) | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one) | apprenticed (away from home to learn a trade) gathering (of the village) helping_build (a house, for a neighbour)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays) |
-                 alcoholic (see agents/drunk.xml) | in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker
+                 alcoholic (see agents/drunk.xml) | cold_home (it is winter, and they have nothing to burn) | in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
@@ -232,6 +232,8 @@
     <line if="need:thirst" priority="1">Parched. I need the well, or better, the tavern.</line>
     <line if="need:fatigue" priority="1">I am so tired that I could sleep standing up.</line>
     <line if="need:warmth" priority="1">Chilled to the bone. I want a fire and a thick blanket.</line>
+    <line if="cold_home" priority="1">Cold. The wood is used up, and there has been no fire at home since.</line>
+    <line if="cold_home" priority="1">I slept in my coat last night. There is not a log left in the house.</line>
     <line if="need:health" priority="1">Poorly. I ought to see the healer before it gets worse.</line>
     <line if="need:security" priority="1">I worry. The larder is low, the purse is light, and there is always tomorrow.</line>
     <line if="need:belonging" priority="1">A little lonely, truth be told. It is kind of you to stop and talk.</line>
