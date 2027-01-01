@@ -388,7 +388,7 @@ void Sim::buildVariantLookup() {
   const char* pn[PA_COUNT] = {"at(home)", "at(work)", "at(market)", "at(guild)", "at(plaza)", "at(tavern)", "at(healer)",
                               "at(temple)", "at(well)", "is_night", "is_shift", "is_winter", "is_weekend", "has_work",
                               "travelling", "errand", "has_explored", "no_room(guild)", "no_room(tavern)", "no_room(temple)", "no_room(plaza)",
-                              "outing(home)", "outing(tavern)", "outing(temple)", "outing(plaza)", "before_work", "drinking"};
+                              "outing(home)", "outing(tavern)", "outing(temple)", "outing(plaza)", "before_work", "drinking", "cold_home"};
   for (int i = 0; i < PA_COUNT; ++i) pa_[i] = goal::intern(pn[i]);
 
   // Maslow plan
@@ -614,6 +614,8 @@ void Sim::spawnAgents() {
   arms.found(*this);
   dairy.found(*this);
   candles.found(*this);
+  hearths.found(*this);
+  used = {};
   outfitters.found(*this);
   rustlers.found();
   thefts.found();
@@ -914,8 +916,33 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   }
   set(PA_drinking, a.drink >= 0);
   set(PA_before_work, a.alcoholic && !isShift && (inShift(a, (hour + 1) % 24) || inShift(a, (hour + 2) % 24)));
-  // time to see what the market has: the tool of the trade is worn out, or it has been a couple of days
-  set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || day - a.lastShopDay >= 2));
+  const bool cold = coldAtHome(a);
+  set(PA_cold_home, cold);
+  // time to see what the market has: the tool of the trade is worn out, there is no fire, or it has been a couple of days
+  set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || cold || day - a.lastShopDay >= 2));
+}
+
+// Nothing left to burn, in winter.
+bool Sim::coldAtHome(const Agent& a) const { return season() == 3 && !hearths.lit(a.homeB); }
+
+// Whoever is unwell at home takes a dose of the potion they have bought, a quarter of the flask, or in a bad way their elixir.
+void Sim::treat(Agent& a, ThreadDelta& td, int32_t m) const {
+  constexpr int kBetween = 12 * 60;          // minutes
+  constexpr float kIll = 70.f, kDying = 30.f;
+  constexpr uint8_t kDose = 62;              // of Agent::wear
+  if (a.health >= kIll || a.loc != LOC_home || a.moving || m - a.dosedAt < kBetween) return;
+  auto have = [&](int k) { return k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0; };
+  auto wantsNew = [&](int res) { td.demand[(size_t)a.settlement * (size_t)econ.count() + (size_t)res] += 1.f; };
+  if (const int k = econ.wantIndex(econ.elixirs); a.health < kDying && have(k)) {
+    a.wear[(size_t)k] = 0, a.health = std::min(100.f, a.health + 60.f), a.dosedAt = m;
+    wantsNew(econ.elixirs), ++td.used.elixirs;
+  } else if (const int p = econ.wantIndex(econ.potions); have(p)) {
+    uint8_t& left = a.wear[(size_t)p];
+    a.health = std::min(100.f, a.health + 20.f * (float)std::min(left, kDose) / (float)kDose), a.dosedAt = m;
+    left = (uint8_t)(left - std::min(left, kDose));
+    if (left == 0) wantsNew(econ.potions);
+    ++td.used.atHome;
+  }
 }
 
 // Free time is spent an hour and a half here and an hour and a half there. Everybody has their own hours for moving on.
@@ -1013,12 +1040,20 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   else a.fatigue += dm * (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
   bool indoors = a.loc == LOC_home || lodging || a.loc == LOC_tavern || (a.loc == LOC_work && a.activity == ACT_work);
   bool cold = isNight || season() == 3;
-  if (indoors) a.warmth -= dm * 0.6f;
+  const bool chilled = a.loc == LOC_home && coldAtHome(a);  // the blankets keep the worst of it off
+  if (chilled) a.warmth = std::max(a.warmth, std::min(85.f, a.warmth + dm * 0.12f));
+  else if (indoors) a.warmth -= dm * 0.6f;
   else if (cold) a.warmth += dm * 0.14f * (season() == 3 ? 1.5f : 1.f);
   else a.warmth -= dm * 0.2f;
   if (a.hunger >= 96.f) a.health -= dm * 0.03f;
   if (a.warmth >= 92.f) a.health -= dm * 0.015f;
-  if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f) a.health += dm * 0.03f;
+  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= dm * 0.05f;  // a fever, but nobody dies of a cold bed alone
+  if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f && a.health < 100.f) {
+    const int k = econ.wantIndex(econ.care);  // with a doctor to look after them they mend sooner
+    const bool cared = k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0;
+    a.health += dm * (cared ? 0.05f : 0.03f);
+  }
+  treat(a, td, m);
   a.drunk = std::max(0.f, a.drunk - dm * taverns.rules.soberUp);
   a.belonging -= dm * 0.016f;
   a.belonging += dm * 0.004f;  // guild & family ties
@@ -1443,13 +1478,15 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
   const std::vector<int>& wants = econ.wants();
   const size_t W = std::min(wants.size(), a.wear.size());
   if (W == 0) return;
+  const bool cold = coldAtHome(a);
   const size_t start = (size_t)(hash64(a.id * 977u + (uint64_t)day) % W);  // no ware is always last in line
   for (size_t i = 0; i < W; ++i) {
     const size_t k = (start + i) % W;
     if (a.wear[k] != 0) continue;
     const ResourceDef& rd = econ.def(wants[k]);
     if (rd.larder > 0 && a.larder + rd.larder > econ.larderCap) continue;  // the pantry is full
-    const bool isNew = buyKind(wants[k], toSpare(a), &got);
+    const float budget = cold && hearths.isFuel(wants[k]) ? std::max(toSpare(a), a.coin - 1.f) : toSpare(a);  // nothing is as urgent as a fire
+    const bool isNew = buyKind(wants[k], budget, &got);
     if (!isNew && (rd.second < 0 || !buy(rd.second, toSpare(a)))) continue;
     if (rd.second >= 0 && a.looksForSecond == isNew) td.demand[base + (size_t)(isNew ? got : rd.second)] += 1.f;  // they had asked for the other kind
     clothes.renew(*this, a, k, !isNew);
@@ -1471,7 +1508,8 @@ void Sim::wearOut(Agent& a) {
   for (size_t k = 0; k < a.wear.size() && k < wants.size(); ++k) {
     if (a.wear[k] == 0 && newlyInSeason(wants[k])) s.demandToday[(size_t)wants[k]] += 1.f;  // everybody looks forward to the first berries
     if (a.wear[k] == 0 || a.wear[k] == Agent::kNoUse || wants[k] == econ.candles || Arms::duty(*this, a, (int)k)) continue;  // candles only go by burning, and armour in service wears in Arms::night
-    const float use = ease * 250.f / std::max(1.f, econ.def(wants[k]).lifeDays);
+    const float pace = hearths.isFuel(wants[k]) ? Hearths::pace(season()) : 1.f;
+    const float use = pace * ease * 250.f / std::max(1.f, econ.def(wants[k]).lifeDays);
     int n = (int)use;
     if (a.rng.f() < use - (float)n) ++n;
     a.wear[k] = (uint8_t)std::max(0, (int)a.wear[k] - n);
@@ -1620,6 +1658,9 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       td.supply[base + (size_t)made] += q;
       td.foodProd[sid] += (double)q * econ.def(out.res).foodValue();
     }
+    if (task && &outputs != &oc.outputs && !outputs.empty() && !waiting && !post)  // and what comes off whatever they bring in today
+      for (auto& out : oc.outputs)
+        if (out.leaves && stored(a, out.res) < out.qty * kBarnDays) stow(a, out.res, out.qty * flow * grade), td.supply[base + (size_t)out.res] += out.qty * flow * grade;
     for (auto& find : oc.finds)
       if (!toOrder && stored(a, find.res) < 5.f && a.rng.f() < find.qty * flow) stow(a, find.res, 1.f), td.supply[base + (size_t)find.res] += 1.f;
   }
@@ -1805,13 +1846,27 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       if (a.loc == LOC_healer && !a.moving && a.coin >= 3.f && a.health < 88.f) {
         a.coin -= 3.f;
         td.treasury[a.settlement] += 3.0;
-        a.health = std::min(100.f, a.health + 32.f);
+        // out of that the town buys the dose they are given, a quarter of a flask. When none is to be had, rest and a clean bandage do less
+        constexpr float kDose = 0.25f;
+        bool dosed = false;
+        if (const int res = econ.potions; res >= 0) {
+          const size_t i = (size_t)a.settlement * (size_t)econ.count() + (size_t)res;
+          td.demand[i] += kDose;
+          if (snapshot_[i] + td.stock[i] >= kDose) {
+            const double cost = (double)kDose * priceOf(a.settlement, res);
+            td.stock[i] -= kDose, td.retail[i] += kDose;
+            td.marketCoin[a.settlement] += cost, td.treasury[a.settlement] -= cost;
+            dosed = true;
+          }
+        }
+        ++td.used.visits, td.used.doses += dosed;
+        a.health = std::min(100.f, a.health + (dosed ? 32.f : 14.f));
         a.busyUntil = m + 60;
         a.activity = ACT_heal;
       }
       break;
     case V_warm_up:
-      if (a.loc == LOC_home && !a.moving) {
+      if (a.loc == LOC_home && !a.moving && !coldAtHome(a)) {
         a.warmth = std::max(0.f, a.warmth - 2.5f);
         a.activity = ACT_warm;
       }
@@ -2316,7 +2371,8 @@ void Sim::lampRound(Agent& a, ThreadDelta& td, int32_t m) {
       a.activity = ACT_work;
       a.yaw = std::atan2(l.pos.y - at.y, l.pos.x - at.x);
       if (m < a.lampDue) return;
-      l.lit = want;
+      if (want && !fillLantern(a.settlement, td)) l.dry = true;
+      else l.lit = want;
       a.lampAt = -1;
       return;  // and a look at the work
     }
@@ -2325,8 +2381,10 @@ void Sim::lampRound(Agent& a, ThreadDelta& td, int32_t m) {
   float best = 1e30f;
   const int end = std::min(a.lampEnd, (int)s.lanterns.size());
   for (int i = a.lampFirst; i < end; ++i) {
-    const float d = dist2(s.lanterns[(size_t)i].stand, at);
-    if (s.lanterns[(size_t)i].lit != want && d < best) best = d, a.lampAt = i;
+    StreetLantern& l = s.lanterns[(size_t)i];
+    if (!want) l.dry = false;  // another night, another try
+    const float d = dist2(l.stand, at);
+    if (l.lit != want && !l.dry && d < best) best = d, a.lampAt = i;
   }
   if (a.lampAt < 0) {  // all done
     if (a.loc != LOC_home) startMove(a, LOC_home, a.homeB);
@@ -2355,6 +2413,20 @@ void Sim::lampRound(Agent& a, ThreadDelta& td, int32_t m) {
   a.activity = ACT_walk;
   a.lampDue = m + 3 + (int32_t)std::min(90.f, len / 2.4f);
   a.busyUntil = a.lampDue;
+}
+
+// Oil for one night, from the market and at the town's expense.
+bool Sim::fillLantern(int sid, ThreadDelta& td) const {
+  const int oil = econ.lampOil;
+  if (oil < 0) return true;
+  const size_t i = (size_t)sid * (size_t)econ.count() + (size_t)oil;
+  const float need = econ.def(oil).lampNight;
+  td.demand[i] += need;
+  if (snapshot_[i] + td.stock[i] < need) return ++td.used.dry, false;
+  const double cost = (double)need * priceOf(sid, oil);
+  td.stock[i] -= need, td.retail[i] += need;
+  td.marketCoin[(size_t)sid] += cost, td.treasury[(size_t)sid] -= cost;
+  return ++td.used.filled, true;
 }
 
 void Sim::shareLanterns() {
@@ -2387,6 +2459,7 @@ void Sim::settleLanterns() {
     const int end = std::min(a.lampEnd, (int)all.size());
     for (int i = a.lampFirst; i < end; ++i) {
       const float f = (float)(i - a.lampFirst + 1) / (float)(end - a.lampFirst);
+      all[(size_t)i].dry = false;
       all[(size_t)i].lit = h < 4.5f + 3.f * f || h > 17.5f + 3.f * f;
     }
   }
@@ -2505,6 +2578,7 @@ void Sim::tick() {
     std::fill(td.deaths.begin(), td.deaths.end(), 0);
     std::fill(td.order.begin(), td.order.end(), 0.f);
     td.meals = 0;
+    td.used = {};
     td.promotions = 0;
   }
 
@@ -2546,6 +2620,7 @@ void Sim::tick() {
       dayDeaths_ += td.deaths[(size_t)s];
     }
     dayMeals_ += td.meals;
+    used.visits += td.used.visits, used.doses += td.used.doses, used.atHome += td.used.atHome, used.elixirs += td.used.elixirs, used.filled += td.used.filled, used.dry += td.used.dry;
     dayPromotions_ += td.promotions;
     for (int s = 0; s < sidN; ++s) {
       dayFoodProd_ += td.foodProd[(size_t)s];
@@ -2569,6 +2644,7 @@ void Sim::tick() {
   dairy.minute(*this);
   clothes.minute(*this);
   candles.minute(*this);
+  hearths.minute(*this);
   foraging.minute(*this);
   hunting.minute(*this);
   outfitters.minute(*this);
@@ -2647,6 +2723,7 @@ void Sim::finishDay() {
   outfitters.night(*this);
   clothes.night(*this);
   candles.night(*this);
+  hearths.night(*this);
   liftPits();
   mines.night(*this);
   hunting.night(*this);
@@ -2943,19 +3020,19 @@ void Sim::changeTrades() {
     for (auto& f : farmland.farms) ableAll[(size_t)econ.hay] += f.stack / (float)kDaysPerYear;
   for (auto& s : world.settlements)
     for (size_t r = 0; r < R; ++r) askedAll[r] += s.demandAvg[r];
-  // the millers buy more one week and less the next, but people eat bread every day
-  int mouths = 0;
-  for (auto& s : world.settlements) mouths += s.population;
-  for (int f : econ.foods())
-    if (econ.def(f).raw) askedAll[(size_t)f] = std::max(askedAll[(size_t)f], kCornAHead * (float)mouths * econ.dietShare(f) / econ.def(f).nutrition);
-  // as long as the land brings in less than that, nobody is let go who works it
-  auto needed = [&](const Occupation& o) {
-    return o.steady && std::any_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) { return econ.def(i.res).raw && ableAll[(size_t)i.res] / 0.8f < askedAll[(size_t)i.res]; });
-  };
   // with full granaries and more hands on the land than the island can eat from, a farmer is as free to go as anybody
   float least = 1e30f;
   for (auto& s : world.settlements) least = std::min(least, foodDays(s.id));
   const bool fullGranaries = least > world.params.initialFoodDays * kSafeGranary;
+  // and with little in store nobody is let go as long as the land brings in less than people eat. The millers buy more one
+  // week and less the next, so it is the mouths that count
+  int mouths = 0;
+  for (auto& s : world.settlements) mouths += s.population;
+  auto needed = [&](const Occupation& o) {
+    return o.steady && !fullGranaries && std::any_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) {
+      return econ.def(i.res).raw && ableAll[(size_t)i.res] / 0.8f < kCornAHead * (float)mouths * econ.dietShare(i.res) / econ.def(i.res).nutrition;
+    });
+  };
   auto spared = [&](const Occupation& o) {
     return o.steady && fullGranaries && !o.outputs.empty() && std::all_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) {
       return !econ.def(i.res).food || ableAll[(size_t)i.res] / 0.8f - i.qty > kSparedHands * askedAll[(size_t)i.res];
@@ -3420,6 +3497,13 @@ bool Sim::playerEat(std::string* msg) {
   auto say = [&](const std::string& t) {
     if (msg) *msg = t;
   };
+  if (player.health < 90.f && (player.meals <= 0 || player.hunger < 12.f))  // nothing to eat, or no appetite: then something for the wounds
+    for (const auto& [res, heals] : {std::pair<int, float>{econ.potions, 50.f}, {econ.elixirs, 100.f}})
+      if (res >= 0 && (size_t)res < player.goods.size() && player.goods[(size_t)res] > 0) {
+        player.goods[(size_t)res] -= 1;
+        player.health = std::min(100.f, player.health + heals);
+        return say(res == econ.potions ? "You drink a potion, and feel much better." : "You drink an elixir. Your wounds close."), true;
+      }
   if (player.meals <= 0 && player.hunger >= 12.f)  // then something they have picked up
     for (size_t i = 0; i < player.taken.size(); ++i) {
       const belongings::Taken& t = player.taken[i];

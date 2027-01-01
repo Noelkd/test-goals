@@ -66,7 +66,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     if (kindOf.empty()) {  // how long one lasts and who has a use for it is the same for all kinds
       number("life-days", d.lifeDays), number("want", d.want), number("tool-days", d.toolDays);
       number("larder", d.larder), number("mug", d.mug), number("strength", d.strength);
-      number("trip-days", d.tripDays), number("trip-finds", d.tripFinds), number("burn-hours", d.burnHours);
+      number("trip-days", d.tripDays), number("trip-finds", d.tripFinds), number("burn-hours", d.burnHours), number("lamp-night", d.lampNight);
       d.bundle = std::clamp(std::atoi(r->attr("bundle", "1").c_str()), 1, 250);
       d.shopOnly = r->attr("sold") == "shop";
     }
@@ -138,6 +138,9 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   haulage = index("haulage"), coinage = index("coinage");
   candles = index("candles");
   if (candles >= 0 && res_[(size_t)candles].burnHours <= 0) candles = -1;
+  for (int i = (int)res_.size() - 1; i >= 0; --i)
+    if (res_[(size_t)i].lampNight > 0) lampOil = i;
+  potions = index("potions"), elixirs = index("elixirs"), care = index("care");
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[(size_t)i].import) imports.push_back(i);
   if (auto* s = root.child("ship")) {

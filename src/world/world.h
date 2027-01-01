@@ -194,6 +194,7 @@ struct StreetLantern {
   Vec2 pos;            // the post
   Vec2 stand;          // where the lamplighter stands to reach it
   bool lit = false;
+  bool dry = false;    // there was no oil to fill it with tonight
 };
 
 // A town, or one of the villages around it (World::villages). A village has streets, homes, a tavern, a well and a

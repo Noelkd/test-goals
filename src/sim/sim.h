@@ -19,6 +19,7 @@
 #include "sim/contracts.h"
 #include "sim/sales.h"
 #include "sim/candles.h"
+#include "sim/hearths.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
 #include "sim/dialogue.h"
@@ -212,6 +213,7 @@ struct Agent {
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
   int32_t deskUntil = 0;    // until this minute they sit over a document (sim/contracts.h)
   uint32_t deskWith = 0;    // at the desk of this agent
+  int32_t dosedAt = -100000;  // when they last took something for their health at home (Sim::treat)
   int32_t tendUntil = 0;    // until this minute they are putting a new candle in its holder (sim/candles.h)
   int8_t tendRoom = -1;     // in this room of locBuilding
   uint8_t deskSeat = 0;     // 0 the writer, then those who sign, and the witnesses
@@ -341,6 +343,7 @@ class Sim {
   int dayOfYear() const { return (day() + kFirstDay) % kDaysPerYear; }
   int month() const { return dayOfYear() / 10; }    // 0 March .. 11 February
   int season() const { return dayOfYear() / 30; }   // 0 spring, 1 summer, 2 autumn, 3 winter
+  bool coldAtHome(const Agent& a) const;            // it is winter, and there is nothing to burn
   bool roughSea(int day) const;                     // no boat goes out
   const Task* taskOf(const Agent& a) const {
     const Occupation& o = jobs.occ(a.occ);
@@ -527,6 +530,12 @@ class Sim {
   Arms arms;                         // the armour of soldiers, the watch and knights
   Clothes clothes;                   // what becomes of worn-out clothes
   Candles candles;                   // in every room, and who puts in new ones
+  Hearths hearths;                   // which homes have something to burn
+  struct Used {                      // since the world began
+    long visits = 0, doses = 0;      // to the healer, and how many of those got a dose of a potion
+    long atHome = 0, elixirs = 0;    // doses and elixirs taken at home
+    long filled = 0, dry = 0;        // street lanterns given oil for the night, and those for which there was none
+  } used;
   Dairy dairy;                       // dairymaids, milkmen and their rounds
   Outfitters outfitters;             // the adventurers' shop, and what they carry
   Rustlers rustlers;                 // who drives off beasts at night, and the sellswords who guard them
@@ -587,6 +596,7 @@ class Sim {
     std::vector<int> deaths;
     std::vector<float> order;          // public safety contribution
     int meals = 0, promotions = 0;
+    Used used;
     double sold = 0;
     double minted = 0;
   };
@@ -741,6 +751,8 @@ class Sim {
   void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);
   void streetWage(Agent& a, ThreadDelta& td);
   void lampRound(Agent& a, ThreadDelta& td, int32_t m);
+  bool fillLantern(int sid, ThreadDelta& td) const;
+  void treat(Agent& a, ThreadDelta& td, int32_t m) const;
   void shareLanterns();   // among the living lamplighters of each town
   void settleLanterns();  // as they would be at this hour, after a jump in time
 
@@ -748,7 +760,7 @@ class Sim {
     PA_at_home, PA_at_work, PA_at_market, PA_at_guild, PA_at_plaza, PA_at_tavern, PA_at_healer,
     PA_at_temple, PA_at_well, PA_is_night, PA_is_shift, PA_is_winter, PA_is_weekend, PA_has_work,
     PA_travelling, PA_errand, PA_has_explored, PA_no_room_guild, PA_no_room_tavern, PA_no_room_temple, PA_no_room_plaza,
-    PA_outing_home, PA_outing_tavern, PA_outing_temple, PA_outing_plaza, PA_before_work, PA_drinking, PA_COUNT
+    PA_outing_home, PA_outing_tavern, PA_outing_temple, PA_outing_plaza, PA_before_work, PA_drinking, PA_cold_home, PA_COUNT
   };
   uint16_t pa_[PA_COUNT] = {};
   uint16_t gSleep_ = 0, gRest_ = 0, gEat_ = 0, gBuyFood_ = 0, gDrink_ = 0, gHeal_ = 0, gWarmUp_ = 0,
