@@ -4588,6 +4588,7 @@ TEST(no_belongings_without_a_warrant) {
   const size_t vellum = (size_t)sim.econ.index("vellum");
   const int town = a->settlement;
   const PersonId who = a->person;
+  sim.apprentices.rules.trades.clear(), sim.gold.claims.clear();  // or the debtor may be sent off to learn a trade, or to a gold camp, where no collector finds them
   CHECK(b.lend(sim, *a, Debts::Tool, 12));
   auto penniless = [&] {  // husband or wife, who would pay for them, as well
     a->coin = 0;
