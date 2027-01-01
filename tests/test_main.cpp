@@ -4798,7 +4798,7 @@ TEST(no_belongings_without_a_warrant) {
   behind();
   const float left = b.of(who)->left;
   bool carried = false;
-  for (int m = 0; m < 3 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {
+  for (int m = 0; m < 7 * Sim::kMinutesPerDay && !b.tally.seizures; ++m) {  // the collector may miss them, and comes again the next day
     sim.world.settlements[(size_t)town].marketStock[vellum] = 5;
     penniless();
     sim.advance(1);
