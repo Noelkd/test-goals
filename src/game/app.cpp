@@ -1582,7 +1582,7 @@ void App::drawGuildPanel(ScreenSize screen) {
     if (ci >= 0) {
       double cost = (double)sim_.priceOf(pl.settlement, ci) * jd.commissionQty;
       bool can = s.marketStock[(size_t)ci] + 1e-4f >= jd.commissionQty && pl.coin + 1e-6 >= cost;
-      if (ui::button({x, y, bw, 38}, util::fmt("Deliver commission: %.0f %s (◈ %.0f)", jd.commissionQty, sim_.econ.def(ci).item.c_str(), cost).c_str(), can)) {
+      if (ui::button({x, y, bw, 38}, util::fmt("Deliver commission: %.0f %s (◈ %s)", jd.commissionQty, sim_.econ.def(ci).item.c_str(), util::price(cost).c_str()).c_str(), can)) {
         guildMsgLevel_ = sim_.playerDoCommission(guildJob_, &guildMsg_) ? 0 : 1;
       }
     }
@@ -1948,8 +1948,8 @@ void App::drawMarketPanel(ScreenSize screen) {
   ui::panelTitle(p, util::fmt("%s  -  %s market", b.name.c_str(), st.name.c_str()).c_str());
   float x = p.x + 24, y = p.y + 52, cw = p.width - 48;
 
-  ui::labelf(x, y, 18, ui::th.text, "%s stall   ·   %.0f in stock   ·   %.0f coins each", rd.name.c_str(),
-             b.stallRes >= 0 && b.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)b.stallRes] : 0.f, sim_.priceOf(b.settlement, b.stallRes));
+  ui::labelf(x, y, 18, ui::th.text, "%s stall   ·   %.0f in stock   ·   %s coins each", rd.name.c_str(),
+             b.stallRes >= 0 && b.stallRes < (int)st.marketStock.size() ? st.marketStock[(size_t)b.stallRes] : 0.f, util::price(sim_.priceOf(b.settlement, b.stallRes)).c_str());
   y += 26;
   ui::wrapText(rd.food ? "Fresh from the town's farms and boats. One unit makes a meal for your satchel."
                        : "Trade goods from the town's workshops. Bought wares are stowed in your pack.",
@@ -1972,7 +1972,7 @@ void App::drawMarketPanel(ScreenSize screen) {
     }
   }
 
-  if (ui::button({x, y, 300, 40}, util::fmt("Buy 1 %s   -   %.0f coins", rd.name.c_str(), sim_.priceOf(b.settlement, b.stallRes)).c_str())) {
+  if (ui::button({x, y, 300, 40}, util::fmt("Buy 1 %s   -   %s coins", rd.name.c_str(), util::price(sim_.priceOf(b.settlement, b.stallRes)).c_str()).c_str())) {
     sim_.playerBuy(marketStall_, &marketMsg_);
   }
   y += 50;
@@ -2008,7 +2008,7 @@ void App::drawMarketPanel(ScreenSize screen) {
     const char* name = sim_.econ.def(res).name.c_str();
     const float size = std::min(15.f, 15.f * 150.f / std::max(1.f, ui::textW(name, 15)));  // "Wood Writing Tablets" is a long one
     ui::label(name, cx, cy + 4, size, res == b.stallRes ? ui::th.accent : ui::th.text);
-    ui::labelf(cx + 158, cy + 4, 15, c, "%.1f (%+.0f%%)", price, (mul - 1.f) * 100.f);
+    ui::labelf(cx + 158, cy + 4, 15, c, price < 0.95f ? "%.2f (%+.0f%%)" : "%.1f (%+.0f%%)", price, (mul - 1.f) * 100.f);
     ui::labelf(cx + 254, cy + 4, 14, ui::th.dim, "x%.0f", st.marketStock[(size_t)res]);
     if (ui::button({cx + colW - 56, cy, 56, 26}, "Buy", pl.coin + 1e-6 >= price)) sim_.playerBuyWare(res, &marketMsg_);
   }

@@ -160,7 +160,7 @@ void App::drawItemCard(ScreenSize screen) {
     std::string keys;
     if (t.kind == Thing::Paper || t.kind == Thing::Book) keys = "[C] Read";
     const bool sold = t.kind == Thing::OnSale || (t.kind == Thing::Store && !mine && sim_.sellerOf(item_.building, t) >= 0);
-    if (sold) keys = util::fmt("[B] Buy for %.0f", sim_.priceOf(b.settlement, t.res));
+    if (sold) keys = "[B] Buy for " + util::price(sim_.priceOf(b.settlement, t.res));
     if (!keys.empty()) lines.push_back({keys, 16, ui::th.accent2});
     if (t.kind != Thing::Book) lines.push_back({mine ? "[G] Take" : "[G] Steal", 16, mine ? ui::th.accent2 : ui::th.bad});
   }
@@ -184,7 +184,7 @@ void App::drawPackPanel(ScreenSize screen) {
   std::vector<Row> rows;
   for (int r = 0; r < (int)pl.goods.size() && r < sim_.econ.count(); ++r)
     if (const int n = pl.goods[(size_t)r]; n > 0)
-      rows.push_back({sim_.econ.def(r).name, util::fmt("%d", n), kilos(sim_.econ.def(r).weight * (float)n), util::fmt("%.0f", sim_.priceOf(pl.settlement, r) * (float)n), "bought", false});
+      rows.push_back({sim_.econ.def(r).name, util::fmt("%d", n), kilos(sim_.econ.def(r).weight * (float)n), util::price(sim_.priceOf(pl.settlement, r) * (float)n), "bought", false});
   if (pl.candles > 0) rows.push_back({"Single candles", util::fmt("%d", pl.candles), kilos(sim_.econ.def(sim_.econ.candles).weight * (float)pl.candles / (float)Candles::bundle(sim_)), "", "[P] at an empty holder", false});
   if (pl.meals > 0) rows.push_back({"Meals", util::fmt("%d", pl.meals), kilos(0.6f * (float)pl.meals), "", "[R] to eat", false});
   for (const belongings::Taken& t : pl.taken) {
