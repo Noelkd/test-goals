@@ -3655,15 +3655,16 @@ TEST(seed_corn_is_kept_and_sown) {
   const size_t robbed = 0;
   Farm& poor = sim.farmland.farms[robbed];
   CHECK(poor.hands > 1);
+  const int handsWere = poor.hands;
   poor.seed = poor.barn = 0;
   for (int d = 0; d < 21; ++d) poor.seed = poor.barn = 0, sim.advance(1440);
   std::printf("    %.0f of seed before the sowing, %.0f after\n", full, seed());
   CHECK(seed() < full * 0.8);
-  auto sown = [&](const Farm& f) { return sim.farmland.fieldOf(f, LU_winter_corn).stand + sim.farmland.fieldOf(f, LU_fallow).stand; };
+  auto sown = [&](const Farm& f) { return sim.farmland.fieldOf(f, LU_fallow).stand; };  // what stands on the other fields is from the year before
   double others = 0, hands = 0;
   for (size_t i = 0; i < sim.farmland.farms.size(); ++i)
     if (i != robbed) others += sown(sim.farmland.farms[i]), hands += sim.farmland.farms[i].hands;
-  std::printf("    %.1f a head stands in the winter corn, %.1f where there was no seed\n", others / hands, sown(poor) / poor.hands);
+  std::printf("    %.1f a head stands in the new corn, %.1f where there was no seed, with %d hands of %d; %.1f is left of the old\n", others / hands, sown(poor) / poor.hands, poor.hands, handsWere, sim.farmland.fieldOf(poor, LU_winter_corn).stand / poor.hands);
   CHECK(others > 0);
   CHECK(sown(poor) / poor.hands < 0.7 * others / hands);
 }
