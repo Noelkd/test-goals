@@ -1457,15 +1457,10 @@ void initMarkets(World& w, const Jobs& jobs, const Economy& econ, WorldStats* so
     s.priceMul.assign((size_t)R, 1.f);
     for (auto* v : {&s.demandToday, &s.demandAvg, &s.supplyToday, &s.supplyAvg}) v->assign((size_t)R, 0.f);
     float pop = (float)s.population;
-    float foodUnits = pop * w.params.initialFoodDays;
-    float shareSum = 0;
-    for (int f : econ.foods()) shareSum += econ.def(f).initialShare;
     for (int f : econ.foods()) {
       const ResourceDef& rd = econ.def(f);
-      float share = shareSum > 1e-6f ? rd.initialShare / shareSum : 1.f / (float)econ.foods().size();
-      float units = foodUnits * share;
-      s.marketStock[(size_t)f] = units / std::max(0.01f, rd.nutrition);
-      s.demandAvg[(size_t)f] = 0.9f * pop * share / std::max(0.01f, rd.nutrition);
+      s.marketStock[(size_t)f] = pop * econ.storeDays(f, w.params.initialFoodDays) / std::max(0.01f, rd.nutrition);
+      s.demandAvg[(size_t)f] = 0.9f * pop * econ.dietShare(f) / std::max(0.01f, rd.nutrition);
     }
     for (int r = 0; r < R; ++r) {
       const ResourceDef& rd = econ.def(r);

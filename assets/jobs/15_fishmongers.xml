@@ -45,12 +45,12 @@
       <task id="willow"   name="weaving eel baskets from willow"      by="river" months="dec-mar" tool="torn net" inputs="osiers:0.8" outputs=""/>
       <task id="mend"     name="mending nets" often="2" tool="torn net" outputs=""/>
     </occupation>
-    <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5" leaves="fish_oil:0.2" aka="pessoner">
+    <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:6,salt:1.5,barrels:0.36" outputs="stockfish:7.2" leaves="fish_oil:0.2" aka="pessoner">
       <task id="herring" name="gutting and salting the herring" months="sep-nov" tool="knives"/>
       <task id="cod"     name="splitting cod for the drying racks" months="dec-mar" tool="knives"/>
       <task id="fresh"   name="cleaning and salting the morning's catch" months="apr-aug" tool="knives"/>
     </occupation>
-    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" site="fishmongers_workshop" headcount="1.080" tool="knives" inputs="fish:0.789,salt:1" outputs="stockfish:5" leaves="fish_oil:0.2">
+    <occupation id="stockfishmonger" name="Stockfishmonger" at="market" site="fishmongers_workshop" headcount="1.080" tool="knives" inputs="fish:6,salt:1.5,barrels:0.36" outputs="stockfish:7.2" leaves="fish_oil:0.2">
       <task id="pack"  name="packing herring in barrels, a layer of salt to a layer of fish" months="sep-nov" tool="barrels"/>
       <task id="lent"  name="selling dried cod for Lent" months="feb-mar" tool="baskets"/>
       <task id="beat"  name="beating dried cod until it is soft" months="dec-jan,apr" tool="tools"/>

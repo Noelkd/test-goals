@@ -21,16 +21,17 @@
     The farming year. It has 12 months of 10 days and begins in March; see docs/PROFESSIONS.md for what the attributes mean.
     Farms keep three arable fields that take turns: fallow, winter corn (sown in autumn, reaped in August) and spring corn
     (sown in spring, reaped in September). Corn is carried into the barn in the sheaf and threshed all through the year,
-    which is what brings grain to the market. The farmer's days add up to about two thirds of the year; mending, ditching
+    which is what brings grain to the market, and leaves straw. One sheaf in four of each harvest is kept back until there is seed
+    for all the fields again (seed: of the yield; five come of one). The farmer's days add up to about two thirds of the year; mending, ditching
     and carting fill the rest.
   -->
   <occupations>
-    <occupation id="farmer" name="Farmer" at="workshop" headcount="285.7" tool="tools" outputs="grain:2.1" hens="2">
-      <task id="thresh"        name="threshing corn in the barn" step="thresh" tool="flail" outputs="grain:7.8"/>
+    <occupation id="farmer" name="Farmer" at="workshop" headcount="285.7" tool="tools" outputs="grain:2.15" leaves="straw:1.7" hens="2">
+      <task id="thresh"        name="threshing corn in the barn" step="thresh" tool="flail" outputs="grain:7.8,straw:6.2"/>
       <task id="reap_winter"   name="reaping the winter corn" on="winter_corn" step="reap" months="aug-sep" days="9" rush="true" hours="6-18" tool="sickle"/>
       <task id="reap_spring"   name="reaping the spring corn" on="spring_corn" step="reap" months="sep-oct" days="8" rush="true" hours="6-18" tool="sickle"/>
-      <task id="sow_spring"    name="sowing the spring corn"  on="spring_corn" step="sow"  months="mar-apr" days="5" yield="118" tool="seed basket"/>
-      <task id="sow_winter"    name="sowing the winter corn"  on="fallow"      step="sow"  months="oct-nov" days="5" yield="145" tool="seed basket"/>
+      <task id="sow_spring"    name="sowing the spring corn"  on="spring_corn" step="sow"  months="mar-apr" days="5" yield="196" seed="30" tool="seed basket"/>
+      <task id="sow_winter"    name="sowing the winter corn"  on="fallow"      step="sow"  months="oct-nov" days="5" yield="240" seed="37" tool="seed basket"/>
       <task id="plough_fallow" name="ploughing the fallow"    on="fallow"      step="plough" months="apr-jul,sep" days="9" tool="hoe"/>
       <task id="plough_winter" name="ploughing the stubble under" on="winter_corn" step="plough" months="nov-feb" days="8" tool="hoe"/>
       <task id="weed_winter"   name="weeding the winter corn" on="winter_corn" step="weed" months="may-jul" days="5" tool="hoe"/>
@@ -47,7 +48,7 @@
       <task id="pick"  name="pulling vegetables for the market" on="garden" months="jul-dec" tool="baskets"/>
       <task id="store" name="sorting roots and beans in the store" months="nov-apr" tool="baskets"/>
     </occupation>
-    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:4.5,vegetables:1.88">
+    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:3.3,vegetables:2.1">
       <task id="prune" name="pruning the fruit trees" on="garden" months="dec-mar" tool="knives"/>
       <task id="tend"  name="tending the orchard beds" on="garden" months="mar-aug" tool="hoe"/>
       <task id="pick"  name="picking fruit" on="garden" months="jul-oct" tool="baskets"/>

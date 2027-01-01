@@ -115,6 +115,7 @@ struct Task {
   int often = 1;              // how readily it is picked among the tasks of the month
   float days = 0;             // for a step: days of work a year it takes for each worker of the farm, or for a boat each of its crew
   float yield = 0;            // sowing: what a field sown by one worker will bring in
+  float seed = 0;             // and the corn that goes into it
   bool rush = false;          // all hands, until it is done
   int fromHour = -1, toHour = -1;  // working hours, when they are not those of the shift
   bool ownOutputs = false;    // makes `outputs` instead of what the trade usually makes (which may be nothing)
@@ -156,6 +157,7 @@ struct Occupation {
       if (b.res == res) return &b;
     return nullptr;
   }
+  bool assize = false;         // mills or bakes the town's corn: sells at the price the town sets, and has the corn or the flour advanced (Sim::advances)
   bool horse = false;          // needs one: pulls a cart, rides, or simply has one (sim/stables.h)
   int tool = -1;               // resource worn out by the work, -1 = bare hands
   std::vector<Recipe::Item> inputs, outputs;  // per 8-hour day

@@ -27,6 +27,7 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `step` | what it does to the corn: `plough`, `sow`, `weed`, `reap`, `thresh`; `stack` puts the hay on the farm's stack; or to a boat: `tar` |
 | `days` | for a step: days of work a year it takes per worker |
 | `yield` | for `sow`: what a field sown by one worker brings in |
+| `seed` | for `sow`: the corn that goes into it. It is kept back from the harvest (`Farm::seed`) |
 | `rush` | `true`: all hands until it is done |
 
 Every month needs at least one task without a `step` that can be done whatever the weather, in a town by the sea and in one
@@ -58,7 +59,9 @@ More ways to write down what a trade uses and makes:
   It is called "Clay Bowl", after its `material` and the `name` of the first. Give it a maker, or the test `things_come_in_kinds` fails, and a look in `wares.cpp`.
 * `leaves="tar:0.08,ash:0.7"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`), also on days when a `<task>` has `outputs` of its own: fish oil from every catch, bark from felling, tar and ash from
   charcoal burning. It is sold like any other ware, but nobody works for its sake: a collier whose charcoal does not sell stops, however
-  much tar is wanted, and what is over 40 days' worth is thrown away.
+  much tar is wanted, and what is over 40 days' worth is thrown away. Straw from threshing and bran from milling are the same.
+* `assize="true"` on an `<occupation>`: mills or bakes the town's corn (millers, mealmen, bakers). The price of a `<resource assize="true"/>`, flour and bread,
+  follows that of the corn. Each evening the stallkeepers bring corn or flour for the next day on the slate (`Sim::advanceCorn`), and take what it cost off the sale.
 * **Work that earns nothing** but uses something up, such as tarring a boat: a `<task>` with `inputs` and `outputs=""`. It is paid for out of what the
   trade makes on other days, and they buy only enough for the day (`kUpkeepDays` in `goods.cpp`). A `step` does not get on without its materials.
 * **Fuel**: whoever heats something needs `wood:0.5|coal:1` or, at a forge, charcoal. More of it means more woodcutters and colliers as well:
@@ -201,7 +204,10 @@ Beggars are not `salaried`.
 * Every field knows how far it is ploughed, sown, weeded and reaped (0 to 1). Cells change their look one after the other,
   so one sees the work move over the field (`Farmland::paint`, `WorldRenderer::refreshFarmland`).
 * The corn goes into the farm's barn in the sheaf. Only threshing brings grain to the market, by just so many people that
-  the barn lasts until the next harvest. That is why food does not swing with the seasons.
+  the barn lasts until the next harvest, and in the harvest by up to a fifth of the hands, if the others can still bring everything in on time. That is why food does not swing with the seasons. Its `outputs` are corn first, then the straw.
+* A quarter of what is reaped is put by as seed (`kSeedShare`) until there is enough for all the fields. Sowing takes that first, then corn from the barn,
+  and with too little of both the field stands thin the next summer.
+* The hens get bran, which one of the hands buys in the market, and only what is lacking in corn.
 * **Hay** is made in June and July only, by as many hands as it takes to fill the stack by August (10 a hand, `kStackPerHand`),
   and the farm sells it bit by bit until the next June. Every farm gives a lot to one of its hands every 8 days
   (`Sim::sellFromFarm`), who sells it as their own.

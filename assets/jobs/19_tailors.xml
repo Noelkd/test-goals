@@ -37,7 +37,7 @@
     <occupation id="quilter" name="Quilter" at="home" headcount="0.291" tool="needles" inputs="cloth:0.25,wool:1.5" outputs="bedding:0.833">
       <makes item="camp_roll" days="0.5" inputs="cloth:0.4,wool:1.5"/>
     </occupation>
-    <occupation id="stuffer" name="Stuffer" at="home" headcount="0.291" tool="sacks" inputs="wool:1.5,linen:0.333" outputs="bedding:0.833">
+    <occupation id="stuffer" name="Stuffer" at="home" headcount="0.291" tool="sacks" inputs="wool:1.5|straw:8,linen:0.333" outputs="bedding:0.833|straw_bedding:1.4">
       <makes item="camp_roll" days="0.5" inputs="cloth:0.4,wool:1.5"/>
     </occupation>
     <occupation id="mattress_maker" name="Mattress Maker" at="home" headcount="0.291" tool="needles" inputs="linen:0.333,feathers:1.5" outputs="feather_bedding:0.75">

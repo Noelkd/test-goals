@@ -398,7 +398,8 @@ class Sim {
   std::vector<Ware> pitsOf(int building) const;   // and what lies in the pits there
   std::string storeText(const std::vector<Ware>& wares, size_t most) const;  // "12 flour, 30 bread"
   std::vector<uint8_t> storeLevels() const;       // per building: how full its stores are, 0 bare .. 8 full; 255 nobody keeps any there
-  float materialsCost(const Agent& a) const;      // coin for a day's materials
+  float materialsCost(const Agent& a) const;      // coin for a day's materials, but for what is advanced
+  bool advances(const Occupation& o, int res) const { return o.assize && (econ.def(res).raw || econ.def(res).assize); }  // corn for the miller, flour for the baker: on the slate until the evening (Sim::advanceCorn)
   std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
   bool dealsIn(const Agent& a, int res) const;    // buys this import on the dock and sells it on
   bool mints(const Occupation& o) const { return econ.coinage >= 0 && !o.outputs.empty() && o.outputs[0].res == econ.coinage; }
@@ -589,6 +590,7 @@ class Sim {
     std::vector<double> wagesDue, wagesPaid;
     std::vector<double> foodProd;      // food units produced
     std::vector<double> foodCons;      // food units consumed
+    std::vector<float> empties;        // barrels emptied
     std::vector<double> coinSpent;     // coin spent by consumers at markets
     std::vector<int> relief;
     std::vector<int> deaths;
@@ -635,7 +637,7 @@ class Sim {
   void doEat(Agent& a, ThreadDelta& td, int32_t m);
   void doBuyFood(Agent& a, ThreadDelta& td);
   void doWork(Agent& a, ThreadDelta& td, int32_t m);
-  int foodsByPrice(const Agent& a, std::array<int, 16>& order) const;
+  int foodsByPrice(const Agent& a, std::array<int, 16>& order, bool cooked = false) const;  // cooked: with what the bakers, cooks and salters make
   void doShop(Agent& a, ThreadDelta& td);
   float toSpare(const Agent& a) const;  // coin for belongings, after food and materials
   void wearOut(Agent& a);           // a day's wear on what the agent owns
@@ -654,7 +656,8 @@ class Sim {
   void startFarms();
   void planWork();                  // gives everybody whose trade has a calendar their task for the day
   void bookFarm(int farm, const std::vector<Agent*>& hands);
-  void tendHens(Farm& f, float keep, int doy);
+  void tendHens(Farm& f, Agent& buyer, float keep, int doy);
+  float branFor(const Farm& f, Agent& buyer, float feed);
   void sellFromFarm(int farm, const std::vector<Agent*>& hands, int doy);
   void planFarm(int farm, std::vector<Agent*>& hands);
   void giveFarmSpots();                 // a piece of land, or a place at the farmstead, with room for each
@@ -684,6 +687,9 @@ class Sim {
   void deliver(Order& o);
   void sellUp(Agent& a);
   void sellToMarket();
+  void spoil();                          // what is too old to be eaten is thrown away
+  void advanceCorn();                    // the millers get tomorrow's corn, and the bakers their flour
+  void returnBarrels();                  // the empty ones, to those who fill them
   void liftPits();                      // every night: what has soaked long enough goes into the store
   void settlePrices();
   float foodTarget(const Settlement& s, int food) const;
@@ -777,6 +783,16 @@ class Sim {
   double dayMakerSales_ = 0;
   int dayOrders_ = 0;
   std::vector<float> retail_;        // settlement * resources: sold at the stalls today
+
+ public:
+  struct FoodTally {
+    double spoilt = 0, spoiltToday = 0;        // food units thrown away
+    std::vector<double> spoiltOf;              // units of each ware
+    double pottage = 0, meals = 0;             // food units bought at the stalls: of corn, and in all
+    double barrelsBack = 0, barrelsWorn = 0;
+  } larderTally;
+
+ private:
   std::vector<double> serviceCoin_;  // settlement * resources: paid for services today, in the market's till until night
   std::vector<float> shelves_;       // the same layout: finished wares in the makers' own stores last night
   std::vector<std::vector<Vec2>> shore_, woods_;  // per settlement: places to fish or fell

@@ -37,7 +37,7 @@ const std::unordered_map<std::string, Look>& looks() {
       {"honey", {Crock, D_ochre, D_gold}}, {"fish_oil", {Keg, D_wood, D_gold, B}},
       {"wax", {Bars, D_gold, D_gold}}, {"tallow", {Bars, D_paper, D_cream, B}}, {"clay", {Heap, D_clay, D_clay, S}}, {"sand", {Heap, D_straw, D_cream, S}}, {"stone", {Heap, D_stone, D_stone, S}}, {"lime", {Sack, D_cream, D_paper, S}},
       {"coal", {Heap, D_coal, D_coal, S}}, {"bark", {Heap, D_wood, D_leather, S}}, {"tar", {Keg, D_dark, D_coal, B}}, {"ash", {Sack, D_stone, D_cream, S}}, {"mussels", {Heap, D_dark, D_blue, S}}, {"malt", {Sack, D_ochre, D_straw, S}}, {"flour", {Sack, D_paper, D_cream, S}}, {"salt", {Pouch, D_paper, D_cream, S}}, {"spices", {Pouch, D_red, D_ochre}},
-      {"dyestuff", {Pouch, D_blue, D_purple}}, {"feathers", {Sack, D_cream, D_paper, S}}, {"horn", {Heap, D_cream, D_leather, S}}, {"bones", {Heap, D_paper, D_cream, S}}, {"hay", {Bunch, D_straw, D_straw, S}}, {"osiers", {Bunch, D_ochre, D_green}},
+      {"dyestuff", {Pouch, D_blue, D_purple}}, {"feathers", {Sack, D_cream, D_paper, S}}, {"horn", {Heap, D_cream, D_leather, S}}, {"bones", {Heap, D_paper, D_cream, S}}, {"hay", {Bunch, D_straw, D_straw, S}}, {"straw", {Bunch, D_straw, D_ochre, S}}, {"bran", {Sack, D_ochre, D_straw, S}}, {"osiers", {Bunch, D_ochre, D_green}},
       {"wild_flowers", {Bunch, D_green, D_purple}}, {"wool", {Sack, D_cream, D_straw, S}}, {"flax", {Bunch, D_straw, D_ochre, S}}, {"hemp", {Bunch, D_ochre, D_green, S}}, {"silk", {Skein, D_cream, D_gold}},
       {"yarn", {Skein, D_paper, D_red}}, {"linen_yarn", {Skein, D_cream, D_cream}}, {"silk_thread", {Skein, D_gold, D_purple}}, {"wire", {Skein, D_steel, D_steel}},
       {"hides", {Hide, D_leather, D_cream}}, {"skins", {Hide, D_ochre, D_cream}}, {"calfskins", {Hide, D_crust, D_cream}}, {"pelts", {Hide, D_leather, D_dark}}, {"tanned", {Hide, D_leather, D_leather}},
@@ -47,7 +47,7 @@ const std::unordered_map<std::string, Look>& looks() {
       {"wheels", {Wheel, D_wood, D_dark}},
       // clothes
       {"garments", {Folded, D_red, D_blue}}, {"linen_garments", {Folded, D_paper, D_green}}, {"fur_garments", {Folded, D_leather, D_cream}}, {"old_clothes", {Folded, D_ochre, D_stone}}, {"cast_offs", {Folded, D_stone, D_dark}}, {"hose", {Folded, D_green, D_blue}}, {"veils", {Folded, D_paper, D_cream}}, {"silk_veils", {Folded, D_purple, D_gold}}, {"gloves", {Folded, D_leather, D_leather}},
-      {"embroidery", {Folded, D_cream, D_gold}}, {"bedding", {Folded, D_paper, D_blue}}, {"feather_bedding", {Folded, D_cream, D_paper}}, {"sheepskin_bedding", {Folded, D_cream, D_ochre}}, {"hats", {Hat, D_leather, D_red}}, {"wool_hats", {Hat, D_blue, D_dark}}, {"shoes", {Shoes, D_leather, D_dark}}, {"pattens", {Clogs, D_straw, D_leather}},
+      {"embroidery", {Folded, D_cream, D_gold}}, {"bedding", {Folded, D_paper, D_blue}}, {"feather_bedding", {Folded, D_cream, D_paper}}, {"sheepskin_bedding", {Folded, D_cream, D_ochre}}, {"straw_bedding", {Folded, D_straw, D_cream}}, {"hats", {Hat, D_leather, D_red}}, {"wool_hats", {Hat, D_blue, D_dark}}, {"shoes", {Shoes, D_leather, D_dark}}, {"pattens", {Clogs, D_straw, D_leather}},
       {"belts", {Belt, D_leather, D_gold}}, {"purses", {Pouch, D_leather, D_gold}}, {"sheaths", {Knife, D_leather, D_leather}}, {"armour", {Helmet, D_steel, D_gold}}, {"linen_armour", {Folded, D_straw, D_leather}},
       // things of the house
       {"cups", {Bowl, D_wood, D_leather}}, {"clay_cups", {Bowl, D_clay, D_leather}}, {"horn_cups", {Bowl, D_cream, D_ochre}}, {"iron_cups", {Bowl, D_dark, D_coal}},

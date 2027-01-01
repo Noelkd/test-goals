@@ -52,10 +52,10 @@ static void printFarms(const Sim& sim) {
       ++people;
       if (sim.taskOf(a)) ++doing[(size_t)a.task];
     }
-  double barn = 0, price = 0, stack = 0, hens = 0, young = 0;
-  for (auto& f : sim.farmland.farms) barn += f.barn, stack += f.stack, hens += f.hens, young += f.chicks + f.pullets;
+  double barn = 0, seed = 0, price = 0, stack = 0, hens = 0, young = 0;
+  for (auto& f : sim.farmland.farms) barn += f.barn, stack += f.stack, hens += f.hens, young += f.chicks + f.pullets, seed += f.seed;
   for (auto& s : sim.world.settlements) price += s.priceMul[(size_t)oc.outputs[0].res] / (double)sim.world.settlements.size();
-  std::printf("     %-9s %d farmers on %d farms, %.0f in the barns, %.0f hay in the stacks, %.0f hens and %.0f young, grain x%.2f:", kMonth[sim.month()], people, (int)sim.farmland.farms.size(), barn, stack, hens, young, price);
+  std::printf("     %-9s %d farmers on %d farms, %.0f in the barns and %.0f kept for seed, %.0f hay in the stacks, %.0f hens and %.0f young, grain x%.2f:", kMonth[sim.month()], people, (int)sim.farmland.farms.size(), barn, seed, stack, hens, young, price);
   for (size_t k = 0; k < doing.size(); ++k)
     if (doing[k]) std::printf(" %s=%d", oc.tasks[k].id.c_str(), doing[k]);
   std::printf("\n");
@@ -278,6 +278,7 @@ int main(int argc, char** argv) {
   myth::Realm realm;
   if (!noMyth) realm.reset(sim);
   if (days > 0) {
+    std::vector<std::pair<float, float>> food;  // made and eaten each day
     double ts = util::nowSeconds();
     std::printf("\n day |   pop | foodDays | foodProd | foodCons | hunger | health | destitute | relief | promo | avgCoin | order | kids | born | died | wed | came | left |  sales | orders | idle | poor |   till | treasury\n");
     for (int d = 0; d < days; ++d) {
@@ -286,6 +287,7 @@ int main(int argc, char** argv) {
         if (!noMyth) realm.live(sim);
       }
       const DayStats& s = sim.lastStats();
+      food.push_back({s.foodProduced, s.foodConsumed});
       double till = 0, treasury = 0;
       for (auto& t : sim.world.settlements) till += t.marketCoin, treasury += t.treasury;
       if (dayByDay || (d + 1) % 5 == 0 || d == days - 1)
@@ -536,6 +538,15 @@ int main(int argc, char** argv) {
                   income / std::max(1, dealers), broke, slate);
       std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, sim.coinOnIsland(), h.coinage, growers);
     }
+    {
+      const Sim::FoodTally& f = sim.larderTally;
+      std::printf("Food: %.0f units bought at the stalls, %.1f%% of them corn for want of bread; %.0f units went off, last day %.0f; barrels: %.0f came back, %.0f were past use\n", f.meals, 100.0 * f.pottage / std::max(1.0, f.meals), f.spoilt,
+                  f.spoiltToday, f.barrelsBack, f.barrelsWorn);
+      std::printf("  thrown away:");
+      for (size_t r = 0; r < f.spoiltOf.size(); ++r)
+        if (f.spoiltOf[r] >= 1) std::printf(" %s %.0f", sim.econ.def((int)r).id.c_str(), f.spoiltOf[r]);
+      std::printf("\n");
+    }
     std::printf("Wild food: %d trips by people short of coin, %.0f food units brought home\n", sim.foraging.outings, sim.foraging.fed);
     if (!noMyth) {
       const myth::Tally& t = realm.tally();
@@ -594,7 +605,11 @@ int main(int argc, char** argv) {
       }
       std::printf("\nlast day: %d changed trade, %.0f coins of goods sold, %.0f coins of goods hauled\n", s.tradeChanges, s.goodsSold, s.hauled);
     }
-    bool healthy = s.population >= alive0 * 0.97 && s.foodDays >= 5.0 && s.foodProduced >= s.foodConsumed * 0.98;
+    double made = 0, eaten = 0;  // over the last year: barns are full in autumn and low before the harvest, so one day says little
+    for (size_t d = food.size() > (size_t)Sim::kDaysPerYear ? food.size() - (size_t)Sim::kDaysPerYear : 0; d < food.size(); ++d) made += food[d].first, eaten += food[d].second;
+    const double a = (double)std::min<size_t>(food.size(), (size_t)Sim::kDaysPerYear);
+    std::printf("Food made %.0f and eaten %.0f a day over the last %.0f days\n", made / a, eaten / a, a);
+    bool healthy = s.population >= alive0 * 0.97 && s.foodDays >= 5.0 && made >= eaten * 0.98;
     std::printf("Health check: %s\n", healthy ? "PASS (population stable, food stock healthy, production covers consumption)" : "FAIL");
     if (strict && !healthy) return 2;
   }

@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="bakers" name="Baker" colour="#d8b070" share="0.0265" wage="6" civic="false" agent="townsfolk"
+<job id="bakers" name="Baker" colour="#d8b070" share="0.0332" wage="6" civic="false" agent="townsfolk"
      description="Home to bakers, millers and mealmans, and 4 more trades.">
   <guild id="bakers_guild" name="Bakers' Guild" join-fee="5" commission-item="bread" commission-qty="7" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Bakers' Guild Hall">
@@ -18,11 +18,11 @@
     <structure id="windmill" like="mill" name="Windmill" sprite="windmill" width="8" depth="8" height="13" capacity="4" hands="1" ground="edge"/>
   </structures>
   <occupations>
-    <occupation id="baker" name="Baker" at="home" gear="oven" site="bakers_workshop" headcount="12.454" tool="cauldron" inputs="flour:1.2,wood:1" outputs="bread:10" shift="early"/>
-    <occupation id="miller" name="Miller" at="home" site="windmill,bakers_workshop" headcount="2.150" tool="sacks" inputs="grain:3" outputs="flour:6"/>
-    <occupation id="mealman" name="Mealman" at="market" headcount="2.150" tool="sacks" inputs="grain:3" outputs="flour:6"/>
-    <occupation id="piebaker" name="Piebaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,meat:0.6,wood:0.5|coal:1" outputs="pies:3.75" aka="pastelar,pasteler"/>
-    <occupation id="pastrymaker" name="Pastrymaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:1.2,fruit:3|berries:2.5|nuts:1.2|honey:1.2,wood:0.5|coal:1" outputs="pies:3.75"/>
+    <occupation id="baker" name="Baker" at="home" gear="oven" site="bakers_workshop" headcount="16" tool="cauldron" inputs="flour:32,wood:1.5" outputs="bread:40" shift="early"/>
+    <occupation id="miller" name="Miller" at="home" site="windmill,bakers_workshop" headcount="5" tool="sacks" inputs="grain:80" outputs="flour:72" leaves="bran:8"/>
+    <occupation id="mealman" name="Mealman" at="market" headcount="2.5" tool="sacks" inputs="grain:80" outputs="flour:72" leaves="bran:8"/>
+    <occupation id="piebaker" name="Piebaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:2,meat:0.6,wood:0.5|coal:1" outputs="pies:3.75" aka="pastelar,pasteler"/>
+    <occupation id="pastrymaker" name="Pastrymaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:2.4,fruit:3|berries:2.5|nuts:1.2|honey:1.2,wood:0.5|coal:1" outputs="pies:3.75"/>
     <occupation id="waferer" name="Waferer" at="home" gear="oven" site="bakers_workshop" headcount="1.080" tool="cauldron" inputs="flour:2.4,wood:0.5|coal:1" outputs="wafers:10"/>
     <occupation id="cook" name="Cook" at="market" site="cookshop" headcount="1.759" tool="cauldron" inputs="meat:0.6,vegetables:1.25|wild_greens:1.6|nuts:1|seaweed:2.5,red_pepper:0.08|spices:0.08,wood:0.4|coal:0.8" outputs="hot_meals:7.5">
       <!-- five meals of whatever the town bakes, salts and smokes -->

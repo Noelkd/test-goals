@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="butchers" name="Butcher" colour="#a84a42" share="0.0465" wage="6" civic="false" agent="townsfolk"
+<job id="butchers" name="Butcher" colour="#a84a42" share="0.042" wage="6" civic="false" agent="townsfolk"
      description="Home to butchers, drovers and poulterers, and 4 more trades.">
   <guild id="butchers_guild" name="Butchers' Guild" join-fee="5" commission-item="hides" commission-qty="3" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Butchers' Guild Hall">
@@ -18,8 +18,8 @@
   <occupations>
     <occupation id="butcher" name="Butcher" at="market" site="butchers_workshop" headcount="18" tool="knives" inputs="livestock:0.7" outputs="meat:2.8,hides:0.18,skins:0.18,calfskins:0.01,tallow:1,horn:0.42" leaves="bones:1.2"/>
     <occupation id="drover" name="Drover" at="road" headcount="5" outputs="haulage:2"/>
-    <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="hens:1.88" outputs="poultry:1.88" leaves="feathers:0.6"/>
-    <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="9.5" tool="cauldron" inputs="milk:3,salt:1" outputs="cheese:5"/>
+    <occupation id="poulterer" name="Poulterer" at="market" headcount="11" tool="knives" inputs="hens:1.88,bran:2|grain:1.2" outputs="poultry:1.88" leaves="feathers:0.6"/>
+    <occupation id="cheesemonger" name="Cheesemonger" at="market" headcount="5" tool="cauldron" inputs="milk:9,salt:0.5" outputs="cheese:3"/>
     <!-- Fetches milk from the dairymaids and takes it round to the houses (src/sim/dairy.h). The output is what he earns by it. -->
     <occupation id="milkman" name="Milkman" dairy="delivers" at="doors" headcount="1.338" tool="cauldron" outputs="milk:5">
       <task id="round" name="taking milk round to the houses" hours="8-18" tool="cauldron"/>

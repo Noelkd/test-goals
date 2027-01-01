@@ -124,7 +124,7 @@ if(TEST_GOALS_BUILD_TESTS)
   # CI runs each long-* label on a machine of its own, and everything without one on another.
   set_tests_properties(economy_sustainability PROPERTIES COST 100 LABELS long-1)
   set_tests_properties(villagers_change_trades the_farming_year_goes_round PROPERTIES COST 60 LABELS long-2)
-  set_tests_properties(tools_wear_out_and_are_replaced PROPERTIES COST 30 LABELS long-2)
+  set_tests_properties(tools_wear_out_and_are_replaced seed_corn_is_kept_and_sown PROPERTIES COST 30 LABELS long-2)
   set_tests_properties(coins_hold_steady_over_a_year PROPERTIES COST 60 LABELS long-2)
   set_tests_properties(herds_through_the_year fishers_go_out_in_boats PROPERTIES COST 60 LABELS long-3)
   set_tests_properties(battles_and_prisoners commoners_rise_to_free_seats the_player_becomes_a_lord the_crown_speaks_for_all_humans

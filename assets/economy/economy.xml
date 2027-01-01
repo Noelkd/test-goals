@@ -15,10 +15,17 @@
   <ship every="7" first="2" dock-price="0.68" profit="0.05" dues="0.05" repairs="0.03" crew="24"
         stores="ale:14,beer:8,wine:4,bread:10,stockfish:8,meat:9,cheese:7,grain:10,vegetables:6,salt:3,candles:3,rope:3,planks:5,linen:5,tallow:3,hardware:3,barrels:5"/>
 
-  <resource id="grain"      name="Grain"        category="food"     price="2.0" weight="1"  nutrition="1.0" initial-share="0.50"/>
-  <resource id="vegetables" name="Vegetables"   category="food"     price="2.4" weight="1"  nutrition="1.0" initial-share="0.25"/>
-  <resource id="fish"       name="Fish"         category="food"     price="3.8" weight="0.8"  nutrition="1.2" initial-share="0.15"/>
-  <resource id="meat"       name="Meat"         category="food"     price="5.0" weight="1"  nutrition="1.5" initial-share="0.10"/>
+  <!-- Food. nutrition: food units in one; initial-share: the part of what people eat that it is meant to be.
+       raw: corn. It lies in the granary for the mills and is the town's store for a bad year; people boil it only when there is no bread.
+       keeps: days until it goes off, for any resource (Sim::spoil); without it, it keeps.
+       assize: the price follows that of corn, as the law wants it, and millers and bakers get their corn and flour on the slate.
+       One of corn makes 0.9 of flour and 0.1 of bran, and that 1.125 of bread, which feeds as many as 0.9 of corn: nothing is gained on the way.
+       cask: barrels to one of it, which go back to the maker when it is used up (Sim::returnBarrels). -->
+  <resource id="grain"      name="Grain"        category="food"     price="1.6" weight="1"  nutrition="1.0" raw="true"/>
+  <resource id="bread"      name="Bread"        category="food"     price="1.85" weight="0.8" nutrition="0.8" initial-share="0.55" keeps="6" assize="true"/>
+  <resource id="vegetables" name="Vegetables"   category="food"     price="2.4" weight="1"  nutrition="1.0" initial-share="0.25" keeps="40"/>
+  <resource id="fish"       name="Fish"         category="food"     price="3.8" weight="0.8"  nutrition="1.2" initial-share="0.12" keeps="4"/>
+  <resource id="meat"       name="Meat"         category="food"     price="5.0" weight="1"  nutrition="1.5" initial-share="0.08" keeps="5"/>
 
   <resource id="wood"       name="Timber"       category="material" price="3.0" weight="8"  stock-per-capita="2.2" life-days="12" want="0.5"/>
   <resource id="iron"       name="Iron"         category="material" price="4.0" weight="4"  stock-per-capita="0.6"/>
@@ -55,10 +62,13 @@
   <resource id="tar" name="Wood Tar" category="material" price="2" weight="2" stock-per-capita="0.015"/>
   <resource id="ash" name="Wood Ash" category="material" price="0.5" weight="1" stock-per-capita="0.05"/>
   <resource id="malt" name="Malt" category="material" price="3" weight="3" stock-per-capita="0.1993"/>
-  <resource id="flour" name="Flour" category="material" price="2.5" weight="2.5" stock-per-capita="0.4344"/>
+  <resource id="flour" name="Flour" category="material" price="1.92" weight="1" stock-per-capita="2.2" keeps="10" assize="true"/>
+  <!-- what threshing and milling leave (leaves="..." in assets/jobs): straw for the stables and for mattresses, bran for the hens -->
+  <resource id="straw" name="Straw" category="material" price="0.25" weight="3" stock-per-capita="0.3"/>
+  <resource id="bran" name="Bran" category="material" price="0.5" weight="0.5" stock-per-capita="0.3"/>
   <resource id="livestock" name="Slaughter Animals" category="material" price="14" weight="60" stock-per-capita="0"/>
   <resource id="hens" name="Live Hens" category="material" price="3" weight="2" stock-per-capita="0.05"/>
-  <resource id="milk" name="Milk" category="material" price="1" weight="1" stock-per-capita="0.6758" life-days="10" want="0.3"/>
+  <resource id="milk" name="Milk" category="material" price="1" weight="1" stock-per-capita="0.2" life-days="10" want="0.3" keeps="4"/>
   <resource id="horn" name="Horn" category="material" price="2" weight="0.5" stock-per-capita="0.06629"/>
   <resource id="bones" name="Bones" category="material" price="0.5" weight="0.5" stock-per-capita="0.05"/>
   <resource id="feathers" name="Feathers" category="material" price="2" weight="0.3" stock-per-capita="0.03779"/>
@@ -114,27 +124,26 @@
   <resource id="bowstrings" name="Bowstrings" material="Hemp" category="material" price="3.8" weight="0.02" stock-per-capita="0.011"/>
   <resource id="bits" name="Bits and Spurs" material="Iron" category="material" price="12" weight="1.5" stock-per-capita="0.0045"/>
   <resource id="wood_frames" name="Turned Wood" category="material" price="4" weight="2" stock-per-capita="0.02205"/>
-  <resource id="bread" name="Bread" category="goods" price="1.5" weight="0.8" stock-per-capita="2.097" life-days="4" want="0.7" larder="0.8"/>
-  <resource id="pies" name="Pies" category="goods" price="4" weight="0.6" stock-per-capita="0.4348" life-days="20" want="0.5" larder="0.8"/>
-  <resource id="cheese" name="Cheese" category="goods" price="3" weight="1" stock-per-capita="0.3571" life-days="25" want="0.5" larder="0.8"/>
-  <resource id="fruit" name="Fruit" category="goods" price="1" weight="0.5" stock-per-capita="1.469" life-days="10" want="0.5"/>
+  <resource id="pies" name="Pies" category="goods" price="4" weight="0.6" stock-per-capita="0.17" life-days="20" want="0.5" larder="0.8" keeps="8"/>
+  <resource id="cheese" name="Cheese" category="goods" price="5.4" weight="1" stock-per-capita="0.25" life-days="55" want="0.5" larder="0.8"/>
+  <resource id="fruit" name="Fruit" category="goods" price="1" weight="0.5" stock-per-capita="1" life-days="10" want="0.5" keeps="20"/>
   <!-- what grows wild. plants: every plant it may be, and when it is picked; grows: where, "wilds", "forest" or "water" (by the sea) -->
-  <resource id="wild_greens" name="Wild Greens" category="goods" price="1.5" weight="0.3" stock-per-capita="0" life-days="10" want="0.1" larder="0.4" grows="wilds"
+  <resource id="wild_greens" name="Wild Greens" category="goods" price="1.5" weight="0.3" stock-per-capita="0" life-days="10" want="0.1" larder="0.4" keeps="6" grows="wilds"
             plants="nettles:feb-may,wild garlic:feb-apr,sorrel:mar-may,dandelion leaves:mar-may,chickweed:feb-may,alexanders:feb-apr,garlic mustard:apr,cleavers:mar,mallow:apr-may"/>
   <resource id="wild_flowers" name="Wild Flowers" category="material" price="2" weight="0.1" stock-per-capita="0.004" grows="wilds"
             plants="gorse flowers:feb-may,sweet violets:feb-mar,oxeye daisies:may,honeysuckle:jun,lime flowers:jun-jul,pineapple weed:jun-jul"/>
-  <resource id="berries" name="Berries and Wild Fruit" category="goods" price="0.9" weight="0.4" stock-per-capita="0.08" life-days="10" want="0.15" larder="0.4" grows="wilds"
+  <resource id="berries" name="Berries and Wild Fruit" category="goods" price="0.9" weight="0.4" stock-per-capita="0.08" life-days="10" want="0.15" larder="0.4" keeps="6" grows="wilds"
             plants="wild strawberries:jun-aug,redcurrants:jun-aug,bilberries:jul-aug,blackberries:aug-oct,crab apples:sep-nov,haws:sep-nov,sloes:oct-dec,rosehips:oct-dec"/>
   <resource id="nuts" name="Nuts" category="goods" price="2.5" weight="0.5" stock-per-capita="0" life-days="15" want="0.1" larder="0.8" grows="forest"
             plants="hazelnuts:aug-oct,beech nuts:sep-nov,acorns:sep-oct,chestnuts:oct-nov,walnuts:oct,pine nuts:aug-sep"/>
   <resource id="seaweed" name="Seaweed" category="material" price="1" weight="1" stock-per-capita="0" larder="0.3" grows="water" plants="seaweed:mar-feb"/>
-  <resource id="mussels" name="Mussels" category="material" price="0.8" weight="1" stock-per-capita="0" grows="water" plants="mussels:oct-apr"/>
+  <resource id="mussels" name="Mussels" category="material" price="0.8" weight="1" stock-per-capita="0" keeps="4" grows="water" plants="mussels:oct-apr"/>
   <resource id="wafers" name="Wafers" category="goods" price="1.5" weight="0.2" stock-per-capita="0.1818" life-days="30" want="0.3"/>
-  <resource id="poultry" name="Poultry" category="goods" price="4" weight="1.5" stock-per-capita="0.2498" life-days="30" want="0.4" larder="1"/>
-  <resource id="stockfish" name="Salt Fish" category="goods" price="3" weight="0.8" stock-per-capita="0.1818" life-days="30" want="0.3" larder="1"/>
+  <resource id="poultry" name="Poultry" category="goods" price="4" weight="1.5" stock-per-capita="0.06" life-days="30" want="0.4" larder="1" keeps="8"/>
+  <resource id="stockfish" name="Salt Fish" category="goods" price="5.2" weight="0.8" stock-per-capita="0.12" life-days="45" want="0.3" larder="1" cask="0.05"/>
   <!-- life-days of these is what people drink at home; the rest of it goes over the counters of the taverns -->
-  <resource id="ale" name="Ale" category="goods" price="1.2" weight="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14"/>
-  <resource id="beer" name="Beer" category="goods" price="1.5" weight="1.2" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17"/>
+  <resource id="ale" name="Ale" category="goods" price="1" weight="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14" cask="0.048"/>
+  <resource id="beer" name="Beer" category="goods" price="1.25" weight="1.2" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17" cask="0.06"/>
   <resource id="wine" name="Wine" category="goods" price="6" weight="1.2" stock-per-capita="0.1364" life-days="55" want="0.2" mug="0.04" strength="20"/>
   <resource id="garments" name="Clothes" material="Wool" category="goods" price="25" weight="2.5" stock-per-capita="0.063" life-days="180" want="1" rags="0.4" second="old_clothes"/>
   <resource id="linen_garments" kind-of="garments" material="Linen" price="23" weight="1.8" stock-per-capita="0.025"/>
@@ -157,6 +166,7 @@
   <resource id="bedding" name="Bedding" material="Wool" category="goods" price="18" weight="5" stock-per-capita="0.0105" life-days="1200" want="1"/>
   <resource id="feather_bedding" kind-of="bedding" material="Feather" price="20" weight="4" stock-per-capita="0.004"/>
   <resource id="sheepskin_bedding" kind-of="bedding" material="Sheepskin" price="17" weight="5" stock-per-capita="0.0032"/>
+  <resource id="straw_bedding" kind-of="bedding" material="Straw" price="7" weight="6" stock-per-capita="0.006"/>
   <resource id="furniture" name="Furniture" material="Wood" category="goods" price="22" weight="25" stock-per-capita="0.01331" life-days="1500" want="1"/>
   <resource id="chests" name="Chests" material="Wood" category="goods" price="15" weight="20" stock-per-capita="0.006355" life-days="2200" want="0.7"/>
   <resource id="baskets" name="Baskets" material="Osier" category="goods" price="3" weight="0.8" stock-per-capita="0.04889" life-days="300" want="0.7" tool-days="80"/>

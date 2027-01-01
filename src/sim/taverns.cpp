@@ -351,6 +351,7 @@ void Taverns::fillFlask(Sim& sim, House& h, Agent& a) {
   for (size_t i = 0; i < h.drinks.size(); ++i)
     if (h.drinks[i] == best) h.poured[i] += (float)n * mug;
   sim.world.settlements[(size_t)h.town].demandToday[(size_t)best] += (float)n * mug;
+  sim.world.settlements[(size_t)h.town].empties += (float)n * mug * sim.econ.def(best).cask;
 }
 
 // A mug goes from the tray to the guest, and the price of it to the keeper, less what the bartender keeps.
@@ -368,6 +369,7 @@ void Taverns::pour(Sim& sim, House& h, Agent& s, Agent& g, int32_t m) {
   for (size_t i = 0; i < h.drinks.size(); ++i)
     if (h.drinks[i] == s.trayOf) h.poured[i] += rd.mug;
   sim.world.settlements[(size_t)h.town].demandToday[(size_t)s.trayOf] += rd.mug;
+  sim.world.settlements[(size_t)h.town].empties += rd.mug * rd.cask;
   g.drink = s.trayOf, g.asks = -1;
   g.drinkUntil = m + rules.least + (int32_t)(g.rng.next() % (uint64_t)(rules.most - rules.least + 1));
   g.nips = false;
