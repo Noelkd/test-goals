@@ -1128,6 +1128,7 @@ void App::drawGame() {
   drawExpeditions();
   drawGold();
   drawHorses();
+  drawPloughs();
   renderer_.minuteOfDay = (float)(sim_.minute() % Sim::kMinutesPerDay) + std::min(simAccum_, 1.f);
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);

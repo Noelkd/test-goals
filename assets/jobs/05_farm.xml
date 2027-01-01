@@ -23,7 +23,8 @@
     (sown in spring, reaped in September). Corn is carried into the barn in the sheaf and threshed all through the year,
     which is what brings grain to the market, and leaves straw. One sheaf in four of each harvest is kept back until there is seed
     for all the fields again (seed: of the yield; five come of one). The farmer's days add up to about two thirds of the year; mending, ditching
-    and carting fill the rest.
+    and carting dung fill the rest, and make the tools last and the corn stand thicker. Ploughing takes its days with a team of oxen, and twice
+    as many with the hoe (src/sim/teams.cpp).
   -->
   <occupations>
     <occupation id="farmer" name="Farmer" at="workshop" headcount="285.7" tool="tools" outputs="grain:2.15" leaves="straw:1.7" hens="2">
@@ -37,9 +38,9 @@
       <task id="weed_winter"   name="weeding the winter corn" on="winter_corn" step="weed" months="may-jul" days="5" tool="hoe"/>
       <task id="weed_spring"   name="weeding the spring corn" on="spring_corn" step="weed" months="jun-aug" days="5" tool="hoe"/>
       <task id="hay"           name="making hay"              on="meadow"      step="stack" months="jun-jul" outputs="hay:5" tool="rake"/>
-      <task id="muck"          name="carting dung to the fallow" on="fallow"   months="feb-may,aug-sep" outputs="" tool="rake"/>
-      <task id="ditch"         name="clearing the ditches"    on="fallow"      months="oct-mar" outputs="" tool="hoe"/>
-      <task id="mend"          name="mending tools and hurdles" months="nov-mar" outputs="" tool="tools"/>
+      <task id="muck"          name="carting dung to the fallow" on="fallow"   step="muck" months="feb-may,aug-sep" outputs="" tool="rake"/>
+      <task id="ditch"         name="clearing the ditches"    on="fallow"      step="ditch" months="oct-mar" outputs="" tool="hoe"/>
+      <task id="mend"          name="mending tools and hurdles" step="mend" months="nov-mar" outputs="" tool="tools"/>
     </occupation>
     <occupation id="vegetable_grower" name="Vegetable Grower" at="workshop" headcount="47.884" tool="tools" outputs="vegetables:2">
       <task id="dig"   name="digging over the vegetable beds" on="garden" months="nov-mar" tool="hoe"/>
@@ -48,10 +49,12 @@
       <task id="pick"  name="pulling vegetables for the market" on="garden" months="jul-dec" tool="baskets"/>
       <task id="store" name="sorting roots and beans in the store" months="nov-apr" tool="baskets"/>
     </occupation>
-    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:3.3,vegetables:2.1">
+    <occupation id="gardener" name="Gardener" at="workshop" headcount="51.076" tool="tools" outputs="fruit:3.3,vegetables:2.1" leaves="hops:0.055">
       <task id="prune" name="pruning the fruit trees" on="garden" months="dec-mar" tool="knives"/>
       <task id="tend"  name="tending the orchard beds" on="garden" months="mar-aug" tool="hoe"/>
+      <task id="poles" name="tying the hops up their poles" on="garden" months="apr-jun" tool="rope"/>
       <task id="pick"  name="picking fruit" on="garden" months="jul-oct" tool="baskets"/>
+      <task id="hops"  name="picking hops" on="garden" months="sep" tool="baskets"/>
       <task id="store" name="laying fruit up for the winter" months="oct-feb" tool="baskets"/>
     </occupation>
     <!-- Hot peppers want a long warm summer: sown in beds of warm dung under cover, planted out once the frosts are over, and picked

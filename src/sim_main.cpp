@@ -58,7 +58,14 @@ static void printFarms(const Sim& sim) {
   std::printf("     %-9s %d farmers on %d farms, %.0f in the barns and %.0f kept for seed, %.0f hay in the stacks, %.0f hens and %.0f young, grain x%.2f:", kMonth[sim.month()], people, (int)sim.farmland.farms.size(), barn, seed, stack, hens, young, price);
   for (size_t k = 0; k < doing.size(); ++k)
     if (doing[k]) std::printf(" %s=%d", oc.tasks[k].id.c_str(), doing[k]);
-  std::printf("\n");
+  size_t oxen = 0, ploughs = 0, teams = 0;
+  double heap = 0, dunged = 0, ditches = 0;
+  const double n = (double)std::max<size_t>(1, sim.farmland.farms.size());
+  for (auto& f : sim.farmland.farms) oxen += f.oxen.size(), ploughs += f.ploughs.size(), teams += f.teams(), heap += f.dung, ditches += f.ditches / n, dunged += sim.farmland.fieldOf(f, LU_fallow).dunged / n;
+  const Farmland::Tally& t = sim.farmland.tally;
+  std::printf("\n               %zu oxen and %zu ploughs make %zu teams; %.0f days ploughed with them and %.0f by hoe; %d oxen bought, %d swapped for young ones, %d died; %d ploughs worn out, %d bought;"
+              " %.0f loads of dung fell, %.0f carted, %.0f on the heaps; fallow dunged %.2f, ditches clear %.2f; %.0f days of service mended\n",
+              oxen, ploughs, teams, t.ploughed, t.hoed, t.oxenBought, t.oxenSwapped, t.oxenDied, t.ploughsWorn, t.ploughsBought, t.dung, t.carted, heap, dunged, ditches, t.mended);
 }
 
 // What the people of one trade do today, with a price and the day's supply of what they make.
@@ -542,6 +549,9 @@ int main(int argc, char** argv) {
       const Sim::FoodTally& f = sim.larderTally;
       std::printf("Food: %.0f units bought at the stalls, %.1f%% of them corn for want of bread; %.0f units went off, last day %.0f; barrels: %.0f came back, %.0f were past use\n", f.meals, 100.0 * f.pottage / std::max(1.0, f.meals), f.spoilt,
                   f.spoiltToday, f.barrelsBack, f.barrelsWorn);
+      const Pets& pets = sim.pets;
+      std::printf("  mice ate %.0f units of corn, last day %.1f; %d mice, %d born and %d caught by %d cats; pets got %.0f units from the larders\n", pets.tally.corn, pets.tally.cornToday, pets.count(PK_mouse, true),
+                  pets.tally.born, pets.tally.caught, pets.count(PK_cat, true) + pets.count(PK_cat, false), pets.tally.scraps);
       std::printf("  thrown away:");
       for (size_t r = 0; r < f.spoiltOf.size(); ++r)
         if (f.spoiltOf[r] >= 1) std::printf(" %s %.0f", sim.econ.def((int)r).id.c_str(), f.spoiltOf[r]);

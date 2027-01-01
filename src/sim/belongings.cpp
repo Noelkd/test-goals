@@ -18,14 +18,14 @@ const std::unordered_map<std::string, Kept>& places() {
   static const std::unordered_map<std::string, Kept> k = [] {
     std::unordered_map<std::string, Kept> m;
     auto put = [&](Kept at, std::initializer_list<const char*> ids) { for (const char* id : ids) m[id] = at; };
-    put(Kept::Table, {"grain", "vegetables", "fish", "meat", "bread", "pies", "cheese", "fruit", "wild_greens", "berries", "nuts", "wafers", "poultry", "stockfish", "honey", "ale", "beer", "wine", "milk", "food_pack"});
+    put(Kept::Table, {"grain", "vegetables", "fish", "meat", "bread", "pies", "cheese", "butter", "fruit", "wild_greens", "berries", "nuts", "wafers", "poultry", "stockfish", "honey", "ale", "beer", "wine", "milk", "food_pack"});
     put(Kept::Chest, {"garments", "old_clothes", "hats", "veils", "hose", "gloves", "shoes", "pattens", "belts", "purses", "embroidery", "linen", "furs", "jewellery", "beads", "pins",
                       "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "stolen_goods", "climbing_hooks", "tinderbox"});
     put(Kept::Wall, {"paintings", "tapestry", "clocks", "bows", "instruments"});
-    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "straw", "tar", "fish_oil", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
+    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "whey", "hops", "straw", "tar", "fish_oil", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
     put(Kept::Hearth, {"cauldron"});
     put(Kept::Bed, {"bedding"});
-    put(Kept::Nowhere, {"furniture", "chests", "carts", "boats", "horses", "hay", "livestock", "loom"});
+    put(Kept::Nowhere, {"furniture", "chests", "carts", "boats", "horses", "ploughs", "hay", "livestock", "loom"});
     return m;
   }();
   return k;

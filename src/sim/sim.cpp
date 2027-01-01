@@ -610,6 +610,7 @@ void Sim::spawnAgents() {
   startFarms();
   stockWorkshops();
   livestock.found(*this);
+  startTeams();
   stables.found(*this);
   arms.found(*this);
   dairy.found(*this);
@@ -2744,6 +2745,7 @@ void Sim::finishDay() {
   sales.night(*this);
   contracts.night(*this);
   debts.night(*this);
+  pets.feed(*this);
   pets.night(*this);
   harbour.night(*this);
   settlePrices();

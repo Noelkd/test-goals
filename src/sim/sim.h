@@ -406,6 +406,9 @@ class Sim {
   double coinOnIsland() const;                    // in every purse, till, chest and bank of its people
   int townHall(int settlement) const;             // where the bank is, too; -1 if the town has none
   const Order* orderFetchedBy(const Agent& a) const;
+  float heart(const Farm& f, const Field& fd, uint8_t use) const;  // what dung and clear ditches make of a harvest: 1 or more
+  bool ploughing(const Agent& a) const;           // behind a team of oxen, out in the field
+  float rowYaw(const Agent& a) const;             // the way the rows run where they stand
   Vec2 placeOfHerd(const Herd& h, bool* yard = nullptr) const;  // the middle of it: round its keeper on the pasture, or behind the farmhouse
   std::string fetchText(const Agent& a) const;    // "fetching flour from Tom Reed"; empty unless they are
   bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
@@ -657,7 +660,17 @@ class Sim {
   void planWork();                  // gives everybody whose trade has a calendar their task for the day
   void bookFarm(int farm, const std::vector<Agent*>& hands);
   void tendHens(Farm& f, Agent& buyer, float keep, int doy);
-  float branFor(const Farm& f, Agent& buyer, float feed);
+  float feedFor(const Farm& f, Agent& buyer, float feed, int res, float forCorn);
+  // src/sim/teams.cpp: the ox teams, the dung and the ditches
+  void startTeams();                     // the ploughs and oxen every farm has on the first day
+  void layDung();                        // what the herds left at the farms since last night
+  void yokeTeams(const std::vector<std::vector<Agent*>>& crews);  // who walks behind the plough today
+  float plough(Farm& f, float work);     // days of work, at the pace of a team as far as there are teams
+  void cartDung(Farm& f, Field& fd, float work);
+  void clearDitches(Farm& f, float work);
+  void mendTools(Farm& f, const std::vector<Agent*>& hands, float work);
+  void keepTeams(Farm& f, const std::vector<Agent*>& hands, int doy);  // fodder, old age, and new ones
+  bool farmPays(const std::vector<Agent*>& hands, float coin);         // all of them together, or nobody
   void sellFromFarm(int farm, const std::vector<Agent*>& hands, int doy);
   void planFarm(int farm, std::vector<Agent*>& hands);
   void giveFarmSpots();                 // a piece of land, or a place at the farmstead, with room for each

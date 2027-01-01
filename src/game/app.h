@@ -241,6 +241,7 @@ class App {
   void drawGoldMarks(const Rectangle& map, float k);  // on the map of the island: what has been found
   struct Tow { Vec2 ox, cart; float yaw = 0, stride = 0; bool seen = false; };
   void drawHorses();          // those in the stables and yards, and before the carts (horse_view.cpp)
+  void drawPloughs();         // and the oxen before them
   std::string horseText() const;
   std::unordered_map<uint32_t, Tow> led_;               // Beast::id -> the horse on the way, and its cart
   std::vector<std::pair<Vec2, uint32_t>> horsesHere_;   // drawn in this frame, by Beast::id

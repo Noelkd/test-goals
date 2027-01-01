@@ -4,6 +4,9 @@
 // This is the register of the whole island, kept from night to night; the animals one sees around the player are in
 // wild/town_animals.h. A pet belongs to a person, not to an agent or a house: its home is wherever its owner lives, so it
 // moves with them. When the owner dies it stays with the household, goes to the next of kin, or is a stray again.
+//
+// Mice live on the corn in the granary of the town, and breed as long as there is some. Cats catch them, so a town with few
+// cats has many mice and loses more corn. Dogs and cats with a home get a bite from the larder of their owner.
 #include <array>
 #include <cstdint>
 #include <string>
@@ -38,6 +41,7 @@ class Pets {
   static constexpr int kMost = 5;       // that one person can keep
 
   void found(const Sim& sim);           // a new island
+  void feed(Sim& sim);                  // what they ate since last night; before night()
   void night(const Sim& sim);           // strays find a home or are born; pets of the dead find a new owner
 
   const std::vector<Pet>& all() const { return pets_; }
@@ -53,7 +57,10 @@ class Pets {
   void bring(uint32_t id, bool along);                         // the player's: come along, or live at home
   void caught(uint32_t id);                                    // a mouse that was too slow
 
+  struct Tally { double corn = 0, scraps = 0; int born = 0, caught = 0; float cornToday = 0; } tally;  // what the mice and the pets ate, in food; mice that were born, and that cats caught at night
+
  private:
+  void breedMice(const Sim& sim, int town, std::vector<uint32_t>& mice, int cats);
   Pet& add(const Sim& sim, uint8_t kind, int town);
   bool findHaunt(const Sim& sim, Pet& p);
   static int townOf(const Sim& sim, PersonId owner);

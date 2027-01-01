@@ -309,7 +309,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (a.hallDay) t.insert("hall_day");
   if (const Task* task = taskOf(a)) {
     static const char* kStep[] = {"other", "plough", "sow", "weed", "reap", "thresh", "tar", "stack"};
-    t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_stack)]);
+    t.insert(std::string("task:") + kStep[task->step <= LS_stack ? (int)task->step : 0]);
   }
   if (a.boat >= 0) t.insert(roughSea(day()) ? "rough_sea" : "calm_sea");
   if (oc.tool >= 0) t.insert("tool");
