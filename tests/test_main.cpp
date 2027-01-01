@@ -5250,6 +5250,57 @@ TEST(builders_work_on_the_lots) {
   }
 }
 
+// Stone, lime, tiles, glass and nails are in the walls, and the work waits for them when their turn comes.
+TEST(buildings_take_tiles_and_glass) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  auto res = [&](const char* id) { return sim.econ.index(id); };
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  CHECK(trade("glassmaker").uses(res("sand")) && !trade("potter").uses(res("sand")));
+  const auto& dug = trade("clay_digger").outputs;
+  CHECK(std::any_of(dug.begin(), dug.end(), [&](const Recipe::Item& i) { return i.res == res("sand"); }));
+  const int town = sim.player.settlement;
+  // whatever is ordered: a masonry hall takes more stone than a workshop of boards, a pit no tiles
+  auto needs = [&](const Planning::Works& k, const char* id) {
+    for (auto& m : k.materials)
+      if (m.res == res(id)) return m.qty;
+    return 0.f;
+  };
+  auto order = [&](int guild, const char* what) -> Planning::Works {
+    pl.works.erase(std::remove_if(pl.works.begin(), pl.works.end(), [](const Planning::Works& k) { return k.stage == Planning::Asked; }), pl.works.end());
+    pl.townAsks(sim, town, guild, what);
+    return pl.works.back();
+  };
+  const Planning::Works citadel = order(sim.jobs.index("army"), "citadel"), yard = order(sim.jobs.index("masons"), "masons_workshop"), pit = order(sim.jobs.index("masons"), "clay_pit");
+  CHECK_EQ(citadel.structure, std::string("citadel"));
+  for (auto* k : {&citadel, &yard})
+    for (auto* id : {"wood", "stone", "lime", "tiles", "glass", "lead", "hardware"}) CHECK(needs(*k, id) > 0);
+  CHECK(needs(citadel, "stone") > 4 * needs(yard, "stone") && needs(citadel, "iron") > 0);
+  CHECK_EQ(needs(pit, "tiles"), 0.f);
+  std::printf("    a citadel takes %.0f stone, %.0f lime and %.0f tiles, a masons' yard %.0f, %.0f and %.0f\n", needs(citadel, "stone"), needs(citadel, "lime"), needs(citadel, "tiles"), needs(yard, "stone"), needs(yard, "lime"), needs(yard, "tiles"));
+  // a house without tiles gets its walls and no roof
+  std::string msg;
+  sim.player.coin = 5000;
+  CHECK(pl.playerAsks(sim, town, -1, "", false, &msg) == Planning::Reply::Yes);
+  auto mine = [&]() -> Planning::Works& { return *std::find_if(pl.works.begin(), pl.works.end(), [](const Planning::Works& k) { return k.client == Planning::Player; }); };
+  for (auto& m : mine().materials) m.bought = m.res == res("tiles") ? 0.f : m.qty;
+  for (int n = 0; n < 100; ++n) pl.lendAHand(mine().building, 1.f);
+  CHECK(std::fabs(mine().progress() - 0.5f) < 0.01f);
+  // they are asked for on the market, and the work goes on when they come
+  Settlement& s = sim.world.settlements[(size_t)town];
+  for (auto& o : sim.world.settlements) o.marketStock[(size_t)res("tiles")] = 0;
+  const float asked = s.demandToday[(size_t)res("tiles")];
+  pl.night(sim);
+  CHECK(s.demandToday[(size_t)res("tiles")] > asked + 1.f);
+  s.marketStock[(size_t)res("tiles")] = 50;
+  const double till = s.marketCoin;
+  pl.night(sim);
+  CHECK(s.marketStock[(size_t)res("tiles")] < 49.f && s.marketCoin > till);
+  for (int n = 0; n < 100; ++n) pl.lendAHand(mine().building, 1.f);
+  CHECK(mine().progress() > 0.99f);
+}
+
 TEST(the_player_builds_and_borrows) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));

@@ -6,6 +6,7 @@
 // the client's own money and often a loan; it buys materials at the market and pays the builders, who work on the lot day
 // by day until the building stands. All coin comes from somewhere and goes somewhere.
 // Everything runs on the main thread: night() in Sim::finishDay, minute() after the agents have moved.
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -30,6 +31,10 @@ struct PlanningRules {
   float saveAbove = 40, savePart = 0.1f, saveFloor = 10;   // villagers put by savePart of what they have above the first, and fetch it below the last
   float saversShare = 0.6f;                              // of the interest earned
   float rent = 0.8f;                                     // a day, from everybody who lives or works in a building somebody owns
+  // what goes into a building besides its timber and iron: by the square metre of wall, and of ground under the roof
+  float stoneWall = 0.026f, footing = 0.008f, lime = 0.02f, glass = 0.002f;  // footing: the stone under a wall of timber
+  float tiles = 0.07f, nails = 0.04f, cames = 0.75f;     // cames: lead to hold a unit of glass
+  float spare = 0.1f;                                    // on the price of the materials, should they get dearer; what is over goes back
   float crowded = 0.75f;                                 // grown people per place in the homes of a town, above which houses are wanted
 };
 
@@ -49,11 +54,21 @@ class Planning {
     int building = -1;
     int asked = 0, started = 0, finished = 0, idle = 0;  // days; idle: how many in a row nobody worked or nothing came
     float need = 1, done = 0, seen = 0;    // days of work; seen: how much was done the night before
-    struct Item { int res = 0; float qty = 0, bought = 0; };
+    struct Item {
+      int res = 0;
+      float qty = 0, bought = 0;
+      float from = 0, to = 1;              // the part of the work it is used in: tiles once the walls stand, glass at the end
+      float reach() const { return qty <= 0 || bought >= qty * 0.999f ? 1.f : from + (to - from) * bought / qty; }  // how far the work can go with what is there
+    };
     std::vector<Item> materials;
     double price = 0, purse = 0;           // agreed, and what is left of it
     int hands = 0;                         // builders at work there just now
     bool family = false;                   // a home in a village that the neighbours build, for the family that lives in it (sim/elders.h)
+    float stocked() const {                // how far it can go with all of them
+      float least = 1;
+      for (auto& m : materials) least = std::min(least, m.reach());
+      return least;
+    }
     float progress() const { return need > 0 ? std::min(1.f, done / need) : 1.f; }
   };
   struct Loan {
@@ -84,6 +99,11 @@ class Planning {
   int raised = 0;                          // buildings finished since the island was made
   int loansMade = 0, seized = 0;
   double lentInAll = 0;
+  struct Tally {                           // since the island was made, for the headless run
+    std::vector<double> bought;            // by resource: what went into buildings
+    std::vector<int> lacking;              // by resource: nights on which a lot got less of it than it asked for
+    int days = 0, done = 0, idle = 0;      // from the lot to the last day's work, over so many that were finished; nights on which a lot had come no further
+  } tally;
 
   void found(Sim& sim);                    // when a world has been made and peopled
   void minute(Sim& sim);                   // the work on the lots
@@ -124,6 +144,7 @@ class Planning {
  private:
   friend class Leases;
   bool describe(const Sim& sim, Works& k) const;     // size, work and materials from the structure
+  double goods(const Sim& sim, const Works& k) const;  // its materials, at today's prices and with a little to spare
   double labour(const Works& k) const { return (double)k.need * rules.dayPay; }
   double available(const Sim& sim, const Works& k) const;  // what the client could pay themselves
   void charge(Sim& sim, const Works& k, double coin);      // takes it from them, or gives it if negative

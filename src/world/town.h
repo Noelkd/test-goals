@@ -41,6 +41,7 @@ bool findLot(const World& w, const Settlement& s, float width, float depth, uint
 void finishBuilding(const World& w, Building& b);
 
 bool isYard(const std::string& sprite);        // a place of work under the open sky
+bool isMasonry(const std::string& sprite);     // its walls are of stone or brick, as in the table of looks in game/render.cpp; those of the others are timber, clay and plaster on a stone footing
 int gearType(const std::string& name);         // the piece of furniture a trade's `gear` is, or -1
 void fitOut(Building& home, const std::string& gear);  // puts it up in a house where somebody works, if it can stand there
 
