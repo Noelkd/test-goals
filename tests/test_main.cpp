@@ -11459,6 +11459,9 @@ TEST(bandits_come_for_the_gold) {
   Goldfields& g = sim.gold;
   const Goldfields::Tally& t = g.tally;
   g.rules.raid = g.rules.ambush = 1.f, g.rules.layLow = 1;
+  // the small towns here take more than a week to come by tents and carts (gold_caravans_buy_their_tools looks at that)
+  for (auto& s : sim.world.settlements)
+    for (const char* ware : {"tools", "tents", "carts"}) s.marketStock[(size_t)sim.econ.index(ware)] += 20.f;
   const int bandit = sim.jobs.occIndex("bandit");
   std::vector<int> made(sim.world.settlements.size(), 0);
   for (auto& a : sim.agents)
