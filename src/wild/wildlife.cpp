@@ -11,7 +11,6 @@ using namespace combat;
 namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kBodyStays = 120.f;    // seconds a carcass lies there
-constexpr int32_t kNewYoung = 3 * 1440; // minutes until a den has made up its losses
 constexpr int kAtOnce = 2;             // wolves that go in together; the rest circle
 constexpr float kFed = 300.f;          // seconds before a den goes for a villager again
 constexpr float kRaid = 300.f;         // metres from their den at which hunters go looking for villagers
@@ -57,45 +56,11 @@ const Kind& kind(uint8_t s) { return kKinds[s < SP_ALL ? s : (uint8_t)SP_deer]; 
 
 bool Wildlife::night(const Sim& sim) { return sim.hour() >= 21 || sim.hour() < 5; }
 
-// ============================================================ who lives where
-
-bool Wildlife::family(const World& w, int dx, int dy, Family* out) const {
-  Rng r = Rng::fromSeed(hash2(dx, dy, (uint64_t)w.params.seed * 31 + 97), 77);
-  for (int tries = 0; tries < 6; ++tries) {
-    const Vec2 p{((float)dx + r.f()) * kDen, ((float)dy + r.f()) * kDen};
-    const uint8_t bio = w.biomeAt(p.x, p.y);
-    if (bio != B_Forest && bio != B_Grass && bio != B_Farm && bio != B_Mountain) continue;
-    if (w.heightAt(p.x, p.y) < 1.5f || w.buildingAt(p.x, p.y, 15.f) >= 0) continue;
-    //                                            deer  hare  fox   boar  wolf  bear, in hundredths of all dens
-    static const int kForest[SP_COUNT] = {26, 8, 10, 13, 9, 6};
-    static const int kGrass[SP_COUNT] = {17, 25, 7, 2, 3, 0};
-    static const int kFarm[SP_COUNT] = {3, 22, 6, 0, 0, 0};
-    static const int kMountain[SP_COUNT] = {12, 0, 0, 0, 9, 14};
-    const int* share = bio == B_Forest ? kForest : (bio == B_Grass ? kGrass : (bio == B_Farm ? kFarm : kMountain));
-    int roll = r.irange(0, 99), s = 0;
-    while (s < SP_COUNT && roll >= share[s]) roll -= share[s++];
-    if (s == SP_COUNT) return false;  // an empty square
-    const bool danger = kKinds[s].dangerous;
-    for (const Settlement* t : w.places())
-      if (dist(p, t->center) < t->radius * 1.15f + (danger ? 260.f : 30.f)) return false;
-    if (danger) {  // they keep away from the roads
-      const int cx = w.toCell(p.x), cy = w.toCell(p.y);
-      for (int y = -2; y <= 2; ++y)
-        for (int x = -2; x <= 2; ++x)
-          if (w.biomeAtCell(cx + x, cy + y) == B_Road) return false;
-    }
-    out->species = (Species)s;
-    out->count = r.irange(kKinds[s].least, kKinds[s].most);
-    out->home = p;
-    return true;
-  }
-  return false;
-}
+// ============================================================ who lives where (sim/hunting.h knows)
 
 void Wildlife::reset(const Sim& sim) {
   animals_.clear();
   awake_.clear();
-  losses_.clear();
   rng_ = Rng::fromSeed(sim.world.params.seed, 8086);
   wokeAt_ = {-1e9f, -1e9f};
   tags_ = 0;
@@ -120,17 +85,16 @@ void Wildlife::wakeDens(const Sim& sim, Vec2 at) {
       const int64_t key = denKey(x, y);
       if (dist(middle(key), at) > kWake || std::find(awake_.begin(), awake_.end(), key) != awake_.end()) continue;
       awake_.push_back(key);
-      Family fam;
-      if (!family(w, x, y, &fam)) continue;
-      auto lost = losses_.find(key);
-      if (lost != losses_.end() && sim.minute() - lost->second.minute > kNewYoung) losses_.erase(lost), lost = losses_.end();
+      const Hunting::Den* den = sim.hunting.at(x, y);
+      if (!den) continue;
+      const Hunting::Den& fam = *den;
       const Kind& k = kind(fam.species);
       for (int i = 0; i < fam.count; ++i) {
-        if (lost != losses_.end() && (lost->second.members >> i & 1u)) continue;
+        if (fam.gone >> i & 1u) continue;  // killed
         Rng r = Rng::fromSeed(hash2(x, y, w.params.seed), 500 + (uint64_t)i);
         Animal a;
         a.id = (uint32_t)(hash2(x, y, (uint64_t)w.params.seed + 3) + (uint64_t)i);
-        a.species = fam.species;
+        a.species = (Species)fam.species;
         a.den = key;
         a.tag = tags_++;
         a.range = kTether;
@@ -163,15 +127,12 @@ void Wildlife::wakeDens(const Sim& sim, Vec2 at) {
 }
 
 bool Wildlife::findHome(const Sim& sim, Species s, Vec2 from, float maxDist, Vec2* at) const {
-  const int cx = (int)std::floor(from.x / kDen), cy = (int)std::floor(from.y / kDen), n = (int)(maxDist / kDen) + 1;
   float best = maxDist;
-  for (int y = cy - n; y <= cy + n; ++y)
-    for (int x = cx - n; x <= cx + n; ++x) {
-      Family f;
-      if (!family(sim.world, x, y, &f) || f.species != s || dist(f.home, from) >= best) continue;
-      best = dist(f.home, from);
-      *at = f.home;
-    }
+  for (const Hunting::Den& d : sim.hunting.dens) {
+    if (d.species != s || dist(d.home, from) >= best) continue;
+    best = dist(d.home, from);
+    *at = d.home;
+  }
   return best < maxDist;
 }
 
@@ -614,9 +575,7 @@ void Wildlife::wounded(Sim& sim, Animal& a, bool felled, int by, Vec2 from, std:
   a.deadFor = 0;
   a.speed = 0;
   a.f.vel = {0, 0};
-  Loss& loss = losses_[a.den];
-  loss.members |= 1u << a.member;
-  loss.minute = sim.minute();
+  sim.hunting.killed((int)(a.den >> 32), (int)(int32_t)(uint32_t)a.den, a.member);
   if (by == kPlayer) {  // skinned on the spot
     Player& pl = sim.player;
     std::string got;
@@ -664,6 +623,13 @@ void Wildlife::step(Sim& sim, Crowd& crowd, Skirmish& fight, Fighter& player, fl
       a.deadFor += dt;
       continue;
     }
+    if (scanning)  // a hunter has shot it
+      if (const Hunting::Den* d = sim.hunting.at((int)(a.den >> 32), (int)(int32_t)(uint32_t)a.den); d && (d->gone >> a.member & 1u)) {
+        mood(a, MD_dead);
+        a.deadFor = 0, a.speed = 0, a.f.vel = {0, 0};
+        startle(a, a.f.pos + heading(a.f.yaw));
+        continue;
+      }
     think(scene, a, dt);
     keepApart(sim.world, a, player.pos, a.mood == MD_hunt ? fight.villager(a.prey) : nullptr);
     const float t0 = a.f.t;

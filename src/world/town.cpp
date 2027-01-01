@@ -869,6 +869,12 @@ bool isYard(const std::string& sprite) {
   return std::any_of(std::begin(kYards), std::end(kYards), [&](const char* y) { return sprite == y; });
 }
 
+bool isMasonry(const std::string& sprite) {
+  static const char* kStone[] = {"house_large", "tenement", "bakehouse", "temple", "manor", "town_hall", "courthouse", "guild_hall", "guild_hall_smith", "forge", "grand_forge", "granary", "wizard_tower", "library",
+                                 "crypt", "ossuary", "dark_spire", "watchtower", "watch_keep", "citadel", "barracks", "armory", "watch_house", "jail", "fire_station", "cistern", "trophy_hall"};
+  return std::any_of(std::begin(kStone), std::end(kStone), [&](const char* s) { return sprite == s; });
+}
+
 int gearType(const std::string& name) {
   return name == "still" ? FU_still : (name == "oven" ? FU_oven : (name == "loom" ? FU_loom : (name == "vat" ? FU_vat : -1)));
 }

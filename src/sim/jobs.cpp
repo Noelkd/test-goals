@@ -445,6 +445,21 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             return false;
           }
         }
+        for (auto& part : util::split(od->attr("wears"), ',')) {
+          if (util::trim(part).empty()) continue;
+          const auto kv = util::split(part, ':');
+          Occupation::Worn w;
+          w.res = econ.index(util::trim(kv[0]));
+          const auto& wants = econ.wants();
+          const auto at = w.res < 0 ? wants.end() : std::find(wants.begin(), wants.end(), econ.base(w.res));
+          w.days = kv.size() == 2 ? std::strtof(kv[1].c_str(), nullptr) : 0.f;
+          if (at == wants.end() || !(w.days >= 1.f)) {
+            err = path + ": occupation " + o.id + " wears '" + util::trim(part) + "'; write it like armour:180, a resource with a want and the days it lasts";
+            return false;
+          }
+          w.want = (int)(at - wants.begin());
+          o.wears.push_back(w);
+        }
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {
@@ -546,6 +561,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         }
         o.digs = od->attr("digs", "false") == "true";
+        o.hunts = od->attr("hunts", "false") == "true";
         o.onlyAtSite = od->attr("only-at-site", "false") == "true";
         o.begs = od->attr("begs", "false") == "true";
         o.collects = od->attr("collects", "false") == "true";
@@ -590,6 +606,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           for (auto& i : t.outputs) sells(i.res);
         for (auto& i : o.finds) sells(i.res);
         if (o.hens > 0) sells(econ.hens);
+        if (o.herd != SK_none)  // of the beasts that die
+          for (const bool grown : {true, false}) sells(Livestock::skinOf(econ, o.herd, grown).res);
         if (o.oldClothes) sells(econ.rags);
         for (auto& id : util::split(od->attr("deals"), ',')) {
           const std::string item = util::trim(id);

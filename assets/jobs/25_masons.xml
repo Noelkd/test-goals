@@ -22,7 +22,7 @@
   <occupations>
     <occupation id="mason" name="Mason" at="street" site="building_site" headcount="0.291" tool="tools" inputs="stone:1.5,lime:1.5" outputs="building:0.6"/>
     <occupation id="quarryman" name="Quarryman" at="forest" site="quarry" digs="true" headcount="1.073" tool="tools" outputs="stone:4.5" finds="flint:1"/>
-    <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" digs="true" headcount="0.364" tool="tools" outputs="clay:9"/>
+    <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" digs="true" headcount="0.364" tool="tools" outputs="clay:9" leaves="sand:2"/>
     <occupation id="marbler" name="Marbler" at="home" site="masons_workshop" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="stone_carvings:0.435"/>
     <occupation id="imager" name="Imager" at="home" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="stone_carvings:0.435"/>
     <occupation id="painter" name="Painter" at="street" site="building_site" headcount="0.291" tool="dyestuff" inputs="dyestuff:0.84,linen:0.467" outputs="paintings:0.435"/>
@@ -31,7 +31,7 @@
     <occupation id="plasterer" name="Plasterer" at="street" site="building_site" headcount="0.291" tool="tools" inputs="lime:3" outputs="building:0.6"/>
     <occupation id="paviour" name="Paviour" at="street" headcount="0.291" tool="tools" inputs="stone:3" outputs="building:0.6"/>
     <occupation id="glasier" name="Glasier" at="street" site="building_site" headcount="0.291" tool="tools" inputs="glass:0.375,lead:0.75" outputs="building:0.6"/>
-    <occupation id="glassmaker" name="Glassmaker" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="coal:2,lime:1.5" outputs="glass:1.88"/>
+    <occupation id="glassmaker" name="Glassmaker" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="sand:1,coal:2,lime:0.5" outputs="glass:1.88"/>
     <occupation id="limeburner" name="Limeburner" at="home" site="kiln_yard" headcount="0.716" tool="tools" inputs="stone:1.5,coal:2" outputs="lime:7.5"/>
   </occupations>
   <board>

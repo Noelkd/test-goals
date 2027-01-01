@@ -18,11 +18,16 @@
     <structure id="drill_yard" like="training_yard" name="Drill Yard" said="in the drill yard" sprite="training_yard" width="16" depth="13" height="4" capacity="16" hands="4" ground="edge"/>
   </structures>
   <occupations>
-    <occupation id="soldier" on-call="4" name="Soldier" at="workshop" headcount="36.6" tool="weapons" shift="rota">
+    <occupation id="soldier" on-call="4" name="Soldier" at="workshop" headcount="27.6" tool="weapons" wears="armour:180" shift="rota">
       <task id="drill" name="drilling with sword and shield" site="drill_yard" tool="weapons" often="3"/>
       <task id="gate" name="standing guard at the gate" at="gate" tool="staff" often="3"/>
       <task id="road" name="keeping the roads safe" at="road" tool="staff" often="2"/>
       <task id="barracks" name="cleaning mail and mending straps at the barracks" tool="tools" often="2"/>
+    </occupation>
+    <occupation id="archer" on-call="4" name="Archer" at="workshop" headcount="9" tool="bows" wears="linen_armour:180" shift="rota">
+      <task id="butts" name="shooting at the butts" site="drill_yard" tool="bows" inputs="arrows:2,bowstrings:0.2" outputs="" often="5"/>
+      <task id="wall" name="keeping a lookout at the gate" at="gate" tool="staff" often="3"/>
+      <task id="strings" name="waxing bowstrings and mending shafts at the barracks" tool="tools" often="2"/>
     </occupation>
   </occupations>
   <board>

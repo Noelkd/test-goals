@@ -52,6 +52,8 @@
   <resource id="pelts" name="Pelts" category="material" price="3" weight="0.6" stock-per-capita="0.04"/>
   <resource id="tanned" name="Tanned Hides" category="material" price="4.2" weight="5" stock-per-capita="0.08"/>
   <resource id="clay" name="Clay" category="material" price="1" weight="6" stock-per-capita="0.05514"/>
+  <!-- for the glassmakers: dug out of the same pits as clay -->
+  <resource id="sand" name="Sand" category="material" price="1" weight="6" stock-per-capita="0.003"/>
   <resource id="stone" name="Stone" category="material" price="2" weight="15" stock-per-capita="0.08131"/>
   <resource id="lime" name="Lime" category="material" price="2" weight="6" stock-per-capita="0.09049"/>
   <resource id="coal" name="Charcoal" category="material" price="1.5" weight="4" stock-per-capita="0.8" life-days="15" want="0.3"/>
@@ -68,6 +70,7 @@
   <resource id="hens" name="Live Hens" category="material" price="3" weight="2" stock-per-capita="0.05"/>
   <resource id="milk" name="Milk" category="material" price="1" weight="1" stock-per-capita="0.2" life-days="10" want="0.3" keeps="4"/>
   <resource id="horn" name="Horn" category="material" price="2" weight="0.5" stock-per-capita="0.06629"/>
+  <resource id="bones" name="Bones" category="material" price="0.5" weight="0.5" stock-per-capita="0.05"/>
   <resource id="feathers" name="Feathers" category="material" price="2" weight="0.3" stock-per-capita="0.03779"/>
   <resource id="tallow" name="Tallow" category="material" price="2" weight="1" stock-per-capita="0.2836"/>
   <resource id="wax" name="Wax" category="material" price="5" weight="1" stock-per-capita="0.05555"/>
@@ -116,6 +119,10 @@
   <resource id="hardware" name="Nails and Fittings" material="Iron" category="material" price="4" weight="1.5" stock-per-capita="0.04523" life-days="300" want="0.5"/>
   <resource id="buckles" name="Buckles" material="Brass" category="material" price="3" weight="0.1" stock-per-capita="0.02797" life-days="600" want="0.4"/>
   <resource id="laces" name="Laces and Points" category="material" price="1" weight="0.05" stock-per-capita="0.1432" life-days="120" want="0.7"/>
+  <!-- what goes into arrows, bows and saddles (assets/jobs/24_armourers.xml); archers use up strings at the butts as well -->
+  <resource id="arrowheads" name="Arrowheads" material="Iron" category="material" price="0.35" weight="0.03" stock-per-capita="0.21"/>
+  <resource id="bowstrings" name="Bowstrings" material="Hemp" category="material" price="3.8" weight="0.02" stock-per-capita="0.011"/>
+  <resource id="bits" name="Bits and Spurs" material="Iron" category="material" price="12" weight="1.5" stock-per-capita="0.0045"/>
   <resource id="wood_frames" name="Turned Wood" category="material" price="4" weight="2" stock-per-capita="0.02205"/>
   <resource id="pies" name="Pies" category="goods" price="4" weight="0.6" stock-per-capita="0.17" life-days="20" want="0.5" larder="0.8" keeps="8"/>
   <resource id="cheese" name="Cheese" category="goods" price="5.4" weight="1" stock-per-capita="0.25" life-days="55" want="0.5" larder="0.8"/>
@@ -184,10 +191,12 @@
   <resource id="copper_jewellery" kind-of="jewellery" material="Copper" price="30" weight="0.05" stock-per-capita="0.0009"/>
   <resource id="brass_jewellery" kind-of="jewellery" material="Brass" price="30" weight="0.05" stock-per-capita="0.0008"/>
   <resource id="horn_jewellery" kind-of="jewellery" material="Horn" price="9" weight="0.02" stock-per-capita="0.001"/>
+  <resource id="bone_jewellery" kind-of="jewellery" material="Bone" price="8" weight="0.02" stock-per-capita="0.0008"/>
   <resource id="wood_jewellery" kind-of="jewellery" material="Wood" price="7" weight="0.02" stock-per-capita="0.0016"/>
   <!-- signet, wax and all: one goes on every paper that is sealed, and on the letters of the ruling houses (src/sim/contracts.h) -->
   <resource id="seals" name="Seals" material="Wax" category="goods" price="0.9" weight="0.05" stock-per-capita="0.012"/>
   <resource id="beads" name="Prayer Beads" material="Horn" category="goods" price="4" weight="0.05" stock-per-capita="0.0075" life-days="900" want="0.5"/>
+  <resource id="bone_beads" kind-of="beads" material="Bone" price="3.5" weight="0.05" stock-per-capita="0.003"/>
   <resource id="wood_beads" kind-of="beads" material="Wood" price="3" weight="0.04" stock-per-capita="0.0036"/>
   <resource id="pins" name="Pins" material="Copper" category="goods" price="1" weight="0.02" stock-per-capita="0.1209" life-days="150" want="0.7"/>
   <resource id="locks" name="Locks" material="Iron" category="goods" price="7" weight="0.8" stock-per-capita="0.005593" life-days="2500" want="0.7"/>
@@ -195,12 +204,12 @@
   <resource id="stone_carvings" kind-of="paintings" name="Carvings" material="Stone" price="40" weight="8" stock-per-capita="0.0002"/>
   <resource id="wood_carvings" kind-of="paintings" name="Carvings" material="Wood" price="36" weight="2" stock-per-capita="0.00013"/>
   <resource id="clocks" name="Clocks" material="Brass" category="goods" price="150" weight="9" stock-per-capita="7.995e-05" life-days="5000" want="0.02"/>
-  <resource id="armour" name="Armour" material="Iron" category="goods" price="50" weight="15" stock-per-capita="0.00042" life-days="1200" want="0.03"/>
-  <resource id="linen_armour" kind-of="armour" material="Linen" price="41" weight="6" stock-per-capita="0.00008"/>
-  <resource id="bows" name="Bows" material="Wood" category="goods" price="14" weight="1" stock-per-capita="0.001487" life-days="700" want="0.05" tool-days="400"/>
-  <resource id="arrows" name="Arrows" category="goods" price="1" weight="0.6" stock-per-capita="0.1678" life-days="40" want="0.08"/>
+  <resource id="armour" name="Armour" material="Iron" category="goods" price="50" weight="15" stock-per-capita="0.0045" life-days="1200" want="0.03"/>
+  <resource id="linen_armour" kind-of="armour" material="Linen" price="41" weight="6" stock-per-capita="0.0004"/>
+  <resource id="bows" name="Bows" material="Wood" category="goods" price="14" weight="1" stock-per-capita="0.0021" life-days="700" want="0.05" tool-days="200"/>
+  <resource id="arrows" name="Arrows" category="goods" price="1" weight="0.6" stock-per-capita="0.22" life-days="40" want="0.08"/>
   <resource id="sheaths" name="Sheaths and Handles" category="goods" price="3" weight="0.3" stock-per-capita="0.01506" life-days="600" want="0.3"/>
-  <resource id="saddlery" name="Saddles and Harness" category="goods" price="28" weight="9" stock-per-capita="0.001065" life-days="300"/>
+  <resource id="saddlery" name="Saddles and Harness" category="goods" price="50" weight="9" stock-per-capita="0.0024" life-days="80"/>
   <resource id="wheels" name="Wheels" category="material" price="9" weight="20" stock-per-capita="0.002287"/>
   <resource id="carts" name="Carts" category="goods" price="40" weight="180" stock-per-capita="0.0003504" life-days="3000" want="0.03" tool-days="1200"/>
   <resource id="boats" name="Boats" category="goods" price="100" weight="250" stock-per-capita="9.826e-05" life-days="6000" want="0.01" tool-days="2500"/>

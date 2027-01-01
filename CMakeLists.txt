@@ -28,6 +28,7 @@ add_library(goalsim STATIC
   src/sim/belongings.cpp
   src/sim/livestock.cpp
   src/sim/stables.cpp
+  src/sim/arms.cpp
   src/sim/clothes.cpp
   src/sim/candles.cpp
   src/sim/contracts.cpp
@@ -41,6 +42,7 @@ add_library(goalsim STATIC
   src/sim/harbour.cpp
   src/sim/goldfields.cpp
   src/sim/mines.cpp
+  src/sim/hunting.cpp
   src/sim/fishing.cpp
   src/sim/foraging.cpp
   src/sim/outfitters.cpp

@@ -169,6 +169,7 @@ struct Occupation {
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
   bool digs = false;           // takes what it makes out of the ground at the first of `sites` (sim/mines.h)
+  bool hunts = false;          // lives on the wild animals: they give the outputs (sim/hunting.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
   std::vector<int> deals;     // sold for others, out of the stock of the market: what a shopkeeper has on the table
@@ -177,6 +178,11 @@ struct Occupation {
   bool imports = false;        // deals in what comes over the sea
   bool begs = false;           // lives on what passers-by give (Debts)
   bool collects = false;       // sent after those who owe the bank (Debts)
+  struct Worn {
+    int res = -1, want = -1;   // want: index into Economy::wants() of the thing, whatever it is made of
+    float days = 1;            // of service that it lasts
+  };
+  std::vector<Worn> wears;     // on duty, such as armour: whoever holds the post needs it (sim/arms.h)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift
   float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
   float share = 0;             // starting share of the population

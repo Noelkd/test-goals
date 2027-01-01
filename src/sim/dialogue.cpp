@@ -83,7 +83,7 @@ const std::vector<std::string> kCommonVars = {"name", "trade", "a_trade", "guild
 bool knownTag(const std::string& t) {
   static const std::set<std::string> plain = {
       "content", "city", "port", "town", "morning", "day", "evening", "night", "winter", "indoors", "outdoors",
-      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "camping", "to_the_mountains", "scouting_gold", "gold_camp", "gold_cart", "at_the_mint", "gold_near", "thin_seam", "worked_out", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "apprenticed", "gathering", "helping_build", "beggar", "fallen", "grudge", "grudge_you", "grudge_theft", "saw_you_steal", "over_theft", "stealing",
+      "stranger", "known", "friend", "guildmate", "underworld", "on_shift", "off_shift", "tool", "worn_tool", "in_rags", "second_hand", "mends_clothes", "papermaker", "makes", "master", "no_materials", "unsold", "fetching", "foraging", "guarding", "rustling", "camping", "to_the_mountains", "scouting_gold", "gold_camp", "gold_cart", "at_the_mint", "gold_near", "thin_seam", "worked_out", "hunting", "robbed", "bespoke", "outfitter", "debt", "overdue", "collecting", "collector", "signing", "apprenticed", "gathering", "helping_build", "beggar", "fallen", "grudge", "grudge_you", "grudge_theft", "saw_you_steal", "over_theft", "stealing",
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
@@ -335,6 +335,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (std::any_of(gold.claims.begin(), gold.claims.end(), [&](const Goldfields::Claim& c) { return c.town == a.settlement && c.known == Goldfields::Claim::Gold; })) t.insert("gold_near");
   if (oc.digs)
     if (const float g = mines.grade(*this, a); g < 1.f) t.insert(g > 0.f ? "thin_seam" : "worked_out");
+  if (oc.hunts && !hunting.text(a).empty()) t.insert("hunting");
   if (oc.collects) t.insert("collector");
   if (oc.shop) t.insert("outfitter");
   if (a.bespoke > 0.f && !a.fetching && !taskOf(a)) t.insert("bespoke");

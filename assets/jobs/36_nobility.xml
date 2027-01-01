@@ -19,6 +19,6 @@
     <occupation id="lord" name="Lord" at="hall" horse="true" per-town="1" per-city="1"/>
     <occupation id="noble" name="Noble" at="hall" horse="true" per-town="3" per-city="5"/>
     <occupation id="house_steward" name="House Steward" at="hall" per-town="1" per-city="1" tool="quills"/>
-    <occupation id="house_knight" name="Household Knight" at="hall" horse="true" per-town="2" per-city="4" tool="weapons"/>
+    <occupation id="house_knight" name="Household Knight" at="hall" horse="true" per-town="2" per-city="4" tool="weapons" wears="armour:180"/>
   </occupations>
 </job>
