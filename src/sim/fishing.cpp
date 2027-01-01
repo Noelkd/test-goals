@@ -40,6 +40,7 @@ Vec2 Boat::seat(const Place& at, int i) const {
 void Fishery::build(const World& w, const std::vector<std::vector<Vec2>>& shores) {
   boats.clear();
   weirs.clear();
+  tally = {};
   landings_.assign(shores.size(), {});
   taken_.assign(shores.size(), 0);
   weirsOf_.assign(shores.size(), {});
@@ -101,7 +102,13 @@ void Fishery::build(const World& w, const std::vector<std::vector<Vec2>>& shores
   }
 }
 
-int Fishery::addBoat(int settlement) {
+double Fishery::held() const {
+  double sum = 0;
+  for (const Boat& b : boats) sum += b.kitty;
+  return sum;
+}
+
+int Fishery::addBoat(int settlement, bool have) {
   const std::vector<Landing>& ls = landings_[(size_t)settlement];
   int& n = taken_[(size_t)settlement];
   if (n >= (int)ls.size()) return -1;
@@ -109,6 +116,7 @@ int Fishery::addBoat(int settlement) {
   b.settlement = settlement;
   b.beach = ls[(size_t)n].beach, b.seaward = ls[(size_t)n].seaward;
   b.foul = hashFloat(settlement, n, 6201);  // they do not all have to come out of the water at once
+  b.have = have, b.hull = have ? 0.95f * hashFloat(settlement, n, 6204) : 0.f;  // everyone starts part-way through the life of what they own
   ++n;
   boats.push_back(b);
   return (int)boats.size() - 1;
@@ -147,7 +155,7 @@ int Sim::pickTask(const Agent& a, uint64_t key) const {
   const auto wild = [&](const Task& t) { return t.picksByPrice(econ); };
   const int unit = std::any_of(tasks.begin(), tasks.end(), wild) ? 10 : 1;
   auto weight = [&](const Task& t) {
-    if (!takes(a, t)) return 0;
+    if (!takes(a, t) || !t.readies.empty()) return 0;  // that is done when it is due (dueTask)
     if (!wild(t)) return t.often * unit;
     const float price = world.settlements[a.settlement].priceMul[(size_t)t.outputs[0].res];
     float w = std::clamp(price * price, 0.1f, 4.f);
@@ -167,6 +175,48 @@ int Sim::pickTask(const Agent& a, uint64_t key) const {
   for (size_t k = 0; k < tasks.size(); ++k)
     if (const int w = weight(tasks[k]); w > 0 && (pick -= w) < 0) return (int)k;
   return -1;
+}
+
+// Gear that somebody or a whole crew has to get ready again. Nobody loses a day over it when there is nothing to do it with:
+// they go out with what they have.
+int Sim::dueTask(const Agent& first, size_t hands, const std::vector<float>& ready, uint64_t key) {
+  const std::vector<Task>& tasks = jobs.occ(first.occ).tasks;
+  for (size_t k = 0; k < tasks.size(); ++k) {
+    const Task& t = tasks[k];
+    if (t.readies.empty() || !takes(first, t)) continue;
+    const float left = (k < ready.size() ? ready[k] : 0.f) - (float)day();
+    const bool lastChance = !(t.months >> ((month() + 1) % 12) & 1) && left < 0.5f * t.lasts;
+    if ((left > 3.f && !lastChance) || hashFloat((int)(key % 1000003u), (int)k, 6205) > 0.5f) continue;  // not everybody on the same day
+    bool any = true;
+    for (auto& i : t.inputs) {
+      const size_t at = (size_t)first.settlement * (size_t)econ.count() + (size_t)i.res;
+      const float all = stored(first, i.res) + world.settlements[first.settlement].marketStock[(size_t)i.res] + (at < shelves_.size() ? shelves_[at] : 0.f);
+      if (all >= 0.5f * i.qty * (float)hands) continue;
+      any = false;
+      world.settlements[first.settlement].demandToday[(size_t)i.res] += i.qty * (float)hands;  // so that somebody brings it to the market
+    }
+    if (any) return (int)k;
+  }
+  return -1;
+}
+
+// What `work` days of labour for each of them on this task were good for.
+void Sim::readyGear(const Task& t, size_t index, size_t of, float work, std::vector<float>& ready) const {
+  if (ready.size() != of) ready.assign(of, 0.f);
+  if (t.readies.empty() || work <= 0.f) return;
+  constexpr float kFullDay = 0.7f;  // as much as most get done between meals and talk
+  const float now = (float)day();
+  ready[index] = std::min(now + 1.3f * t.lasts, std::max(now, ready[index]) + t.lasts * std::min(1.f, work / kFullDay));
+}
+
+float Sim::tackle(const Agent& a, const Task& t) const {
+  if (t.needs.empty()) return 1.f;
+  const std::vector<Task>& tasks = jobs.occ(a.occ).tasks;
+  const std::vector<float>& ready = a.boat >= 0 && a.boat < (int)fishery.boats.size() ? fishery.boats[(size_t)a.boat].ready : a.ready;
+  float k = 1.f;
+  for (int n : t.needs)
+    if ((size_t)n >= ready.size() || ready[(size_t)n] < (float)day()) k *= tasks[(size_t)n].without;
+  return k;
 }
 
 Vec2 Sim::waterPitch(const Agent& a, uint32_t salt) const {
@@ -201,8 +251,18 @@ void Sim::startFishing() {
     int hands = 0;
     for (auto& a : agents) hands += a.settlement == s.id && jobs.occ(a.occ).sails();
     for (int n = (hands + Boat::kCrew - 1) / Boat::kCrew; n > 0 && fishery.bySea(s.id); --n)
-      if (fishery.addBoat(s.id) < 0) break;
+      if (fishery.addBoat(s.id, true) < 0) break;
   }
+  // everybody's gear has been seen to at some time in the last months
+  auto give = [&](const Occupation& oc, std::vector<float>& ready, int seed) {
+    ready.assign(oc.tasks.size(), 0.f);
+    for (size_t k = 0; k < oc.tasks.size(); ++k) ready[k] = (float)day() + oc.tasks[k].lasts * hashFloat(seed, (int)k, 6206);
+  };
+  for (int o = 0; o < jobs.occCount(); ++o)
+    if (jobs.occ(o).sails())
+      for (size_t b = 0; b < fishery.boats.size(); ++b) give(jobs.occ(o), fishery.boats[b].ready, (int)b);
+  for (auto& a : agents)
+    if (const Occupation& oc = jobs.occ(a.occ); std::any_of(oc.tasks.begin(), oc.tasks.end(), [](const Task& t) { return !t.readies.empty(); })) give(oc, a.ready, (int)a.id + 1000);
 }
 
 void Sim::planBoats() {
@@ -210,20 +270,26 @@ void Sim::planBoats() {
   // what was done today, and who is still there
   for (size_t k = 0; k < boats.size(); ++k) {
     Boat& b = boats[k];
-    float work = 0, days = 1;
+    float work = 0, days = 1, care = 0;
+    const Agent* leader = b.crew.empty() ? nullptr : &agents[(size_t)b.crew[0]];
+    const int did = b.task;
+    const int trade = leader ? leader->occ : -1;
     std::vector<int> stay;
     for (int i : b.crew) {
       Agent& a = agents[(size_t)i];
       if (a.boat != (int)k) continue;
       if (const Task* t = taskOf(a); t && t->step == LS_tar) work += a.labour, days = t->days;
+      else if (t && !t->readies.empty() && a.task == did && (int)a.occ == trade) care += a.labour;
       a.labour = 0;
       if (a.alive && a.settlement == b.settlement && a.workB < 0 && jobs.occ(a.occ).sails()) stay.push_back(i);
       else a.boat = -1, a.aboard = false;
     }
     if (work > 0) b.tarred += work / (days * (float)std::max<size_t>(1, b.crew.size()));
-    if (b.out) b.foul += 1.f / Boat::kDaysAfloat;
+    if (trade >= 0 && did >= 0 && did < (int)jobs.occ(trade).tasks.size())
+      readyGear(jobs.occ(trade).tasks[(size_t)did], (size_t)did, jobs.occ(trade).tasks.size(), care / (float)b.crew.size(), b.ready);
+    if (b.out) b.foul += 1.f / Boat::kDaysAfloat, b.hull += 1.f / std::max(1.f, econ.boats >= 0 ? econ.def(econ.boats).toolDays : 1e9f);
     if (b.laidUp && b.tarred >= 1.f) b.laidUp = false, b.foul = b.tarred = 0;
-    if (b.foul >= 1.f) b.laidUp = true;
+    if (b.foul >= 1.f && b.have) b.laidUp = true;
     b.crew = std::move(stay);
     b.sails = b.out = false, b.task = -1;
   }
@@ -239,7 +305,7 @@ void Sim::planBoats() {
     if (!a.alive || a.boat >= 0 || a.workB >= 0 || !jobs.occ(a.occ).sails() || !fishery.bySea(a.settlement)) continue;
     int k = shortest(a.settlement, Boat::kCrew, -1);
     if (k < 0) k = shortest(a.settlement, Boat::kSeats, -1);
-    if (k < 0) k = fishery.addBoat(a.settlement);
+    if (k < 0) k = fishery.addBoat(a.settlement, false);
     if (k < 0) continue;  // no room on the beach: they fish from the shore
     a.boat = (int16_t)k;
     boats[(size_t)k].crew.push_back((int)i);
@@ -253,6 +319,7 @@ void Sim::planBoats() {
         boats[(size_t)other].crew.push_back(i);
         agents[(size_t)i].boat = (int16_t)other;
       }
+  buyBoats();
   // what each boat does tomorrow
   const bool rough = roughSea(day());
   for (size_t k = 0; k < boats.size(); ++k) {
@@ -264,8 +331,9 @@ void Sim::planBoats() {
     if (b.laidUp)
       for (size_t t = 0; t < tasks.size(); ++t)
         if (tasks[t].step == LS_tar && (tasks[t].months >> month() & 1)) b.task = (int16_t)t;
+    if (b.task < 0) b.task = (int16_t)dueTask(first, b.crew.size(), b.ready, key);
     if (b.task < 0) {
-      auto open = [&](const Task& t) { return takes(first, t) || (t.on == LU_sea && !rough && b.crew.size() > 1 && (t.months >> month() & 1)); };
+      auto open = [&](const Task& t) { return t.readies.empty() && (takes(first, t) || (t.on == LU_sea && b.have && !rough && b.crew.size() > 1 && (t.months >> month() & 1))); };
       int n = 0;
       for (auto& t : tasks) n += open(t) ? t.often : 0;
       int pick = n ? (int)(hash64(key) % (uint64_t)n) : 0;
@@ -284,6 +352,77 @@ void Sim::planBoats() {
       a.pitch = waterPitch(a, (uint32_t)day());
       if (a.loc == LOC_work) a.loc = LOC_none;
     }
+  }
+}
+
+// At night. A crew whose boat will not last much longer puts coin by, and goes to the shipwright when she is past mending.
+void Sim::buyBoats() {
+  if (econ.boats < 0) return;
+  constexpr float kOld = 0.9f, kKeeps = 6.f;  // from when on they save; coins that stay in everybody's purse
+  constexpr int kPatience = 3;                // days ashore, after which somebody advances them what is missing
+  auto builds = [&](const Agent& o) {
+    const auto& out = jobs.occ(o.occ).outputs;
+    return std::any_of(out.begin(), out.end(), [&](const Recipe::Item& i) { return i.res == econ.boats; });
+  };
+  for (Boat& b : fishery.boats) {
+    Settlement& s = world.settlements[(size_t)b.settlement];
+    if (b.crew.empty()) {  // they have gone their ways; what they had put by goes to the guild, for others of the trade
+      int guild = -1;
+      for (int o = 0; o < jobs.occCount() && guild < 0; ++o)
+        if (jobs.occ(o).sails()) guild = jobs.occ(o).guild;
+      const size_t purse = (size_t)b.settlement * (size_t)jobs.count() + (size_t)std::max(0, guild);
+      if (b.kitty > 0) (guild >= 0 && purse < planning.purses.size() ? planning.purses[purse] : s.treasury) += b.kitty;
+      b.kitty = 0, b.asked = false, b.since = -1;
+      continue;
+    }
+    if (b.have && b.hull >= 1.f) {
+      b.have = b.laidUp = false, b.since = day(), ++fishery.tally.broken;
+    }
+    if (b.have && b.hull < kOld) continue;
+    if (b.crew.size() < 3) continue;  // too few for a boat of their own
+    if (!b.have && b.since < 0) b.since = day();
+    if (!b.asked) s.demandToday[(size_t)econ.boats] += 1.f, b.asked = true;
+    const float price = priceOf(b.settlement, econ.boats);
+    const float part = std::max(0.f, price - (float)b.kitty) / (float)b.crew.size();
+    for (int i : b.crew) {
+      Agent& a = agents[(size_t)i];
+      const float coin = std::min(b.have ? 0.2f * part : part, std::max(0.f, a.coin - kKeeps) * (b.have ? 0.3f : 0.8f));
+      a.coin -= coin, b.kitty += coin;
+    }
+    if (b.have) continue;
+    Agent* maker = nullptr;
+    for (Agent& o : agents)
+      if (o.alive && o.settlement == b.settlement && stored(o, econ.boats) >= 1.f && builds(o) && (!maker || stored(o, econ.boats) > stored(*maker, econ.boats))) maker = &o;
+    float& shelf = s.marketStock[(size_t)econ.boats];
+    if (!maker && shelf < 1.f) continue;  // the next that is built, or brought from another town
+    const double cost = maker ? 0.95 * price : price;
+    if (b.kitty < cost && day() - b.since >= kPatience) {  // the guild helps, and the stallkeepers advance the rest, as they do with materials
+      double& purse = planning.purses[(size_t)b.settlement * (size_t)jobs.count() + agents[(size_t)b.crew[0]].job];
+      const double gift = std::min(cost - b.kitty, std::max(0.0, purse) * 0.5);
+      purse -= gift, b.kitty += gift;
+      if (const double owed = cost - b.kitty; owed > 1e-6 && owed <= 0.25 * s.marketCoin) {
+        s.marketCoin -= owed, b.kitty = cost;
+        for (int i : b.crew) agents[(size_t)i].slate += (float)(owed / (double)b.crew.size());
+      }
+    }
+    if (b.kitty < cost - 1e-6) continue;
+    const PersonId skipper = agents[(size_t)b.crew[0]].person;
+    if (maker) {
+      stow(*maker, econ.boats, -1.f);
+      sales.sold(*this, *maker, econ.boats, 1.f, cost, Sales::Someone, skipper);
+      takeFor(*maker, econ.boats, (float)cost), dayMakerSales_ += cost;
+      ++fishery.tally.fromMaker;
+    } else {
+      shelf -= 1.f, s.marketCoin += cost;
+      sales.sold(*this, -1, Sales::stallFor(*this, b.settlement, econ.boats), econ.boats, 1.f, cost, Sales::Someone, skipper);
+    }
+    daySold_ += cost;
+    // what is over goes back to those who gave it
+    const double over = std::max(0.0, b.kitty - cost) / (double)b.crew.size();
+    for (int i : b.crew) agents[(size_t)i].coin += (float)over;
+    b.kitty = 0, b.have = true, b.hull = b.foul = b.tarred = 0, b.laidUp = b.asked = false, b.since = -1;
+    ++fishery.tally.bought, fishery.tally.paid += cost;
+    logEvent(1, "A crew of fishers in " + s.name + " has bought a new boat.");
   }
 }
 

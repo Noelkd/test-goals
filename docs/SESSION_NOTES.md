@@ -233,6 +233,9 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   Dealers (`Occupation::imports`: pepperers, spicers, dealers in cloth and silk) pay `dock-price` of the market price; those of the port fetch it themselves (`Order::ship`), the others get it by cart (`Harbour::loads`).
   What they lack the stallkeepers advance (`Agent::slate`). Of a sale only the margin counts as earned, the rest goes back to the slate first (`Sim::takeFor`).
   The takings are spent in the port: harbour dues to the treasury, unloading, the taverns, repairs and stores (`<ship>` in `economy.xml`); only `profit` leaves the island.
+* **Smuggling**: `contraband` comes in three kinds (spice, silk, wine) and is an import like the others, with `untaxed="true"`. `Harbour::sell(..., untaxed)` runs from 21 to 23 o'clock for the smugglers and moonrakers, who are ordinary dealers in it, at `run-price`. `Harbour::undeclared` is left out of the harbour dues, and the tidings do not mention it. As their trade has no wares but resold ones, `changeTrades` judges it by the margin (`costOf`, `dealt`).
+* **Clipping**: `Occupation::clips` is coins per unit of silver, read off the moneyer's recipe. The coins leave the tills of the market (`Harbour::Tally::clipped`), so they are missing in `coinOnIsland` and the mint strikes them anew. A test that adds up coin has to count them.
+* **Mending**: the service `repairs` is only bought when `Sim::toMend` finds something half worn that is worth more than the price; `mend` adds `ResourceDef::mend` of a new one's life, once (`Agent::mended`, `toolMended`). The other services still have no effect.
 * **The mint**: `Harbour::coinage` is the coin there was at the start. Each night the moneyers get a `quota`: what is missing, spread over seven days and over all of them. They strike it from `silver` straight into their purses.
   `coinage` is never sold. So coin holds steady without a limit on anybody's purse; `test_goals_sim` prints lines that start with "Spice ship:" and "Mint:", and the test `coins_hold_steady_over_a_year` watches it.
 * **Peppers**: grown by pepper growers (`05_farm.xml`: sown in March under cover, picked from August to October), ground to `red_pepper` by pepperers as side work, used by cooks and at home in place of spices.
@@ -434,7 +437,8 @@ Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_mo
 - `Thefts::sees` decides who notices: 14 m by day and indoors, 6 m outdoors at night, 100 degrees to either side, 1.8 m in any direction, and no wall in between (stalls and furniture do not hide anything). For the player the `Crowd` bodies count, for villagers `Agent::x, y`. Kin, housemates and members of the same underworld guild say nothing.
 - A witness without a grudge gets one (`Grudges::Theft`), shouts (`crying`: red bubble) and the nearest watchman on duty within 300 m is sent (`calls`). A witness with a grudge goes into `attacks`. `Skirmish::thieves` takes those near the player and calls `goFor`; what is left after two minutes is reckoned. A watchman who was called may follow the player indoors, others may not.
 - The bounty is 5 coins and twice the worth, at most 60. `returned` takes it off again. When the player is beaten by the watch or by witnesses, `recover` puts everything stolen back.
-- Occupations with `steals="stalls"` or `"homes"` try it now and then during their shift (`plan`, `step`): they stand by the thing for some minutes, so that their body has time to get there, and take it when they think nobody looks. What they get away with is sold on after four hours: it comes back on the market and they get half the price. Their `loot` from the tills is as before.
+- Occupations with `steals="stalls"` or `"homes"` try it now and then during their shift (`plan`, `step`): they stand by the thing for some minutes, so that their body has time to get there, and take it when they think nobody looks. What they get away with is sold on after four hours (`sellOn`): to the fence of the town with the most coin, who pays half the price, partly on the slate, and keeps it in `Agent::store`. `Sim::waresOf` lists it among the fence's wares, so it lies on the table and goes to the market at night. Without a fence in town it goes straight to the market. Their `loot` from the tills is as before; burglars have none and live on what they steal.
+- Wreckers have `steals="cargo"`: `Harbour::pilfer` takes it out of a `Load` on its way to somebody in their town. There is no ware called stolen goods any more.
 - `test_goals_sim` prints a tally.
 
 ### 5g-5. Camps and climbing
@@ -461,6 +465,7 @@ Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_c
 - `Claim` is what is known about a lode, `Company` is a party on the way (Scouts, Caravan or Pickup), `Job` a pickup that is posted, `Raid` a gang of bandits, `Minting` somebody at work in the mint, `House` what a town has to do with gold.
 - The town and its villages take turns to send scouts, but the town pays for all, because villages have no chest. The caravan is always the town's. A town digs one lode at a time and sends no scouts meanwhile, and nobody sets out in winter.
 - The coin for pay and food is taken from the treasury when a company sets out (`Company::purse`) and the rest goes back. `Goldfields::held` is part of `Sim::coinOnIsland`; **anything new that holds coin has to be added there**.
+- A caravan takes a pick for each miner, a tent for two, and a cart (`Goldfields::Kit`). `outfit` buys what the town does not have in its store (`House::kit`); until all of it is there nobody sets out, and after two days it is fetched from the town that has the most. The carter goes first in `Company::who`; one whose trade has a cart brings their own, which wears. What comes home goes back into the store, less the wear.
 - The mint is `structure id="mint"` of the goldsmiths. Its `hands="500"` keeps the guild and world generation from raising it: only `Planning::townAsks` does, when gold has been found. The town may spend 60 % of its treasury on it, where other buildings must leave it 2 coins a head.
 - `night` runs before the budgets, which reset `wagesDue`, and orders bars for three days of what was missing for full wages. Coin struck from gold is added to `Harbour::coinage`, so the silver moneyers go on replacing only what the ship takes.
 - The vault is the furniture `FU_vault` in the ground-floor store room of every town hall (`town.cpp`, `vaultFrame` in `world.h`). The stone and the grating are in `addGear`; the bars, one for each in `Vault::bars` up to 144, are drawn every frame by `App::drawGold` while the player is in that town hall. The first bars came on about day 20 on a default island (seed 4711): ore is home from day 6, but the mint has to be built first.
@@ -469,6 +474,15 @@ Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_c
 - Measured against main, one run each on seed 777 (so differences of this size may partly be chance): small island (1535 people, 140 days) 10,000 coins struck, 181 poor on average in the second half against 249, treasuries 7,300 against 7,700, price level the same within 1 %; larger one (3290 people, 60 days) 11,700 struck, 334 poor against 369, treasuries 11,400 against 9,500, price level 3 % higher.
 
 Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold_makes_only_the_coin_that_is_struck`, `bandits_come_for_the_gold`, `gold_diggers_come_home_when_the_clock_is_set`. `test_goals_sim --market` prints the tally.
+
+### 5g-6b. Felling
+
+`src/sim/woodland.{h,cpp}` (`Sim::woodland`). Which trees stand in a cell of forest follows from its coordinates (`Woodland::stems`, `timber`), here and in `WorldRenderer::plantTrees`, so keep the two in step. Only cells in which something was felled are stored.
+- Counted at night, before `sellToMarket`, like the pits. A tree gives the woodcutter's `fells` (20 timber) and needs 240 days to grow back. All numbers in `WoodRules` are first guesses.
+- A place of `Sim::woods_` with nothing left to fell moves to the nearest cell with two trees or more, and whoever stands there goes along.
+- `WorldRenderer::refreshWoods` plants the patches anew whose trees look different since the last night, and thins `canopyTex_`, the colour of woods far away.
+
+Tests: `forests_thin_and_grow_back`; for the boats and nets `crews_buy_their_boats`, `poor_gear_catches_less`, `crews_bait_their_lines`; for the camps `gold_caravans_buy_their_tools`.
 
 ### 5g-7. Ore, smelting and pits that run out
 

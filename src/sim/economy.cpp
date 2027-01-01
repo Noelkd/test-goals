@@ -88,7 +88,12 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
       return false;
     }
     d.service = d.category == "service";
-    d.import = r->attr("import", "false") == "true";
+    d.import = r->attr("import", d.import && !kindOf.empty() ? "true" : "false") == "true";
+    d.untaxed = r->attr("untaxed", d.untaxed && !kindOf.empty() ? "true" : "false") == "true";
+    if (d.untaxed && !d.import) {
+      err = path + ": resource " + d.id + " is untaxed, and so has to be an import";
+      return false;
+    }
     if (!(d.price > 0.f)) {
       err = path + ": resource " + d.id + " needs a price above 0";
       return false;
@@ -128,6 +133,19 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
       res_[(size_t)index(r->attr("id"))].scrap.push_back({left, qty});
       if (res_[(size_t)left].want <= 0 && std::find(scraps.begin(), scraps.end(), left) == scraps.end()) scraps.push_back(left);
     }
+  repairs = index("repairs");
+  for (auto* r : root.childrenOf("resource"))
+    for (auto& part : util::split(r->attr("mends"), ',')) {
+      if (util::trim(part).empty()) continue;
+      const auto kv = util::split(part, ':');
+      const int what = index(util::trim(kv[0]));
+      const float back = kv.size() == 2 ? std::strtof(kv[1].c_str(), nullptr) : 0.f;
+      if (index(r->attr("id")) != repairs || what < 0 || !(back > 0.f && back < 1.f) || res_[(size_t)what].service || (res_[(size_t)what].lifeDays <= 0 && res_[(size_t)what].toolDays <= 0)) {
+        err = path + ": resource " + r->attr("id") + " cannot have mends=\"" + util::trim(part) + "\"; only repairs mend, and it is written like shoes:0.3, something that wears out and a part of its life below 1";
+        return false;
+      }
+      for (int k : res_[(size_t)res_[(size_t)what].base].kinds) res_[(size_t)k].mend = back;
+    }
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[(size_t)i].tripDays > 0) gear_.push_back(i);
   for (int i = 0; i < (int)res_.size(); ++i)
@@ -161,11 +179,12 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     ship.every = std::atoi(s->attr("every", "7").c_str()), ship.first = std::atoi(s->attr("first", "2").c_str());
     ship.crew = std::atoi(s->attr("crew", "24").c_str());
     ship.dockPrice = std::strtof(s->attr("dock-price", "0.7").c_str(), nullptr);
+    ship.runPrice = std::strtof(s->attr("run-price", "0.5").c_str(), nullptr);
     ship.profit = std::strtof(s->attr("profit", "0.05").c_str(), nullptr);
     ship.dues = std::strtof(s->attr("dues", "0.05").c_str(), nullptr);
     ship.repairs = std::strtof(s->attr("repairs", "0.02").c_str(), nullptr);
-    if (ship.every < 3 || ship.crew < 1 || !(ship.dockPrice > 0.f && ship.dockPrice < 0.88f) || !(ship.profit >= 0.f && ship.profit + ship.dues + ship.repairs < 1.f)) {
-      err = path + ": <ship> needs every=\"3\" or more, a crew, a dock-price between 0 and 0.88, and shares that leave something to spend";
+    if (ship.every < 3 || ship.crew < 1 || !(ship.dockPrice > 0.f && ship.dockPrice < 0.88f) || !(ship.runPrice > 0.f && ship.runPrice < 0.88f) || !(ship.profit >= 0.f && ship.profit + ship.dues + ship.repairs < 1.f)) {
+      err = path + ": <ship> needs every=\"3\" or more, a crew, a dock-price and a run-price between 0 and 0.88, and shares that leave something to spend";
       return false;
     }
     for (auto& part : util::split(s->attr("stores"), ',')) {
@@ -184,6 +203,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   grain = index("grain"), straw = index("straw"), bran = index("bran"), barrels = index("barrels");
   livestock = index("livestock");
   carts = index("carts"), horses = index("horses"), farriery = index("farriery"), saddlery = index("saddlery"), livery = index("livery");
+  boats = index("boats");
   armour = index("armour"), bows = index("bows");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");
   rags = index("rags"), castOffs = index("cast_offs");

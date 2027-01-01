@@ -11,8 +11,8 @@
 
   <!-- Everything with import="true" comes with this ship and from nowhere else (src/sim/harbour.h). She brings what the island is
        short of. every, first: days; dock-price: of the price in the market; profit, dues, repairs: of her takings. The rest she
-       spends on stores, by these shares of the coin. -->
-  <ship every="7" first="2" dock-price="0.68" profit="0.05" dues="0.05" repairs="0.03" crew="24"
+       spends on stores, by these shares of the coin. run-price: what smugglers pay for what is untaxed="true", after dark. -->
+  <ship every="7" first="2" dock-price="0.68" run-price="0.5" profit="0.05" dues="0.05" repairs="0.03" crew="24"
         stores="ale:14,beer:8,wine:4,bread:10,stockfish:8,meat:9,cheese:7,grain:10,vegetables:6,salt:3,candles:3,rope:3,planks:5,linen:5,tallow:3,hardware:3,barrels:5"/>
 
   <!-- Food. nutrition: food units in one; initial-share: the part of what people eat that it is meant to be.
@@ -274,15 +274,19 @@
   <resource id="legal" name="Legal Work" category="service" price="15" stock-per-capita="0.000569" life-days="700" want="0.4"/>
   <resource id="writing" name="Letters and Records" category="service" price="4" stock-per-capita="0.00197" life-days="200" want="0.4"/>
   <resource id="music" name="Entertainment" category="service" price="1" stock-per-capita="0.03529" life-days="14" want="0.6"/>
-  <resource id="repairs" name="Mending" category="service" price="2" stock-per-capita="0.01111" life-days="60" want="0.7"/>
+  <!-- mends: what can be mended, once in its life, and how much of a new one's life that gives it back (Sim::toMend) -->
+  <resource id="repairs" name="Mending" category="service" price="2" stock-per-capita="0.01111" life-days="60" want="0.7"
+            mends="shoes:0.35,garments:0.25,hose:0.25,hats:0.25,gloves:0.25,pattens:0.3,belts:0.3,purses:0.3,bedding:0.2,furniture:0.25,chests:0.25,barrels:0.25,cauldron:0.35,bottles:0.3,lanterns:0.3,locks:0.3,knives:0.35,tools:0.3,weapons:0.3,loom:0.3,instruments:0.3,clocks:0.2"/>
   <resource id="farriery" name="Horse Shoeing" category="service" price="3" stock-per-capita="0.00127" life-days="14"/>
   <resource id="livery" name="Stabling" category="service" price="1.2" stock-per-capita="0.01"/>
   <resource id="building" name="Building Work" category="service" price="25" stock-per-capita="0.0003995" life-days="2500" want="1"/>
   <resource id="coinage" name="New Coin" category="material" price="1" weight="0.5" stock-per-capita="0"/>
   <resource id="company" name="Brothel Visits" category="service" price="4" stock-per-capita="0.002791" life-days="40" want="0.12"/>
   <resource id="gambling" name="Games of Chance" category="service" price="1" stock-per-capita="0.006522" life-days="20" want="0.15"/>
-  <resource id="contraband" name="Contraband" category="goods" price="7" weight="1" stock-per-capita="0.01951" life-days="120" want="0.12"/>
-  <resource id="stolen_goods" name="Stolen Goods" category="goods" price="5" weight="2" stock-per-capita="0.01961" life-days="150" want="0.15"/>
+  <!-- what the spice ship has aboard and does not tell the harbour master: smugglers fetch it at night, and nobody pays dues on it -->
+  <resource id="contraband" name="Contraband" material="Spice" category="goods" price="7" weight="0.2" stock-per-capita="0.0085" life-days="120" want="0.12" import="true" untaxed="true"/>
+  <resource id="silk_contraband" kind-of="contraband" material="Silk" price="13" weight="0.5" stock-per-capita="0.003"/>
+  <resource id="wine_contraband" kind-of="contraband" material="Wine" price="5" weight="1.2" stock-per-capita="0.008"/>
   <resource id="quiet_work" name="Quiet Work" category="service" price="60" stock-per-capita="5.554e-06" life-days="9000" want="0.05"/>
   <resource id="retail" name="Shopkeeping" category="service" price="2" stock-per-capita="0.06571"/>
   <!-- food, and the cooks, the beer brewers and the apothecaries use it in place of other things -->

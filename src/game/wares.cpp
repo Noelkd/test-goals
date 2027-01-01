@@ -59,7 +59,7 @@ const std::unordered_map<std::string, Look>& looks() {
       {"jewellery", {Ring, D_steel, D_red}}, {"gold_jewellery", {Ring, D_gold, D_purple}}, {"copper_jewellery", {Ring, D_copper, D_blue}}, {"brass_jewellery", {Ring, D_ochre, D_green}},
       {"horn_jewellery", {Ring, D_cream, D_leather}}, {"wood_jewellery", {Ring, D_wood, D_straw}}, {"bone_jewellery", {Ring, D_paper, D_stone}}, {"seals", {Tray, D_wood, D_red}}, {"beads", {Beads, D_cream, D_gold}}, {"wood_beads", {Beads, D_wood, D_dark}}, {"bone_beads", {Beads, D_paper, D_dark}}, {"pins", {Tray, D_red, D_steel}}, {"needles", {Tray, D_blue, D_steel}}, {"trinkets", {Beads, D_blue, D_gold}},
       {"books", {Book, D_red, D_paper}}, {"paper_books", {Book, D_blue, D_paper}}, {"wood_tablets", {Book, D_wood, D_gold}}, {"maps", {Scroll, D_paper, D_blue}}, {"quills", {Vial, D_dark, D_paper}}, {"potions", {Vial, D_green, D_wood}}, {"elixirs", {Vial, D_purple, D_gold}},
-      {"instruments", {Lute, D_wood, D_dark}}, {"contraband", {Pouch, D_coal, D_leather}}, {"stolen_goods", {Sack, D_dark, D_leather, S}},
+      {"instruments", {Lute, D_wood, D_dark}}, {"contraband", {Pouch, D_coal, D_leather}}, {"silk_contraband", {Skein, D_purple, D_coal}}, {"wine_contraband", {Keg, D_dark, D_coal}},
       // tools and gear
       {"tools", {Hammer, D_wood, D_steel}}, {"weapons", {Sword, D_steel, D_gold}}, {"knives", {Knife, D_dark, D_steel}}, {"bows", {Bow, D_wood, D_paper}}, {"arrows", {Arrows, D_straw, D_paper}},
       {"rope", {Coil, D_straw, D_straw}}, {"nets", {Coil, D_ochre, D_ochre}}, {"saddlery", {Saddle, D_leather, D_red}}, {"spindle", {Skein, D_cream, D_wood}}, {"cards", {Clogs, D_wood, D_steel}},

@@ -19,6 +19,7 @@ struct WildPlant {
 struct ShipDef {
   int every = 7, first = 2;   // days between two visits, and the day of the first
   float dockPrice = 0.7f;     // of the price in the market, what dealers pay on the dock
+  float runPrice = 0.5f;      // and what smugglers pay for what is untaxed
   float profit = 0.05f;       // of the takings, all that leaves the island
   float dues = 0.05f, repairs = 0.02f;  // of them, for the port's chest, and for hands to mend her
   int crew = 24;
@@ -61,6 +62,8 @@ struct ResourceDef {
   struct Left { int res = -1; float qty = 0; };
   std::vector<Left> scrap;  // and what else is left of one that is worn out: old iron, copper, leather, wool, or wood for the fire (sim/clothes.h)
   bool import = false;      // comes from over the sea, and from nowhere else
+  bool untaxed = false;     // and is run ashore at night, past the harbour master (sim/harbour.h)
+  float mend = 0;           // part of a new one's life that mending gives back to a worn one; 0: cannot be mended (Sim::toMend)
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
   std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"
@@ -84,6 +87,7 @@ class Economy {
   const std::vector<int>& kindsOf(int i) const { return res_[(size_t)base(i)].kinds; }
   const std::vector<int>& foods() const { return foods_; }  // foods sorted by price per food-unit ascending, the raw ones last
   const std::vector<int>& dishes() const { return dishes_; }  // what a tavern cooks or has from the baker and the cook; raw food last
+  float landed(int import) const { return res_[(size_t)import].untaxed ? ship.runPrice : ship.dockPrice; }  // what it costs off the ship, of the price in the market
   float dietShare(int food) const;                          // the part of what people eat that it is meant to be; of raw food, what is made of it
   float storeDays(int food, float days) const;              // of a store that lasts so many days, how many of them it is there for
 
@@ -115,6 +119,7 @@ class Economy {
   int carts = -1, horses = -1, farriery = -1, saddlery = -1, livery = -1;  // a cart, a horse, its shoes, its harness, and its keep (sim/stables.h)
   int grain = -1, straw = -1, bran = -1, barrels = -1;
   int armour = -1, bows = -1;  // what soldiers wear, and archers shoot with (sim/arms.h)
+  int boats = -1;    // what a crew of fishers goes out in (sim/fishing.h)
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   std::vector<int> scraps;  // all there is in ResourceDef::scrap for the trades to use again; not wood, which is burnt
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
@@ -127,6 +132,7 @@ class Economy {
   ShipDef ship;
   int haulage = -1;  // service used up carrying goods between towns
   int retail = -1;   // service used up selling goods over the counter
+  int repairs = -1;  // service that makes worn things last longer: ResourceDef::mend
 
  private:
   std::vector<ResourceDef> res_;

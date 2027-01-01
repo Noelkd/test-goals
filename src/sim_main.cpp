@@ -1,6 +1,8 @@
 // Headless world generator + long-run simulation runner.
 // Usage: test_goals_sim [--seed N] [--size N] [--days N] [--out DIR] [--assets DIR] [--params FILE]
 //                       [--threads N] [--jobs] [--market] [--quiet] [--strict] [--params-out FILE]
+#include <array>
+#include <numeric>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -472,6 +474,28 @@ int main(int argc, char** argv) {
                   "%d raids, %d beaten off, %d not, %d dead; %d mints, %.0f bars smelted, %.0f in the vaults, %.0f struck into %.0f coins, %.0f sold to goldsmiths; %.0f paid in wages\n",
                   sim.world.lodes.size(), rich, ground, y.parties, y.found, y.barren, y.recruits, y.caravans, (double)y.people / std::max(1, y.caravans), y.nights, y.pickups, y.dug, y.home, y.stolen, y.loot, y.raids, y.beaten, y.robbed, y.killed, mints, y.bars,
                   vault, y.struck, y.coin, y.sold, y.paid);
+      int kitPicks = 0, kitTents = 0, kitCarts = 0;
+      for (auto& h : sim.gold.houses) kitPicks += h.kit.picks, kitTents += h.kit.tents, kitCarts += h.kit.carts;
+      std::printf("  for it the towns bought %d picks, %d tents and %d carts for %.0f coins (%d, %d and %d in store); %d carters brought their own, %d times something was not to be had\n", y.picks, y.tents, y.carts, y.kit, kitPicks, kitTents, kitCarts, y.ownCarts, y.waited);
+      {
+        int boats = 0, without = 0, bare = 0, crews = 0;
+        for (auto& b : sim.fishery.boats) {
+          if (b.crew.empty()) continue;
+          ++crews, boats += b.have, without += !b.have;
+          if (const Task* t = sim.taskOf(sim.agents[(size_t)b.crew[0]]); t && t->on == LU_sea) bare += sim.tackle(sim.agents[(size_t)b.crew[0]], *t) < 1.f;
+        }
+        const Fishery::Tally& ft = sim.fishery.tally;
+        std::printf("Boats: %d crews, %d with a boat, %d without, %d at sea with poor gear; %d broken up, %d bought for %.0f coins, %d of them straight from the shipwright; %.0f put by\n", crews, boats, without, bare, ft.broken, ft.bought, ft.paid, ft.fromMaker, sim.fishery.held());
+        const Woodland& wl = sim.woodland;
+        std::array<int, Woodland::kStages + 1> stage{};
+        int cutters = 0, idle = 0;
+        for (auto& [cell, c] : wl.cells())
+          for (int k = 0; k < Woodland::stems(cell % sim.world.S, cell / sim.world.S); ++k) ++stage[(size_t)wl.stage(cell, k)];
+        for (auto& a : sim.agents)
+          if (a.alive && sim.jobs.occ(a.occ).fells > 0) ++cutters, idle += wl.grade(sim, a) <= 0;
+        std::printf("Woods: %d trees felled, %d grown back, %d times a place moved on; %d stumps and %d young trees in %zu cells; %d of %d woodcutters with nothing to fell\n", wl.tally.felled, wl.tally.grown, wl.tally.moved, stage[0],
+                    std::accumulate(stage.begin() + 1, stage.end() - 1, 0), wl.cells().size(), idle, cutters);
+      }
       const Hunting& hu = sim.hunting;
       const std::vector<int> game = hu.alive();
       std::printf("Game: %zu dens; alive deer %d, hares %d, foxes %d, boar %d, wolves %d, bears %d; shot %d deer, %d hares, %d foxes (%d of them poached) for %.0f meat; %d came back\n", hu.dens.size(), game[0], game[1], game[2], game[3], game[4],
@@ -520,6 +544,15 @@ int main(int argc, char** argv) {
       const Thefts::Tally& f = sim.thefts.tally;
       std::printf("Thieves: %d tries, %d given up, %d things taken worth %.0f; %d thefts seen by %d people, the watch called %d times, %d caught; %d witnesses attacked, %d thieves beaten, %d killed\n", f.tries, f.gaveUp, f.thefts, f.worth, f.seen, f.witnesses,
                   f.calls, f.caught, f.attacks, f.beaten, f.killed);
+      std::printf("  %d things sold to fences, %d hawked for want of one; %d taken off the carts from the ship\n", f.fenced, f.hawked, f.cargo);
+      for (const char* id : {"burglar", "thief", "fence", "wrecker", "smuggler", "moonraker", "coin_clipper"}) {
+        int n = 0, poor = 0;
+        double in = 0;
+        for (auto& a : sim.agents)
+          if (a.alive && a.occ == sim.jobs.occIndex(id)) ++n, poor += a.coin < 2.f, in += a.income;
+        std::printf("  %d x %s, %.1f a day, %d broke;", n, id, in / std::max(1, n), poor);
+      }
+      std::printf("\n");
     }
     {
       const Harbour& h = sim.harbour;
@@ -536,8 +569,10 @@ int main(int argc, char** argv) {
       }
       std::printf("Spice ship: %d visits, took %.0f coins, spent %.0f in the port and kept %.0f; %d dealers who earn %.1f a day, %d of them broke, %.0f coins on the slate\n", t.visits, t.takings, t.spent, t.kept, dealers,
                   income / std::max(1, dealers), broke, slate);
-      std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, sim.coinOnIsland(), h.coinage, growers);
+      std::printf("  %.0f coins of it for what was run ashore untaxed\n", t.untaxed);
+      std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins, and %.0f were clipped off; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, t.clipped, sim.coinOnIsland(), h.coinage, growers);
     }
+    std::printf("Mending: %d worn things mended\n", sim.mendedToDate());
     {
       const Sim::FoodTally& f = sim.larderTally;
       std::printf("Food: %.0f units bought at the stalls, %.1f%% of them corn for want of bread; %.0f units went off, last day %.0f; barrels: %.0f came back, %.0f were past use\n", f.meals, 100.0 * f.pottage / std::max(1.0, f.meals), f.spoilt,

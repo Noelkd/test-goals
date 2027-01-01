@@ -20,7 +20,7 @@ const std::unordered_map<std::string, Kept>& places() {
     auto put = [&](Kept at, std::initializer_list<const char*> ids) { for (const char* id : ids) m[id] = at; };
     put(Kept::Table, {"grain", "vegetables", "fish", "meat", "bread", "pies", "cheese", "fruit", "wild_greens", "berries", "nuts", "wafers", "poultry", "stockfish", "honey", "ale", "beer", "wine", "milk", "food_pack"});
     put(Kept::Chest, {"garments", "old_clothes", "hats", "veils", "hose", "gloves", "shoes", "pattens", "belts", "purses", "embroidery", "linen", "furs", "jewellery", "beads", "pins",
-                      "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "stolen_goods", "climbing_hooks", "tinderbox"});
+                      "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "climbing_hooks", "tinderbox"});
     put(Kept::Wall, {"paintings", "tapestry", "clocks", "bows", "instruments"});
     put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "straw", "tar", "fish_oil", "scrap_iron", "scrap_copper", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
     put(Kept::Hearth, {"cauldron"});
@@ -455,7 +455,7 @@ Inside onTable(const Sim& sim, const FoldTable& t) {
   std::vector<Kind> kinds;
   auto lies = [&](int r) { return !sim.econ.def(r).service && sim.econ.def(r).id != "horses" && std::none_of(kinds.begin(), kinds.end(), [&](const Kind& k) { return k.res == r; }); };
   if (a.storeB >= 0)
-    for (int r : oc.wares)
+    for (int r : sim.waresOf(a))
       if (lies(r) && Sim::stored(a, r) > 0.05f) kinds.push_back({r, Sim::stored(a, r), true});
   std::stable_sort(kinds.begin(), kinds.end(), [&](const Kind& x, const Kind& y) { return x.qty * sim.econ.def(x.res).price > y.qty * sim.econ.def(y.res).price; });
   if (kinds.size() > 3) kinds.resize(3);

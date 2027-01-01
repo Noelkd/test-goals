@@ -5271,7 +5271,7 @@ static double allCoin(const Sim& sim) {
   for (auto& o : sim.orders) sum += (o.picked ? 0.0 : (double)o.coin) + o.fee;
   for (auto& r : sim.debts.rounds) sum += r.coin;
   for (auto& d : sim.livestock.drives) sum += d.fee + (d.picked ? 0.f : d.coin);  // as in Sim::coinOnIsland
-  return sum + sim.outfitters.held() + sim.gold.held() + sim.elders.held();
+  return sum + sim.outfitters.held() + sim.gold.held() + sim.elders.held() + sim.fishery.held();
 }
 
 TEST(towns_plan_and_build) {
@@ -6224,6 +6224,58 @@ TEST(villagers_steal_from_each_other) {
     if (c && o) CHECK(c->target == thief && !c->fleeing && o->fleeing);
     s.sk.endAll(sim, s.crowd);
   }
+}
+
+// What is stolen goes to a fence, and nothing else does; wreckers take it off the carts from the ship.
+TEST(fences_sell_what_was_stolen) {
+  TheftScene s;
+  CHECK(s.start(777));
+  if (s.stall < 0) return;
+  Sim& sim = s.sim;
+  for (const char* id : {"burglar", "wrecker"}) {
+    const Occupation& o = sim.jobs.occ(sim.jobs.occIndex(id));
+    CHECK(o.steals != ST_none && o.wares.empty() && !sim.salaried(o));
+  }
+  const int town = sim.player.settlement, fencing = sim.jobs.occIndex("fence"), thief = s.someone("thieves"), other = s.someone("farm");
+  CHECK(thief >= 0 && other >= 0 && sim.jobs.occ(fencing).fences);
+  if (thief < 0 || other < 0) return;
+  for (Agent& a : sim.agents)  // one fence in town
+    if (a.settlement == town && a.occ == fencing && (int)a.id != thief) sim.changeTrade(a, sim.jobs.occIndex("beggar"));
+  if (sim.agents[(size_t)thief].occ == fencing) sim.changeTrade(sim.agents[(size_t)thief], sim.jobs.occIndex("thief"));
+  CHECK(sim.changeTrade(sim.agents[(size_t)other], fencing));
+  Agent &f = sim.agents[(size_t)other], &t = sim.agents[(size_t)thief];
+  f.coin = 200, t.coin = 1;
+  s.put(thief, s.at);
+  const int res = s.thing.res;
+  const Ware got = belongings::take(sim, s.stall, s.thing);
+  sim.thefts.byVillager(sim, thief, s.stall, s.thing, got);
+  CHECK_EQ(Sim::stored(f, res), 0.f);
+  for (int i = 0; i < 300 && sim.thefts.tally.fenced == 0; ++i) sim.tick();
+  CHECK_EQ(sim.thefts.tally.fenced, 1);
+  CHECK(std::fabs(Sim::stored(f, res) - got.qty) < 1e-3f);
+  const std::vector<int> wares = sim.waresOf(f);
+  CHECK(std::find(wares.begin(), wares.end(), res) != wares.end());
+  CHECK(sim.thefts.thefts.back().over);
+  // ---- a cart from the ship
+  Harbour& h = sim.harbour;
+  int w = -1;
+  for (Agent& a : sim.agents)
+    if (w < 0 && a.alive && a.settlement == town && sim.jobs.at(a.job).id == "farm" && (int)a.id != other && !a.fetching && sim.changeTrade(a, sim.jobs.occIndex("wrecker"))) w = (int)a.id;
+  CHECK(w >= 0);
+  if (w < 0) return;
+  const int spice = sim.econ.index("spices");
+  h.loads.clear();
+  CHECK(!h.carting(town));
+  h.loads.push_back({-1, kNoPerson, town, spice, 30.f, sim.minute() + 4 * Sim::kMinutesPerDay});
+  CHECK(h.carting(town));
+  sim.thefts.rules.waylays = 1.f;
+  for (int i = 0; i < 2 * Sim::kMinutesPerDay && sim.thefts.tally.cargo == 0; ++i) sim.tick();
+  CHECK(sim.thefts.tally.cargo > 0);
+  double left = 0, taken = 0;
+  for (auto& l : h.loads) left += l.res == spice && l.qty <= 30.f ? l.qty : 0.f;
+  for (auto& x : sim.thefts.thefts) taken += x.ware.res == spice && x.thief >= 0 ? x.ware.qty : 0.f;
+  std::printf("    %.2f of 30 spices taken off the cart\n", taken);
+  CHECK(taken > 0 && taken <= 10.0 && std::fabs(left + taken - 30.0) < 0.01);
 }
 
 TEST(thieves_go_about_their_work) {
@@ -10341,7 +10393,7 @@ TEST(only_the_ship_brings_imports) {
   Sim sim(1);
   std::string err;
   CHECK(sim.loadAssets(gAssets, err));
-  CHECK_EQ((int)sim.econ.imports.size(), 4);
+  CHECK_EQ((int)sim.econ.imports.size(), 7);  // spices, dyestuffs, alum and silk, and three kinds of contraband
   for (int r : sim.econ.imports) {
     int dealers = 0;
     for (auto& o : sim.jobs.occs)
@@ -10383,8 +10435,157 @@ TEST(only_the_ship_brings_imports) {
   fails("economy/economy.xml", "<ship every=\"7\"", "<ship every=\"1\"", "<ship>");
   fails("economy/economy.xml", "stores=\"ale:14", "stores=\"moonbeams:14", "moonbeams");
   fails("jobs/05_farm.xml", "outputs=\"vegetables:1.6,peppers:0.5\"", "outputs=\"spices:1\"", "only comes by ship");
+  fails("economy/economy.xml", "run-price=\"0.5\"", "run-price=\"2\"", "run-price");
+  fails("economy/economy.xml", "import=\"true\" untaxed=\"true\"", "untaxed=\"true\"", "has to be an import");
+  fails("economy/economy.xml", "mends=\"shoes:0.35", "mends=\"shoes:3", "cannot have mends");
+  fails("jobs/underworld/swindlers.xml", "outputs=\"silver:0.36\"", "outputs=\"trinkets:1\"", "clips coins");
   std::error_code ec;
   fs::remove_all(dir, ec);
+}
+
+static double contraband(const Sim& sim) {  // all there is of it on the island, and on its way up from the dock
+  double n = 0;
+  for (int r : sim.econ.kindsOf(sim.econ.index("contraband"))) {
+    for (auto& s : sim.world.settlements) n += s.marketStock[(size_t)r];
+    for (auto& a : sim.agents) n += Sim::stored(a, r);
+    for (auto& o : sim.orders) n += o.res == r ? o.qty : 0.f;
+    for (auto& l : sim.harbour.loads) n += l.res == r ? l.qty : 0.f;
+  }
+  return n;
+}
+
+// Smugglers have what the ship brings them, at night, and nothing else.
+TEST(contraband_comes_off_the_ship_at_night) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  Harbour& h = sim.harbour;
+  for (const char* id : {"smuggler", "moonraker"}) {
+    const Occupation& o = sim.jobs.occ(sim.jobs.occIndex(id));
+    CHECK(o.imports && !o.outputs.empty());
+    for (auto& i : o.outputs) CHECK(i.resold && sim.econ.def(i.res).untaxed);
+  }
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "smuggler" || sim.jobs.occ(a.occ).id == "moonraker") a.coin += 40, a.store.clear();
+  for (int r : sim.econ.kindsOf(sim.econ.index("contraband")))
+    for (auto& s : sim.world.settlements) s.marketStock[(size_t)r] = 2.f;
+  auto until = [&](auto done, int minutes) {
+    double most = contraband(sim);
+    bool grew = false;
+    for (int k = 0; k < minutes && !done(); k += 5) {
+      sim.advance(5);
+      const double now = contraband(sim);
+      grew |= now > most + 1e-3, most = std::min(most, now);
+    }
+    CHECK(!grew);
+    return done();
+  };
+  CHECK(until([&] { return h.stage == Harbour::Moored; }, 12 * Sim::kMinutesPerDay));
+  double brought = 0;
+  for (auto& x : h.hold)
+    if (sim.econ.def(x.res).untaxed) brought += x.brought;
+  CHECK(brought >= 1.0);
+  CHECK(!sim.tidings.empty() && util::lower(sim.tidings.back()).find("contraband") == std::string::npos);  // nobody says so aloud
+  CHECK(until([&] { return sim.hour() == 20; }, 1440));  // all day long not a word of it
+  CHECK_EQ(h.tally.untaxed, 0.0);
+  const double before = contraband(sim);
+  sim.advance(5 * 60);
+  const double landed = contraband(sim) - before;
+  std::printf("    %.1f of %.0f run ashore for %.0f coins\n", landed, brought, h.tally.untaxed);
+  CHECK(h.tally.untaxed > 0 && h.undeclared == h.tally.untaxed && h.undeclared < h.takings);
+  double left = 0;
+  for (auto& x : h.hold)
+    if (sim.econ.def(x.res).untaxed) left += x.left;
+  CHECK(landed > 0.3);
+  CHECK(landed <= brought - left + 0.01);  // no more than went out of the hold, but for rounding
+}
+
+// What the clippers sell as silver is missing from the coin in the tills.
+TEST(clipped_silver_comes_off_the_coin) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int clipper = sim.jobs.occIndex("coin_clipper"), silver = sim.econ.index("silver");
+  const Occupation &oc = sim.jobs.occ(clipper), &moneyer = sim.jobs.occ(sim.jobs.occIndex("moneyer"));
+  CHECK(std::fabs(oc.clips - moneyer.outputs[0].qty / moneyer.inputs[0].qty) < 1e-3f);
+  sim.setHour(9);
+  for (Agent& a : sim.agents)
+    if (a.occ == clipper) a.store.clear();
+  for (auto& s : sim.world.settlements) s.marketCoin += 2000;
+  const Harbour::Tally was = sim.harbour.tally;
+  const double coin = allCoin(sim) - sim.gold.tally.coin;
+  sim.advance(180);
+  double pared = 0;
+  for (Agent& a : sim.agents)
+    if (a.occ == clipper) pared += Sim::stored(a, silver);
+  const double clipped = sim.harbour.tally.clipped - was.clipped, minted = sim.harbour.tally.minted - was.minted;
+  std::printf("    %.3f silver from %.1f coins\n", pared, clipped);
+  CHECK(pared > 0.02);
+  CHECK(std::fabs(clipped - pared * oc.clips) < 0.02 * clipped + 1e-3);
+  CHECK(std::fabs(allCoin(sim) - sim.gold.tally.coin - (coin - clipped + minted)) < 0.5);
+  // nobody gets anything out of empty tills
+  for (Agent& a : sim.agents)
+    if (a.occ == clipper) a.store.clear();
+  for (auto& s : sim.world.settlements) s.treasury += s.marketCoin, s.marketCoin = 0;
+  sim.advance(1);
+  const double then = sim.harbour.tally.clipped;
+  for (int i = 0; i < 30; ++i) {
+    for (auto& s : sim.world.settlements) s.treasury += s.marketCoin, s.marketCoin = 0;
+    sim.advance(1);
+  }
+  CHECK_EQ(sim.harbour.tally.clipped, then);
+}
+
+TEST(mended_things_last_longer) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Economy& e = sim.econ;
+  const size_t shoes = (size_t)e.wantIndex(e.index("shoes")), garments = (size_t)e.wantIndex(e.index("garments")), due = (size_t)e.wantIndex(e.repairs);
+  CHECK(e.repairs >= 0 && e.def(e.index("shoes")).mend > 0 && e.def(e.index("bread")).mend == 0);
+  CHECK(e.def(e.index("iron_cauldron")).mend == e.def(e.index("cauldron")).mend);  // whatever it is made of
+  Agent a = sim.agents[0];
+  a.occ = (uint16_t)sim.jobs.occIndex("laborer"), a.toolWear = 0, a.secondHand = false;
+  a.wear.assign(a.wear.size(), Agent::kNoUse), a.mended.clear();
+  CHECK_EQ(sim.toMend(a), (int)Sim::kNoMend);
+  a.wear[shoes] = 200;
+  CHECK_EQ(sim.toMend(a), (int)Sim::kNoMend);  // good enough
+  a.wear[shoes] = 0;
+  CHECK_EQ(sim.toMend(a), (int)Sim::kNoMend);  // past it
+  a.wear[shoes] = 50;
+  CHECK_EQ(sim.toMend(a), (int)shoes);
+  a.wear[garments] = 50;
+  CHECK_EQ(sim.toMend(a), (int)garments);  // the coat is worth more
+  a.secondHand = true;
+  CHECK_EQ(sim.toMend(a), (int)shoes);  // but that one has been mended before
+  sim.mend(a, (int)shoes);
+  CHECK_EQ((int)a.wear[shoes], 50 + (int)std::lround(250.f * e.def(e.index("shoes")).mend));
+  a.wear[shoes] = 50;
+  CHECK_EQ(sim.toMend(a), (int)Sim::kNoMend);  // once is all they stand
+  a.occ = (uint16_t)sim.jobs.occIndex("blacksmith"), a.toolWear = 0.8f, a.toolMended = false;
+  CHECK_EQ(sim.toMend(a), (int)Sim::kTool);
+  sim.mend(a, Sim::kTool);
+  CHECK(a.toolWear < 0.6f && a.toolWear > 0.f && sim.toMend(a) == Sim::kNoMend);
+
+  // and in the towns: whoever pays for it has their shoes for longer, and whoever has nothing to mend pays nothing
+  std::vector<std::pair<size_t, PersonId>> worn, sound;
+  for (Agent& b : sim.agents) {
+    if (!b.alive || b.settlement != sim.player.settlement || sim.jobs.occ(b.occ).id != "farmer") continue;
+    std::vector<std::pair<size_t, PersonId>>& to = worn.size() <= sound.size() ? worn : sound;
+    if (to.size() == 30) break;
+    to.push_back({b.id, b.person});
+    b.wear.assign(b.wear.size(), Agent::kNoUse), b.mended.clear();
+    b.wear[due] = 0, b.wear[shoes] = &to == &worn ? 60 : 250, b.coin = 40, b.toolWear = 0;
+  }
+  CHECK(sound.size() > 15);
+  for (int d = 0; d < 3 * 24; ++d) {
+    sim.world.settlements[(size_t)sim.player.settlement].marketStock[(size_t)e.repairs] = 100.f;
+    sim.advance(60);
+  }
+  int better = 0, paid = 0;
+  for (auto& [i, person] : worn) better += sim.agents[i].person == person && sim.agents[i].wear[shoes] > 100;
+  for (auto& [i, person] : sound) paid += sim.agents[i].person == person && sim.agents[i].wear[due] > 0;
+  std::printf("    %d of %d had their shoes mended; %d of %d others paid for nothing\n", better, (int)worn.size(), paid, (int)sound.size());
+  CHECK(better * 2 > (int)worn.size());
+  CHECK_EQ(paid, 0);
+  CHECK(sim.mendedToDate() >= better);
 }
 
 TEST(the_mint_strikes_what_is_missing) {
@@ -10776,6 +10977,210 @@ TEST(gold_makes_only_the_coin_that_is_struck) {
   std::printf("    %d times somebody set out, was paid or came home, and at most %.3f coins were off\n", changes, worst);
   CHECK(changes > 8);
   CHECK(worst < 0.5);  // the least that anybody is paid is 5
+}
+
+// ------------------------------------------------------------------ boats, woods and gold camps
+// A crew whose boat is past mending stays ashore until they have bought another, with their own coin.
+TEST(crews_buy_their_boats) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim, 21));
+  const int boats = sim.econ.boats;
+  CHECK(boats >= 0);
+  while (sim.minute() % 1440 != 1430) sim.tick();
+  int at = -1;
+  for (size_t k = 0; k < sim.fishery.boats.size(); ++k)
+    if (sim.fishery.boats[k].crew.size() >= 4 && at < 0) at = (int)k;
+  CHECK(at >= 0);
+  if (at < 0) return;
+  auto boat = [&]() -> Boat& { return sim.fishery.boats[(size_t)at]; };
+  Settlement& s = sim.world.settlements[(size_t)boat().settlement];
+  auto none = [&] {
+    for (auto& t : sim.world.settlements) t.marketStock[(size_t)boats] = 0;
+    for (Agent& a : sim.agents)
+      if (Sim::stored(a, boats) > 0) Sim::stow(a, boats, -1e6f);
+  };
+  for (int i : boat().crew) sim.agents[(size_t)i].coin = 60.f;
+  boat().hull = 1.f;
+  none();
+  sim.advance(20);
+  CHECK(!boat().have && boat().kitty > 50 && !boat().sails);
+  CHECK(sim.coinOnIsland() > 0 && sim.fishery.held() >= boat().kitty);
+  for (int d = 0; d < 2; ++d) {  // there is none for sale
+    for (int h = 0; h < 24; ++h) none(), sim.advance(60);
+    CHECK(!boat().have && !boat().sails);
+    for (int i : boat().crew) CHECK(!sim.agents[(size_t)i].aboard);
+  }
+  none();
+  s.marketStock[(size_t)boats] = 1.f;
+  const int bought = sim.fishery.tally.bought;
+  for (int d = 0; d < 6 && !boat().have && !boat().crew.empty(); ++d) {
+    if (s.marketStock[(size_t)boats] < 1.f) s.marketStock[(size_t)boats] = 1.f;  // the carters may have taken it to another town
+    sim.advance(1440);
+  }
+  CHECK(boat().have && boat().hull < 0.1f && boat().kitty == 0);
+  CHECK(sim.fishery.tally.bought > bought && sim.fishery.tally.paid > 30);
+}
+
+// Lines without bait, nets without bark and weirs without new baskets bring in less, and no more is lost than that.
+TEST(poor_gear_catches_less) {
+  double caught[2] = {};
+  for (int k = 0; k < 2; ++k) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim, 21));
+    const int fisher = sim.jobs.occIndex("fisher"), mussels = sim.econ.index("mussels"), fish = sim.econ.index("fish");
+    const std::vector<Task>& tasks = sim.jobs.occ(fisher).tasks;
+    auto index = [&](const char* id) { return (size_t)(std::find_if(tasks.begin(), tasks.end(), [&](const Task& t) { return t.id == id; }) - tasks.begin()); };
+    const size_t bait = index("bait"), lines = index("lines"), bark = index("bark"), herring = index("herring"), eels = index("eels");
+    CHECK_EQ(tasks[lines].needs.size(), (size_t)1);
+    CHECK_EQ(tasks[herring].needs[0], (int)bark);
+    CHECK_EQ(tasks[eels].needs.size(), (size_t)1);
+    Agent* one = nullptr;
+    for (Agent& a : sim.agents)
+      if (!one && a.alive && a.boat >= 0) one = &a;
+    CHECK(one != nullptr);
+    if (!one) return;
+    Boat& b = sim.fishery.boats[(size_t)one->boat];
+    b.ready.assign(tasks.size(), 1e6f);
+    CHECK_EQ(sim.tackle(*one, tasks[lines]), 1.f);
+    b.ready[bait] = -1.f;
+    CHECK(sim.tackle(*one, tasks[lines]) < 0.9f && sim.tackle(*one, tasks[herring]) == 1.f);
+    // some days of winter, with fresh bait all the time or with none to be had
+    bool baited = false;
+    int fair = 0;
+    sim.skipToDay(100);  // January, when they fish with long lines
+    for (int h = 0; h < 24 * 16 && fair < 3; ++h) {
+      if (sim.hour() == 22) fair += !sim.roughSea(sim.day());
+      if (k)
+        for (Agent& a : sim.agents)
+          if (Sim::stored(a, mussels) > 0) Sim::stow(a, mussels, -1e6f);
+      for (auto& s : sim.world.settlements)
+        if (k) s.marketStock[(size_t)mussels] = 0;
+      for (Boat& o : sim.fishery.boats) {
+        o.ready.assign(tasks.size(), 1e6f);
+        if (k) o.ready[bait] = -1.f;
+        baited |= k && o.task == (int)bait && h > 24;
+      }
+      sim.advance(60);
+      if (sim.hour() == 23)
+        for (auto& s : sim.world.settlements)
+          if (sim.fishery.bySea(s.id)) caught[k] += s.supplyToday[(size_t)fish];
+    }
+    CHECK(!baited);  // nobody sits over the lines with nothing to put on them
+  }
+  std::printf("    %.0f fish with bait, %.0f without\n", caught[0], caught[1]);
+  CHECK(caught[1] > 0 && caught[1] < 0.85 * caught[0]);
+}
+
+TEST(crews_bait_their_lines) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim, 21));
+  const int mussels = sim.econ.index("mussels"), fisher = sim.jobs.occIndex("fisher");
+  const std::vector<Task>& tasks = sim.jobs.occ(fisher).tasks;
+  size_t bait = 0;
+  while (bait < tasks.size() && tasks[bait].id != "bait") ++bait;
+  CHECK(bait < tasks.size());
+  sim.skipToDay(100);
+  for (Boat& b : sim.fishery.boats) b.ready.assign(tasks.size(), 0.f);
+  int done = 0;
+  for (int h = 0; h < 24 * 6; ++h) {
+    for (Agent& a : sim.agents)
+      if (a.alive && a.occ == fisher && Sim::stored(a, mussels) < 2.f) Sim::stow(a, mussels, 2.f);
+    sim.advance(60);
+  }
+  for (Boat& b : sim.fishery.boats) done += !b.crew.empty() && b.ready.size() == tasks.size() && b.ready[bait] > (float)sim.day();
+  std::printf("    %d of %zu boats have bait on the lines\n", done, sim.fishery.boats.size());
+  CHECK(done * 2 > (int)sim.fishery.boats.size());
+}
+
+// Every load of timber comes from a tree that is gone for two years, and the woodcutters move on when a place is bare.
+TEST(forests_thin_and_grow_back) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Woodland& w = sim.woodland;
+  const int cutter = sim.jobs.occIndex("woodcutter"), wood = sim.econ.index("wood");
+  CHECK(sim.jobs.occ(cutter).fells > 0);
+  sim.jobs.occs[(size_t)cutter].fells = 3.f;  // small ones, to see them go within days
+  const auto trees = [&] {
+    int n = 0;
+    for (auto& [cell, c] : w.cells()) n += w.standing(sim, cell);
+    return n;
+  };
+  CHECK(!w.cells().empty() && trees() > 0);
+  double made = 0, begun = 0;
+  for (int d = 0; d < 4; ++d) {
+    while (sim.minute() % 1440 != 1439) sim.tick();
+    for (auto& s : sim.world.settlements) made += s.supplyToday[(size_t)wood];
+    sim.tick();
+  }
+  std::printf("    %.0f timber from %d trees, and places moved on %d times\n", made, w.tally.felled, w.tally.moved);
+  for (auto& [cell, c] : w.cells()) begun += c.cut;
+  CHECK(w.tally.felled > 20 && w.tally.moved > 0);
+  CHECK(std::fabs(made - begun - w.tally.felled * sim.jobs.occ(cutter).fells) < 0.15 * made);  // some of them work at home
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.occ == cutter && a.workB < 0) CHECK(w.grade(sim, a) == 1.f);
+  // one of them: a stump, then a young tree, then one to fell
+  int cell = -1, stem = -1;
+  for (auto& [c, t] : w.cells())
+    for (int k = 0; k < Woodland::kStems; ++k)
+      if (t.felled[(size_t)k] == sim.day()) cell = c, stem = k;
+  CHECK(cell >= 0);
+  if (cell < 0) return;
+  CHECK_EQ(w.stage(cell, stem), 0);
+  for (Agent& a : sim.agents)
+    if (a.occ == cutter) a.pitch = {0, 0}, a.offered = 0;  // nobody fells anything meanwhile
+  w.rules.stump = 1, w.rules.grown = 4;
+  w.night(sim);
+  sim.advance(1440 * 2);
+  const int young = w.stage(cell, stem);
+  CHECK(young > 0 && Woodland::height(young) > Woodland::height(0));
+  sim.advance(1440 * 2);
+  CHECK(w.tally.grown > 0);
+}
+
+// No caravan leaves without a pick for every miner, tents and a cart, and the town pays for them.
+TEST(gold_caravans_buy_their_tools) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Goldfields& g = sim.gold;
+  using C = Goldfields::Company;
+  std::vector<int> tools = sim.econ.kindsOf(sim.econ.index("tools")), tents = sim.econ.kindsOf(sim.econ.index("tents"));
+  auto stock = [&](float n) {
+    for (auto& s : sim.world.settlements)
+      for (auto* kinds : {&tools, &tents})
+        for (int r : *kinds) s.marketStock[(size_t)r] = n;
+  };
+  auto onWay = [&]() -> const C* {
+    for (auto& c : g.companies)
+      if (c.kind == C::Caravan) return &c;
+    return nullptr;
+  };
+  for (auto& s : sim.world.settlements) s.treasury = std::max(s.treasury, 20000.0);
+  bool gold = false;
+  for (int h = 0; h < 24 * 14 && !(gold && g.tally.waited > 0); ++h) {
+    stock(0);
+    sim.advance(60);
+    for (auto& c : g.claims) gold |= c.known == Goldfields::Claim::Gold;
+    CHECK(onWay() == nullptr);
+  }
+  CHECK(gold && g.tally.waited > 0);
+  CHECK_EQ(g.tally.caravans, 0);
+  double spent = g.tally.kit;
+  for (int h = 0; h < 24 * 4 && !onWay(); ++h) stock(30), sim.advance(60);
+  const C* c = onWay();
+  CHECK(c != nullptr);
+  if (!c) return;
+  const auto miners = std::count_if(c->who.begin(), c->who.end(), [](const Goldfields::Member& m) { return m.role == Goldfields::Miner; });
+  std::printf("    %d picks, %d tents and %d carts for %.0f coins\n", g.tally.picks, g.tally.tents, g.tally.carts, g.tally.kit);
+  CHECK(c->kit.picks >= (int)miners && c->kit.tents >= Goldfields::tents(*c));
+  CHECK_EQ((int)c->who[0].role, (int)Goldfields::Carter);
+  CHECK(g.tally.kit - spent >= 10.0 * (double)miners * 0.5);
+  // and what comes back is kept for the next
+  const uint32_t id = c->id;
+  const int town = c->town, had = c->kit.tents;
+  auto out = [&] { return std::any_of(g.companies.begin(), g.companies.end(), [&](const C& k) { return k.id == id; }); };
+  for (int h = 0; h < 24 * 14 && out(); ++h) sim.advance(60);
+  CHECK(!out());
+  CHECK(g.houses[(size_t)town].kit.tents + 1 >= had || onWay());
 }
 
 TEST(things_come_in_kinds) {

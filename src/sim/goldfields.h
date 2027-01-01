@@ -3,8 +3,9 @@
 //
 //  1. A town, or one of its villages, sends adventurers to look at an outcrop (World::lodes) that nobody has tried. They dig
 //     there for some hours, and tell the town when they are back whether there is gold in it.
-//  2. The town then puts together a caravan: miners, an overseer, a cook and guards. They fetch food from the market, load
-//     the cart at the gate, and walk to the place. They pitch camp and dig, for a week at the most.
+//  2. The town then puts together a caravan: miners, an overseer, a cook, guards and a carter. It buys a pick for each miner and
+//     the tents on the market, and keeps them for the next time; the carter brings a cart, or the town has to buy one. They fetch
+//     food from the market, load the cart at the gate, and walk to the place. They pitch camp and dig, for a week at the most.
 //  3. When enough ore lies in the camp the town posts a job to fetch it. A carter takes it, brings the camp more food, and
 //     carts the ore to the mint. What is left at the end the caravan brings home itself.
 //  4. The mint is a building of its own, which a town raises when gold has been found. Moneyers and smiths smelt the ore
@@ -77,6 +78,11 @@ class Goldfields {
     float left = 0;                    // ore in the rock
     float heap = 0;                    // dug, and lying in the camp
   };
+  // What the town has bought for its caravans: in its store (House::kit), or out with a company.
+  struct Kit {
+    int picks = 0, tents = 0, carts = 0;
+    float worn[3] = {0, 0, 0};         // of the next one of each that falls to pieces
+  };
   // People on the way: scouts, a caravan, or a carter with a guard.
   struct Company {
     enum Kind : uint8_t { Scouts = 0, Caravan, Pickup };
@@ -85,6 +91,7 @@ class Goldfields {
     uint8_t kind = Scouts, stage = Meeting;
     int town = 0, village = -1, lode = 0;
     std::vector<Member> who;           // the first leads, and has the cart
+    Kit kit;                           // of the town's; without a cart in it the carter has brought their own
     int32_t began = 0, since = 0;
     std::vector<Vec2> trail;           // from the gate to the middle of the camp
     int stall = -1;                    // where they fetch the food
@@ -130,9 +137,14 @@ class Goldfields {
     float bars = 0;                    // asked from the vault, to be struck
     int scoutOn = 1, caravanOn = 0;    // not before these days
     int turn = 0;                      // whether the town or which of its villages sends the next scouts
+    Kit kit;                           // in store
+    bool asked[3] = {};                // the market knows that it wants more of them
+    int lackedOn = -1;                 // the day from which it has been waiting for some of it
     int wanting = 0;                   // days in a row on which it found nobody to send
   };
   struct Tally {
+    int picks = 0, tents = 0, carts = 0, ownCarts = 0, waited = 0;  // bought by the towns; carters who brought theirs; days on which something could not be had
+    double kit = 0;                    // coin for it
     int parties = 0, barren = 0, found = 0, recruits = 0, caravans = 0, people = 0, nights = 0, pickups = 0, raids = 0, beaten = 0, robbed = 0, killed = 0;
     double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0, sold = 0;  // loot: gold that bandits got for stolen ore; struck: bars; coin: made of them; sold: bars, to the goldsmiths
   };
@@ -174,6 +186,9 @@ class Goldfields {
   void sendCaravan(Sim& sim, int town);
   void postJobs(Sim& sim);
   void takeJobs(Sim& sim);
+  double kitCost(const Sim& sim, int town, const Kit& need) const;  // of what the town does not have yet
+  bool outfit(Sim& sim, int town, const Kit& need);                 // buys it; false if it is not all to be had today
+  void giveBack(Sim& sim, Company& c, bool lost);
   void recruit(Sim& sim, int town);
   Company& set(Sim& sim, uint8_t kind, int town, int village, int lode, const std::vector<Vec2>& trail);
   void join(Sim& sim, Company& c, Agent& a, uint8_t role);

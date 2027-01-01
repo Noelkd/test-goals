@@ -10,12 +10,17 @@
 // the taverns for the crew, repairs, and stores for the voyage. Only the small profit leaves the island. The moneyers
 // strike as much new coin from silver as is missing, and no more (Mint).
 //
+// Part of her cargo nobody declares (a resource with untaxed="true"). Once it is dark the smugglers, whoever deals in it,
+// fetch it off her or have it carted to them through the night, for a lower price (run-price). There are no dues on it, no
+// honest stallkeeper takes what is left over, and the news of her cargo does not mention it.
+//
 // How often she comes, what she pays for and the profit are in <ship> in assets/economy/economy.xml. Main thread only.
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "sim/family.h"
+#include "sim/goods.h"
 #include "world/world.h"
 
 class Sim;
@@ -45,6 +50,8 @@ class Harbour {
   struct Tally {                // since the world began
     int visits = 0;
     double takings = 0, spent = 0, kept = 0, minted = 0;
+    double untaxed = 0;         // part of the takings
+    double clipped = 0;         // coins' worth of silver pared off the coin in the tills (Occupation::clips)
   };
   struct Place { Vec2 pos; float yaw = 0; bool here = false, sailing = false; };
 
@@ -54,7 +61,12 @@ class Harbour {
   Place where(float minute) const;  // of the simulation
   bool open(const Sim& sim) const;  // she is selling
   std::string news(const Sim& sim) const;  // "The spice ship lies at ...", for people to tell
-  void earn(double coin) { purse += coin, takings += coin, tally.takings += coin; }
+  void earn(double coin, bool untaxed = false) {
+    purse += coin, takings += coin, tally.takings += coin;
+    if (untaxed) undeclared += coin, tally.untaxed += coin;
+  }
+  Ware pilfer(const Sim& sim, int town, float worth);  // off a cart that is on its way to somebody there: so much at most, and never more than a third of the load
+  bool carting(int town) const;  // is there such a cart
   float neededOf(const Sim& sim, int res) const;  // what the island would have to get to be well supplied until she comes again
 
   int town = -1;                // the port; -1 on an island without a town
@@ -67,6 +79,7 @@ class Harbour {
   int32_t dueDay = 0;           // of the next visit, if the sea is calm
   double purse = 0;             // coin aboard
   double takings = 0;           // of this visit
+  double undeclared = 0;        // the part of them that the harbour master does not know of
   std::vector<Hold> hold;
   std::vector<Want> wants;
   std::vector<Load> loads;
@@ -78,7 +91,7 @@ class Harbour {
 
  private:
   void moor(Sim& sim);
-  void sell(Sim& sim, bool last);
+  void sell(Sim& sim, bool last, bool untaxed = false);
   float pay(Sim& sim, Agent& a, float cost);  // what they can find of it, their own or on the slate
   void unload(Sim& sim, const Load& l);
   void ashore(Sim& sim, int hour);

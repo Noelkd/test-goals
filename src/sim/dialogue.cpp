@@ -87,7 +87,7 @@ bool knownTag(const std::string& t) {
       "food:low", "food:high", "order:low", "order:high",
       "noble", "ruler", "retainer", "no_lord", "tax:low", "tax:high", "loyal", "restless", "captive", "lord_captive", "war", "player_rules",
       "other:hunger", "other:health", "other:tool",
-      "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
+      "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "no_boat", "poor_gear", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
       "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day",
       "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender", "alcoholic", "cold_home"};
@@ -312,6 +312,8 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
     t.insert(std::string("task:") + kStep[std::min<int>(task->step, LS_stack)]);
   }
   if (a.boat >= 0) t.insert(roughSea(day()) ? "rough_sea" : "calm_sea");
+  if (a.boat >= 0 && a.boat < (int)fishery.boats.size() && !fishery.boats[(size_t)a.boat].have) t.insert("no_boat");
+  if (const Task* today = taskOf(a); today && tackle(a, *today) < 1.f) t.insert("poor_gear");
   if (oc.tool >= 0) t.insert("tool");
   if (oc.tool >= 0 && a.toolWear >= 0.85f) t.insert("worn_tool");
   if (clothes.inRags(*this, a)) t.insert("in_rags");
