@@ -8933,15 +8933,20 @@ TEST(milkmen_walk_their_rounds) {
   Dairy::Round* big = &sim.dairy.rounds[0];
   for (Dairy::Round& r : sim.dairy.rounds)
     if (r.milkman >= 0 && r.regulars.size() > big->regulars.size()) big = &r;
-  const int town = big->town, was = big->milkman, home = big->regulars[big->regulars.size() / 2].home;
+  const int town = big->town, was = big->milkman;
+  std::set<int> served;  // one or the other household may move out meanwhile, or cannot pay any longer
+  for (const Dairy::Regular& g : big->regulars) served.insert(g.home);
   const PersonId who = big->milkmanWas;
   sim.killAgent(sim.agents[(size_t)was]);
   sim.advance(5 * 1440);
   const Dairy::Round* now = nullptr;
-  for (const Dairy::Round& r : sim.dairy.rounds)
-    for (const Dairy::Regular& g : r.regulars)
-      if (g.home == home) now = &r;
-  CHECK(now != nullptr);
+  size_t kept = 0;
+  for (const Dairy::Round& r : sim.dairy.rounds) {
+    const size_t n = (size_t)std::count_if(r.regulars.begin(), r.regulars.end(), [&](const Dairy::Regular& g) { return served.count(g.home) > 0; });
+    if (n > kept) kept = n, now = &r;
+  }
+  std::printf("    %zu of %zu houses are still on the round of the man who died\n", kept, served.size());
+  CHECK(now != nullptr && kept * 10 >= served.size() * 9);
   if (now) {
     CHECK(now->town == town && now->milkman >= 0 && now->milkmanWas != who);
     if (now->milkman >= 0) CHECK_EQ((int)sim.agents[(size_t)now->milkman].occ, man);
