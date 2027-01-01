@@ -2,17 +2,17 @@
 // Wild animals: deer, hares and foxes that graze and run away, and boar, wolves and bears that fight
 // the player and the villagers.
 //
-// The countryside is divided into dens, squares of 160 m, most of which are home to a family of one kind. Which
-// one follows from the seed of the world, so the same wood always has the same wolves. Only the dens around the
-// player are alive; the animals live in real time like the Crowd, and fight by the rules of combat/duel.h, so a
+// The countryside is divided into dens, squares of 160 m, most of which are home to a family of one kind. Who lives
+// where, and who has been killed, is in sim/hunting.h: villagers hunt there too. Only the dens around the
+// player are brought to life; the animals live in real time like the Crowd, and fight by the rules of combat/duel.h, so a
 // lunge is blocked and answered like the blow of an outlaw. Nothing here knows about drawing (game/beast.h).
 #include <cstdint>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "combat/skirmish.h"
 #include "core/rng.h"
+#include "sim/hunting.h"
 
 namespace wild {
 
@@ -97,15 +97,12 @@ class Wildlife : public combat::Beasts {
   int threats() const override;
   void calm() override;
 
-  static constexpr float kDen = 160.f;     // side of a den, metres
+  static constexpr float kDen = Hunting::kDen;
   static constexpr float kWake = 620.f;    // dens this near the player come alive
   static constexpr float kNearby = 300.f;  // but they leave villagers alone further away than this
   static constexpr float kForget = 700.f;  // and animals this far away are forgotten
 
  private:
-  struct Family { Species species; int count; Vec2 home; };
-  struct Loss { uint32_t members = 0; int32_t minute = 0; };  // killed, one bit each
-  bool family(const World& w, int dx, int dy, Family* out) const;
   void wakeDens(const Sim& sim, Vec2 at);
   // One step of the fights: what the animals need to know of the people.
   struct Scene { Sim& sim; Crowd& crowd; combat::Skirmish& fight; combat::Fighter& player; std::vector<combat::Event>& out; };
@@ -127,7 +124,6 @@ class Wildlife : public combat::Beasts {
 
   std::vector<Animal> animals_;
   std::vector<int64_t> awake_;
-  std::unordered_map<int64_t, Loss> losses_;
   Rng rng_;
   int tags_ = 0;
   float raid_ = 0;          // seconds until hunters may leave their den for a villager

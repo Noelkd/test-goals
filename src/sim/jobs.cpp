@@ -543,6 +543,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         }
         o.digs = od->attr("digs", "false") == "true";
+        o.hunts = od->attr("hunts", "false") == "true";
         o.onlyAtSite = od->attr("only-at-site", "false") == "true";
         o.begs = od->attr("begs", "false") == "true";
         o.collects = od->attr("collects", "false") == "true";
@@ -585,6 +586,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           for (auto& i : t.outputs) sells(i.res);
         for (auto& i : o.finds) sells(i.res);
         if (o.hens > 0) sells(econ.hens);
+        if (o.herd != SK_none)  // of the beasts that die
+          for (const bool grown : {true, false}) sells(Livestock::skinOf(econ, o.herd, grown).res);
         if (o.oldClothes) sells(econ.rags);
         for (auto& id : util::split(od->attr("deals"), ',')) {
           const std::string item = util::trim(id);

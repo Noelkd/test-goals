@@ -461,6 +461,10 @@ int main(int argc, char** argv) {
                   "%d raids, %d beaten off, %d not, %d dead; %d mints, %.0f bars smelted, %.0f in the vaults, %.0f struck into %.0f coins, %.0f sold to goldsmiths; %.0f paid in wages\n",
                   sim.world.lodes.size(), rich, ground, y.parties, y.found, y.barren, y.recruits, y.caravans, (double)y.people / std::max(1, y.caravans), y.nights, y.pickups, y.dug, y.home, y.stolen, y.loot, y.raids, y.beaten, y.robbed, y.killed, mints, y.bars,
                   vault, y.struck, y.coin, y.sold, y.paid);
+      const Hunting& hu = sim.hunting;
+      const std::vector<int> game = hu.alive();
+      std::printf("Game: %zu dens; alive deer %d, hares %d, foxes %d, boar %d, wolves %d, bears %d; shot %d deer, %d hares, %d foxes (%d of them poached) for %.0f meat; %d came back\n", hu.dens.size(), game[0], game[1], game[2], game[3], game[4],
+                  game[5], hu.tally.shot[0], hu.tally.shot[1], hu.tally.shot[2], hu.tally.poached, hu.tally.meat, hu.tally.born);
       const Mines& pit = sim.mines;
       std::printf("Pits: %.0f days of digging, %d worked out, %d new;", pit.tally.dug, pit.tally.spent, pit.tally.opened);
       for (auto& p : pit.pits) std::printf(" %s %d: %.0f of %.0f;", sim.jobs.sites[(size_t)p.site].id.c_str(), p.town, p.left, p.had);

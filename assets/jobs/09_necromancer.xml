@@ -17,7 +17,7 @@
     <structure id="dark_spire" name="Dark Spire" sprite="dark_spire" width="8" depth="8" height="28" capacity="2" cost-coin="330" cost-wood="14" cost-iron="14" cost-elixirs="2" min-rank="2"/>
   </structures>
   <occupations>
-    <occupation id="necromancer" name="Necromancer" at="home" gear="still" headcount="3.492" tool="books" inputs="horn:1.5,potions:0.214" outputs="elixirs:0.682">
+    <occupation id="necromancer" name="Necromancer" at="home" gear="still" headcount="3.492" tool="books" inputs="bones:3,potions:0.214" outputs="elixirs:0.682">
       <task id="bones" name="sorting bones" site="ossuary" at="churchyard" tool="books" often="3"/>
       <task id="graves" name="reading the gravestones" at="churchyard" tool="books"/>
       <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="2"/>

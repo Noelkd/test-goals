@@ -122,6 +122,7 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   const uint64_t h = hash64((uint64_t)a.id * 2654435761u + salt);
   const uint64_t before = a.spot & ~(uint64_t)0xFF;
   leaveSpot(a);
+  if (jobs.occ(a.occ).hunts && a.workAt == AT_forest && hunting.giveGround(*this, a, salt)) return;
   auto hold = [&](uint8_t at, int place, int slots, auto&& where) {
     uint16_t& used = spots_[spotKey(town, at, place)];
     for (int k = 0; k < slots; ++k) {

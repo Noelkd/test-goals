@@ -461,6 +461,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   resetDayAccumulators();
   nobility.raise(*this);
   taverns.houses.clear();  // of the world before
+  hunting.clear();
   spawnAgents();
   nobility.found(*this);
   feuds.found(*this);
@@ -477,6 +478,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   harbour.found(*this);
   gold.found(*this);
   mines.found(*this);
+  hunting.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -1585,8 +1587,9 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     }
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     if (!waiting && !toOrder) a.offered += flow;
+    if (oc.hunts && !toOrder) a.stalked = flow;
     for (auto& out : outputs) {
-      if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared
+      if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles || oc.hunts) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared, hunters what lives in the wild (sim/hunting.h)
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
       if (out.leaves && stored(a, out.res) >= out.qty * kBarnDays) continue;
@@ -2547,6 +2550,7 @@ void Sim::tick() {
   clothes.minute(*this);
   candles.minute(*this);
   foraging.minute(*this);
+  hunting.minute(*this);
   outfitters.minute(*this);
   rustlers.minute(*this);
   thefts.minute(*this);
@@ -2624,6 +2628,7 @@ void Sim::finishDay() {
   candles.night(*this);
   liftPits();
   mines.night(*this);
+  hunting.night(*this);
   sales.retail(*this, retail_);
   std::fill(retail_.begin(), retail_.end(), 0.f);
   sellToMarket();
@@ -2998,6 +3003,7 @@ void Sim::changeTrades() {
         if (oc.digs && !mines.anyFor(s.id, oc.sites[0])) continue;
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
+        if (oc.hunts) v *= std::min(1.f, 2.f * hunting.plenty(s.id));  // the woods are empty
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first
         if (v > bestV) bestV = v, best = o;
       }
