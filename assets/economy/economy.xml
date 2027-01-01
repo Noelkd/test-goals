@@ -45,6 +45,8 @@
   <resource id="pelts" name="Pelts" category="material" price="3" weight="0.6" stock-per-capita="0.04"/>
   <resource id="tanned" name="Tanned Hides" category="material" price="4.2" weight="5" stock-per-capita="0.08"/>
   <resource id="clay" name="Clay" category="material" price="1" weight="6" stock-per-capita="0.05514"/>
+  <!-- for the glassmakers: dug out of the same pits as clay -->
+  <resource id="sand" name="Sand" category="material" price="1" weight="6" stock-per-capita="0.003"/>
   <resource id="stone" name="Stone" category="material" price="2" weight="15" stock-per-capita="0.08131"/>
   <resource id="lime" name="Lime" category="material" price="2" weight="6" stock-per-capita="0.09049"/>
   <resource id="coal" name="Charcoal" category="material" price="1.5" weight="4" stock-per-capita="0.8" life-days="15" want="0.3"/>

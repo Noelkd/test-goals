@@ -326,6 +326,10 @@ int main(int argc, char** argv) {
     {
       const Planning& pl = sim.planning;
       std::printf("\nBuildings: %d finished, %d loans of %.0f coins in all, %d taken over by the bank\n", pl.raised, pl.loansMade, pl.lentInAll, pl.seized);
+      std::printf("  %.1f days from the lot to the finished building; lots stood still on %d nights; went into them:", (double)pl.tally.days / std::max(1, pl.tally.done), pl.tally.idle);
+      for (size_t r = 0; r < pl.tally.bought.size(); ++r)
+        if (pl.tally.bought[r] > 0 || pl.tally.lacking[r] > 0) std::printf(" %s %.0f (short on %d nights),", sim.econ.def((int)r).id.c_str(), pl.tally.bought[r], pl.tally.lacking[r]);
+      std::printf("\n");
       for (size_t t = 0; t < pl.banks.size(); ++t) {
         double purse = 0, kept = 0;
         int builders = 0;
