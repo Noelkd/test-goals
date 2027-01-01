@@ -19,7 +19,7 @@
   </structures>
   <occupations>
     <occupation id="brewer" name="Brewer" at="home" gear="still" site="brewers_workshop" headcount="8.598" tool="cauldron" inputs="malt:1,barrels:0.6,wood:0.5|coal:1" outputs="ale:12.5"/>
-    <occupation id="beerbrewer" name="Beerbrewer" at="home" gear="still" site="brewers_workshop" headcount="3.239" tool="cauldron" inputs="malt:1,barrels:0.6,wood:0.5|coal:1" outputs="beer:10"/>
+    <occupation id="beerbrewer" name="Beerbrewer" at="home" gear="still" site="brewers_workshop" headcount="3.239" tool="cauldron" inputs="malt:1|honey:1.2,barrels:0.6,wood:0.5|coal:1" outputs="beer:10"/>
     <occupation id="maltmonger" name="Maltmonger" at="home" gear="oven" site="malthouse" headcount="1.184" tool="sacks" inputs="grain:3,wood:0.5|coal:1" outputs="malt:5" aka="maltmonger/"/>
     <occupation id="vintner" name="Vintner" at="home" gear="vat" site="wine_cellar" headcount="3.241" tool="barrels" inputs="fruit:6|berries:5" outputs="wine:2.5"/>
     <!-- tavern: keeper lives in the tavern and buys what is poured; server carries it round (sim/taverns.h) -->

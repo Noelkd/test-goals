@@ -657,6 +657,13 @@ Tests: `things_come_in_kinds`, `wax_seals_are_used_up`. `test_goals_sim --market
   `burn-hours` and `bundle` in `economy.xml`: 8 hours and 7 to a bundle make the island use about 480 bundles a day in homes, as much as when candles just wore out after 15 days. `test_goals_sim` prints a line that starts with "Candles:"; its share of dark rooms is the number to watch.
   In `belongings` a candle in its holder is `Thing::Candle` (`unit` is its index in `sticks`, `left` how much there is of it) and a bundle put by is `Thing::Spare`. The model has 24 heights (`stepOfCandle`), so a house near by is made anew every 20 minutes at most for each candle.
   Only the renderer knows how a flame is lit or put out gently (`Lamps::flame_`). A house without any candle or fire shows no light in its windows.
+* **Street lanterns burn oil**: `Sim::fillLantern` takes `lamp-night` (`economy.xml`, on `fish_oil`) out of the town's market, at the town's expense, when the lamplighter lights one.
+  Without oil the lantern stays dark (`StreetLantern::dry`) until the next evening. `setHour` lights them without oil.
+* **Hearths** (`src/sim/hearths.{h,cpp}`, `Sim::hearths`): `lit(building)` is false for a home in which nobody has firewood or charcoal left (`Agent::wear` of `wood` and `coal`, or a maker's store). It is looked at once an hour.
+  Fuel goes 1.6 times as fast in winter and 0.6 times in summer (`pace`, 1 on average). At least one person in every home buys it. In winter `Sim::coldAtHome` then makes `Agent::warmth` rise indoors and health fall, never below 25;
+  the percept `cold_home` sends people to the market, where they buy fuel with their last coins, and to the tavern to get warm. Everywhere but in homes there is always a fire.
+* **Healing** (`Sim::treat`, `V_heal`): whoever is below 70 health at home takes a quarter of their potion every twelve hours, or below 30 their whole elixir. The healer gives a dose out of the market, paid for from the fee; without one it helps less than half as much.
+  Medical care that has not run out makes people recover two thirds faster. The player drinks a potion with [R] when not hungry. `test_goals_sim` prints all of this in the line that starts with "Warmth, light and healing:".
 * A wall vertex carries a tag (`vertexTexCoord2.x`: `Lamps::buildingTag` or `lanternTag`), by which the shader looks
   up how brightly that house or lantern is lit. Its alpha says what it is: 254 embers, 253 daylight in a window seen
   from inside, 252 lantern glass. A house is lit while somebody is up in it, or in the evening while one of its people

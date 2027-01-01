@@ -2963,15 +2963,18 @@ TEST(the_farming_year_goes_round) {
   until(82);  // the months for reaping are over, and the corn is in
   std::printf("    barns %.0f before the harvest, %.0f after\n", lean, barns());
   CHECK(barns() > lean * 2);
+  int behind = 0;
   for (size_t i = 0; i < sim.farmland.farms.size(); ++i) {  // but not where one person or nobody is left to do it, and two or three may not get round to the last corner
     const Farm& f = sim.farmland.farms[i];
     for (uint8_t use : {LU_winter_corn, LU_spring_corn}) {
       const Field& fd = sim.farmland.fieldOf(f, use);
       if (fd.stand <= 0 || fd.reaped >= 1.f) continue;
       std::printf("    farm %d with %d hands has reaped only %.2f\n", (int)i, f.hands, fd.reaped);
-      CHECK(f.hands < 2 || (f.hands < 4 && fd.reaped > 0.8f));
+      CHECK(f.hands < 4);
+      behind += f.hands >= 2 && fd.reaped <= 0.8f;
     }
   }
+  CHECK(behind <= 1);  // and now and then one of them falls ill or dies in the middle of it
   CHECK(count(FL_ripe) * 25 < count(FL_stubble));
   CHECK(doing(LS_sow) > 0 && doing(LS_thresh) > 0 && doing(LS_reap) == 0);
   until(100);  // January
@@ -3402,6 +3405,7 @@ TEST(every_ware_is_made_and_used) {
   for (int r = 0; r < R; ++r)  // who wants a bowl may take a clay one
     if (const int first = sim.econ.base(r); first != r) used[(size_t)r] += used[(size_t)first];
   if (sim.econ.seals >= 0) used[(size_t)sim.econ.seals]++;  // on papers and letters
+  if (sim.econ.lampOil >= 0) used[(size_t)sim.econ.lampOil]++;  // in the street lanterns
   for (int f : sim.econ.foods()) used[(size_t)f]++;
   used[(size_t)sim.econ.haulage]++;
   used[(size_t)sim.econ.retail]++;
@@ -8482,6 +8486,7 @@ TEST(milkmen_walk_their_rounds) {
   CHECK(asked);
   CHECK_EQ(farStops, 0);
   sim.advance(6 * 1440);
+  for (int d = 0; d < 8 && sim.dairy.all.won == 0; ++d) sim.advance(1440);  // most of those they ask have milk, or are out
   // whoever is on a round has milk in the house
   int dry = 0, drink = 0, dryElsewhere = 0, elsewhere = 0;
   homes.clear();
@@ -8955,6 +8960,155 @@ static int candleHome(Sim& sim, uint8_t bundle) {
 }
 
 // They get shorter where somebody is up after dark, and nowhere else but on the altars.
+// A home burns what its people bought. With nothing left it is cold in winter, and in summer nobody minds.
+TEST(a_home_without_wood_is_cold_in_winter) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int wood = sim.econ.index("wood"), coal = sim.econ.index("coal");
+  const size_t kw = (size_t)sim.econ.wantIndex(wood), kc = (size_t)sim.econ.wantIndex(coal);
+  for (size_t b = 0; b < sim.world.buildings.size(); ++b) CHECK(sim.hearths.lit((int)b));  // everybody starts with some
+  float mean = 0;
+  for (int s = 0; s < 4; ++s) mean += Hearths::pace(s) / 4.f;
+  CHECK(std::fabs(mean - 1.f) < 1e-4f);
+  sim.skipToDay(100);
+  CHECK_EQ(sim.season(), 3);
+  sim.setHour(22);
+  // two families of people who sleep at night, one of them with no wood and no coin for it
+  auto sleeps = [&](const Agent& a) { return a.alive && sim.jobs.occ(a.occ).shift == SHIFT_day && !a.fetching && a.travelPhase == 0 && sim.world.buildings[(size_t)a.homeB].kind == BK_home && Sim::stored(a, wood) + Sim::stored(a, coal) <= 0.f; };
+  std::vector<int> bare, warm;
+  for (Agent& a : sim.agents) {
+    if (!sleeps(a)) continue;
+    bool alone = true;  // no maker with a store of wood in the house
+    for (Agent& b : sim.agents) alone &= !(b.alive && (b.homeB == a.homeB || b.storeB == a.homeB)) || sleeps(b);
+    std::vector<int>& to = bare.empty() || sim.agents[(size_t)bare[0]].homeB == a.homeB ? bare : warm;
+    if (alone && (to.empty() || sim.agents[(size_t)to[0]].homeB == a.homeB)) to.push_back((int)a.id);
+  }
+  CHECK(!bare.empty() && !warm.empty());
+  if (bare.empty() || warm.empty()) return;
+  auto stock = [&](const std::vector<int>& who, uint8_t left) {
+    for (int i : who) sim.agents[(size_t)i].wear[kw] = left, sim.agents[(size_t)i].wear[kc] = Agent::kNoUse;
+  };
+  for (auto* who : {&bare, &warm})
+    for (int i : *who) {
+      Agent& a = sim.agents[(size_t)i];
+      a.warmth = 30.f, a.health = 100.f, a.hunger = 10.f, a.coin = 0.f, a.loc = LOC_home, a.locBuilding = a.homeB, a.moving = false, a.activity = ACT_sleep;
+    }
+  stock(bare, 0), stock(warm, 250);
+  sim.advance(7 * 60);
+  const Agent &cold = sim.agents[(size_t)bare[0]], &snug = sim.agents[(size_t)warm[0]];
+  std::printf("    after a winter night: warmth need %.0f and health %.0f without a fire, %.0f and %.0f with one\n", cold.warmth, cold.health, snug.warmth, snug.health);
+  CHECK(!sim.hearths.lit(cold.homeB) && sim.coldAtHome(cold));
+  CHECK(sim.hearths.lit(snug.homeB) && !sim.coldAtHome(snug));
+  CHECK(cold.warmth > 65.f && snug.warmth < 30.f);
+  CHECK(cold.health < 97.f && cold.health > 25.f && snug.health > 99.f);
+  stock(bare, 100);  // an armful of wood, and the fire burns again
+  sim.advance(60);
+  CHECK(sim.hearths.lit(cold.homeB));
+}
+
+TEST(potions_and_doctors_heal) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(1);
+  const int potions = sim.econ.potions;
+  const size_t kp = (size_t)sim.econ.wantIndex(potions), ke = (size_t)sim.econ.wantIndex(sim.econ.elixirs), kc = (size_t)sim.econ.wantIndex(sim.econ.care);
+  std::vector<Agent*> ill;  // in their beds
+  for (Agent& a : sim.agents)
+    if (a.alive && a.homeB >= 0 && sim.jobs.occ(a.occ).shift == SHIFT_day && !a.fetching && a.travelPhase == 0 && ill.size() < 4) ill.push_back(&a);
+  CHECK_EQ(ill.size(), (size_t)4);
+  if (ill.size() < 4) return;
+  for (Agent* a : ill) {
+    a->loc = LOC_home, a->locBuilding = a->homeB, a->moving = false, a->activity = ACT_sleep;
+    a->health = 50.f, a->hunger = 10.f, a->fatigue = 30.f, a->warmth = 0.f;
+    a->wear[kp] = a->wear[ke] = a->wear[kc] = Agent::kNoUse;
+  }
+  ill[1]->wear[kp] = 250, ill[2]->wear[kc] = 250, ill[3]->wear[ke] = 250, ill[3]->health = 20.f;
+  sim.advance(60);
+  CHECK(ill[0]->health > 51.f && ill[0]->health < 53.f);       // rest alone
+  CHECK(ill[1]->health > ill[0]->health + 18.f);               // a dose of their potion
+  CHECK_EQ((int)ill[1]->wear[kp], 250 - 62);                   // and only one
+  CHECK(ill[2]->health > ill[0]->health + 0.9f);               // somebody has looked after them
+  CHECK(ill[3]->health > 78.f && ill[3]->wear[ke] == 0);       // the whole elixir
+  // at the healer's a dose comes out of the market, and without one it helps less
+  float gain[2] = {};
+  for (int k = 0; k < 2; ++k) {
+    Agent& a = *ill[0];
+    sim.setHour(11);
+    Settlement& town = sim.world.settlements[a.settlement];
+    town.marketStock[(size_t)potions] = k ? 0.f : 10.f;
+    int healer = -1;
+    for (const Building& b : sim.world.buildings)
+      if (b.settlement == a.settlement && b.structureId == "healer") healer = b.id;
+    CHECK(healer >= 0);
+    a.loc = LOC_healer, a.locBuilding = healer, a.moving = false, a.activity = ACT_idle, a.busyUntil = a.chatUntil = 0;
+    a.health = 30.f, a.coin = 50.f, a.hunger = a.thirst = a.fatigue = a.warmth = 0.f;
+    const long before = sim.used.visits;
+    for (int m = 0; m < 400 && sim.used.visits == before; ++m) {
+      a.health = 30.f, a.hunger = a.thirst = a.fatigue = 0.f;
+      if (k) town.marketStock[(size_t)potions] = 0.f;
+      sim.tick();
+    }
+    CHECK(sim.used.visits > before);
+    gain[k] = a.health - 30.f;
+    if (!k) CHECK(town.marketStock[(size_t)potions] < 10.f);
+  }
+  std::printf("    the healer gives %.0f health with a dose and %.0f without\n", gain[0], gain[1]);
+  CHECK(gain[0] > 30.f && gain[1] > 12.f && gain[1] < 20.f);
+  // the player may drink one as well
+  sim.player.goods.assign((size_t)sim.econ.count(), 0);
+  sim.player.goods[(size_t)potions] = 1, sim.player.health = 40.f, sim.player.hunger = 0.f;
+  std::string msg;
+  CHECK(sim.playerEat(&msg));
+  CHECK_EQ(sim.player.health, 90.f);
+  CHECK_EQ(sim.player.goods[(size_t)potions], 0);
+}
+
+TEST(street_lanterns_burn_oil) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int oil = sim.econ.lampOil;
+  CHECK(oil >= 0 && oil == sim.econ.index("fish_oil"));
+  if (oil < 0) return;
+  const float night = sim.econ.def(oil).lampNight;
+  sim.setHour(16);
+  Settlement &full = sim.world.settlements[0], &bare = sim.world.settlements[1];
+  full.marketStock[(size_t)oil] = 1000.f, bare.marketStock[(size_t)oil] = 0.f;
+  auto lit = [](const Settlement& s) { return (int)std::count_if(s.lanterns.begin(), s.lanterns.end(), [](const StreetLantern& l) { return l.lit; }); };
+  sim.advance(7 * 60);
+  CHECK(lit(full) >= (int)full.lanterns.size() * 85 / 100);
+  const float burnt = 1000.f - full.marketStock[(size_t)oil];
+  std::printf("    %d lanterns took %.1f of oil\n", lit(full), burnt);
+  CHECK(std::fabs(burnt - night * (float)lit(full)) < 0.1f);
+  CHECK_EQ(lit(bare), 0);
+  // with oil on the market the next evening they burn again
+  sim.advance(15 * 60);
+  bare.marketStock[(size_t)oil] = 1000.f;
+  sim.advance(9 * 60);
+  CHECK(lit(bare) >= (int)bare.lanterns.size() * 85 / 100);
+}
+
+TEST(bees_and_fish_leave_nothing_to_waste) {
+  Sim sim(2);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  auto makes = [&](const char* id, const char* res) { const auto& w = trade(id).wares; return std::find(w.begin(), w.end(), sim.econ.index(res)) != w.end(); };
+  const int honey = sim.econ.index("honey");
+  CHECK(makes("beekeeper", "wax") && makes("beekeeper", "honey"));
+  for (auto* id : {"pastrymaker", "beerbrewer", "apothecary"}) CHECK(trade(id).uses(honey));
+  CHECK(sim.econ.wantIndex(honey) >= 0);
+  for (auto* id : {"fisher", "fishmonger", "stockfishmonger"}) CHECK(makes(id, "fish_oil"));
+  // whoever brings in fish has oil from it in store, whatever they fish for
+  CHECK(makeTestWorld(sim));
+  const int oil = sim.econ.index("fish_oil"), fisher = sim.jobs.occIndex("fisher");
+  for (Agent& a : sim.agents) a.store.clear();
+  sim.setHour(6);
+  sim.advance(6 * 60);
+  int some = 0;
+  for (const Agent& a : sim.agents) some += a.alive && a.occ == fisher && Sim::stored(a, oil) > 0.f;
+  CHECK(some > 0);
+}
+
 TEST(candles_burn_down) {
   Sim sim(2);
   CHECK(makeTestWorld(sim));

@@ -56,7 +56,7 @@ More ways to write down what a trade uses and makes:
   leaves them most at today's prices (`bestToMake` in `goods.cpp`) and use whatever they have most of (`Sim::madeOf`).
 * **Another material for something there is already**: `<resource id="clay_cups" kind-of="cups" material="Clay" price=... stock-per-capita=.../>` in `economy.xml`, after the first one.
   It is called "Clay Bowl", after its `material` and the `name` of the first. Give it a maker, or the test `things_come_in_kinds` fails, and a look in `wares.cpp`.
-* `leaves="tar:0.08,ash:0.7"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`): bark from felling, tar and ash from
+* `leaves="tar:0.08,ash:0.7"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`), also on days when a `<task>` has `outputs` of its own: fish oil from every catch, bark from felling, tar and ash from
   charcoal burning. It is sold like any other ware, but nobody works for its sake: a collier whose charcoal does not sell stops, however
   much tar is wanted, and what is over 40 days' worth is thrown away.
 * **Work that earns nothing** but uses something up, such as tarring a boat: a `<task>` with `inputs` and `outputs=""`. It is paid for out of what the

@@ -250,4 +250,8 @@
   <resource id="stolen_goods" name="Stolen Goods" category="goods" price="5" weight="2" stock-per-capita="0.01961" life-days="150" want="0.15"/>
   <resource id="quiet_work" name="Quiet Work" category="service" price="60" stock-per-capita="5.554e-06" life-days="9000" want="0.05"/>
   <resource id="retail" name="Shopkeeping" category="service" price="2" stock-per-capita="0.06571"/>
+  <!-- food, and the cooks, the beer brewers and the apothecaries use it in place of other things -->
+  <resource id="honey" name="Honey" category="goods" price="2.5" weight="1" stock-per-capita="0.03" life-days="40" want="0.2" larder="0.6"/>
+  <!-- boiled out of cod livers, heads and guts. lamp-night: what a street lantern burns from dusk to dawn, which the town pays for (Sim::lampRound) -->
+  <resource id="fish_oil" name="Fish Oil" category="material" price="2" weight="1" stock-per-capita="0.1" lamp-night="0.03"/>
 </economy>

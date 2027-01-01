@@ -403,6 +403,15 @@ int main(int argc, char** argv) {
         std::printf("Candles: %ld burnt and %ld put in, last day %ld and %ld; of %ld holders %ld are empty, %d of %d homes have none at all; rooms with people in them were dark %.1f%% of the time, last day %.1f%%; halls bought %ld bundles for %.0f coins\n", c.burnt, c.placed,
                     l.burnt, l.placed, places, empty, stands, homes, 100.0 * (double)c.dark / std::max(1L, c.dark + c.lit), 100.0 * (double)l.dark / std::max(1L, l.dark + l.lit), c.bought, c.spent);
       }
+      {
+        const Hearths::Tally &w = sim.hearths.winter, &r = sim.hearths.rest;
+        const auto& k = sim.used;
+        int ill = 0, cold = 0;
+        for (auto& a : sim.agents)
+          if (a.alive) ill += a.health < 70.f, cold += sim.coldAtHome(a);
+        std::printf("Warmth, light and healing: homes without a fire %.1f%% of the time in winter and %.1f%% otherwise; %d people with a cold home now, %d ill; %ld visits to the healer, %ld of them with a dose, %ld doses and %ld elixirs taken at home; lanterns were filled with oil %ld times, and %ld times there was none\n",
+                    100.0 * (double)w.out / std::max(1L, w.homes), 100.0 * (double)r.out / std::max(1L, r.homes), cold, ill, k.visits, k.doses, k.atHome, k.elixirs, k.filled, k.dry);
+      }
       const Dairy& y = sim.dairy;
       const Dairy::Tally &t = y.all, &l = y.yesterday;
       int men = 0, homes = 0, maids = 0, wanted = 0;

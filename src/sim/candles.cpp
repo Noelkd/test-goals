@@ -142,7 +142,7 @@ void Candles::burn(Sim& sim, float hours) {
   const float use = hours / std::max(0.1f, sim.econ.def(sim.econ.candles).burnHours);
   for (size_t b = 0; b < houses.size(); ++b) {
     House& h = houses[b];
-    uint32_t light = h.hearths;
+    uint32_t light = sim.hearths.lit((int)b) ? h.hearths : 0u;
     for (Stick& s : h.sticks) {
       s.burning = s.left > 0.f && (s.always || (up_[b] >> (s.room & 31) & 1u));
       if (!s.burning) continue;
