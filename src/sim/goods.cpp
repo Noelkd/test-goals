@@ -147,7 +147,7 @@ double Sim::coinOnIsland() const {
   for (auto& d : livestock.drives) c += d.fee + (d.picked ? 0.f : d.coin);
   for (PersonId p = 1; p <= families.count(); ++p) c += families.person(p).purse;
   for (auto& r : debts.rounds) c += r.coin;
-  return c + outfitters.held() + gold.held() + elders.held();
+  return c + outfitters.held() + gold.held() + elders.held() + fishery.held();
 }
 
 float Sim::materialsCost(const Agent& a) const {

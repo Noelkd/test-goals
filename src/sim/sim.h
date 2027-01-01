@@ -28,6 +28,7 @@
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
 #include "sim/mines.h"
+#include "sim/woodland.h"
 #include "sim/hunting.h"
 #include "sim/family.h"
 #include "sim/farming.h"
@@ -186,6 +187,7 @@ struct Agent {
   bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
   float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
   float labour = 0;         // work done on the task today, in days of 8 hours
+  std::vector<float> ready; // of gear that has to be got ready, by task: the day until which it is good (Task::readies). A boat has its own
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
   uint32_t horse = 0;       // the one they own (Stables::Horse::id), or 0
   float pull = 1;           // for those who need one: how well the work goes with the horse they have, or without
@@ -344,6 +346,7 @@ class Sim {
   int month() const { return dayOfYear() / 10; }    // 0 March .. 11 February
   int season() const { return dayOfYear() / 30; }   // 0 spring, 1 summer, 2 autumn, 3 winter
   bool coldAtHome(const Agent& a) const;            // it is winter, and there is nothing to burn
+  float tackle(const Agent& a, const Task& t) const;  // part of a catch that the state of their gear leaves them, 1 being all of it
   bool roughSea(int day) const;                     // no boat goes out
   const Task* taskOf(const Agent& a) const {
     const Occupation& o = jobs.occ(a.occ);
@@ -542,6 +545,7 @@ class Sim {
   FoldTables tables;                 // of those who sell on the market
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
+  Woodland woodland;                 // what has been felled in the forests, and how far it has grown back
   Mines mines;                       // what is left in the mines, quarries and clay pits
   Hunting hunting;                   // the wild animals, and who shoots them
   Goldfields gold;                   // the gold in the hills, from the scouts to the coin
@@ -573,6 +577,7 @@ class Sim {
   friend class Foraging;
   friend class Harbour;
   friend class Hunting;
+  friend class Woodland;
   friend class Feuds;
   friend class Planning;
   friend class Taverns;
@@ -664,6 +669,9 @@ class Sim {
   void farmPitch(Agent& a, int32_t m);  // where they stand in the field at this minute
   void startFishing();
   void planBoats();                     // books the day of every boat and gives its crew their work for the next
+  void buyBoats();                      // of the crews whose boat is past mending, and of new ones
+  int dueTask(const Agent& first, size_t hands, const std::vector<float>& ready, uint64_t key);  // gear that has to be got ready again, or -1
+  void readyGear(const Task& t, size_t index, size_t of, float work, std::vector<float>& ready) const;
   void sailBoats();                     // every minute: who goes aboard, and where the boats are
   void settleBoats();                   // as they would be at this hour, after a jump in time
   bool takes(const Agent& a, const Task& t) const;  // whether it is among what they can do this month in their town

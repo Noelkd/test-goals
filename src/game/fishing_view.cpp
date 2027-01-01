@@ -16,14 +16,14 @@ void App::drawFishing() {
   const Vec2 cam{camera_.position.x, camera_.position.z};
   for (size_t i = 0; i < sim_.fishery.boats.size(); ++i) {
     const Boat& b = sim_.fishery.boats[i];
-    if (dist(b.beach, cam) > reach) continue;
+    if (dist(b.beach, cam) > reach || (!b.have && b.crew.empty())) continue;
     const Boat::Place at = b.where(minute);
     const float ground = w.surfaceAt(at.pos.x, at.pos.y);
     const bool afloat = ground < kBoatDraught;
     const float bob = afloat ? 0.05f * std::sin(t * 1.1f + (float)i * 1.7f) : 0.f;
     const Task* task = b.crew.empty() ? nullptr : sim_.taskOf(sim_.agents[(size_t)b.crew[0]]);
     const bool tarring = task && task->step == LS_tar;
-    draw.prop(tarring ? CampProp::BoatKeelUp : (at.stage == Boat::Outward || at.stage == Boat::Homeward ? CampProp::BoatSailing : CampProp::Boat),
+    if (b.have) draw.prop(tarring ? CampProp::BoatKeelUp : (at.stage == Boat::Outward || at.stage == Boat::Homeward ? CampProp::BoatSailing : CampProp::Boat),
               {at.pos.x, std::max(ground - 0.05f, kBoatDraught + bob), at.pos.y}, at.yaw);
     if (at.stage == Boat::Fishing) draw.prop(CampProp::Floats, {at.pos.x, 0.f, at.pos.y}, at.yaw);
     // behind her the nets hang, and in the cold months fish

@@ -21,7 +21,9 @@
     By the sea the fishers go out in boats of six, each season after another fish: with long lines for cod in winter until
     Easter, with drift nets for mackerel in spring, with trammel nets for plaice in summer, and from September with drift
     nets for the herring, which come up at dusk. When the sea is rough every boat stays on the beach. After some 24 days
-    afloat a boat is hauled up and tarred. Up the rivers it is salmon until the close season in September, then eels
+    afloat a boat is hauled up and tarred. Lines without fresh bait, nets that were not steeped in bark and weirs without new
+    baskets catch less (readies, lasts and without). A boat does not last for ever (tool-days of boats in economy.xml): the
+    crew puts coin by and buys the next one from the shipwright. Up the rivers it is salmon until the close season in September, then eels
     in the weirs, and pike and roach in winter.
     A day's catch is well above what a fisher brings home on average: on about two days in five by the sea, and one in five
     on a river, there is none. When the market is full of fish they bring in less, and in April and November, between two
@@ -35,14 +37,14 @@
       <task id="pots"     name="lifting the crab and lobster pots"    on="sea" months="jun-aug" often="2" hours="5-14"  tool="line" outputs="fish:2.6"/>
       <task id="herring"  name="drifting for herring"                 on="sea" months="sep-nov" often="7" hours="15-23" tool="line" outputs="fish:5"/>
       <task id="tar"      name="scraping and tarring the boat"        step="tar" days="2" months="mar-oct" tool="tar brush" inputs="tar:0.5" outputs=""/>
-      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" inputs="mussels:0.5" outputs=""/>
-      <task id="bark"     name="steeping the nets in oak bark"        by="sea" months="apr,aug" tool="cauldron" inputs="bark:1" outputs=""/>
+      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" inputs="mussels:0.5" outputs="" readies="lines" lasts="10" without="0.4"/>
+      <task id="bark"     name="steeping the nets in oak bark"        by="sea" months="apr,aug" tool="cauldron" inputs="bark:1" outputs="" readies="mackerel,trammel,herring" lasts="50" without="0.7"/>
       <task id="salmon"   name="netting salmon"                       on="river" months="mar-aug" often="5" hours="6-14" tool="nets" outputs="fish:2.7"/>
       <task id="eels"     name="lifting eel baskets at the weir"      on="weir" months="sep-nov" often="6" hours="5-13" tool="eel basket" outputs="fish:3.2"/>
       <task id="bream"    name="netting bream and perch"              on="river" months="sep-oct" often="3" tool="nets" outputs="fish:2.3"/>
       <task id="pike"     name="fishing for pike and roach"           on="river" months="nov-feb" often="4" tool="nets" outputs="fish:2.1"/>
       <task id="stakes"   name="driving new stakes into the weir"     on="weir" months="jul-aug" tool="axe" outputs=""/>
-      <task id="willow"   name="weaving eel baskets from willow"      by="river" months="dec-mar" tool="torn net" inputs="osiers:0.8" outputs=""/>
+      <task id="willow"   name="weaving eel baskets from willow"      by="river" months="dec-mar" tool="torn net" inputs="osiers:0.8" outputs="" readies="eels" lasts="110" without="0.6"/>
       <task id="mend"     name="mending nets" often="2" tool="torn net" outputs=""/>
     </occupation>
     <occupation id="fishmonger" name="Fishmonger" at="market" headcount="1.080" tool="knives" inputs="fish:6,salt:1.5,barrels:0.36" outputs="stockfish:7.2" leaves="fish_oil:0.2" aka="pessoner">

@@ -238,9 +238,12 @@ void Sim::planWork() {
     }
     // Otherwise any of the month's tasks will do, another one every few days.
     if (a.boat >= 0) continue;  // planBoats() has seen to them
+    const bool gear = std::any_of(tasks.begin(), tasks.end(), [](const Task& t) { return !t.readies.empty(); });
+    if (gear && a.task >= 0 && a.task < (int)tasks.size()) readyGear(tasks[(size_t)a.task], (size_t)a.task, tasks.size(), a.labour, a.ready);
     a.labour = 0;
     a.crewSlot = (uint8_t)(hash64(a.id) % 12u);
-    a.task = (int16_t)pickTask(a, (uint64_t)a.id * 6151u + (uint64_t)((day() + (int)(a.id % 3)) / 3));
+    a.task = gear ? (int16_t)dueTask(a, 1, a.ready, (uint64_t)a.id * 7919u + (uint64_t)day()) : (int16_t)-1;
+    if (a.task < 0) a.task = (int16_t)pickTask(a, (uint64_t)a.id * 6151u + (uint64_t)((day() + (int)(a.id % 3)) / 3));
     if (std::any_of(tasks.begin(), tasks.end(), [](const Task& t) { return t.moves; }) && !feuds.prisoner(a)) {  // today's work may be somewhere else
       const int was = a.workB;
       const Vec2 stood = a.pitch;

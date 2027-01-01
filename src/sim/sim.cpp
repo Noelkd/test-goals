@@ -478,6 +478,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   harbour.found(*this);
   gold.found(*this);
   mines.found(*this);
+  woodland.found(*this);
   hunting.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
@@ -1590,7 +1591,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     if (mints(oc) && a.offered * outputs[0].qty >= harbour.quota) eff = 0.f;  // no more coin than is missing
   }
   const float flow = eff / 480.f;
-  const float grade = oc.digs && !toOrder ? mines.grade(*this, a) : 1.f;
+  const float grade = toOrder ? 1.f : oc.digs ? mines.grade(*this, a) : oc.fells > 0 ? woodland.grade(*this, a) : task ? tackle(a, *task) : 1.f;
   bool ok = grade > 0.f;  // there has to be something left in the ground
   auto using_ = [&](const Recipe::Item& in, float* qty) {  // the material itself, or what they have that does as well
     *qty = in.qty;
@@ -2726,6 +2727,7 @@ void Sim::finishDay() {
   hearths.night(*this);
   liftPits();
   mines.night(*this);
+  woodland.night(*this);
   hunting.night(*this);
   sales.retail(*this, retail_);
   for (auto& s : world.settlements)
@@ -3165,7 +3167,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   a.skill = std::max(10.f, a.skill * 0.6f);
   a.tradeSince = minute_ / kMinutesPerDay;
   if (a.tavern >= 0 && to.tavern == TR_none) taverns.leaves(a);
-  a.task = -1, a.afield = false, a.labour = 0, a.boat = -1;  // planWork finds them something for tomorrow
+  a.task = -1, a.afield = false, a.labour = 0, a.boat = -1, a.ready.clear();  // planWork finds them something for tomorrow
   families.person(a.person).trade = occ;
   families.person(a.person).celibate = to.celibate;
   if (to.tool == econ.horses && a.horse) a.toolWear = 0, a.toolAsked = false;
