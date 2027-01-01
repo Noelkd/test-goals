@@ -520,6 +520,15 @@ int main(int argc, char** argv) {
       const Thefts::Tally& f = sim.thefts.tally;
       std::printf("Thieves: %d tries, %d given up, %d things taken worth %.0f; %d thefts seen by %d people, the watch called %d times, %d caught; %d witnesses attacked, %d thieves beaten, %d killed\n", f.tries, f.gaveUp, f.thefts, f.worth, f.seen, f.witnesses,
                   f.calls, f.caught, f.attacks, f.beaten, f.killed);
+      std::printf("  %d things sold to fences, %d hawked for want of one; %d taken off the carts from the ship\n", f.fenced, f.hawked, f.cargo);
+      for (const char* id : {"burglar", "thief", "fence", "wrecker", "smuggler", "moonraker", "coin_clipper"}) {
+        int n = 0, poor = 0;
+        double in = 0;
+        for (auto& a : sim.agents)
+          if (a.alive && a.occ == sim.jobs.occIndex(id)) ++n, poor += a.coin < 2.f, in += a.income;
+        std::printf("  %d x %s, %.1f a day, %d broke;", n, id, in / std::max(1, n), poor);
+      }
+      std::printf("\n");
     }
     {
       const Harbour& h = sim.harbour;
@@ -536,8 +545,10 @@ int main(int argc, char** argv) {
       }
       std::printf("Spice ship: %d visits, took %.0f coins, spent %.0f in the port and kept %.0f; %d dealers who earn %.1f a day, %d of them broke, %.0f coins on the slate\n", t.visits, t.takings, t.spent, t.kept, dealers,
                   income / std::max(1, dealers), broke, slate);
-      std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, sim.coinOnIsland(), h.coinage, growers);
+      std::printf("  %.0f coins of it for what was run ashore untaxed\n", t.untaxed);
+      std::printf("Mint: %d moneyers who earn %.1f a day struck %.0f coins, and %.0f were clipped off; %.0f coins on the island, %.0f at the start. %d pepper growers\n", minters, struck / std::max(1, minters), t.minted, t.clipped, sim.coinOnIsland(), h.coinage, growers);
     }
+    std::printf("Mending: %d worn things mended\n", sim.mendedToDate());
     {
       const Sim::FoodTally& f = sim.larderTally;
       std::printf("Food: %.0f units bought at the stalls, %.1f%% of them corn for want of bread; %.0f units went off, last day %.0f; barrels: %.0f came back, %.0f were past use\n", f.meals, 100.0 * f.pottage / std::max(1.0, f.meals), f.spoilt,

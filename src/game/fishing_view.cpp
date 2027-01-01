@@ -45,7 +45,8 @@ void App::drawFishing() {
   if (h.open(sim_) && h.dock >= 0) {  // what she has unloaded lies along one side of the dock, less as it is sold
     const Building& b = w.buildings[(size_t)h.dock];
     float brought = 0, left = 0;
-    for (auto& x : h.hold) brought += x.brought, left += x.left;
+    for (auto& x : h.hold)
+      if (!sim_.econ.def(x.res).untaxed) brought += x.brought, left += x.left;  // the rest stays below until dark
     const float top = std::max(w.heightAt(b.x, b.y) + 1.0f, 0.9f);
     const int piles = brought > 0 ? 1 + (int)(2.99f * left / brought) : 0;
     for (int k = 0; k < piles; ++k)

@@ -9,6 +9,10 @@
 // already bore them a grudge, over whatever it was, takes up a weapon and goes for them instead. A watchman who is called
 // comes running. If nobody saw it, nothing happens.
 //
+// What they get away with goes to a fence of their town (Occupation::fences) after some hours: for part of the price, and no
+// more than the fence and the stallkeepers can find. It lies with the fence's other wares until the market takes it.
+// Wreckers (steals="cargo") wait for the carts that bring up what the spice ship has landed, and help themselves.
+//
 // Near the player a fight is fought for real: combat::Skirmish takes it over from `attacks`. Elsewhere it is reckoned.
 // Everything runs on the main thread. While a thief or a watchman is out for this, Agent::fetching keeps their daily round waiting.
 #include <cstdint>
@@ -24,7 +28,7 @@ class Sim;
 class Crowd;
 struct Agent;
 
-enum Steals : uint8_t { ST_none = 0, ST_stalls, ST_homes };  // of an occupation
+enum Steals : uint8_t { ST_none = 0, ST_stalls, ST_homes, ST_cargo };  // of an occupation
 
 // First guesses, all of them. Metres, minutes, coins and days.
 struct TheftRules {
@@ -41,6 +45,8 @@ struct TheftRules {
   int layLow = 5;                      // days after they were seen
   float caught = 0.5f;                 // of their coin, to the town
   float fence = 0.5f;                  // of the price, for what they get away with
+  float waylays = 0.5f;                // chance an hour that a wrecker goes for a cart from the ship, when there is one
+  float armful = 12;                   // coins' worth that they carry off
   float trail = 0.55f;                 // chance that somebody can tell the watchman which way a thief went who is out of sight
   int chase = 25;                      // minutes a watchman looks for them
 };
@@ -82,6 +88,7 @@ class Thefts {
     belongings::Thing thing;
     Vec2 stand;
     int8_t room = -1;
+    bool cargo = false;                // off a cart (Harbour::pilfer); `thing` is not known before
     int32_t there = -1, until = 0;     // when they got there
   };
   struct News { int level = 0; Vec2 at; bool player = false; std::string text; };
@@ -91,6 +98,7 @@ class Thefts {
   };
   struct Tally {
     int tries = 0, thefts = 0, seen = 0, witnesses = 0, calls = 0, caught = 0, attacks = 0, beaten = 0, killed = 0, gaveUp = 0;
+    int fenced = 0, hawked = 0, cargo = 0;  // things sold to a fence, and by the thief on the market for want of one; of all thefts, those from carts
     double worth = 0;
   };
 
@@ -141,6 +149,7 @@ class Thefts {
   void reckon(Sim& sim, const Attack& a);
   const Call* callOf(const Agent& a) const;
   Theft* find(uint32_t id);
+  void sellOn(Sim& sim, Theft& t);
   void tell(int level, Vec2 at, bool player, const std::string& text);
 
   std::unordered_map<int, int32_t> cries_;       // agent -> until this minute
