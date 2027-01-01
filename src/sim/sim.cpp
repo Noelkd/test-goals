@@ -3402,7 +3402,7 @@ bool Sim::playerBuyWare(int res, std::string* msg) {
   const ResourceDef& rd = econ.def(res);
   const float price = priceOf(player.settlement, res);
   if (s.marketStock[(size_t)res] < 1.f) return say(util::fmt("There is no %s left to buy", rd.name.c_str())), false;
-  if (player.coin + 1e-6 < price) return say(util::fmt("You need %.0f coins for 1 %s", price, rd.name.c_str())), false;
+  if (player.coin + 1e-6 < price) return say(util::fmt("You need %s coins for 1 %s", util::price(price).c_str(), rd.name.c_str())), false;
   player.coin -= price;
   s.marketStock[(size_t)res] -= 1.f;
   sales.sold(*this, -1, Sales::stallFor(*this, s.id, res), res, 1.f, price, Sales::Someone, player.person);
@@ -3410,11 +3410,11 @@ bool Sim::playerBuyWare(int res, std::string* msg) {
   s.marketCoin += price;
   if (rd.food && !rd.raw) {
     player.meals += 1;
-    return say(util::fmt("You buy 1 %s for %.0f coins. (R to eat)", rd.name.c_str(), price)), true;
+    return say(util::fmt("You buy 1 %s for %s coins. (R to eat)", rd.name.c_str(), util::price(price).c_str())), true;
   }
   if ((int)player.goods.size() < econ.count()) player.goods.resize((size_t)econ.count(), 0);
   player.goods[(size_t)res] += 1;
-  return say(util::fmt("You buy 1 %s for %.0f coins. (stowed in your pack)", rd.name.c_str(), price)), true;
+  return say(util::fmt("You buy 1 %s for %s coins. (stowed in your pack)", rd.name.c_str(), util::price(price).c_str())), true;
 }
 
 float Sim::playerLoad() const {
@@ -3526,7 +3526,7 @@ bool Sim::playerBuyThing(int building, const belongings::Thing& t, std::string* 
   if (from < 0) return say("Nobody is here to sell it."), false;
   const ResourceDef& rd = econ.def(t.res);
   const float price = priceOf(town, t.res);
-  if (player.coin + 1e-6 < price) return say(util::fmt("You need %.0f coins for 1 %s", price, rd.name.c_str())), false;
+  if (player.coin + 1e-6 < price) return say(util::fmt("You need %s coins for 1 %s", util::price(price).c_str(), rd.name.c_str())), false;
   Agent& a = agents[(size_t)from];
   stow(a, t.res, -1.f);
   player.coin -= price, a.coin += price;
@@ -3537,7 +3537,7 @@ bool Sim::playerBuyThing(int building, const belongings::Thing& t, std::string* 
     if ((int)player.goods.size() < econ.count()) player.goods.resize((size_t)econ.count(), 0);
     player.goods[(size_t)t.res] += 1;
   }
-  return say(util::fmt("You buy 1 %s from %s for %.0f coins.", rd.name.c_str(), a.name.c_str(), price)), true;
+  return say(util::fmt("You buy 1 %s from %s for %s coins.", rd.name.c_str(), a.name.c_str(), util::price(price).c_str())), true;
 }
 
 bool Sim::playerEat(std::string* msg) {
@@ -3752,12 +3752,12 @@ bool Sim::playerBuyResource(int res, float qty, std::string* msg) {
   Settlement& s = world.settlements[(size_t)player.settlement];
   if (s.marketStock[(size_t)res] + 1e-4f < qty) return say("The market does not have that many"), false;
   double cost = (double)priceOf(player.settlement, res) * qty;
-  if (player.coin + 1e-6 < cost) return say(util::fmt("You need %.0f coins", cost)), false;
+  if (player.coin + 1e-6 < cost) return say(util::fmt("You need %s coins", util::price(cost).c_str())), false;
   player.coin -= cost;
   s.marketStock[(size_t)res] -= qty;
   sales.sold(*this, -1, Sales::stallFor(*this, s.id, res), res, qty, cost, Sales::Someone, player.person);
   s.marketCoin += cost;
-  return say(util::fmt("Bought %.0f %s for %.0f coins", qty, econ.def(res).name.c_str(), cost)), true;
+  return say(util::fmt("Bought %.0f %s for %s coins", qty, econ.def(res).name.c_str(), util::price(cost).c_str())), true;
 }
 
 // ============================================================ jobs board
