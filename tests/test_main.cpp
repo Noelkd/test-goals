@@ -2984,14 +2984,15 @@ TEST(the_farming_year_goes_round) {
   CHECK(doing(LS_sow) > 0 && doing(LS_thresh) > 0 && doing(LS_reap) == 0);
   until(100);  // January
   const Farmland::Tally& t = sim.farmland.tally;
-  std::printf("    %.0f of %.0f loads of dung on the fields, %.0f days of service mended, %.0f days with the plough and %.0f with the hoe\n", t.carted, t.dung, t.mended, t.ploughed, t.hoed);
-  CHECK(t.carted > 0 && t.carted < t.dung);
+  std::printf("    %.0f days of service mended, %.0f days with the plough and %.0f with the hoe\n", t.mended, t.ploughed, t.hoed);
   CHECK(t.mended > 0);
   CHECK(t.ploughed > 20 * t.hoed);
   CHECK(count(FL_ploughed) > 0 && count(FL_sprout) > 0);
   CHECK(doing(LS_thresh) > 0);
   until(35);  // the next summer, with last year's fallow under corn
   CHECK(count(FL_stubble) * 10 < count(FL_green));  // hardly a corner was left unsown
+  std::printf("    by the summer %.0f of %.0f loads of dung are on the fields\n", t.carted, t.dung);
+  CHECK(t.carted > 0 && t.carted < t.dung);  // most of it goes out from February to May
   const DayStats& last = sim.lastStats();
   std::printf("    a year later: %.1f days of food, %.0f in the barns\n", (double)last.foodDays, barns());
   CHECK(last.foodDays > 25.f);
