@@ -194,7 +194,7 @@ void Apprentices::board(Sim& sim, Training& t, Agent& a) {
     int cheap = -1;
     float price = 1e30f;
     for (int f : sim.econ.foods())
-      if (const float p = sim.priceOf(s.id, f) / sim.econ.def(f).nutrition; s.marketStock[(size_t)f] >= 1.f && p < price) price = p, cheap = f;
+      if (const float p = sim.priceOf(s.id, f) / sim.econ.def(f).nutrition; s.marketStock[(size_t)f] >= 1.f && p < price && (cheap < 0 || !sim.econ.def(f).raw)) price = p, cheap = f;
     if (cheap < 0) return;
     const int m = sim.families.person(t.master).agent;
     float& purse = m >= 0 && t.stage == Training::Learning ? sim.agents[(size_t)m].coin : a.coin;

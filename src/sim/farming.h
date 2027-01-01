@@ -23,6 +23,7 @@ struct Farm {
   Field arable[3];         // see Farmland::fieldOf
   std::vector<int> garden, meadow;
   float barn = 0;          // corn in the sheaf, still to be threshed
+  float seed = 0;          // and the best of it, kept back for sowing
   float stack = 0;         // hay, made in June and July and sold until the next
   float hens = 0;          // the layers; the hands look after them beside their work
   float chicks = 0, pullets = 0;  // hatched since March; and grown, for sale over the year
@@ -33,7 +34,7 @@ class Farmland {
  public:
   // Shares out the fields around each town among its farmsteads: every piece of land goes to the nearest one.
   void share(const World& w, const std::vector<int>& farmsteads);
-  void begin(int farm, int hands, float yieldPerHand);  // corn in the field and in the barn as they are on the first day
+  void begin(int farm, int hands, float yieldPerHand, float seedPerHand);  // corn in the field and in the barn as they are on the first day
   void settle(const std::vector<Task>& year, int dayOfYear);  // every field as far as its work usually is on that day
   void newYear();                                      // on the first of March every field moves on to its next use
   void paint(int month);                               // refreshes look()

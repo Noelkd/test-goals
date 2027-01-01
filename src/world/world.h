@@ -234,6 +234,7 @@ struct Settlement {
   double incomeAvg = -1;           // coins a day that come in, less all other spending; -1 before the first night
   double treasuryWas = 0;          // last night
   double foodProducedToday = 0, foodConsumedToday = 0;
+  float empties = 0;               // barrels drunk or eaten empty today, until the makers fetch them (Sim::returnBarrels)
   int reliefToday = 0, births = 0, deaths = 0;
   float safety = 60;  // 0..100 public order (army/police/fire work)
   Vec2 gateHint;

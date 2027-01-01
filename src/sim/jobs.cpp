@@ -225,6 +225,8 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   if (t.often < 1) return fail(" needs often=\"1\" or more");
   t.days = std::strtof(n.attr("days", "0").c_str(), nullptr);
   t.yield = std::strtof(n.attr("yield", "0").c_str(), nullptr);
+  t.seed = std::strtof(n.attr("seed", "0").c_str(), nullptr);
+  if (t.seed < 0 || (t.seed > 0 && (t.step != LS_sow || t.seed >= t.yield))) return fail(" has seed=\"" + n.attr("seed") + "\"; only sowing takes seed, and less than the yield");
   t.rush = n.attr("rush") == "true";
   t.trip = n.attr("trip") == "true";
   t.siteSpec = n.attr("site");
@@ -252,7 +254,7 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   if (t.ownInputs && !t.ownOutputs) return fail(" has inputs of its own, and so needs outputs of its own");
   markResold(t.inputs, t.outputs);
   if (t.step == LS_stack && t.outputs.size() != 1) return fail(" must have one output, the hay");
-  if (t.step == LS_thresh && t.outputs.size() != 1) return fail(" must have one output, the corn");
+  if (t.step == LS_thresh && t.outputs.empty()) return fail(" must have outputs, the corn first");
   return true;
 }
 }  // namespace
@@ -531,6 +533,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             }
         };
         mean(o.inputs, o.meanIn), mean(o.outputs, o.meanOut);
+        o.assize = !o.outputs.empty() && econ.def(o.outputs[0].res).assize;
         o.hens = std::strtof(od->attr("hens", "0").c_str(), nullptr);
         o.onCall = std::atoi(od->attr("on-call", "0").c_str());
         if (o.onCall < 0 || o.onCall > 8) {
@@ -561,6 +564,8 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         for (auto* td : od->childrenOf("task")) {
           Task t;
           if (!parseTask(*td, path, o, parseItems, t, err)) return false;
+          for (auto& i : t.outputs)
+            for (auto& l : leaves) i.leaves |= i.res == l.res;
           o.tasks.push_back(std::move(t));
         }
         o.steady = od->hasAttr("steady") ? od->attr("steady") == "true" : j.steady;

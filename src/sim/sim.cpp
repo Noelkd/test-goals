@@ -640,6 +640,7 @@ void Sim::spawnAgents() {
     d.wagesPaid.assign((size_t)sidN, 0.0);
     d.foodProd.assign((size_t)sidN, 0.0);
     d.foodCons.assign((size_t)sidN, 0.0);
+    d.empties.assign((size_t)sidN, 0.f);
     d.coinSpent.assign((size_t)sidN, 0.0);
     d.relief.assign((size_t)sidN, 0);
     d.deaths.assign((size_t)sidN, 0);
@@ -1282,6 +1283,11 @@ bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
 
 // ============================================================ actions
 
+namespace {
+constexpr float kBreadFirst = 0.8f;  // of its price, by which people judge what they eat every day
+constexpr float kDearestMeal = 3.f;  // coins that a tavern pays for what it puts on the table
+}  // namespace
+
 void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
   const int sid = a.settlement;
   const int R = econ.count();
@@ -1333,16 +1339,19 @@ void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
 }
 
 // The foods somebody would buy, cheapest first at today's prices, seasoned by what they feel like in these few days. Returns how many.
-int Sim::foodsByPrice(const Agent& a, std::array<int, 16>& order) const {
+// Corn from the granary comes last: it makes a pottage, for the days when there is no bread.
+int Sim::foodsByPrice(const Agent& a, std::array<int, 16>& order, bool cooked) const {
   float cost[16];
-  const int nf = std::min<int>((int)order.size(), (int)econ.foods().size());
+  const std::vector<int>& foods = cooked ? econ.dishes() : econ.foods();
+  const int nf = std::min<int>((int)order.size(), (int)foods.size());
   for (int i = 0; i < nf; ++i) {
-    const int f = econ.foods()[(size_t)i];
+    const int f = foods[(size_t)i];
+    const ResourceDef& rd = econ.def(f);
     order[(size_t)i] = i;
-    cost[i] = priceOf(a.settlement, f) / econ.def(f).nutrition * (0.5f + 1.0f * hashFloat((int)a.id, f, 4711u + (uint32_t)(day() / 3)));
+    cost[i] = (rd.raw ? 1000.f : rd.assize ? kBreadFirst : 1.f) * priceOf(a.settlement, f) / rd.foodValue() * (0.5f + 1.0f * hashFloat((int)a.id, f, 4711u + (uint32_t)(day() / 3)));
   }
   std::sort(order.begin(), order.begin() + nf, [&](int x, int y) { return cost[x] < cost[y]; });
-  for (int i = 0; i < nf; ++i) order[(size_t)i] = econ.foods()[(size_t)order[(size_t)i]];
+  for (int i = 0; i < nf; ++i) order[(size_t)i] = foods[(size_t)order[(size_t)i]];
   return nf;
 }
 
@@ -1485,6 +1494,8 @@ void Sim::eatOutside(Agent& a) {
 
 const std::vector<Recipe::Item> kNothing;
 constexpr float kShelfDays = 8.f, kBarnDays = 40.f;  // of work unsold, after which a maker, or a farmer, makes no more
+// Nobody goes on making what would go off before it is sold.
+float unsoldDays(const ResourceDef& d, bool steady) { return std::min(steady ? kBarnDays : kShelfDays, d.keeps > 0 ? 0.75f * d.keeps : 1e9f); }
 
 void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   if (a.loc != LOC_work || a.moving) return;
@@ -1531,7 +1542,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (!rd.service) glut = false;
       if (out.resold) full = false;  // a dealer buys no more than sells
       if (rd.service && town.marketStock[(size_t)out.res] < 4.f + 3.f * town.demandAvg[(size_t)out.res] + rd.stockPerCapita * (float)town.population) glut = false;
-      if (rd.service || (out.picks ? daysIn(a, out) < kShelfDays : stored(a, out.res) < out.qty * (oc.steady ? kBarnDays : kShelfDays))) full = false;
+      if (rd.service || (out.picks ? daysIn(a, out) < kShelfDays : stored(a, out.res) < out.qty * unsoldDays(rd, oc.steady))) full = false;
     }
     if (glut) eff *= 0.25f;
     if (full) eff = 0.f;  // nobody has bought anything for a while
@@ -1564,7 +1575,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     if (in.side) continue;
     if (!in.resold && (post ? snapshot_[i] + td.stock[i] : stored(a, res)) < qty * flow) ok = false;  // a dealer with bare shelves still minds the shop
     // the town eats before it brews
-    if (econ.def(in.res).food && foodDays(sid) < world.params.initialFoodDays * 0.3f) ok = false;
+    if (econ.def(in.res).food && !oc.assize && foodDays(sid) < world.params.initialFoodDays * 0.3f) ok = false;
   }
   a.shortOf = !ok;
   if (task && ok) a.labour += effort;  // no boat is tarred without tar
@@ -1581,6 +1592,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       } else {
         stow(a, res, -qty * flow);
       }
+      td.empties[sid] += qty * flow * econ.def(res).cask;
       td.foodProd[sid] -= (double)qty * flow * econ.def(res).foodValue();
     }
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
@@ -1589,7 +1601,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
-      if (out.leaves && stored(a, out.res) >= out.qty * kBarnDays) continue;
+      if (out.leaves && stored(a, out.res) >= out.qty * (oc.steady ? kShelfDays : kBarnDays)) continue;  // straw that nobody wants is ploughed in
       const auto [made, perDay] = out.choice(out.picks ? choice : 0);
       const float q = perDay * flow * grade;
       if (oc.soakDays > 0) {
@@ -1680,24 +1692,29 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       if (a.loc == LOC_tavern && !a.moving && a.coin >= 2.f) {
         const int R_ = econ.count(), base_ = a.settlement * R_;
         bool cooked = false;
+        float price = 2.f;
         std::array<int, 16> order;
-        const int nf = foodsByPrice(a, order);
+        const int nf = foodsByPrice(a, order, true);
         for (int i = 0; i < nf; ++i) {
           const int f = order[(size_t)i];
           const ResourceDef& rd = econ.def(f);
-          const float mealQty = econ.mealFoodUnits / std::max(0.01f, rd.nutrition);  // one meal in item units
+          const float mealQty = econ.mealFoodUnits / std::max(0.01f, rd.foodValue());  // one meal in item units
+          const float costs = mealQty * priceOf(a.settlement, f);
+          if (costs > std::min(kDearestMeal, a.coin)) continue;
           float avail = snapshot_[(size_t)base_ + f] + td.stock[(size_t)base_ + f];
           if (avail < mealQty) continue;
           td.stock[(size_t)base_ + f] -= mealQty;
           td.demand[(size_t)base_ + f] += mealQty;
+          td.empties[a.settlement] += mealQty * rd.cask;
+          price = std::max(price, costs);
           // Same food-unit accounting as a home meal (doEat): a meal is mealFoodUnits wherever it is eaten.
-          td.foodCons[a.settlement] += mealQty * rd.nutrition;
+          td.foodCons[a.settlement] += econ.mealFoodUnits;
           cooked = true;
           break;
         }
         if (!cooked) break;
-        a.coin -= 2.f;
-        td.marketCoin[a.settlement] += 2.0;
+        a.coin -= price;
+        td.marketCoin[a.settlement] += price;
         if (econ.retail >= 0) td.services[(size_t)base_ + (size_t)econ.retail] += 0.5f;  // for whoever served it
         a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
         a.belonging = std::min(100.f, a.belonging + 1.5f);
@@ -2478,6 +2495,7 @@ void Sim::tick() {
     std::fill(td.wagesPaid.begin(), td.wagesPaid.end(), 0.0);
     std::fill(td.foodProd.begin(), td.foodProd.end(), 0.0);
     std::fill(td.foodCons.begin(), td.foodCons.end(), 0.0);
+    std::fill(td.empties.begin(), td.empties.end(), 0.f);
     std::fill(td.coinSpent.begin(), td.coinSpent.end(), 0.0);
     std::fill(td.relief.begin(), td.relief.end(), 0);
     std::fill(td.deaths.begin(), td.deaths.end(), 0);
@@ -2517,6 +2535,7 @@ void Sim::tick() {
       S.wagesPaid += td.wagesPaid[(size_t)s];
       S.foodProducedToday += td.foodProd[(size_t)s];
       S.foodConsumedToday += td.foodCons[(size_t)s];
+      S.empties += td.empties[(size_t)s];
       S.safety = std::clamp(S.safety + td.order[(size_t)s] * 0.00030f, 0.f, 100.f);
       S.reliefToday += td.relief[(size_t)s];
       dayRelief_ += td.relief[(size_t)s];
@@ -2625,8 +2644,19 @@ void Sim::finishDay() {
   liftPits();
   mines.night(*this);
   sales.retail(*this, retail_);
+  for (auto& s : world.settlements)
+    for (int r = 0; r < econ.count(); ++r) {
+      const float sold = retail_[(size_t)s.id * (size_t)econ.count() + (size_t)r];
+      s.empties += sold * econ.def(r).cask;
+      if (!econ.def(r).food) continue;
+      larderTally.meals += sold * econ.def(r).nutrition;
+      if (econ.def(r).raw) larderTally.pottage += sold * econ.def(r).nutrition;
+    }
+  returnBarrels();
+  spoil();
   std::fill(retail_.begin(), retail_.end(), 0.f);
   sellToMarket();
+  advanceCorn();
   sales.night(*this);
   contracts.night(*this);
   debts.night(*this);
@@ -2775,10 +2805,7 @@ float Sim::outputPrice(int settlement, const Occupation& o) const {
 
 // How much of one food a town likes to keep in store: its share of the granary the world began with.
 float Sim::foodTarget(const Settlement& s, int food) const {
-  float shares = 0;
-  for (int f : econ.foods()) shares += econ.def(f).initialShare;
-  const float share = shares > 0 ? econ.def(food).initialShare / shares : 1.f / (float)econ.foods().size();
-  return std::max(5.f, world.params.initialFoodDays) * (float)s.population * share / econ.def(food).nutrition;
+  return econ.storeDays(food, std::max(5.f, world.params.initialFoodDays)) * (float)s.population / econ.def(food).nutrition;
 }
 
 // Each night the market looks at what was asked for and what is left on the shelves, and moves its prices.
@@ -2798,9 +2825,15 @@ void Sim::settlePrices() {
         want = std::clamp(foodTarget(s, r) / std::max(1.f, s.marketStock[i]), 0.6f, 1.8f);
       } else {
         // shelves should hold a fortnight of goods, or half a day of a service
-        const float target = s.demandAvg[i] * (rd.service ? 0.5f : 15.f) + 1.f;
+        const float target = s.demandAvg[i] * (rd.service ? 0.5f : rd.keeps > 0 ? std::min(15.f, 0.45f * rd.keeps) : 15.f) + 1.f;
         want = std::clamp(std::sqrt(target / (stock + 1.f)), 0.4f, 3.f);
         if (stock < 1.f && !rd.inSeason(month())) want = 1.f;  // nobody bids for strawberries in winter
+      }
+      if (rd.assize && econ.grain >= 0) {  // the town sets the price of bread by that of corn, whatever the bakers say, and allows a little more when it is short
+        const float target = rd.food ? foodTarget(s, r) : s.demandAvg[i] * 0.45f * rd.keeps + 1.f;
+        want = s.priceMul[(size_t)econ.grain] * std::clamp(std::sqrt(target / (stock + 1.f)), 1.f, 1.25f);
+        s.priceMul[i] += (want - s.priceMul[i]) * 0.5f;
+        continue;
       }
       s.priceMul[i] += (want - s.priceMul[i]) * 0.12f;
       if (rd.service) s.marketStock[i] *= 0.4f;  // yesterday's shave cannot be sold today
@@ -3228,7 +3261,7 @@ bool Sim::playerBuyWare(int res, std::string* msg) {
   sales.sold(*this, -1, Sales::stallFor(*this, s.id, res), res, 1.f, price, Sales::Someone, player.person);
   s.demandToday[(size_t)res] += 1.f;
   s.marketCoin += price;
-  if (rd.food) {
+  if (rd.food && !rd.raw) {
     player.meals += 1;
     return say(util::fmt("You buy 1 %s for %.0f coins. (R to eat)", rd.name.c_str(), price)), true;
   }
@@ -3352,7 +3385,7 @@ bool Sim::playerBuyThing(int building, const belongings::Thing& t, std::string* 
   player.coin -= price, a.coin += price;
   sales.sold(*this, (int)from, building, t.res, 1.f, price, Sales::Someone, player.person);
   daySold_ += price, dayMakerSales_ += price;
-  if (rd.food) player.meals += 1;
+  if (rd.food && !rd.raw) player.meals += 1;
   else {
     if ((int)player.goods.size() < econ.count()) player.goods.resize((size_t)econ.count(), 0);
     player.goods[(size_t)t.res] += 1;
@@ -3367,7 +3400,7 @@ bool Sim::playerEat(std::string* msg) {
   if (player.meals <= 0 && player.hunger >= 12.f)  // then something they have picked up
     for (size_t i = 0; i < player.taken.size(); ++i) {
       const belongings::Taken& t = player.taken[i];
-      if (t.ware.res < 0 || (!econ.def(t.ware.res).food && econ.def(t.ware.res).larder <= 0.f)) continue;
+      if (t.ware.res < 0 || econ.def(t.ware.res).raw || econ.def(t.ware.res).foodValue() <= 0.f) continue;
       const std::string what = util::lower(t.name);
       player.hunger = std::max(0.f, player.hunger - 55.f * std::clamp(t.ware.qty, 0.2f, 1.f));
       player.health = std::min(100.f, player.health + 15.f * std::clamp(t.ware.qty, 0.2f, 1.f));

@@ -580,7 +580,7 @@ Errand Sim::errandFrom(const Agent& a) const {
   if (a.hunger >= kHungry) {
     float cheapest = 1e30f;
     for (int f : econ.foods())
-      if (s.marketStock[(size_t)f] >= 1.f) cheapest = std::min(cheapest, priceOf(s.id, f));
+      if (!econ.def(f).raw && s.marketStock[(size_t)f] >= 1.f) cheapest = std::min(cheapest, priceOf(s.id, f));
     e.kind = Errand::Meal;
     if (cheapest < 1e29f && affordable(cheapest + 3.f)) return e;
   }

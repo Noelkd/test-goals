@@ -17,7 +17,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   res_.clear();
   imports.clear();
   ship = ShipDef{};
-  foods_.clear();
+  foods_.clear(), dishes_.clear();
   wants_.clear();
   gear_.clear();
   idx_.clear();
@@ -56,6 +56,13 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     number("stock-per-capita", d.stockPerCapita), number("initial-share", d.initialShare);
     d.food = r->attr("category", "") == "food" || d.nutrition > 0;
     if (d.food && d.nutrition <= 0) d.nutrition = 1.0f;
+    d.raw = d.food && r->attr("raw", "false") == "true";
+    d.assize = r->attr("assize", "false") == "true";
+    number("keeps", d.keeps), number("cask", d.cask);
+    if (d.keeps < 0 || (d.keeps > 0 && d.keeps < 2) || d.cask < 0 || d.cask > 1) {
+      err = path + ": resource " + d.id + " needs keeps=\"2\" days or more, and a cask of at most one barrel";
+      return false;
+    }
     if (kindOf.empty()) {  // how long one lasts and who has a use for it is the same for all kinds
       number("life-days", d.lifeDays), number("want", d.want), number("tool-days", d.toolDays);
       number("larder", d.larder), number("mug", d.mug), number("strength", d.strength);
@@ -115,12 +122,19 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     else if (res_[i].lifeDays > 0 && res_[i].want > 0 && res_[i].base == i)
       wants_.push_back(i);
   std::sort(foods_.begin(), foods_.end(), [&](int a, int b) {
+    if (res_[a].raw != res_[b].raw) return res_[b].raw;
     return res_[a].price / res_[a].nutrition < res_[b].price / res_[b].nutrition;
   });
-  if (foods_.empty()) {
-    err = path + ": no food resources";
+  if (foods_.empty() || res_[(size_t)foods_[0]].raw) {
+    err = path + ": no food resources that can be eaten as they are";
     return false;
   }
+  for (int f : foods_)
+    if (!res_[(size_t)f].raw) dishes_.push_back(f);
+  for (int i = 0; i < (int)res_.size(); ++i)
+    if (const ResourceDef& d = res_[(size_t)i]; !d.food && !d.service && !d.shopOnly && d.plants.empty() && d.larder >= 0.6f) dishes_.push_back(i);
+  for (int f : foods_)
+    if (res_[(size_t)f].raw) dishes_.push_back(f);
   haulage = index("haulage"), coinage = index("coinage");
   candles = index("candles");
   if (candles >= 0 && res_[(size_t)candles].burnHours <= 0) candles = -1;
@@ -150,6 +164,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     }
   }
   hay = index("hay"), hens = index("hens");
+  grain = index("grain"), straw = index("straw"), bran = index("bran"), barrels = index("barrels");
   livestock = index("livestock");
   carts = index("carts"), horses = index("horses"), farriery = index("farriery"), saddlery = index("saddlery"), livery = index("livery");
   hides = index("hides"), skins = index("skins"), calfskins = index("calfskins");
@@ -168,6 +183,34 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     reliefReserve = std::strtof(t->attr("relief-reserve", "0.5").c_str(), nullptr);
   }
   return true;
+}
+
+// Of all that is eaten as it is the shares add up to 1. Corn is what the bread is made of.
+float Economy::dietShare(int food) const {
+  float all = 0, bread = 0;
+  int raw = 0;
+  for (int f : foods_) {
+    const ResourceDef& d = res_[(size_t)f];
+    if (d.raw) ++raw;
+    else all += d.initialShare, bread += d.assize ? d.initialShare : 0.f;
+  }
+  const ResourceDef& d = res_[(size_t)food];
+  if (d.raw) return all > 0 ? bread / all / (float)raw : 0.f;
+  return all > 0 ? d.initialShare / all : 1.f / (float)(foods_.size() - (size_t)raw);
+}
+
+// Nobody lays in more fresh food than can be eaten while it is fresh. The rest of a full granary is corn.
+float Economy::storeDays(int food, float days) const {
+  constexpr float kOfItsLife = 0.6f, kLeastCorn = 0.3f;
+  auto fresh = [&](int f) { const float k = res_[(size_t)f].keeps; return dietShare(f) * (k > 0 ? std::min(days, kOfItsLife * k) : days); };
+  float eaten = 0;
+  int raw = 0;
+  for (int f : foods_) {
+    if (res_[(size_t)f].raw) ++raw;
+    else eaten += fresh(f);
+  }
+  const float corn = raw ? std::max(days - eaten, days * kLeastCorn) : 0.f;
+  return res_[(size_t)food].raw ? corn / (float)raw : fresh(food) * (eaten > 0 ? std::min(1.f, (days - corn) / eaten) : 1.f);
 }
 
 int Economy::index(std::string_view id) const {

@@ -22,7 +22,7 @@ const std::unordered_map<std::string, Kept>& places() {
     put(Kept::Chest, {"garments", "old_clothes", "hats", "veils", "hose", "gloves", "shoes", "pattens", "belts", "purses", "embroidery", "linen", "furs", "jewellery", "beads", "pins",
                       "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "stolen_goods", "climbing_hooks", "tinderbox"});
     put(Kept::Wall, {"paintings", "tapestry", "clocks", "bows", "instruments"});
-    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "tar", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
+    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "straw", "tar", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
     put(Kept::Hearth, {"cauldron"});
     put(Kept::Bed, {"bedding"});
     put(Kept::Nowhere, {"furniture", "chests", "carts", "boats", "horses", "hay", "livestock", "loom"});
@@ -30,6 +30,10 @@ const std::unordered_map<std::string, Kept>& places() {
   }();
   return k;
 }
+
+// Some of what is in a larder is bread, and lies there to be seen: one loaf as long as there is enough for a day, two when it is well filled.
+constexpr int kLoaves = 2;
+float loavesFrom(const Sim& sim, int bread, int unit) { return sim.econ.def(bread).nutrition * (1.f + 1.5f * (float)unit); }
 
 struct Cell {
   int furniture = -1, floor = 0;
@@ -237,6 +241,13 @@ void furnishHome(const Sim& sim, const Building& b, const People& who, const Roo
       }
       add(t, n);
     }
+    if (const int bread = sim.econ.index("bread"); bread >= 0 && sim.econ.def(bread).food)
+      for (int unit = 0; unit < kLoaves; ++unit) {
+        Thing t;
+        t.kind = Thing::Loaf, t.res = (int16_t)bread, t.owner = (int32_t)a.id, t.unit = (int16_t)unit, t.at = Kept::Table;
+        t.there = a.larder >= loavesFrom(sim, bread, unit);
+        add(t, n);
+      }
     Thing coin;  // the purse goes where its owner goes
     coin.kind = Thing::Coin, coin.owner = (int32_t)a.id, coin.at = Kept::Chest;
     coin.there = a.coin >= 1.f && a.loc == LOC_home && !a.moving;
@@ -586,7 +597,9 @@ Ware take(Sim& sim, int building, const Thing& t) {
   Agent& a = sim.agents[(size_t)t.owner];
   if ((t.kind == Thing::Store ? a.storeB : a.homeB) != building) return got;
   if (t.kind == Thing::Store) from(a);
-  else if (t.kind == Thing::Coin) {
+  else if (t.kind == Thing::Loaf) {
+    if (a.larder >= loavesFrom(sim, t.res, t.unit)) a.larder -= sim.econ.def(t.res).nutrition, got = {t.res, 1.f};
+  } else if (t.kind == Thing::Coin) {
     if (a.loc == LOC_home && !a.moving) got.qty = std::max(0.f, a.coin), a.coin = std::min(a.coin, 0.f);
   } else if (t.want >= 0 && t.want < (int)a.wear.size() && isThere(a, (size_t)t.want, t.res)) {
     const int second = sim.econ.def(sim.econ.base(t.res)).second;
@@ -618,6 +631,7 @@ bool putBack(Sim& sim, int building, const Thing& t, const Ware& w) {
   Agent& a = sim.agents[(size_t)t.owner];
   if ((t.kind == Thing::Store ? a.storeB : a.homeB) != building) return false;
   if (t.kind == Thing::Store) Sim::stow(a, t.res, w.qty);
+  else if (t.kind == Thing::Loaf) a.larder += w.qty * sim.econ.def(t.res).nutrition;
   else if (t.kind == Thing::Coin) a.coin += w.qty;
   else {
     if (t.want < 0 || t.want >= (int)a.wear.size() || a.wear[(size_t)t.want] != 0) return false;  // they have another by now

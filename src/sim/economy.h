@@ -40,6 +40,10 @@ struct ResourceDef {
   float stockPerCapita = 0; // non-food initial stock per resident
   float initialShare = 0;   // food: share of the initial food pool
   bool food = false;
+  bool raw = false;         // food that people only boil for themselves when there is nothing better: corn in the granary
+  bool assize = false;      // flour and bread: the price follows that of the corn, and the stallkeepers advance what it is made of (Sim::advances)
+  float keeps = 0;          // days until it goes off (0 = it does not): Sim::spoil
+  float cask = 0;           // barrels to one of it; they go back to the makers when it is used up (Sim::returnBarrels)
   // demand: how long one lasts a villager (0 = nobody buys it for themselves) and what share of people use it
   float lifeDays = 0, want = 0;
   float toolDays = 0;       // working days before it wears out when used as a tool of a trade
@@ -75,7 +79,10 @@ class Economy {
   int base(int i) const { return i >= 0 && i < count() ? res_[(size_t)i].base : i; }
   bool sameItem(int a, int b) const { return a >= 0 && base(a) == base(b); }  // both are bowls, whatever they are made of
   const std::vector<int>& kindsOf(int i) const { return res_[(size_t)base(i)].kinds; }
-  const std::vector<int>& foods() const { return foods_; }  // foods sorted by price per food-unit ascending
+  const std::vector<int>& foods() const { return foods_; }  // foods sorted by price per food-unit ascending, the raw ones last
+  const std::vector<int>& dishes() const { return dishes_; }  // what a tavern cooks or has from the baker and the cook; raw food last
+  float dietShare(int food) const;                          // the part of what people eat that it is meant to be; of raw food, what is made of it
+  float storeDays(int food, float days) const;              // of a store that lasts so many days, how many of them it is there for
 
   float mealFoodUnits = 0.5f;
   float larderCap = 6.0f;
@@ -98,6 +105,7 @@ class Economy {
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int carts = -1, horses = -1, farriery = -1, saddlery = -1, livery = -1;  // a cart, a horse, its shoes, its harness, and its keep (sim/stables.h)
+  int grain = -1, straw = -1, bran = -1, barrels = -1;
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours
@@ -110,7 +118,7 @@ class Economy {
 
  private:
   std::vector<ResourceDef> res_;
-  std::vector<int> foods_;
+  std::vector<int> foods_, dishes_;
   std::vector<int> wants_, gear_;
   std::unordered_map<std::string, int> idx_;
 };

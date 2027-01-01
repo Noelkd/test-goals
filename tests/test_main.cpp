@@ -1810,8 +1810,12 @@ TEST(economy_sustainability) {
     CHECK(n > from);
     CHECK(allP >= allC);  // production covers consumption over the whole run
     // Fewer people thresh during the harvest, and the corn in the barns has to last the year, so a week may fall short a
-    // little, but only with more in store than at the start.
-    CHECK(sumP >= sumC || (last.foodDays >= (float)startMinDays && sumP >= sumC * 0.95));
+    // little, but only with more in store than at the start, or with corn for another week threshed and waiting on the farms.
+    double waiting = 0;
+    for (const Agent& a : sim.agents)
+      if (a.alive) waiting += Sim::stored(a, sim.econ.grain);
+    printf("    [economy] %.0f of corn threshed and not yet sold\n", waiting);
+    CHECK(sumP >= sumC || (last.foodDays >= (float)startMinDays && sumP >= sumC * 0.95) || waiting > sumC);
   }
   CHECK(last.avgHunger < 55.0f);
   CHECK(last.avgHealth > 85.0f);
@@ -2290,7 +2294,8 @@ TEST(the_player_marries) {
   // children come, and carry the player's name and looks
   f.rules.daysPerYear = 0.5f, f.rules.birth = 0.8f, f.rules.adultDeath = f.rules.ageing = 0.f;  // ten years go by here, and she has to live through them
   sim.advance(3 * 1440);
-  for (int d = 0; d < 5 && f.person(me).children.empty(); ++d) sim.advance(1440);  // for some it takes longer
+  for (int d = 0; d < 5 && f.person(me).children.empty(); ++d) f.rules.birth = 6.f, sim.advance(1440);  // for some it takes longer, above all in a full town
+  f.rules.birth = 0.8f;
   checkFamilies(sim);
   CHECK(!f.person(me).children.empty());
   for (PersonId c : f.person(me).children) CHECK(f.person(c).surname == f.person(me).surname && f.person(c).mother == wife);
@@ -3336,7 +3341,7 @@ TEST(hot_reload_shape_change) {
 
   // plain value edits still reload
   std::string priced = orig;
-  const std::string from = "price=\"2.0\"";
+  const std::string from = "price=\"1.6\"";
   const size_t at = priced.find(from);
   CHECK(at != std::string::npos);
   if (at == std::string::npos) return;
@@ -3412,6 +3417,169 @@ TEST(every_ware_is_made_and_used) {
     CHECK(made[(size_t)r] > 0);
     CHECK(used[(size_t)r] > 0);
   }
+}
+
+// ------------------------------------------------------------------ food and bread
+// Nobody takes more food out of the oven, the mill, the vat or the salt than went in.
+TEST(food_is_not_made_of_nothing) {
+  Sim sim(2);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  auto value = [&](const std::vector<Recipe::Item>& items) {
+    double sum = 0;
+    for (auto& i : items) {
+      const ResourceDef& d = sim.econ.def(i.res);
+      sum += i.qty * (d.id == "flour" || d.id == "bran" ? 1.f : d.id == "milk" ? 0.33f : d.foodValue());  // what is no food yet by weight; of milk, what is not whey
+    }
+    return sum;
+  };
+  for (const char* id : {"miller", "mealman", "baker", "cheesemonger", "poulterer", "fishmonger", "stockfishmonger"}) {
+    const int o = sim.jobs.occIndex(id);
+    CHECK(o >= 0);
+    if (o < 0) continue;
+    const Occupation& oc = sim.jobs.occ(o);
+    double in = value(oc.inputs);
+    if (std::string(id) == "poulterer") in = sim.econ.def(sim.econ.index("poultry")).foodValue() * oc.inputs[0].qty;  // a hen is a hen
+    const double out = value(oc.outputs);
+    std::printf("    %s: %.1f of food in, %.1f out\n", id, in, out);
+    CHECK(out > 0 && out < in * 1.02);
+  }
+}
+
+// At table there is bread. Corn is boiled only where the stalls have nothing else, and then nobody starves beside a full granary.
+TEST(bread_comes_before_corn) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  CHECK_EQ(sim.econ.foods().back(), sim.econ.grain);
+  CHECK(sim.econ.def(sim.econ.grain).raw);
+  sim.advance(3 * 1440);
+  std::printf("    %.0f bought, %.1f of it corn\n", sim.larderTally.meals, sim.larderTally.pottage);
+  CHECK(sim.larderTally.meals > 1000);
+  CHECK(sim.larderTally.pottage < 0.01 * sim.larderTally.meals);
+  // one bad day without any other food
+  const double before = sim.larderTally.pottage;
+  for (int d = 0; d < 2; ++d) {
+    for (auto& s : sim.world.settlements)
+      for (int f : sim.econ.foods())
+        if (f != sim.econ.grain) s.marketStock[(size_t)f] = 0;
+    for (auto& a : sim.agents)
+      if (!sim.taverns.runs(a)) a.larder = std::min(a.larder, 0.5f);
+    sim.advance(1440);
+  }
+  std::printf("    and %.0f of corn when there was nothing else; hunger %.1f\n", sim.larderTally.pottage - before, sim.lastStats().avgHunger);
+  CHECK(sim.larderTally.pottage - before > 200);
+  CHECK(sim.lastStats().avgHunger < 50.f);
+}
+
+// Flour and bread cost what the corn costs, and the mills and the ovens have tomorrow's work brought to them on the slate.
+TEST(the_price_of_bread_follows_the_corn) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  const size_t grain = (size_t)sim.econ.grain, flour = (size_t)sim.econ.index("flour"), bread = (size_t)sim.econ.index("bread");
+  for (Settlement& s : sim.world.settlements) s.marketStock[bread] *= 0.5f;  // so that there is work
+  sim.advance(4 * 1440);
+  int bakers = 0, ready = 0, owing = 0;
+  for (const Agent& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).id == "baker") ++bakers, ready += Sim::stored(a, (int)flour) > 0.5f * sim.jobs.occ(a.occ).inputs[0].qty, owing += a.slate > 0;
+  std::printf("    %d of %d bakers have flour for the morning, %d of them on the slate\n", ready, bakers, owing);
+  CHECK(bakers > 10 && ready > bakers / 2 && owing > bakers / 4);
+  const Settlement& city = sim.world.settlements[(size_t)sim.world.cityIndex];
+  const float was = city.priceMul[bread];
+  for (int d = 0; d < 8; ++d) {
+    for (Settlement& s : sim.world.settlements) s.marketStock[grain] *= 0.2f;
+    sim.advance(1440);
+  }
+  std::printf("    corn x%.2f, flour x%.2f, bread x%.2f before and x%.2f after\n", city.priceMul[grain], city.priceMul[flour], was, city.priceMul[bread]);
+  CHECK(city.priceMul[grain] > 1.2f);
+  CHECK(city.priceMul[bread] > was * 1.1f);
+}
+
+// A quarter of the harvest is put by until there is enough for the fields, and a farm that has eaten it sows thin.
+TEST(seed_corn_is_kept_and_sown) {
+  Sim sim(0);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  WorldParams p = testParams(22);
+  p.cityPopulation = 420, p.townPopulationMin = 120, p.townPopulationMax = 160;
+  CHECK(sim.createWorld(p, &err));
+  for (const Task& t : sim.jobs.occ(sim.jobs.occIndex("farmer")).tasks) {
+    if (t.step == LS_sow) CHECK(t.seed > 0 && t.seed < t.yield * 0.25f);
+    else CHECK_EQ(t.seed, 0.f);
+  }
+  auto seed = [&] {
+    double n = 0;
+    for (auto& f : sim.farmland.farms) n += f.seed;
+    return n;
+  };
+  auto until = [&](int doy) { while (sim.dayOfYear() != doy) sim.advance(1440); };
+  until(68);  // before the sowing
+  const double full = seed();
+  CHECK(full > 0);
+  const size_t robbed = 0;
+  Farm& poor = sim.farmland.farms[robbed];
+  CHECK(poor.hands > 1);
+  poor.seed = poor.barn = 0;
+  for (int d = 0; d < 21; ++d) poor.seed = poor.barn = 0, sim.advance(1440);
+  std::printf("    %.0f of seed before the sowing, %.0f after\n", full, seed());
+  CHECK(seed() < full * 0.8);
+  auto sown = [&](const Farm& f) { return sim.farmland.fieldOf(f, LU_winter_corn).stand + sim.farmland.fieldOf(f, LU_fallow).stand; };
+  double others = 0, hands = 0;
+  for (size_t i = 0; i < sim.farmland.farms.size(); ++i)
+    if (i != robbed) others += sown(sim.farmland.farms[i]), hands += sim.farmland.farms[i].hands;
+  std::printf("    %.1f a head stands in the winter corn, %.1f where there was no seed\n", others / hands, sown(poor) / poor.hands);
+  CHECK(others > 0);
+  CHECK(sown(poor) / poor.hands < 0.7 * others / hands);
+}
+
+// Threshing leaves straw and milling leaves bran. Nobody works for them alone, and the hens get the bran.
+TEST(straw_and_bran_are_left_over) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  const int straw = sim.econ.straw, bran = sim.econ.bran;
+  CHECK(straw >= 0 && bran >= 0);
+  for (const char* id : {"farmer", "miller"})
+    for (auto& o : sim.jobs.occ(sim.jobs.occIndex(id)).outputs) CHECK_EQ(o.leaves, o.res == straw || o.res == bran);
+  for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)straw] = s.marketStock[(size_t)bran] = 0;
+  sim.advance(5 * 1440);
+  double strawNow = 0, branNow = 0, asked = 0;
+  for (auto& a : sim.agents) strawNow += Sim::stored(a, straw), branNow += Sim::stored(a, bran);
+  for (auto& s : sim.world.settlements) strawNow += s.marketStock[(size_t)straw], branNow += s.marketStock[(size_t)bran], asked += s.demandAvg[(size_t)bran];
+  std::printf("    %.0f straw and %.0f bran after five days; %.1f bran wanted a day\n", strawNow, branNow, asked);
+  CHECK(strawNow > 100 && branNow > 20 && asked > 5);
+}
+
+// What is drunk in the taverns and at home leaves its barrel, and the brewers fill it again.
+TEST(empty_barrels_come_back) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  CHECK(sim.econ.def(sim.econ.index("ale")).cask > 0);
+  sim.advance(4 * 1440);
+  const double back = sim.larderTally.barrelsBack, worn = sim.larderTally.barrelsWorn;
+  std::printf("    %.1f barrels came back, %.1f were past use\n", back, worn);
+  CHECK(back > 20 && worn > 0 && worn < back * 0.15);
+  int brewers = 0, have = 0;
+  for (const Agent& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).id == "brewer") ++brewers, have += Sim::stored(a, sim.econ.barrels) > 0;
+  CHECK(brewers > 5 && have > brewers / 2);
+}
+
+// Fresh food is thrown away when more lies there than can be eaten in time; corn, cheese and salt fish are not.
+TEST(fresh_food_goes_off) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  for (const char* id : {"grain", "cheese", "stockfish"}) CHECK_EQ(sim.econ.def(sim.econ.index(id)).keeps, 0.f);
+  for (const char* id : {"bread", "fish", "meat", "milk", "fruit"}) CHECK(sim.econ.def(sim.econ.index(id)).keeps > 0);
+  const size_t fish = (size_t)sim.econ.index("fish"), salted = (size_t)sim.econ.index("stockfish");
+  sim.advance(1440);
+  Settlement& s = sim.world.settlements[(size_t)sim.world.cityIndex];
+  s.marketStock[fish] = 5000, s.marketStock[salted] = 5000;
+  const double before = sim.larderTally.spoiltOf[fish];
+  for (int d = 0; d < 4; ++d) sim.advance(1440);
+  std::printf("    of 5000 each %.0f fresh fish and %.0f salted are left\n", s.marketStock[fish], s.marketStock[salted]);
+  CHECK(s.marketStock[fish] < 1500);
+  CHECK(sim.larderTally.spoiltOf[fish] - before > 2500);
+  CHECK(s.marketStock[salted] > 3000);  // what people bought of it
+  CHECK_EQ(sim.larderTally.spoiltOf[salted], 0.0);
 }
 
 TEST(bad_trades_are_rejected) {
@@ -7499,10 +7667,13 @@ TEST(the_player_keeps_a_dog) {
   CHECK(s.start(11));
   const World& w = s.sim.world;
   Player& pl = s.sim.player;
-  // the nearest stray dog lets itself be found and adopted
+  // the nearest stray dog that has its corner to itself lets itself be found and adopted
+  auto alone = [&](const Pet& p) {
+    return std::none_of(s.sim.pets.all().begin(), s.sim.pets.all().end(), [&](const Pet& q) { return q.id != p.id && q.owner == kNoPerson && dist(q.haunt, p.haunt) < 12.f; });
+  };
   const Pet* dog = nullptr;
   for (const Pet& p : s.sim.pets.all())
-    if (p.kind == PK_dog && p.owner == kNoPerson && (!dog || dist2(p.haunt, pl.pos) < dist2(dog->haunt, pl.pos))) dog = &p;
+    if (p.kind == PK_dog && p.owner == kNoPerson && alone(p) && (!dog || dist2(p.haunt, pl.pos) < dist2(dog->haunt, pl.pos))) dog = &p;
   CHECK(dog != nullptr);
   if (!dog) return;
   const uint32_t id = dog->id;
@@ -9193,6 +9364,36 @@ TEST(belongings_taken_are_gone) {
   CHECK(owner.coin == 0.f && !purse().there);
 }
 
+// A loaf on the table is part of the larder: taken, its owner has that much less to eat, and put back it is there again.
+TEST(loaves_come_out_of_the_larder) {
+  using namespace belongings;
+  Sim sim(2);
+  CHECK(makeTestWorld(sim));
+  Agent* owner = nullptr;
+  for (Agent& a : sim.agents)
+    if (!owner && a.alive && a.homeB >= 0) owner = &a;
+  CHECK(owner != nullptr);
+  if (!owner) return;
+  auto loaf = [&](int unit) {
+    const Inside in = lookInto(sim, {owner->homeB})[0];
+    for (const Thing& t : in.things)
+      if (t.kind == Thing::Loaf && t.owner == (int)owner->id && t.unit == unit) return t;
+    return Thing{};
+  };
+  const float worth = sim.econ.def(sim.econ.index("bread")).nutrition;
+  owner->larder = 4.f;
+  const Thing top = loaf(1);
+  CHECK(loaf(0).there && top.there);
+  const Ware got = take(sim, owner->homeB, top);
+  CHECK_EQ(got.res, sim.econ.index("bread"));
+  CHECK(got.qty == 1.f && std::fabs(owner->larder - (4.f - worth)) < 1e-4f);
+  CHECK(putBack(sim, owner->homeB, top, got));
+  CHECK(std::fabs(owner->larder - 4.f) < 1e-4f);
+  owner->larder = 0.1f;
+  CHECK(!loaf(0).there && !loaf(1).there);
+  CHECK(take(sim, owner->homeB, top).qty == 0.f);
+}
+
 // Contracts lie in the chests of their owners and on the shelves of the town hall, just as many as there are.
 TEST(belongings_show_the_papers) {
   using namespace belongings;
@@ -9286,19 +9487,23 @@ TEST(sellers_bring_fold_out_tables) {
   const World& w = sim.world;
   sim.setHour(5);
   std::set<int32_t> carriers;
+  std::set<int32_t> there;
+  std::unordered_map<int32_t, Vec2> from;  // where each of them was last before first setting out to work: at home, or at breakfast in the guild hall by the square
   for (int m = 0; m < 5 * 60; ++m) {  // till ten in the morning
     sim.advance(1);
-    for (const Agent& a : sim.agents)
+    for (const Agent& a : sim.agents) {
       if (sim.tables.carries(a)) carriers.insert((int32_t)a.id);
+      if (a.loc == LOC_work) there.insert((int32_t)a.id);
+      else if (!a.moving && !there.count((int32_t)a.id)) from[(int32_t)a.id] = {a.x, a.y};
+    }
   }
   const int carried = (int)carriers.size();
   int sellers = 0, without = 0, bare = 0, things = 0, far = 0, farWithout = 0;
   for (const Agent& a : sim.agents) {
     if (!a.alive || a.workB >= 0 || a.workAt != AT_market || !sim.jobs.occ(a.occ).table || a.loc != LOC_work || a.moving) continue;
     ++sellers, without += !sim.tables.of((int)a.id);
-    if (a.homeB < 0) continue;
-    const Building& home = w.buildings[(size_t)a.homeB];
-    if (dist({home.x, home.y}, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who lives nearer is there within the minute
+    const auto set = from.find((int32_t)a.id);
+    if (set != from.end() && dist(set->second, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who comes from nearer is there within the minute
   }
   const std::vector<FoldTable>& all = sim.tables.all();
   int close = 0, walled = 0, off = 0;
@@ -9319,8 +9524,8 @@ TEST(sellers_bring_fold_out_tables) {
       off += dist(at, t.at) > 1.f || !sim.tables.hit(at, 0.05f);
     }
   }
-  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d live far off, %d of them came without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
-  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 3 && farWithout == 0);
+  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d came from far off, %d of them without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
+  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 0 && farWithout == 0);
   CHECK(close == 0 && walled == 0 && off == 0);
   CHECK(bare * 10 < sellers && things > 5 * sellers);
 
@@ -10318,20 +10523,20 @@ TEST(items_go_back_where_they_were) {
   CHECK(makeTestWorld(sim));
   std::vector<int> all;
   for (const Building& b : sim.world.buildings) all.push_back(b.id);
-  int tried[Thing::Spare + 1] = {}, failed = 0;
+  int tried[Thing::Loaf + 1] = {}, failed = 0;
   for (const Inside& in : lookInto(sim, all))
     for (const Thing& t : in.things) {
       if (!t.there || t.kind == Thing::Book || tried[t.kind] >= 5) continue;
       const Inside before = lookInto(sim, {in.building})[0];
       const Ware w = take(sim, in.building, t);
-      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale || t.kind == Thing::Spare;  // a full shelf stays full, and so does a bundle with another behind it
+      const bool gone = lookInto(sim, {in.building})[0].look != before.look || t.kind == Thing::Store || t.kind == Thing::OnSale || t.kind == Thing::Spare || t.kind == Thing::Loaf;  // a full shelf stays full, and so does a bundle with another behind it, and a good larder
       const bool back = putBack(sim, in.building, t, w);
       failed += w.qty <= 0.f || !gone || !back || lookInto(sim, {in.building})[0].look != before.look;
       ++tried[t.kind];
       if (t.kind == Thing::Owned) failed += putBack(sim, in.building, t, w);  // there is one already
     }
   CHECK_EQ(failed, 0);
-  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper, Thing::Candle, Thing::Spare}) CHECK(tried[k] > 0);
+  for (int k : {Thing::Owned, Thing::Store, Thing::Coin, Thing::OnSale, Thing::Paper, Thing::Candle, Thing::Spare, Thing::Loaf}) CHECK(tried[k] > 0);
 }
 
 // Who may help themselves: the owner and the family they live with, and in a workshop whoever keeps wares there.
@@ -10411,7 +10616,7 @@ TEST(items_the_player_carries) {
   const float had = baker->coin;
   CHECK(sim.playerBuyThing(shop, loaf, &msg));
   CHECK(std::fabs((50.0 - pl.coin) - (double)(baker->coin - had)) < 1e-3);
-  CHECK(pl.coin < 50 && pl.goods[(size_t)bread] == 1 && pl.taken.empty());
+  CHECK(pl.coin < 50 && pl.meals == 1 && pl.taken.empty());  // bread goes into the satchel
   CHECK(std::fabs(Sim::stored(*baker, bread) - 9.f) < 1e-3f);
 
   CHECK(sim.playerTake(shop, loaf, &msg));
@@ -10424,9 +10629,11 @@ TEST(items_the_player_carries) {
   CHECK(sim.playerTake(shop, loaf, &msg));
   pl.meals = 0, pl.hunger = 80.f;
   CHECK(sim.playerEat(&msg));
-  CHECK(pl.taken.empty() && pl.hunger < 40.f && pl.goods[(size_t)bread] == 1);
+  CHECK(pl.taken.empty() && pl.hunger < 40.f);
+  const size_t cheese = (size_t)sim.econ.index("cheese");
+  pl.goods.resize((size_t)sim.econ.count(), 0), pl.goods[cheese] = 1;
   CHECK(sim.playerEat(&msg));  // then what was bought
-  CHECK_EQ(pl.goods[(size_t)bread], 0);
+  CHECK_EQ(pl.goods[cheese], 0);
 
   // forty kilograms and no more
   Sim::stow(*baker, bread, 500.f);

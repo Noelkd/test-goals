@@ -33,7 +33,7 @@ Kept keptAt(const Sim& sim, int res);
 bool standsOpen(const Building& b, const Furniture& f);  // a chest in a home or a bedroom, not one in an office
 
 struct Thing {
-  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale, Paper, Book, Candle, Spare };  // Candle: in its holder; Spare: a bundle that a hall or a shop has put by
+  enum Kind : uint8_t { Owned = 0, Store, Coin, OnSale, Paper, Book, Candle, Spare, Loaf };  // Candle: in its holder; Spare: a bundle that a hall or a shop has put by; Loaf: bread out of somebody's larder
   uint8_t kind = Owned;
   bool there = false;      // false: its place is empty, for it is worn out, sold, taken or on its way home
   int16_t res = -1;        // Economy resource; -1 for coin, a contract or a book of them

@@ -19,13 +19,13 @@
     <occupation id="carter" name="Carter" at="road" headcount="0.495" tool="carts" outputs="haulage:7.5"/>
     <occupation id="porter" name="Porter" at="street" site="dock" headcount="0.825" tool="rope" outputs="haulage:4.5"/>
     <occupation id="berman" name="Berman" at="street" site="dock" headcount="0.825" tool="rope" outputs="haulage:4.5"/>
-    <occupation id="winedrawer" name="Winedrawer" at="road" headcount="0.495" tool="carts" inputs="barrels:1.2" outputs="haulage:7.5"/>
+    <occupation id="winedrawer" name="Winedrawer" at="road" headcount="0.495" tool="carts" outputs="haulage:7.5"/>
     <occupation id="wolleberer" name="Wolleberer" at="street" headcount="0.825" tool="sacks" outputs="haulage:4.5"/>
     <occupation id="woolpacker" name="Woolpacker" at="market" site="merchants_workshop" headcount="0.495" tool="sacks" inputs="wool:3" outputs="haulage:7.5"/>
     <occupation id="waterbearer" name="Waterbearer" at="street" site="well" headcount="3.016" tool="barrels" outputs="water:22.5"/>
     <!-- They feed and groom ten horses each, and are paid for it by the owners (src/sim/stables.h). -->
-    <occupation id="groom" name="Groom" at="street" site="carters_workshop" headcount="1" tool="tools" inputs="hay:7" outputs="livery:10"/>
-    <occupation id="palfreyman" name="Palfreyman" at="street" site="carters_workshop" headcount="1" tool="tools" inputs="hay:7" outputs="livery:10"/>
+    <occupation id="groom" name="Groom" at="street" site="carters_workshop" headcount="1" tool="tools" inputs="hay:7,straw:4|hay:1" outputs="livery:10"/>
+    <occupation id="palfreyman" name="Palfreyman" at="street" site="carters_workshop" headcount="1" tool="tools" inputs="hay:7,straw:4|hay:1" outputs="livery:10"/>
     <occupation id="laborer" name="Laborer" at="street" site="building_site" headcount="0.838" tool="tools" outputs="labour:4.5"/>
   </occupations>
   <board>
