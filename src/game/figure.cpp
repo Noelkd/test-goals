@@ -1184,6 +1184,15 @@ FigurePose poseFor(const FigureMotion& m) {
       j[FB_thighL].swing = 0.42f, j[FB_shinL].swing = -0.45f, j[FB_thighR].swing = -0.22f, j[FB_shinR].swing = -0.32f;
       j[FB_footL].swing = 0.05f, j[FB_footR].swing = 0.35f;
     } break;
+    case FigureAct::Shoot: {  // lay an arrow on, draw it to the cheek, aim, let go
+      const float c = t * 0.22f - std::floor(t * 0.22f), d = c < 0.25f ? 0.f : (c < 0.50f ? ease((c - 0.25f) / 0.25f) : (c < 0.74f ? 1.f : std::max(0.f, 1.f - (c - 0.74f) / 0.03f)));
+      const float up = c < 0.25f ? ease(c / 0.25f) : (c < 0.82f ? 1.f : 1.f - ease((c - 0.82f) / 0.18f));
+      arm(true, 0.55f + 0.95f * up, 0.55f - 0.50f * up, 0.10f + 0.25f * up);
+      arm(false, 0.60f + 0.75f * up, 1.00f - 0.55f * up + 1.65f * d, 0.05f + 0.75f * d, 0.45f - 0.45f * d);
+      j[FB_pelvis] = {0.f, 0.f, 0.30f}, j[FB_chest] = {-0.02f, 0.f, 0.15f + 0.20f * up}, j[FB_head] = {0.04f, 0.f, -0.40f - 0.15f * up};
+      j[FB_thighL].swing = 0.28f, j[FB_shinL].swing = -0.12f, j[FB_thighR].swing = -0.22f, j[FB_shinR].swing = -0.08f;
+      j[FB_footL].swing = -0.10f, j[FB_footR].swing = 0.25f;
+    } break;
     default: carryPose(); break;
   }
   if (m.legs == 1) {
@@ -1335,6 +1344,7 @@ FigureAct FigureRenderer::toolUse(const std::string& tool) {
   if (tool == "cauldron" || tool == "dyestuff" || tool == "loom" || tool.empty()) return FigureAct::Stir;
   if (tool == "tools" || tool == "knives") return FigureAct::Hammer;
   if (tool == "weapons") return FigureAct::Drill;
+  if (tool == "bows") return FigureAct::Shoot;
   if (tool == "staff" || tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "horses" || tool == "rope") return FigureAct::Talk;
   if (tool == "sickle") return FigureAct::Reap;
   if (tool == "scythe") return FigureAct::Mow;
@@ -1348,7 +1358,7 @@ FigureAct FigureRenderer::toolUse(const std::string& tool) {
 }
 
 void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
-  outfits_.clear();
+  outfits_.clear(), plainCoats_.clear();
   Outfit pl;  // the player: a traveller with a cloak and a sword
   pl.cloth = rgb(62, 96, 112), pl.legs = rgb(84, 70, 56), pl.hatCol = rgb(70, 54, 42), pl.accent = rgb(206, 168, 92), pl.trim = rgb(150, 124, 80);
   pl.cape = pl.sword = pl.boots = true, pl.tool = -1;
@@ -1381,7 +1391,9 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     if (l.guild == "farm") tool = "hoe";
     if (l.guild == "clergy") o.hat = t == "quills" ? H_bare : H_hood, o.hatCol = Vector3Scale(o.cloth, 0.8f);
     if (l.guild == "army") o.body = 2, o.hat = H_kettle, o.sword = o.pauldrons = o.boots = true, o.apron = false, tool = "weapons", o.cloth = rgb(132, 52, 46);
-    else if (l.guild == "police") o.body = 2, o.hat = H_helm, o.sword = o.boots = true, o.apron = false, tool = "weapons", o.cloth = rgb(62, 82, 126);
+    if (l.id == "archer") o.pauldrons = false, tool = "bows", o.cloth = rgb(74, 92, 58);  // a quilted jack
+    if (l.id == "house_knight") o.body = 2, o.hat = H_bare, o.sword = o.pauldrons = o.boots = true, o.apron = false;
+    if (l.guild == "police") o.body = 2, o.hat = H_helm, o.sword = o.boots = true, o.apron = false, tool = "weapons", o.cloth = rgb(62, 82, 126);
     else if (l.guild == "fire") o.body = 0, o.hat = H_kettle, o.boots = true, o.apron = false, tool = "axe", o.cloth = rgb(158, 74, 50);
     else if (l.guild == "wizard") o.body = 1, o.hat = H_point, o.apron = false, tool = "staff", o.cloth = rgb(82, 70, 134), o.hatCol = rgb(70, 60, 120), o.trim = rgb(176, 150, 84);
     else if (l.guild == "necromancer") o.body = 1, o.hat = H_hood, o.apron = false, tool = "staff", o.cloth = rgb(58, 62, 54), o.hatCol = rgb(44, 47, 43), o.trim = rgb(96, 122, 78);
@@ -1397,6 +1409,8 @@ void FigureRenderer::setLooks(const std::vector<NpcLook>& looks) {
     else if (tool == "baskets" || tool == "carts" || tool == "lanterns" || tool == "rope" || tool == "horses") o.carry = 2;
     else if (tool == "sacks" || tool == "barrels") o.carry = 3;
     outfits_.push_back(o);
+    if (o.body == 2) o.body = 0, o.pauldrons = false, o.hat = o.hat == H_kettle ? H_coif : o.hat;
+    plainCoats_.push_back(o);
   }
 }
 

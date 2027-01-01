@@ -443,6 +443,21 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             return false;
           }
         }
+        for (auto& part : util::split(od->attr("wears"), ',')) {
+          if (util::trim(part).empty()) continue;
+          const auto kv = util::split(part, ':');
+          Occupation::Worn w;
+          w.res = econ.index(util::trim(kv[0]));
+          const auto& wants = econ.wants();
+          const auto at = w.res < 0 ? wants.end() : std::find(wants.begin(), wants.end(), econ.base(w.res));
+          w.days = kv.size() == 2 ? std::strtof(kv[1].c_str(), nullptr) : 0.f;
+          if (at == wants.end() || !(w.days >= 1.f)) {
+            err = path + ": occupation " + o.id + " wears '" + util::trim(part) + "'; write it like armour:180, a resource with a want and the days it lasts";
+            return false;
+          }
+          w.want = (int)(at - wants.begin());
+          o.wears.push_back(w);
+        }
         o.siteSpec = od->attr("site");
         o.gear = od->attr("gear");
         if (od->hasAttr("later")) {

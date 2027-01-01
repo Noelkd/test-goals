@@ -37,7 +37,7 @@
       <makes item="waterskin" days="0.25" inputs="leather:0.4"/>
     </occupation>
     <occupation id="sheather" name="Sheather" at="home" headcount="0.291" tool="knives" inputs="leather:0.857" outputs="sheaths:5"/>
-    <occupation id="saddler" name="Saddler" at="home" site="cordwainers_workshop" headcount="0.291" tool="needles" inputs="leather:0.429,wood_frames:0.75" outputs="saddlery:0.536"/>
+    <occupation id="saddler" name="Saddler" at="home" site="cordwainers_workshop" headcount="0.291" tool="needles" inputs="leather:0.429,wood_frames:0.75,bits:1.07" outputs="saddlery:0.536"/>
     <occupation id="fuster" name="Fuster" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.75"/>
   </occupations>
   <board>

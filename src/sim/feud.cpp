@@ -72,8 +72,8 @@ float Feuds::power(const Sim& sim, int seat) const {
   float men = 0;
   for (const Agent& a : sim.agents)
     if (a.alive && a.settlement == seat) {
-      if ((int)a.occ == knight) men += kKnight * a.health / 100.f;
-      else if ((int)a.job == army) men += a.health / 100.f;
+      if ((int)a.occ == knight) men += kKnight * sim.arms.worth(sim, a) * a.health / 100.f;
+      else if ((int)a.job == army) men += sim.arms.worth(sim, a) * a.health / 100.f;
     }
   const Nobility::Seat& s = sim.nobility.seats[(size_t)seat];
   const float lead = sim.nobility.governs(seat) ? 0.85f + 0.3f * sim.nobility.character(sim, (uint32_t)s.ruler).valour : (s.playerRules ? 1.f : 0.75f);
@@ -138,8 +138,9 @@ void Feuds::battle(Sim& sim, War& w) {
       if (a.alive && a.settlement == side && !a.inCombat && ((int)a.job == army || (int)a.occ == knight)) men.push_back((int)a.id);
     if (men.empty()) continue;
     if (rng.chance(side == loser ? 0.5f : 0.2f)) {
-      kill(sim, sim.agents[(size_t)men[rng.next() % men.size()]]);
-      ++dead;
+      Agent& hit = sim.agents[(size_t)men[rng.next() % men.size()]];
+      if (sim.arms.protects(sim, hit) > 0.f && rng.chance(sim.arms.rules.saved)) hit.health = std::min(hit.health, 45.f);
+      else kill(sim, hit), ++dead;
     }
     for (int id : men)
       if (rng.chance(side == loser ? 0.15f : 0.07f)) sim.agents[(size_t)id].health = std::min(sim.agents[(size_t)id].health, 45.f);

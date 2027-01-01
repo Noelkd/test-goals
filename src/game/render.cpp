@@ -3227,6 +3227,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
       FigureRenderer::Person p;
       p.look = a.occ;
       setKin(p, sim, a.person);
+      p.unarmoured = !sim.arms.dressed(sim, a);
       const int house = sim.nobility.houseOf(sim, a);
       if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
       p.shabby = std::min(1.f, sim.clothes.worn(sim, a) * (a.secondHand ? 0.7f : 0.55f) + (a.secondHand ? 0.3f : 0.f));
@@ -3453,6 +3454,7 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
     FigureRenderer::Person p;
     p.look = a.occ;
     setKin(p, sim, a.person);
+    p.unarmoured = !sim.arms.dressed(sim, a);
     const int house = sim.nobility.houseOf(sim, a);
     if (house >= 0) p.livery = sim.nobility.houses[(size_t)house].colour;
     p.distance = dist(f.pos, {camx, camz});

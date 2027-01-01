@@ -360,7 +360,7 @@ void Debts::collect(Sim& sim, Round& r, Agent& a) {
   std::vector<std::pair<float, size_t>> things;
   for (size_t k = 0; k < wants.size() && k < a.wear.size(); ++k) {
     const ResourceDef& rd = sim.econ.def(wants[k]);
-    if (rd.service || rd.larder > 0 || rd.lifeDays < 200.f || a.wear[k] == 0 || a.wear[k] == Agent::kNoUse) continue;
+    if (rd.service || rd.larder > 0 || rd.lifeDays < 200.f || a.wear[k] == 0 || a.wear[k] == Agent::kNoUse || Arms::duty(sim, a, (int)k)) continue;
     things.push_back({sim.priceOf(a.settlement, a.secondHand && rd.second >= 0 ? rd.second : sim.ownKind(a, k)) * rules.usedWorth * (float)a.wear[k] / 250.f, k});
   }
   std::sort(things.begin(), things.end(), std::greater<>());

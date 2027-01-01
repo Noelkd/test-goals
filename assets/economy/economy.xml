@@ -106,6 +106,10 @@
   <resource id="hardware" name="Nails and Fittings" material="Iron" category="material" price="4" weight="1.5" stock-per-capita="0.04523" life-days="300" want="0.5"/>
   <resource id="buckles" name="Buckles" material="Brass" category="material" price="3" weight="0.1" stock-per-capita="0.02797" life-days="600" want="0.4"/>
   <resource id="laces" name="Laces and Points" category="material" price="1" weight="0.05" stock-per-capita="0.1432" life-days="120" want="0.7"/>
+  <!-- what goes into arrows, bows and saddles (assets/jobs/24_armourers.xml); archers use up strings at the butts as well -->
+  <resource id="arrowheads" name="Arrowheads" material="Iron" category="material" price="0.35" weight="0.03" stock-per-capita="0.21"/>
+  <resource id="bowstrings" name="Bowstrings" material="Hemp" category="material" price="3.8" weight="0.02" stock-per-capita="0.011"/>
+  <resource id="bits" name="Bits and Spurs" material="Iron" category="material" price="12" weight="1.5" stock-per-capita="0.0045"/>
   <resource id="wood_frames" name="Turned Wood" category="material" price="4" weight="2" stock-per-capita="0.02205"/>
   <resource id="bread" name="Bread" category="goods" price="1.5" weight="0.8" stock-per-capita="2.097" life-days="4" want="0.7" larder="0.8"/>
   <resource id="pies" name="Pies" category="goods" price="4" weight="0.6" stock-per-capita="0.4348" life-days="20" want="0.5" larder="0.8"/>
@@ -185,12 +189,12 @@
   <resource id="stone_carvings" kind-of="paintings" name="Carvings" material="Stone" price="40" weight="8" stock-per-capita="0.0002"/>
   <resource id="wood_carvings" kind-of="paintings" name="Carvings" material="Wood" price="36" weight="2" stock-per-capita="0.00013"/>
   <resource id="clocks" name="Clocks" material="Brass" category="goods" price="150" weight="9" stock-per-capita="7.995e-05" life-days="5000" want="0.02"/>
-  <resource id="armour" name="Armour" material="Iron" category="goods" price="50" weight="15" stock-per-capita="0.00042" life-days="1200" want="0.03"/>
-  <resource id="linen_armour" kind-of="armour" material="Linen" price="41" weight="6" stock-per-capita="0.00008"/>
-  <resource id="bows" name="Bows" material="Wood" category="goods" price="14" weight="1" stock-per-capita="0.001487" life-days="700" want="0.05" tool-days="400"/>
-  <resource id="arrows" name="Arrows" category="goods" price="1" weight="0.6" stock-per-capita="0.1678" life-days="40" want="0.08"/>
+  <resource id="armour" name="Armour" material="Iron" category="goods" price="50" weight="15" stock-per-capita="0.0045" life-days="1200" want="0.03"/>
+  <resource id="linen_armour" kind-of="armour" material="Linen" price="41" weight="6" stock-per-capita="0.0004"/>
+  <resource id="bows" name="Bows" material="Wood" category="goods" price="14" weight="1" stock-per-capita="0.0021" life-days="700" want="0.05" tool-days="200"/>
+  <resource id="arrows" name="Arrows" category="goods" price="1" weight="0.6" stock-per-capita="0.22" life-days="40" want="0.08"/>
   <resource id="sheaths" name="Sheaths and Handles" category="goods" price="3" weight="0.3" stock-per-capita="0.01506" life-days="600" want="0.3"/>
-  <resource id="saddlery" name="Saddles and Harness" category="goods" price="28" weight="9" stock-per-capita="0.001065" life-days="300"/>
+  <resource id="saddlery" name="Saddles and Harness" category="goods" price="50" weight="9" stock-per-capita="0.0024" life-days="80"/>
   <resource id="wheels" name="Wheels" category="material" price="9" weight="20" stock-per-capita="0.002287"/>
   <resource id="carts" name="Carts" category="goods" price="40" weight="180" stock-per-capita="0.0003504" life-days="3000" want="0.03" tool-days="1200"/>
   <resource id="boats" name="Boats" category="goods" price="100" weight="250" stock-per-capita="9.826e-05" life-days="6000" want="0.01" tool-days="2500"/>
