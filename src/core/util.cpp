@@ -63,6 +63,8 @@ std::string fmt(const char* f, ...) {
   return std::string(buf);
 }
 
+std::string price(double coins) { return fmt(coins > 0.0 && coins < 0.995 ? "%.2f" : "%.0f", coins > 0.0 ? std::max(coins, 0.01) : coins); }
+
 std::string formatSi(double v) {
   if (v >= 1e9) return fmt("%.2fG", v / 1e9);
   if (v >= 1e6) return fmt("%.2fM", v / 1e6);
