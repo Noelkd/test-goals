@@ -23,7 +23,7 @@
     <occupation id="rogue" name="Rogue" at="tavern" headcount="1.047" tool="knives" loot="5" shift="late"/>
     <occupation id="grave_robber" name="Grave Robber" at="churchyard" headcount="1.047" tool="tools" outputs="trinkets:1"/>
     <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5" deals="trinkets,tableware,belts"/>
-    <occupation id="poacher" name="Poacher" at="forest" headcount="1.047" tool="bows" inputs="arrows:6" outputs="furs:0.625,skins:3.5"/>
+    <occupation id="poacher" name="Poacher" hunts="true" at="forest" headcount="1.047" tool="bows" inputs="arrows:6" outputs="meat:1.9,skins:0.7,furs:0.4"/>
   </occupations>
   <board>
     <posting id="thieves_supplies" title="Knives and Shears wanted" item="knives" qty="2" reward-coin="17" reward-standing="5"

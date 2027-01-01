@@ -28,7 +28,6 @@ constexpr int kLate = 240;          // minutes after which a drive is taken as a
 constexpr uint32_t kVealOneIn = 3;  // bull calves that are sold young
 constexpr int kVealFrom = 20, kVealDays = 85;  // at an age of so many days, some sooner and some later: vellum all through the year
 constexpr float kVealUnits = 3.f;   // of livestock in a calf
-constexpr float kHide = 3.5f, kSkin = 1.1f, kCalfskin = 1.5f;  // from each beast
 
 uint64_t mix(uint32_t id, int a, int b) { return hash64((uint64_t)id * 2654435761u + (uint64_t)a * 7919u + (uint64_t)b * 104729u); }
 float roll(uint32_t id, int a, int b) { return (float)(mix(id, a, b) >> 40) / 16777216.f; }
@@ -58,6 +57,11 @@ int Livestock::vealAge(const Herd& h, const Beast& b) {
 bool Livestock::veal(const Herd& h, const Beast& b, int day) const {
   const int at = vealAge(h, b);
   return at > 0 && !grown(b, day) && ageOf(b, day) >= at;
+}
+
+Livestock::Skin Livestock::skinOf(const Economy& e, uint8_t kind, bool grown) {
+  if (kind == SK_cattle) return grown ? Skin{e.hides, 3.5f} : Skin{e.calfskins, 1.5f};
+  return kind == SK_horses ? Skin{e.hides, grown ? 3.5f : 1.5f} : Skin{e.skins, grown ? 1.1f : 0.5f};
 }
 
 float Livestock::unitsOf(uint8_t kind, const Beast& b, int day) const { return grown(b, day) ? stock(kind).units : kVealUnits; }
@@ -104,7 +108,7 @@ Beast Livestock::add(int32_t born, bool male, bool keep) {
 
 void Livestock::found(Sim& sim) {
   herds.clear(), wild.clear(), drives.clear();
-  last_ = lastHerd_ = 0;
+  last_ = lastHerd_ = 0, died = 0;
   if (sim.econ.livestock < 0) return;
   const int doy = sim.dayOfYear(), year0 = sim.day() - doy, Y = Sim::kDaysPerYear;
   for (Agent& a : sim.agents) {
@@ -261,7 +265,13 @@ void Livestock::night(Sim& sim) {
         n += roll(b.id, year, 4) < expect - (float)n;
         for (int k = 0; k < n; ++k) born.push_back(add(day, mix(b.id, year, 5 + k) & 1, false));
       }
-    h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return roll(b.id, day, 6) < (h.kind == SK_horses && ageOf(b, day) > Stables::kOld ? 0.008f : h.care < 0.3f ? 0.002f : 0.0003f); }), h.beasts.end());
+    h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) {
+      if (roll(b.id, day, 6) >= (h.kind == SK_horses && ageOf(b, day) > Stables::kOld ? 0.008f : h.care < 0.3f ? 0.002f : 0.0003f)) return false;
+      ++died;  // nobody eats what died of an illness, but the keeper skins it
+      const Skin s = skinOf(sim.econ, h.kind, grown(b, day));
+      give(s.res, s.qty);
+      return true;
+    }), h.beasts.end());
     h.beasts.insert(h.beasts.end(), born.begin(), born.end());
     // ---- who is kept for breeding: old ones make way for the young
     breeders = sires = 0;
@@ -464,9 +474,10 @@ void Sim::arriveWith(Drive& d) {
   float units = 0, off[3] = {};
   const int kinds[3] = {econ.hides, econ.skins, econ.calfskins};
   for (const Beast& b : d.beasts) {
-    const bool cow = d.kind == SK_cattle, young = !livestock.grown(b, bought);
     units += livestock.unitsOf(d.kind, b, bought);
-    off[!cow ? 1 : young ? 2 : 0] += !cow ? kSkin : young ? kCalfskin : kHide;
+    const Livestock::Skin skin = Livestock::skinOf(econ, d.kind, livestock.grown(b, bought));
+    for (int k = 0; k < 3; ++k)
+      if (kinds[k] == skin.res) off[k] += skin.qty;
   }
   for (int k = 0; k < 3; ++k)
     if (kinds[k] >= 0) town.supplyToday[(size_t)kinds[k]] += off[k];

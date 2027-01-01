@@ -878,6 +878,7 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   Person& p = families.person(id);
   Settlement& s = world.settlements[a.settlement];
   const int oldOcc = a.occ, day = minute_ / kMinutesPerDay;
+  arms.handIn(*this, a);  // what the last one wore
   s.occCounts[(size_t)oldOcc]--, s.occCounts[(size_t)occ]++;
   s.jobCounts[(size_t)jobs.occ(oldOcc).guild]--, s.jobCounts[(size_t)jobs.occ(occ).guild]++;
   Agent n;

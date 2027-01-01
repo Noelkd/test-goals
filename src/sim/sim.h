@@ -28,6 +28,7 @@
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
 #include "sim/mines.h"
+#include "sim/hunting.h"
 #include "sim/family.h"
 #include "sim/farming.h"
 #include "sim/fishing.h"
@@ -50,6 +51,7 @@
 #include "sim/planning.h"
 #include "sim/rustlers.h"
 #include "sim/shows.h"
+#include "sim/arms.h"
 #include "sim/stables.h"
 #include "sim/tables.h"
 #include "sim/taverns.h"
@@ -182,6 +184,7 @@ struct Agent {
   uint8_t crewSlot = 0;     // their place in the row of those doing the same
   int16_t boat = -1;        // fishers by the sea: index into Fishery::boats
   bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
+  float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
   float labour = 0;         // work done on the task today, in days of 8 hours
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
   uint32_t horse = 0;       // the one they own (Stables::Horse::id), or 0
@@ -523,6 +526,7 @@ class Sim {
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
   Stables stables;                   // every horse that is not on a farm: who owns it, where it stands, who sells it
+  Arms arms;                         // the armour of soldiers, the watch and knights
   Clothes clothes;                   // what becomes of worn-out clothes
   Candles candles;                   // in every room, and who puts in new ones
   Hearths hearths;                   // which homes have something to burn
@@ -538,6 +542,7 @@ class Sim {
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
   Mines mines;                       // what is left in the mines, quarries and clay pits
+  Hunting hunting;                   // the wild animals, and who shoots them
   Goldfields gold;                   // the gold in the hills, from the scouts to the coin
   Harbour harbour;                   // the spice ship, and the mint
   Pets pets;                         // cats, dogs and mice
@@ -555,6 +560,7 @@ class Sim {
   friend class Contracts;
   friend class Dairy;
   friend class Stables;
+  friend class Arms;
   friend class Debts;
   friend class Leases;
   friend class Apprentices;
@@ -565,6 +571,7 @@ class Sim {
   friend class Goldfields;
   friend class Foraging;
   friend class Harbour;
+  friend class Hunting;
   friend class Feuds;
   friend class Planning;
   friend class Taverns;

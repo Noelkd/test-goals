@@ -228,7 +228,9 @@ Combatant* Skirmish::engage(Sim& sim, Crowd& crowd, int agent, int target) {
   c.f.health = std::max(1.f, a.health);
   c.f.skill = std::clamp(a.skill + 8.f * (float)a.rank, 0.f, 100.f);
   c.f.weapon = weaponOf(sim, a, c.side);
-  c.f.armour = c.side == SIDE_law ? 0.2f : 0.f;
+  const bool serves = !sim.jobs.occ(a.occ).wears.empty();
+  c.f.armour = serves ? 0.1f : 0.f;  // a padded coat at least
+  if (serves || c.side != SIDE_folk) c.f.armour = std::max(c.f.armour, sim.arms.protects(sim, a));  // townsfolk keep theirs in the chest
   c.fleeing = c.side == SIDE_folk;  // townsfolk are no fighters
   c.strafe = rng_.chance(0.5f) ? 1.f : -1.f;
   c.think = rng_.range(0.2f, 0.8f);

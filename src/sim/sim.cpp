@@ -461,6 +461,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   resetDayAccumulators();
   nobility.raise(*this);
   taverns.houses.clear();  // of the world before
+  hunting.clear();
   spawnAgents();
   nobility.found(*this);
   feuds.found(*this);
@@ -477,6 +478,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   harbour.found(*this);
   gold.found(*this);
   mines.found(*this);
+  hunting.found(*this);
   diplomacy.reset(world.params.seed);
   tidings.clear();
   player = Player{};
@@ -609,6 +611,7 @@ void Sim::spawnAgents() {
   stockWorkshops();
   livestock.found(*this);
   stables.found(*this);
+  arms.found(*this);
   dairy.found(*this);
   candles.found(*this);
   hearths.found(*this);
@@ -1495,7 +1498,7 @@ void Sim::wearOut(Agent& a) {
   auto newlyInSeason = [&](int res) { return firstOfMonth && econ.def(res).inSeason(now) && !econ.def(res).inSeason(last); };
   for (size_t k = 0; k < a.wear.size() && k < wants.size(); ++k) {
     if (a.wear[k] == 0 && newlyInSeason(wants[k])) s.demandToday[(size_t)wants[k]] += 1.f;  // everybody looks forward to the first berries
-    if (a.wear[k] == 0 || a.wear[k] == Agent::kNoUse || wants[k] == econ.candles) continue;  // candles only go by burning
+    if (a.wear[k] == 0 || a.wear[k] == Agent::kNoUse || wants[k] == econ.candles || Arms::duty(*this, a, (int)k)) continue;  // candles only go by burning, and armour in service wears in Arms::night
     const float pace = hearths.isFuel(wants[k]) ? Hearths::pace(season()) : 1.f;
     const float use = pace * ease * 250.f / std::max(1.f, econ.def(wants[k]).lifeDays);
     int n = (int)use;
@@ -1623,8 +1626,9 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     }
     const bool waiting = task && task->on == LU_sea && !a.aboard;  // on the beach before and after the voyage, or left behind
     if (!waiting && !toOrder) a.offered += flow;
+    if (oc.hunts && !toOrder) a.stalked = flow;
     for (auto& out : outputs) {
-      if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared
+      if (waiting || oc.herd != SK_none || oc.dairy || oc.rustles || oc.hunts) break;  // wool and beasts come from the herd (sim/livestock.h), and milk too (sim/dairy.h). Rustlers take what others have reared, hunters what lives in the wild (sim/hunting.h)
       if (task && task->step == LS_stack) break;  // the hay goes to the farm's stack (Sim::bookFarm)
       if (out.resold || out.side || out.given) continue;
       if (out.leaves && stored(a, out.res) >= out.qty * kBarnDays) continue;
@@ -2623,6 +2627,7 @@ void Sim::tick() {
   candles.minute(*this);
   hearths.minute(*this);
   foraging.minute(*this);
+  hunting.minute(*this);
   outfitters.minute(*this);
   rustlers.minute(*this);
   thefts.minute(*this);
@@ -2694,6 +2699,7 @@ void Sim::finishDay() {
   planning.night(*this);
   livestock.night(*this);
   stables.night(*this);
+  arms.night(*this);
   dairy.night(*this);
   outfitters.night(*this);
   clothes.night(*this);
@@ -2701,6 +2707,7 @@ void Sim::finishDay() {
   hearths.night(*this);
   liftPits();
   mines.night(*this);
+  hunting.night(*this);
   sales.retail(*this, retail_);
   std::fill(retail_.begin(), retail_.end(), 0.f);
   sellToMarket();
@@ -3035,6 +3042,9 @@ void Sim::changeTrades() {
       return v;
     };
     const float farmPlaces = 1.15f * (float)farmland.places(s.id);
+    std::vector<int> lost;  // crafts that nobody on the island follows any more: people remember them, should their wares be wanted again
+    for (int o = 0; o < jobs.occCount(); ++o)
+      if (hands[(size_t)o] < 1.f && !jobs.occ(o).begs && !jobs.at(jobs.occ(o).guild).appointed) lost.push_back(o);
     std::unordered_map<int, int> joined;  // no stampedes: a trade takes on a few new hands a day
     const int tries = (int)n / 50 + 1;
     std::vector<int> asking;
@@ -3052,7 +3062,7 @@ void Sim::changeTrades() {
       const bool spare = spared(cur);
       // farmers see the harvest in first, and even then most would not dream of leaving the land
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > (spare ? 0.75f : 0.25f))) continue;
-      if (s.isCity && s.occCounts[a.occ] < 2 && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
+      if (((s.isCity && s.occCounts[a.occ] < 2) || hands[a.occ] < 2.f) && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
       if (isBuilder(a) && planning.sitesIn(s.id) > 0) continue;  // there is work waiting on the lots
       // a living is what the trade brings in, not what it might
       float now = prospects(cur);
@@ -3064,7 +3074,7 @@ void Sim::changeTrades() {
       float bestV = caught ? 0.f : now + (cur.steady && !spare ? 0.8f : 0.35f);
       for (int c = 0; c < 16; ++c) {
         // half the trades they think of are those of their neighbours, so the big ones are always in mind
-        const int o = c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
+        const int o = c == 0 && !lost.empty() ? lost[(size_t)(a.rng.next() % lost.size())] : c % 2 ? (int)agents[(size_t)people[(size_t)(a.rng.next() % n)]].occ : (int)(a.rng.next() % (uint64_t)jobs.occCount());
         const Occupation& oc = jobs.occ(o);
         const JobDef& g = jobs.at(oc.guild);
         if (o == a.occ || oc.begs || g.appointed || !suits(families.person(a.person), o) || joined[o] > s.occCounts[(size_t)o] / 10) continue;
@@ -3075,6 +3085,7 @@ void Sim::changeTrades() {
         if (oc.digs && !mines.anyFor(s.id, oc.sites[0])) continue;
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
+        if (oc.hunts) v *= std::min(1.f, 2.f * hunting.plenty(s.id));  // the woods are empty
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first
         if (v > bestV) bestV = v, best = o;
       }
@@ -3095,6 +3106,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   s.occCounts[(size_t)occ]++;
   const int oldTool = jobs.occ(a.occ).tool;
   sellUp(a);
+  arms.handIn(*this, a);
   a.bespoke = 0;
   a.occ = (uint16_t)occ;
   if (to.guild != a.job) {

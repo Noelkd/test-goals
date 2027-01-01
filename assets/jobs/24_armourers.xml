@@ -16,20 +16,20 @@
     <structure id="armourers_hall" name="Armourers' Company Hall" sprite="guild_hall_smith" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="armourer" name="Armourer" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:1.05,leather:0.6,coal:1.5" outputs="armour:0.348"/>
-    <occupation id="heaumer" name="Heaumer" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348"/>
-    <occupation id="gorgerer" name="Gorgerer" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348"/>
-    <occupation id="kisser" name="Kisser" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:1.05,leather:0.6,coal:1.5" outputs="armour:0.348"/>
-    <occupation id="furbisher" name="Furbisher" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348" aka="fourbour"/>
+    <occupation id="armourer" name="Armourer" at="home" site="armourers_workshop" headcount="0.25" tool="tools" inputs="iron:1.05,leather:0.6,coal:1.5" outputs="armour:0.348"/>
+    <occupation id="heaumer" name="Heaumer" at="home" site="armourers_workshop" headcount="0.25" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348"/>
+    <occupation id="gorgerer" name="Gorgerer" at="home" site="armourers_workshop" headcount="0.25" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348"/>
+    <occupation id="kisser" name="Kisser" at="home" site="armourers_workshop" headcount="0.25" tool="tools" inputs="iron:1.05,leather:0.6,coal:1.5" outputs="armour:0.348"/>
+    <occupation id="furbisher" name="Furbisher" at="home" site="armourers_workshop" headcount="0.25" tool="tools" inputs="iron:2.1,coal:1.5" outputs="armour:0.348" aka="fourbour"/>
     <occupation id="cutler" name="Cutler" at="home" site="armourers_workshop" headcount="0.303" tool="tools" inputs="iron:0.75,sheaths:1,coal:1" outputs="knives:3"/>
     <occupation id="bladesmith" name="Bladesmith" at="home" site="armourers_workshop" headcount="0.303" tool="tools" inputs="iron:0.75,sheaths:1,coal:2" outputs="knives:3"/>
-    <occupation id="arrowsmith" name="Arrowsmith" at="home" site="armourers_workshop" headcount="0.332" tool="tools" inputs="iron:1.5,coal:1.5" outputs="arrows:15"/>
-    <occupation id="fletcher" name="Fletcher" at="home" headcount="0.332" tool="knives" inputs="wood:1,feathers:1.5" outputs="arrows:15"/>
-    <occupation id="bowyer" name="Bowyer" at="home" headcount="0.291" tool="knives" inputs="wood:1,hemp:1.5" outputs="bows:1.07"/>
-    <occupation id="longbowstringmaker" name="Longbowstringmaker" at="home" headcount="0.291" tool="knives" inputs="hemp:3" outputs="bows:1.07"/>
-    <occupation id="stringer" name="Stringer" at="home" headcount="0.291" tool="knives" inputs="hemp:3" outputs="bows:1.07"/>
-    <occupation id="spurrier" name="Spurrier" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:1.5,coal:1.5" outputs="saddlery:0.536"/>
-    <occupation id="lorimer" name="Lorimer" at="home" site="armourers_workshop" headcount="0.291" tool="tools" inputs="iron:0.75,leather:0.429,coal:1" outputs="saddlery:0.536"/>
+    <occupation id="arrowsmith" name="Arrowsmith" at="home" site="armourers_workshop" headcount="0.4" tool="tools" inputs="iron:1.5,coal:1.5" outputs="arrowheads:45"/>
+    <occupation id="fletcher" name="Fletcher" at="home" headcount="0.85" tool="knives" inputs="wood:1,feathers:1.5,arrowheads:20" outputs="arrows:20"/>
+    <occupation id="bowyer" name="Bowyer" at="home" headcount="0.25" tool="knives" inputs="wood:1,bowstrings:1.07" outputs="bows:1.07"/>
+    <occupation id="longbowstringmaker" name="Longbowstringmaker" at="home" headcount="0.2" tool="knives" inputs="hemp:3" outputs="bowstrings:4"/>
+    <occupation id="stringer" name="Stringer" at="home" headcount="0.2" tool="knives" inputs="hemp:3" outputs="bowstrings:4"/>
+    <occupation id="spurrier" name="Spurrier" at="home" site="armourers_workshop" headcount="0.2" tool="tools" inputs="iron:1.5,coal:1.5" outputs="bits:1.4"/>
+    <occupation id="lorimer" name="Lorimer" at="home" site="armourers_workshop" headcount="0.2" tool="tools" inputs="iron:0.75,leather:0.429,coal:1" outputs="bits:1.4"/>
   </occupations>
   <board>
     <posting id="armourers_supplies" title="Iron wanted" item="iron" qty="3" reward-coin="20" reward-standing="5"

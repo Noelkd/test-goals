@@ -76,8 +76,14 @@ More ways to write down what a trade uses and makes:
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
 * `digs="true"`: what they make comes out of a pit, the first building of their `site`. That `<structure>` needs `lasts`, the days of work for
   one pair of hands in it (each pit gets 60 to 140 % of that). Without a pit they bring up nothing, and nobody new takes up the trade there. `src/sim/mines.h` has the rest.
+* `hunts="true"`: lives on the wild animals of `src/sim/hunting.h`. What they get is in `kGame` in `hunting.cpp`; the `outputs` only tell the planner what
+  an average day brings. `leaves` and `finds` do not apply.
 * **One of several things a day**: `<task>`s without a calendar, each with its own `outputs`, as the smelters have for the five ores. When these `outputs` are raw materials
   (`Task::picksByPrice`), the dearer ones are picked more often, and with `inputs` those there are materials for. Give the trade itself the average of them as `inputs` and `outputs`: the plan of the island goes by that.
+* **Parts**: rather than let two trades each make the whole of a thing from half of what goes into it, give the part a resource of its own. Arrowsmiths make
+  `arrowheads` for the fletchers, stringers `bowstrings` for the bowyers, spurriers and lorimers `bits` for the saddlers.
+* `wears="armour:180"`: on duty they need this, and it lasts so many days of service (`src/sim/arms.cpp`). It has to be a resource with a `want`. They buy it out of their own
+  purse as far as that goes, and the town's chest pays the rest, or the coffer of the house for its knights. Whoever leaves or dies leaves it to the next recruit.
 * `hens="2"`: how many layers each hand of a farm keeps, see below.
 
 ## Where a trade is done

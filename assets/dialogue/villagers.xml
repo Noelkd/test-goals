@@ -8,7 +8,7 @@
                  need:esteem need:purpose  (the need that presses most, see needs/maslow.xml), or content
                  city port town | morning day evening night | winter | indoors outdoors
                  stranger known friend | guildmate underworld master | on_shift off_shift
-                 tool worn_tool makes | thin_seam (their pit gives less and less) worked_out (there is none left to dig in) | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
+                 tool worn_tool makes | thin_seam (their pit gives less and less) worked_out (there is none left to dig in) | hunting (knows where the animals are) | no_materials (idle for want of {lacks}) unsold (a full store) fetching (materials) foraging (food for themselves, in the wild) |
                  debt (owes the bank {owes} coins) overdue (and is behind with it) | collector collecting (out after a debtor) | signing (at a contract, or on the way to one) | apprenticed (away from home to learn a trade) gathering (of the village) helping_build (a house, for a neighbour)
                  sober merry drunk | drinking (has a mug before them) waiting (for one) | keeper bartender (run a tavern, and live in it; carry the trays) |
                  alcoholic (see agents/drunk.xml) | cold_home (it is winter, and they have nothing to burn) | in_rags second_hand (the clothes they wear) | mends_clothes (buys old clothes) papermaker
@@ -190,6 +190,8 @@
     <line job="grocers" if="at:wilds on_shift task:other">You find me {doing}. Free for the taking, if you know where to look.</line>
     <line job="grocers" if="at:forest on_shift task:other">You find me {doing}. I have to be quicker than the squirrels.</line>
     <line job="grocers" if="at:water on_shift task:other">You find me {doing}. The tide brings it in, and I carry it to whoever has a use for it.</line>
+    <line if="hunting at:forest on_shift" priority="2">Hush. You find me {doing}, and you walk like a cow.</line>
+    <line if="hunting !underworld" priority="1">I am {a_trade}. Leave the last of a family alone, and there will be others next year.</line>
     <line job="blacksmith">I am {a_trade}. Everything in {town} starts with ore, coal and a sore back.</line>
     <line job="carpenter">I am {a_trade}. Look up at any roof here and you are looking at our work.</line>
     <line job="wizard">I study what others are afraid to ask about. The {guild} pays for the candles.</line>

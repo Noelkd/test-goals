@@ -26,7 +26,7 @@
     <occupation id="moneyer" name="Moneyer" at="home" site="mint,exchequer,goldsmiths_workshop" headcount="0.291" tool="tools" inputs="silver:0.6" outputs="coinage:22" aka="coiner,minter"/>
     <occupation id="hanaper" name="Hanaper" at="home" headcount="0.291" tool="knives" inputs="osiers:1,silver:0.28" outputs="silver_cups:0.9"/>
     <occupation id="seal_maker" name="Seal-Maker" at="home" headcount="0.291" tool="tools" inputs="wax:0.5,brass:0.3,coal:0.3" outputs="seals:9,brass_jewellery:0.25"/>
-    <occupation id="paternoster" name="Paternoster" at="home" headcount="0.291" tool="knives" inputs="horn:3|wood:1.5" outputs="beads:2.6|wood_beads:3,horn_jewellery:0.5|wood_jewellery:0.7"/>
+    <occupation id="paternoster" name="Paternoster" at="home" headcount="0.291" tool="knives" inputs="horn:3|wood:1.5|bones:4" outputs="beads:2.6|wood_beads:3|bone_beads:2.8,horn_jewellery:0.5|wood_jewellery:0.7|bone_jewellery:0.6"/>
   </occupations>
   <board>
     <posting id="goldsmiths_supplies" title="Silver wanted" item="silver" qty="1" reward-coin="38" reward-standing="5"
