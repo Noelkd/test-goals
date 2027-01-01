@@ -9,7 +9,7 @@
 // Butchers buy whole animals. Those who share a shambles share a beast, and a drover walks it in from the farm (Drive).
 // In the butcher's store it is so many units of the resource "livestock", which his work turns into meat, tallow and horn.
 // The hide comes off as soon as the beast is in: a cattle hide, the skin of a sheep or a goat, or that of a calf. Some bull
-// calves are sold young, as veal, because vellum is made of their skins. Horses go to dealers instead (sim/stables.h). The animals one sees around the player are in wild/herds.h.
+// calves are sold young, as veal, because vellum is made of their skins. Of a beast that dies on the farm the keeper sells the hide. Horses go to dealers instead (sim/stables.h). The animals one sees around the player are in wild/herds.h.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,6 +19,7 @@
 
 class Sim;
 struct Agent;
+struct Economy;
 
 enum StockKind : uint8_t { SK_cattle = 0, SK_sheep, SK_goats, SK_horses, SK_COUNT, SK_none = 255 };
 
@@ -85,6 +86,8 @@ class Livestock {
   static int vealAge(const Herd& h, const Beast& b);      // days at which a calf goes to the butcher; 0 for one that is reared
   bool veal(const Herd& h, const Beast& b, int day) const;  // is one of those, and old enough
   float unitsOf(uint8_t kind, const Beast& b, int day) const;  // of livestock in it
+  struct Skin { int res = -1; float qty = 0; };
+  static Skin skinOf(const Economy& e, uint8_t kind, bool grown);  // what it leaves: a hide, a skin or a calfskin
   const Herd* herdOf(const Sim& sim, const Agent& a) const;
   const Drive* driveOf(const Agent& a) const;
   std::vector<int> heads() const;                         // by kind, all over the island
@@ -95,6 +98,7 @@ class Livestock {
   std::vector<Herd> herds;
   std::vector<Herd> wild;             // nobody's any more: no farm, no keeper, nothing for the market. They have young, and wander
   std::vector<Drive> drives;
+  int died = 0;                       // on the farms, since the world began; their hides went to the keepers
 
  private:
   Beast add(int32_t born, bool male, bool keep);

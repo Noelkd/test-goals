@@ -330,6 +330,14 @@ void Stables::night(Sim& sim) {
     const bool dies = !h.promised && roll(h.beast.id, day, 6) < (age > kOld ? 0.008f : 0.0001f) + (h.care < 0.2f ? 0.02f : 0.f);
     if (!dies) return false;
     ++tally.died;
+    if (h.owner >= 0 && theirs(h, sim.agents[(size_t)h.owner]) && sim.agents[(size_t)h.owner].alive && e.hides >= 0) {  // the knacker pays for the hide
+      Agent& a = sim.agents[(size_t)h.owner];
+      Settlement& s = sim.world.settlements[a.settlement];
+      const float q = Livestock::skinOf(e, SK_horses, true).qty;
+      const double coin = std::min((double)q * sim.priceOf(a.settlement, e.hides) * 0.88, std::max(0.0, s.marketCoin));
+      s.marketStock[(size_t)e.hides] += q, s.supplyToday[(size_t)e.hides] += q;
+      s.marketCoin -= coin, a.coin += (float)coin, a.earned += (float)coin;
+    }
     if (h.owner >= 0 && theirs(h, sim.agents[(size_t)h.owner])) sim.agents[(size_t)h.owner].horse = 0;
     return true;
   }), all.end());

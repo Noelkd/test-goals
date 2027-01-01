@@ -6230,6 +6230,60 @@ TEST(wild_prey_runs_and_can_be_hunted) {
   CHECK_EQ(herd(), 0);
 }
 
+// What hunters and poachers bring home was alive before, and is gone afterwards.
+TEST(hunters_take_real_animals) {
+  using namespace wild;
+  WildScene s;
+  CHECK(s.start(SP_deer, 6, 60.f));
+  Sim& sim = s.sim;
+  const int hunter = sim.jobs.occIndex("hunter"), poacher = sim.jobs.occIndex("poacher");
+  CHECK(sim.jobs.occ(hunter).hunts && sim.jobs.occ(poacher).hunts);
+  for (Agent& a : sim.agents)  // a small island has few of them
+    if (const int i = (int)a.id; a.alive && sim.jobs.occ(a.occ).id == "baker" && i % 2 == 0) sim.changeTrade(a, i % 4 ? hunter : poacher);
+  auto all = [&] {
+    int n = 0;
+    for (int k : sim.hunting.alive()) n += k;
+    return n;
+  };
+  const Hunting::Tally& t = sim.hunting.tally;
+  auto shot = [&] { return t.shot[SP_deer] + t.shot[SP_hare] + t.shot[SP_fox]; };
+  const int before = all();
+  const int arrows = sim.econ.index("arrows");
+  CHECK(before > 50);
+  for (int d = 0; d < 4; ++d) {
+    for (Agent& a : sim.agents)
+      if (a.alive && sim.jobs.occ(a.occ).hunts) a.toolWear = 0, sim.stow(a, arrows, 10.f);
+    sim.advance(1440);
+  }
+  std::printf("    %d animals, %d shot (%d poached), %d born, %d left; %.0f meat\n", before, shot(), t.poached, t.born, all(), t.meat);
+  CHECK(shot() > 5);
+  CHECK(t.meat > 0);
+  CHECK_EQ(all(), before - shot() + t.born);
+  CHECK_EQ(t.shot[SP_boar] + t.shot[SP_wolf] + t.shot[SP_bear], 0);
+  for (const Hunting::Den& d : sim.hunting.dens) CHECK(d.alive() >= 0 && (d.gone >> d.count) == 0);
+
+  // one that is shot near the player falls down there
+  s.sk.update(sim, s.crowd, combat::PlayerInput{}, 0.01f);
+  const Animal* deer = nullptr;
+  for (auto& a : s.wild.animals())
+    if (a.species == SP_deer && a.mood != MD_dead && !deer) deer = &a;
+  CHECK(deer != nullptr);
+  if (!deer) return;
+  const uint32_t id = deer->id;
+  sim.hunting.killed((int)std::floor(deer->home.x / Wildlife::kDen), (int)std::floor(deer->home.y / Wildlife::kDen), deer->member);
+  for (int i = 0; i < 30; ++i) s.sk.update(sim, s.crowd, combat::PlayerInput{}, 1.f / 30.f);
+  for (auto& a : s.wild.animals())
+    if (a.id == id) CHECK(a.mood == MD_dead);
+
+  // no animals, no game
+  for (Hunting::Den& d : sim.hunting.dens) d.gone = (1u << d.count) - 1u;
+  CHECK_EQ(all(), 0);
+  CHECK_EQ(sim.hunting.plenty(0), 0.f);
+  const int had = shot();
+  sim.advance(12 * 60);
+  CHECK_EQ(shot(), had);
+}
+
 TEST(wild_hunters_attack) {
   using namespace wild;
   const float dt = 1.f / 30.f;
@@ -7837,6 +7891,50 @@ TEST(every_beast_gives_its_own_hide) {
   std::printf("    came in with: hides %d, skins %d, calfskins %d\n", seen[0], seen[1], seen[2]);
   for (int n : seen) CHECK(n > 0);
   CHECK_EQ(wrong, 0);
+}
+
+// A beast that dies on the farm leaves its hide to the keeper.
+TEST(dead_beasts_leave_their_hide) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Economy& e = sim.econ;
+  auto hides = [&] {
+    float n = 0;
+    for (const Agent& a : sim.agents)
+      if (a.alive && sim.jobs.occ(a.occ).herd != SK_none) n += Sim::stored(a, e.hides) + Sim::stored(a, e.skins) + Sim::stored(a, e.calfskins);
+    return n;
+  };
+  for (const Agent& a : sim.agents)
+    if (a.alive && sim.jobs.occ(a.occ).herd == SK_cattle) CHECK(std::count(sim.jobs.occ(a.occ).wares.begin(), sim.jobs.occ(a.occ).wares.end(), e.hides) == 1);
+  const float before = hides();
+  for (int d = 0; d < 300 && sim.livestock.died < 3; ++d) {
+    for (Herd& h : sim.livestock.herds) h.care = 0;
+    sim.livestock.night(sim);
+  }
+  std::printf("    %d beasts died and left %.1f hides and skins\n", sim.livestock.died, hides() - before);
+  CHECK(sim.livestock.died >= 3);
+  CHECK(hides() > before + 1.f);
+}
+
+TEST(bones_and_feathers_come_with_the_work) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  const int bones = sim.econ.index("bones"), feathers = sim.econ.index("feathers"), horn = sim.econ.index("horn");
+  CHECK(bones >= 0);
+  CHECK(trade("necromancer").uses(bones) && !trade("necromancer").uses(horn));
+  for (auto& o : trade("feathermonger").outputs) CHECK(o.res != feathers || o.resold);
+  CHECK(!trade("feathermonger").uses(sim.econ.index("poultry")));
+  float had[2] = {}, got[2] = {};
+  auto count = [&](float* n) {
+    n[0] = n[1] = 0;
+    for (const Agent& a : sim.agents) n[0] += Sim::stored(a, bones), n[1] += Sim::stored(a, feathers);
+  };
+  count(had);
+  while (sim.hour() < 20) sim.advance(30);
+  count(got);
+  std::printf("    bones %.0f to %.0f, feathers %.0f to %.0f in a day\n", had[0], got[0], had[1], got[1]);
+  CHECK(got[0] > had[0] && got[1] > had[1]);
 }
 
 // ============================================================ horses
