@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <job id="thieves" name="Thief" colour="#4a4450" share="0.0077" wage="6" civic="false" agent="underworld" underworld="true"
      description="Home to thiefs, pickpockets and cutpurses, and 5 more trades.">
-  <guild id="thieves_guild" name="Thieves' Den" join-fee="8" commission-item="stolen_goods" commission-qty="2" commission-standing="7"
+  <guild id="thieves_guild" name="Thieves' Den" join-fee="8" commission-item="trinkets" commission-qty="1" commission-standing="7"
          hall-sprite="lodge" hall-name="Thieves' Den">
     <ranks>
       <rank name="Member" standing="0" fee="0" skill="0"/>
@@ -19,10 +19,10 @@
     <occupation id="thief" name="Thief" at="street" headcount="1.047" tool="knives" loot="6" shift="night" steals="homes"/>
     <occupation id="pickpocket" name="Pickpocket" at="market" headcount="1.047" loot="5" steals="stalls"/>
     <occupation id="cutpurse" name="Cutpurse" at="market" headcount="1.047" tool="knives" loot="5" steals="stalls"/>
-    <occupation id="burglar" name="Burglar" at="doors" headcount="0.323" tool="tools" outputs="stolen_goods:1.8" steals="homes"/>
+    <occupation id="burglar" name="Burglar" at="doors" headcount="0.323" tool="tools" steals="homes"/>
     <occupation id="rogue" name="Rogue" at="tavern" headcount="1.047" tool="knives" loot="5" shift="late"/>
     <occupation id="grave_robber" name="Grave Robber" at="churchyard" headcount="1.047" tool="tools" outputs="trinkets:1"/>
-    <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5" deals="trinkets,tableware,belts"/>
+    <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5" deals="trinkets,tableware,belts" fences="true"/>
     <occupation id="poacher" name="Poacher" hunts="true" at="forest" headcount="1.047" tool="bows" inputs="arrows:6" outputs="meat:1.9,skins:0.7,furs:0.4"/>
   </occupations>
   <board>

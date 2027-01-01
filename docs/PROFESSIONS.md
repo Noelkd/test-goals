@@ -38,7 +38,7 @@ On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work o
 
 ## What a trade lives on
 
-`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, people on call (`on-call`, and the doctors with `later="patients"`), and trades with neither `outputs` nor `loot`,
+`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, people on call (`on-call`, and the doctors with `later="patients"`), and trades with neither `outputs` nor `loot` nor `steals`,
 are paid by the hour from the town's chest: the guild's `wage` times `post-pay` in `assets/economy/economy.xml`. All others are
 makers and have only what they sell, so the `outputs` of a new trade must be worth more than its `inputs`, and somebody must
 want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
@@ -71,6 +71,11 @@ More ways to write down what a trade uses and makes:
   wanted in the plan of the island, and an empty shelf of it does not stop them working. Hay dealers and gem merchants live like this, with `retail` for their time.
 * **What comes from abroad**: a resource with `import="true"` is brought by the spice ship (`<ship>` in `economy.xml`). A trade can only sell it as a dealer, with the ware in both `inputs` and `outputs`; the loader says so if not.
   They buy at the dock when the ship is in, at `dock-price` of the market price. Use it only for what cannot grow or be dug on the island.
+* **What is smuggled**: an import with `untaxed="true"` is not declared. Whoever deals in it fetches it off the ship after nine in the evening, at `run-price`, and pays no harbour dues.
+* `steals="stalls"`, `"homes"` or `"cargo"` (off the carts that bring up what the ship has landed): takes real things from others (`src/sim/theft.cpp`), which go to
+  somebody of their town with `fences="true"`. A thief needs no `outputs`.
+* `clips="true"`: the silver they make is pared off the coin in the town's tills, as many coins for each as a moneyer strikes from it. The mint makes up for them.
+* **Mending**: `mends="shoes:0.35"` on `repairs` in `economy.xml` lists what can be mended and the part of a new one's life that this gives back. Everything is mended once at most, and only when half worn.
 * **New coin** (`coinage`) is the one ware that is not sold: moneyers strike as much of it as is missing on the island (`src/sim/harbour.cpp`).
 * `finds="gems:0.0015"`: the chance per day of coming upon a whole piece. The miners' gems are the island's only source.
 * `old-clothes="true"`: buys the old clothes of everybody who gets new ones, mends the `cast_offs` and sells the `rags`

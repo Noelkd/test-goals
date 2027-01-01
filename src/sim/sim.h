@@ -187,10 +187,12 @@ struct Agent {
   float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
   float labour = 0;         // work done on the task today, in days of 8 hours
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
+  bool toolMended = false;  // once, which is all it stands
   uint32_t horse = 0;       // the one they own (Stables::Horse::id), or 0
   float pull = 1;           // for those who need one: how well the work goes with the horse they have, or without
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
+  std::vector<uint8_t> mended;  // likewise, 1 for what has been mended since it was new
   std::vector<uint8_t> made;  // likewise, what it is made of: index into Economy::kindsOf() that want
   static constexpr uint8_t kNoUse = 255;
   std::vector<uint8_t> kit;   // per Economy::gear(): what they own for days out in the wilds, 0 none .. 250 new (sim/outfitters.h)
@@ -402,6 +404,13 @@ class Sim {
   bool advances(const Occupation& o, int res) const { return o.assize && (econ.def(res).raw || econ.def(res).assize); }  // corn for the miller, flour for the baker: on the slate until the evening (Sim::advanceCorn)
   std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
   bool dealsIn(const Agent& a, int res) const;    // buys this import on the dock and sells it on
+  std::vector<int> waresOf(const Agent& a) const;  // all they may have to sell now; for a fence also what thieves brought
+  // Mending (the service `repairs`) gives a worn thing part of its life back, once. What it is best spent on: an index into
+  // Economy::wants(), kTool, or kNoMend when nothing they have is both worn and worth it.
+  static constexpr int kTool = -1, kNoMend = -2;
+  int toMend(const Agent& a) const;
+  void mend(Agent& a, int what) const;
+  int mendedToDate() const { return mended_; }
   bool mints(const Occupation& o) const { return econ.coinage >= 0 && !o.outputs.empty() && o.outputs[0].res == econ.coinage; }
   double coinOnIsland() const;                    // in every purse, till, chest and bank of its people
   int townHall(int settlement) const;             // where the bank is, too; -1 if the town has none
@@ -598,7 +607,8 @@ class Sim {
     int meals = 0, promotions = 0;
     Used used;
     double sold = 0;
-    double minted = 0;
+    double minted = 0, clipped = 0;
+    int mended = 0;
   };
 
   struct MbNeed {
@@ -775,6 +785,7 @@ class Sim {
   std::atomic<int> aliveCount_{0};
   uint64_t ticksRun_ = 0;
   double simMsTotal_ = 0;
+  int mended_ = 0;
   int promotionsTotal_ = 0;
 
   // rolled-over accumulators for the current day

@@ -434,8 +434,10 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (!pick("dairy", "", kDairy, 3, o.dairy)) return false;
         o.shop = od->attr("shop") == "true";
         o.rustles = od->attr("rustles") == "true";
-        static const char* kSteals[] = {"", "stalls", "homes"};
-        if (!pick("steals", "", kSteals, 3, o.steals)) return false;
+        static const char* kSteals[] = {"", "stalls", "homes", "cargo"};
+        if (!pick("steals", "", kSteals, 4, o.steals)) return false;
+        o.fences = od->attr("fences") == "true";
+        if (od->attr("clips") == "true") o.clips = 1;  // how many coins that are, below
         for (auto& part : util::split(od->attr("kit"), ',')) {
           const std::string id = util::trim(part);
           if (id.empty()) continue;
@@ -738,6 +740,18 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
       err = "occupation " + o.id + " digs, and so needs a site whose structure has lasts";
       return false;
     }
+  for (auto& o : occs) {  // as much silver comes off the coins as a moneyer puts in
+    if (o.clips <= 0) continue;
+    o.clips = 0;
+    for (auto& m : occs)
+      if (econ.coinage >= 0 && !m.outputs.empty() && m.outputs[0].res == econ.coinage && o.outputs.size() == 1)
+        for (auto& i : m.inputs)
+          if (i.res == o.outputs[0].res) o.clips = m.outputs[0].qty / i.qty;
+    if (o.clips <= 0) {
+      err = "occupation " + o.id + " clips coins, and so makes the one thing that a moneyer strikes them from";
+      return false;
+    }
+  }
   for (auto& o : occs) {
     JobDef& j = jobs[(size_t)o.guild];
     if (o.shop) continue;  // the shop is only a room in the hall
