@@ -3440,6 +3440,8 @@ TEST(bad_trades_are_rejected) {
   fails("inputs=\"wool:", "inputs=\"unicorn:", "unicorn");
   fails("id=\"spinster\"", "id=\"baker\"", "already defined");
   fails("agent=\"townsfolk\"", "agent=\"nobody\"", "no agent program");
+  fails("tool=\"spindle\"", "tool=\"spindle\" wears=\"iron:9\"", "wears 'iron:9'");
+  fails("tool=\"spindle\"", "tool=\"spindle\" wears=\"armour\"", "the days it lasts");
   std::error_code ec;
   fs::remove_all(dir, ec);
 }
@@ -4716,7 +4718,10 @@ TEST(marriages_and_guilds_keep_books) {
   for (auto& [id, m] : c.all())
     if (m.kind == Contracts::Marriage && m.made >= 0) {
       ++fresh, seen += !m.guests.empty();
-      if (m.writer) CHECK(sim.jobs.at(sim.jobs.occ(sim.families.person(m.writer).trade).guild).id == "clergy");
+      if (!m.writer) continue;
+      const Person& w = sim.families.person(m.writer);
+      const bool since = w.agent >= 0 && sim.agents[(size_t)w.agent].tradeSince >= m.made;  // may have left the temple after it
+      CHECK(since || sim.jobs.at(sim.jobs.occ(w.trade).guild).id == "clergy");
     }
   std::printf("    %d marriages written, %d with witnesses; %d guild entries\n", fresh, seen, c.tally.written[Contracts::Membership]);
   CHECK(fresh > 5 && seen > fresh / 2);
@@ -8157,6 +8162,111 @@ TEST(stabled_horses_have_room) {
   }
   std::printf("    %zu of %zu horses stand outside\n", at.size(), sim.stables.all.size());
   CHECK(at.size() * 2 > sim.stables.all.size());
+}
+
+// An arrow needs a head and feathers, a bow a string, and a saddle bits and spurs; nobody makes any of them from half the parts.
+TEST(arrows_bows_and_saddles_take_all_their_parts) {
+  Sim sim(2);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  using Names = std::set<std::string>;
+  auto who = [&](const char* res, bool makes) {
+    Names s;
+    const int r = sim.econ.index(res);
+    CHECK(r >= 0);
+    for (auto& o : sim.jobs.occs)
+      for (auto& i : makes ? o.outputs : o.inputs)
+        if (i.res == r) s.insert(o.id);
+    return s;
+  };
+  CHECK(who("arrows", true) == Names{"fletcher"});
+  CHECK(who("arrowheads", true) == Names{"arrowsmith"});
+  CHECK(who("arrowheads", false) == Names{"fletcher"});
+  CHECK(who("feathers", false).count("fletcher") == 1);
+  CHECK(who("bows", true) == Names{"bowyer"});
+  CHECK(who("bowstrings", true) == (Names{"longbowstringmaker", "stringer"}));
+  CHECK(who("bowstrings", false) == Names{"bowyer"});
+  CHECK(who("saddlery", true) == Names{"saddler"});
+  CHECK(who("bits", true) == (Names{"spurrier", "lorimer"}));
+  CHECK(who("bits", false) == Names{"saddler"});
+}
+
+TEST(soldiers_wear_armour) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int iron = sim.econ.armour, soldier = sim.jobs.occIndex("soldier"), knight = sim.jobs.occIndex("house_knight");
+  CHECK(iron >= 0 && soldier >= 0 && knight >= 0);
+  Agent *a = nullptr, *k = nullptr;
+  for (Agent& x : sim.agents) {
+    if (sim.jobs.occ(x.occ).wears.empty()) continue;
+    CHECK(sim.arms.dressed(sim, x) && sim.arms.protects(sim, x) > 0.f);  // all of them have some on the first day
+    if (x.occ == soldier && !a) a = &x;
+    if (x.occ == knight && !k) k = &x;
+  }
+  CHECK(a && k);
+  if (!a || !k) return;
+  const size_t want = (size_t)sim.jobs.occ(soldier).wears[0].want;
+  auto market = [&](float n) {
+    for (Settlement& s : sim.world.settlements)
+      for (int r : sim.econ.kindsOf(iron)) s.marketStock[(size_t)r] = n;
+  };
+  // none to be had: they stand there without, and are worth less in a battle
+  const float worth = sim.arms.worth(sim, *a);
+  market(0);
+  a->wear[want] = k->wear[want] = 0;
+  sim.arms.night(sim);
+  CHECK(!sim.arms.dressed(sim, *a) && sim.arms.protects(sim, *a) == 0.f && sim.arms.worth(sim, *a) < worth);
+  CHECK(sim.arms.tally.without >= 2);
+  // bought with what the soldier can spare, and the rest from the chest; the house pays for its knight. No coin comes or goes
+  market(50);
+  a->coin = 25, k->coin = 25;
+  sim.world.settlements[a->settlement].treasury = sim.nobility.seats[k->settlement].coffer = 1e5;
+  const double before = sim.coinOnIsland();
+  sim.arms.night(sim);
+  CHECK(sim.arms.dressed(sim, *a) && sim.arms.dressed(sim, *k));
+  CHECK(std::fabs(a->coin - sim.arms.rules.keeps) < 1e-3f);
+  CHECK_EQ(k->coin, 25.f);
+  CHECK(sim.arms.tally.town > 0. && std::fabs(sim.coinOnIsland() - before) < 0.1);
+  // a town without coin cannot help
+  a->wear[want] = 0;
+  sim.world.settlements[a->settlement].treasury = 0;
+  sim.arms.night(sim);
+  CHECK(!sim.arms.dressed(sim, *a));
+  // whoever leaves the service leaves it behind, for the next
+  market(0);
+  a->wear[want] = 200;
+  const int town = a->settlement;
+  CHECK(sim.changeTrade(*a, sim.jobs.occIndex("laborer")));
+  CHECK_EQ((int)a->wear[want], (int)Agent::kNoUse);
+  CHECK_EQ(sim.arms.racks[(size_t)town].size(), 1u);
+  CHECK(sim.changeTrade(*a, soldier));
+  sim.arms.night(sim);
+  CHECK(sim.arms.racks[(size_t)town].empty());
+}
+
+TEST(archers_shoot_at_the_butts) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int archer = sim.jobs.occIndex("archer"), strings = sim.econ.index("bowstrings");
+  CHECK(archer >= 0 && strings >= 0);
+  CHECK_EQ(sim.jobs.occ(archer).tool, sim.econ.bows);
+  CHECK(sim.salaried(sim.jobs.occ(archer)));
+  auto shooting = [&] {
+    int n = 0;
+    for (const Agent& a : sim.agents)
+      if (const Task* t = a.alive && a.occ == archer && a.loc == LOC_work ? sim.taskOf(a) : nullptr) n += t->id == "butts" && a.activity == ACT_work;
+    return n;
+  };
+  int most = 0;
+  for (int h = 0; h < 30 && !most; ++h) sim.advance(60), most = shooting();
+  CHECK(most > 0);
+  for (const Agent& a : sim.agents)
+    if (a.occ == archer) CHECK(sim.arms.worth(sim, a) > 1.f);
+  float used = 0;
+  for (auto& s : sim.world.settlements) s.demandToday[(size_t)strings] = 0;
+  sim.advance(30);
+  for (auto& s : sim.world.settlements) used += s.demandToday[(size_t)strings];
+  CHECK(used > 0.f);
 }
 
 // Butcher to tanner to currier for leather; butcher to fellmonger to tawyer and parchment maker for skins. Nobody jumps the queue.

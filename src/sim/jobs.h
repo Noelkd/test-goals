@@ -176,6 +176,11 @@ struct Occupation {
   bool imports = false;        // deals in what comes over the sea
   bool begs = false;           // lives on what passers-by give (Debts)
   bool collects = false;       // sent after those who owe the bank (Debts)
+  struct Worn {
+    int res = -1, want = -1;   // want: index into Economy::wants() of the thing, whatever it is made of
+    float days = 1;            // of service that it lasts
+  };
+  std::vector<Worn> wears;     // on duty, such as armour: whoever holds the post needs it (sim/arms.h)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift
   float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
   float share = 0;             // starting share of the population

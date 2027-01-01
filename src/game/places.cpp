@@ -734,6 +734,35 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
         }
       }
     }
+  } else if (what == "archer" || what == "soldier" || what == "soldier:bare") {
+    // in the drill yard, or wherever they serve out of doors; bare: one whose armour is worn out
+    if (skipTime) {
+      if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
+      sim_.setHour(opt_.hour >= 0 ? opt_.hour : 11);
+    }
+    found = false;
+    const int trade = sim_.jobs.occIndex(what == "archer" ? "archer" : "soldier");
+    for (int wait = 0; wait < (skipTime ? 90 : 1) && !found; ++wait) {
+      if (wait) sim_.advance(1);
+      for (const Agent& a : sim_.agents) {
+        const Task* t = a.alive && (int)a.occ == trade && !found ? sim_.taskOf(a) : nullptr;
+        if (!t || t->tool != sim_.econ.def(sim_.jobs.occ(trade).tool).id || a.activity != ACT_work || a.loc != LOC_work || a.moving || sim_.arms.dressed(sim_, a) == (what == "soldier:bare")) continue;
+        const Player was = pl;
+        pl.pos = {a.x, a.y}, pl.settlement = a.settlement;
+        crowd_.reset(sim_);
+        const Body* body = crowd_.bodyOf((int)a.id);
+        pl.pos = was.pos, pl.settlement = was.settlement;
+        if (!body || body->walking) continue;
+        const Vec2 at = body->pos;
+        for (const float side : {0.7f, -0.7f, 1.2f, -1.2f}) {
+          const Vec2 p{at.x + std::cos(body->yaw + side) * 3.4f, at.y + std::sin(body->yaw + side) * 3.4f};
+          if (found || w.blocked(p.x, p.y, 0.5f) || !w.clearLine(p, at)) continue;
+          pl.pos = p, pl.settlement = a.settlement, pl.thirdPerson = false;
+          pl.yaw = facing(at), pl.pitch = -0.10f;
+          found = true;
+        }
+      }
+    }
   } else if (what == "drinker") {
     // an alcoholic with the flask at work, out of doors and by daylight
     if (skipTime) {
@@ -1185,6 +1214,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else if (what == "neighbours") toast("Nobody builds a house for a neighbour now. Try again in the late afternoon.", 1);
     else if (what == "apprentice") toast("No apprentice is at work now. Try again in the morning.", 1);
     else if (what == "tavern") toast("Nobody carries drinks round in the taverns now. Try again in the evening.", 1);
+    else if (what == "archer" || what.rfind("soldier", 0) == 0) toast(what == "soldier:bare" ? "Every soldier at drill has armour on." : "Nobody is at drill now. Try again in the morning.", 1);
     else if (what == "drinker") toast("Nobody has a flask at their lips out of doors now. Try again in a while.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
     else if (what == "horsecart") toast("No carter is on the road now. Try again in the morning.", 1);

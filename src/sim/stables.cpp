@@ -19,6 +19,7 @@ constexpr int kStarved = 8;          // days without hay after which the owner g
 constexpr int kUnsold = 3;           // and after which a dealer turns it out to grass
 // GUESS: what the work loses
 constexpr float kNoHorse = 0.35f, kNoShoes = 0.75f, kNoHarness = 0.85f;
+constexpr float kShabby = 0.5f;         // harness that a house of nobles no longer rides out with
 
 float roll(uint32_t id, int day, int what) { return (float)(hash64((uint64_t)id * 2654435761u + (uint64_t)day * 7919u + (uint64_t)what * 104729u) >> 40) / 16777216.f; }
 bool theirs(const Horse& h, const Agent& a) { return h.owner == (int)a.id && h.ownerWas == a.person; }
@@ -399,7 +400,7 @@ void Stables::night(Sim& sim) {
       h.shoes = std::max(0.f, h.shoes - 1.f / std::max(1.f, e.def(e.farriery).lifeDays));
       h.harness = std::max(0.f, h.harness - 1.f / std::max(1.f, e.def(e.saddlery).lifeDays));
       if (h.shoes <= 0.f && (sim.jobs.at(a->job).closed ? fund(sim, *a, 6.f) : true) && !shoe(sim, *a, h)) ++tally.unshod, s.demandToday[(size_t)e.farriery] += 1.f;
-      if (h.harness <= 0.f) {
+      if (h.harness <= (sim.jobs.at(a->job).closed ? kShabby : 0.f)) {
         const size_t r = (size_t)e.saddlery;
         const float price = sim.priceOf(h.town, e.saddlery);
         if (s.marketStock[r] >= 1.f && (a->coin >= price + 5.f || fund(sim, *a, price)) && pays(price)) s.marketStock[r] -= 1.f, h.harness = 1.f, s.demandToday[r] += 1.f;

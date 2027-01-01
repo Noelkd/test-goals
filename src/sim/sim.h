@@ -50,6 +50,7 @@
 #include "sim/planning.h"
 #include "sim/rustlers.h"
 #include "sim/shows.h"
+#include "sim/arms.h"
 #include "sim/stables.h"
 #include "sim/tables.h"
 #include "sim/taverns.h"
@@ -522,6 +523,7 @@ class Sim {
   Taverns taverns;                   // who keeps them, and the drinks
   Livestock livestock;               // cattle, sheep and goats
   Stables stables;                   // every horse that is not on a farm: who owns it, where it stands, who sells it
+  Arms arms;                         // the armour of soldiers, the watch and knights
   Clothes clothes;                   // what becomes of worn-out clothes
   Candles candles;                   // in every room, and who puts in new ones
   Dairy dairy;                       // dairymaids, milkmen and their rounds
@@ -549,6 +551,7 @@ class Sim {
   friend class Contracts;
   friend class Dairy;
   friend class Stables;
+  friend class Arms;
   friend class Debts;
   friend class Leases;
   friend class Apprentices;

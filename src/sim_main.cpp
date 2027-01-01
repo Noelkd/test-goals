@@ -488,6 +488,16 @@ int main(int argc, char** argv) {
                     sim.livestock.heads()[SK_horses], groomed, care / std::max<size_t>(1, st.all.size()), old, st.tally.unshod, st.tally.unfed);
         std::printf("  since the start: %d came from the farms, %d sold, %d handed on, %d turned out to grass, %d died; %.0f coins for stabling, %.0f for hay at home, %.0f for shoes\n", st.tally.bred, st.tally.sold, st.tally.returned, st.tally.turnedOut, st.tally.died, st.tally.livery, st.tally.hay, st.tally.shoeing);
       }
+      {
+        const Arms::Tally& t = sim.arms.tally;
+        int serve = 0, bows = 0;
+        size_t racked = 0;
+        for (auto& rack : sim.arms.racks) racked += rack.size();
+        for (auto& a : sim.agents)
+          if (a.alive) serve += !sim.jobs.occ(a.occ).wears.empty(), bows += sim.jobs.occ(a.occ).id == "archer" && a.toolWear < 1.f;
+        std::printf("Arms: %d serve in armour, %d of them without last night, %d archers with a sound bow; %d suits worn out, %d bought for %.0f coins of their own and %.0f of the town or house, %d handed on, %zu in the armouries\n", serve, t.without, bows, t.wornOut, t.bought,
+                    t.own, t.town, t.issued, racked);
+      }
       const Rustlers::Tally& r = sim.rustlers.tally;
       int rustlers = 0;
       double income = 0;

@@ -70,6 +70,7 @@ enum class FigureAct : uint8_t {
   Call,    // an arm up, to be served
   Climb,   // up or down a rock face with a hook in either hand; `stride` moves the limbs
   Dig,     // drive a spade in, and throw the earth aside
+  Shoot,   // draw a bow, aim and let go
 };
 
 struct FigureMotion {
@@ -98,6 +99,7 @@ class FigureRenderer {
     int look = -1;           // index into the looks given to setLooks; -1 = the player
     uint32_t seed = 0;       // picks body, face, hair and colours
     uint32_t livery = 0;     // 0xRRGGBB: clothes in the colours of a noble house, 0 = those of the trade
+    bool unarmoured = false; // a soldier whose armour is worn out: a plain coat and a cap
     float shabby = 0;        // 0 new clothes .. 1 in rags: the colours have gone
     Vector3 pos{};           // where the feet stand (for Lie: where the head rests)
     float yaw = 0;
@@ -173,9 +175,10 @@ class FigureRenderer {
   void drawList(LitShader& sh, int cascade = -1);  // cascade >= 0: into that shadow map
 
   std::vector<Outfit> outfits_;  // [0] is the player
+  std::vector<Outfit> plainCoats_;  // by look: the same people without their armour
   Outfit child_;                 // of children; the colour of the cloth is that of a parent's trade
   static constexpr float kGrownUp = 14;
-  const Outfit& worn(const Person& p) const { return p.look >= 0 && p.age < kGrownUp ? child_ : outfit(p.look); }
+  const Outfit& worn(const Person& p) const { return p.look >= 0 && p.age < kGrownUp ? child_ : p.unarmoured && p.look < (int)plainCoats_.size() ? plainCoats_[(size_t)p.look] : outfit(p.look); }
   std::vector<Queued> people_;
   std::vector<Plain> plain_;
   Mesh plainMesh_{};
