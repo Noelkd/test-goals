@@ -29,6 +29,7 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `yield` | for `sow`: what a field sown by one worker brings in |
 | `seed` | for `sow`: the corn that goes into it. It is kept back from the harvest (`Farm::seed`) |
 | `rush` | `true`: all hands until it is done |
+| `readies`, `lasts`, `without` | gear for other tasks: which ones, for how many days, and the part of their `outputs` that is left without it (see the fishers below) |
 
 Every month needs at least one task without a `step` that can be done whatever the weather, in a town by the sea and in one
 that is not, so that there is always something to do; the loader checks this.
@@ -82,6 +83,9 @@ More ways to write down what a trade uses and makes:
   (`src/sim/clothes.cpp`). `ClothesRules` has the numbers. In `economy.xml`, `second="old_clothes"` names what people buy who cannot
   pay for the thing itself, and `rags="0.4"` says how much linen is left of one that is past mending.
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
+* `fells="20"`: what they make first comes from trees, so much from each (`src/sim/woodland.{h,cpp}`). They fell at their place in the woods; when
+  it is bare the place moves to the nearest forest with trees on it. A felled tree is a stump, then a young tree, and can be felled again after
+  240 days. Look at it with `test_goals --at felling`.
 * `digs="true"`: what they make comes out of a pit, the first building of their `site`. That `<structure>` needs `lasts`, the days of work for
   one pair of hands in it (each pit gets 60 to 140 % of that). Without a pit they bring up nothing, and nobody new takes up the trade there. `src/sim/mines.h` has the rest.
 * `hunts="true"`: lives on the wild animals of `src/sim/hunting.h`. What they get is in `kGame` in `hunting.cpp`; the `outputs` only tell the planner what
@@ -231,6 +235,13 @@ Beggars are not `salaried`.
   land and cannot be sent anywhere; `sailBoats` moves them along with the boat, and brings them back to the beach.
 * `Sim::roughSea` is the weather at sea: blows of two days, most of them in winter. No boat goes out then, and the crews
   mend nets or bait lines. After 24 days afloat a boat is due to be hauled up and tarred (`step="tar"`).
+* **Gear that has to be got ready**: a `<task>` with `readies="lines" lasts="10" without="0.4"` (bait on the lines, bark for the nets, willow for
+  the eel baskets). It is not picked at random but when it is due (`Sim::dueTask`), and only if the town has something to do it with.
+  The day until which it holds is in `Boat::ready`, for the whole crew, or in `Agent::ready` on the rivers; past that day the tasks it names
+  bring in only the part `without` of their catch (`Sim::tackle`).
+* **Every crew owns its boat** (`Sim::buyBoats`). She lasts for the `tool-days` of the ware `boats`, counted in days at sea. From nine tenths of
+  that on the crew puts coin by (`Boat::kitty`), and then buys the next from the shipwright, or from the market. After three days ashore the guild and
+  the stallkeepers advance what is missing. The boats of the first day are there as the first tools are, part-way through their life.
 * `Boat::where` gives place and heading for any minute of the day, so the game can draw a boat smoothly between minutes.
 * First guesses, to be tuned by playing: the catches, the odds of a gale, 24 days between tarrings, and the fishing grounds
   100 to 230 m from the beach, which are that near so that one can see the boats from the town.

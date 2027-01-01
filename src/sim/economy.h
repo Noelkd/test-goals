@@ -117,6 +117,7 @@ class Economy {
   int carts = -1, horses = -1, farriery = -1, saddlery = -1, livery = -1;  // a cart, a horse, its shoes, its harness, and its keep (sim/stables.h)
   int grain = -1, straw = -1, bran = -1, barrels = -1;
   int armour = -1, bows = -1;  // what soldiers wear, and archers shoot with (sim/arms.h)
+  int boats = -1;    // what a crew of fishers goes out in (sim/fishing.h)
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours

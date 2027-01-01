@@ -400,6 +400,81 @@ void Goldfields::recruit(Sim& sim, int town) {
   if (best && sim.changeTrade(*best, trade)) ++tally.recruits;
 }
 
+// ============================================================ what they take along
+
+namespace {
+constexpr int kKit = 3;
+int kitRes(const Sim& sim, int k) { return sim.econ.index(k == 0 ? "tools" : k == 1 ? "tents" : "carts"); }
+int& kitCount(Goldfields::Kit& kit, int k) { return k == 0 ? kit.picks : k == 1 ? kit.tents : kit.carts; }
+int kitCount(const Goldfields::Kit& kit, int k) { return k == 0 ? kit.picks : k == 1 ? kit.tents : kit.carts; }
+
+// Whoever has a cart for their trade, and one that still holds together.
+bool hasCart(const Sim& sim, const Agent& a) { return sim.econ.carts >= 0 && sim.jobs.occ(a.occ).tool == sim.econ.carts && a.toolWear < 1.f; }
+}  // namespace
+
+double Goldfields::kitCost(const Sim& sim, int town, const Kit& need) const {
+  double sum = 0;
+  for (int k = 0; k < kKit; ++k)
+    if (const int r = kitRes(sim, k), lacks = kitCount(need, k) - kitCount(houses[(size_t)town].kit, k); r >= 0 && lacks > 0) sum += (double)lacks * sim.priceOf(town, r);
+  return sum;
+}
+
+// From the stalls, of whatever they are made of, the cheapest first. After two days without luck somebody is sent to buy it in
+// the town that has the most, as for a building (Planning::buy). What is bought stays in the town's store until all is there.
+bool Goldfields::outfit(Sim& sim, int town, const Kit& need) {
+  House& h = houses[(size_t)town];
+  Settlement& s = sim.world.settlements[(size_t)town];
+  const bool abroad = h.lackedOn >= 0 && sim.day() - h.lackedOn >= 2;
+  bool all = true;
+  for (int k = 0; k < kKit; ++k) {
+    const int first = kitRes(sim, k);
+    if (first < 0) continue;
+    int& have = kitCount(h.kit, k);
+    std::vector<int> kinds = sim.econ.kindsOf(first);
+    std::sort(kinds.begin(), kinds.end(), [&](int x, int y) { return sim.priceOf(town, x) < sim.priceOf(town, y); });
+    const int lacks = kitCount(need, k) - have;
+    if (lacks > 0 && !h.asked[k]) s.demandToday[(size_t)first] += (float)lacks, h.asked[k] = true;
+    auto buy = [&](Settlement& from, int r) {
+      const double price = sim.priceOf(from.id, r);
+      if (have >= kitCount(need, k) || from.marketStock[(size_t)r] < 1.f || s.treasury < price) return false;
+      from.marketStock[(size_t)r] -= 1.f, from.marketCoin += price, s.treasury -= price, sim.daySold_ += price;
+      ++have, ++(k == 0 ? tally.picks : k == 1 ? tally.tents : tally.carts), tally.kit += price;
+      return true;
+    };
+    for (int r : kinds)
+      while (buy(s, r)) {}
+    for (bool more = abroad; more && have < kitCount(need, k);) {
+      Settlement* from = &s;
+      int what = first;
+      for (Settlement& o : sim.world.settlements)
+        for (int r : kinds)
+          if (o.marketStock[(size_t)r] > from->marketStock[(size_t)what]) from = &o, what = r;
+      more = buy(*from, what);
+    }
+    if (have >= kitCount(need, k)) h.asked[k] = false;
+    else all = false;
+  }
+  if (all) h.lackedOn = -1;
+  else if (h.lackedOn < 0) h.lackedOn = sim.day();
+  return all;
+}
+
+// Back in the store, as far as it has not fallen to pieces. lost: nobody has come home with it.
+void Goldfields::giveBack(Sim& sim, Company& c, bool lost) {
+  Kit& kit = houses[(size_t)c.town].kit;
+  const float days = (float)(sim.minute() - c.began) / (float)Sim::kMinutesPerDay;
+  for (int k = 0; k < kKit && !lost; ++k) {
+    const int n = kitCount(c.kit, k), r = kitRes(sim, k);
+    if (n <= 0 || r < 0) continue;
+    const ResourceDef& d = sim.econ.def(r);
+    kit.worn[k] += (float)n * days / std::max(1.f, k == 1 ? d.tripDays : d.toolDays);
+    int left = kitCount(kit, k) + n;
+    while (kit.worn[k] >= 1.f && left > 0) kit.worn[k] -= 1.f, --left;
+    kitCount(kit, k) = left;
+  }
+  c.kit = {};
+}
+
 // In the morning: the town, or one of its villages in turn, has the nearest untried outcrop looked at.
 void Goldfields::sendScouts(Sim& sim, int town) {
   House& h = houses[(size_t)town];
@@ -453,7 +528,7 @@ void Goldfields::sendScouts(Sim& sim, int town) {
   ++tally.parties;
 }
 
-// Miners, an overseer, a cook and guards. The town puts their pay and the coin for the food aside.
+// A carter, miners, an overseer, a cook and guards. The town buys what they need for the work, and puts their pay and the coin for the food aside.
 void Goldfields::sendCaravan(Sim& sim, int town) {
   House& h = houses[(size_t)town];
   Settlement& s = sim.world.settlements[(size_t)town];
@@ -494,6 +569,9 @@ void Goldfields::sendCaravan(Sim& sim, int town) {
     if (a) who.push_back({a, role});
     return a != nullptr;
   };
+  // whoever has a cart comes first
+  const int carters = sim.jobs.index("carters");
+  if (!hire(pick([&](const Agent& a) { return !common(a) ? -1.f : (hasCart(sim, a) ? 100.f : 0.f) + (a.job == carters || sim.jobs.occ(a.occ).id == "laborer" ? 50.f : 0.f) + need(a); }), Carter)) return;
   if (!hire(pick([&](const Agent& a) { return a.job == gov && !sim.jobs.occ(a.occ).collects ? 1.f + a.skill : -1.f; }), Overseer))
     hire(pick([&](const Agent& a) { return digger(a) ? 1.f + a.skill : -1.f; }), Overseer);
   for (int k = 0; k < wanted; ++k)  // every other one knows the trade, and iron and copper are still dug at home
@@ -512,9 +590,17 @@ void Goldfields::sendCaravan(Sim& sim, int town) {
   for (auto& p : who) cost += payOf(p.role);
   cost *= rules.days + 1;
   cost += (double)who.size() * kMealsADay * (rules.days + 1) * sim.econ.mealFoodUnits * 1.6;  // GUESS: what a unit of food costs, with some to spare
-  if (cost > rules.spare * s.treasury) return;
+  Kit kit;
+  kit.picks = (int)miners, kit.tents = ((int)who.size() + 1) / 2, kit.carts = hasCart(sim, *who[0].a) ? 0 : 1;
+  if (cost + kitCost(sim, town, kit) > rules.spare * s.treasury) return;
+  if (!outfit(sim, town, kit)) {  // again tomorrow
+    ++tally.waited;
+    return;
+  }
   Company& c = set(sim, Company::Caravan, town, -1, lode, *trail);
   s.treasury -= cost, c.purse = cost;
+  c.kit = kit, h.kit.picks -= kit.picks, h.kit.tents -= kit.tents, h.kit.carts -= kit.carts;
+  tally.ownCarts += !kit.carts;
   c.homeOn = sim.day() + rules.days;
   c.stall = sim.pickStall(*who[0].a, true);
   std::string list;
@@ -558,7 +644,8 @@ void Goldfields::takeJobs(Sim& sim) {
       const std::string& id = sim.jobs.occ(a.occ).id;
       // the longer it hangs there, the less they ask who does it
       const bool any = sim.day() > j.posted && !sim.jobs.at(a.job).appointed && !sim.jobs.at(a.job).underworld;
-      const float v = id == "carter" ? 100.f : (a.job == carters || id == "laborer" ? 50.f : (any ? 1.f : 0.f));
+      const bool cart = hasCart(sim, a) && !sim.jobs.at(a.job).underworld && !sim.jobs.at(a.job).appointed;
+      const float v = id == "carter" ? 100.f : (cart ? 75.f : (a.job == carters || id == "laborer" ? 50.f : (any ? 1.f : 0.f)));
       if (v > 0 && v + 10.f / (1.f + a.income) > best) best = v + 10.f / (1.f + a.income), carter = &a;
       const float g = a.job == free_company ? 100.f + a.skill : (a.job == army ? 1.f + a.skill : 0.f);
       if (g > bestGuard) bestGuard = g, guard = &a;
@@ -570,9 +657,18 @@ void Goldfields::takeJobs(Sim& sim) {
     // food for the camp: as much as it still needs
     const float meals = camp ? std::max(0.f, (float)camp->who.size() * kMealsADay * (float)(camp->homeOn - sim.day() + 1) - camp->food) : 0.f;
     const double cost = 2.0 * rules.carterPay + 2.0 * rules.guardPay + (double)(meals + 6.f) * sim.econ.mealFoodUnits * 1.6;
-    if (!carter || s.treasury < cost) continue;
+    if (!carter) continue;
+    Kit kit;
+    kit.carts = hasCart(sim, *carter) ? 0 : 1;
+    if (s.treasury < cost + kitCost(sim, j.town, kit)) continue;
+    if (!outfit(sim, j.town, kit)) {
+      ++tally.waited;
+      continue;
+    }
     Company& c = set(sim, Company::Pickup, j.town, -1, j.lode, *trail);
     s.treasury -= cost, c.purse = cost;
+    c.kit = kit, houses[(size_t)j.town].kit.carts -= kit.carts;
+    tally.ownCarts += !kit.carts;
     c.stall = sim.pickStall(*carter, true);
     c.homeOn = (int)std::ceil(meals);  // until they have left: the meals that they take along
     join(sim, c, *carter, Carter);
@@ -664,6 +760,11 @@ void Goldfields::disband(Sim& sim, Company& c, bool home) {
     claims[(size_t)c.lode].heap += c.ore, c.ore = 0;  // it can be fetched another time
   }
   s.treasury += c.purse, c.purse = 0;
+  if (c.cart() && !c.kit.carts && !c.who.empty() && c.who[0].role == Carter && isStill(sim, c.who[0])) {  // a hired cart wears as well
+    Agent& a = sim.agents[(size_t)c.who[0].agent];
+    if (hasCart(sim, a)) a.toolWear = std::min(1.f, a.toolWear + (float)(sim.minute() - c.began) / (float)Sim::kMinutesPerDay / std::max(1.f, sim.econ.def(sim.econ.carts).toolDays));
+  }
+  giveBack(sim, c, !home && c.stage != Company::Meeting);
   for (auto& m : c.who)
     if (isStill(sim, m)) release(sim.agents[(size_t)m.agent]);
   c.who.clear();
@@ -708,7 +809,8 @@ void Goldfields::load(Sim& sim, Company& c, bool all) {
     c.who.erase(c.who.begin() + (std::ptrdiff_t)i);
   }
   const auto miners = std::count_if(c.who.begin(), c.who.end(), [](const Member& k) { return k.role == Miner; });
-  if (c.who.empty() || (c.kind == Company::Caravan && (miners < 1 || c.food < (float)c.who.size() * kMealsADay))) {
+  const bool cart = c.kit.carts > 0 || (!c.who.empty() && c.who[0].role == Carter);  // or it stayed behind with its owner
+  if (c.who.empty() || !cart || (c.kind == Company::Caravan && (miners < 1 || c.food < (float)c.who.size() * kMealsADay))) {
     c.food = 0;  // eaten on the spot, says everybody
     disband(sim, c, false);
     return;
@@ -738,6 +840,7 @@ void Goldfields::camp(Sim& sim, Company& c) {
     } else if (dig && !mealtime) {
       if (k.role == Miner) deed = claim.left > 0 ? Mines : Sits;
       else if (k.role == Overseer) deed = Oversees;
+      else if (k.role == Carter) deed = h == 12 || h == 13 ? Sits : (claim.heap > 1.f ? Loads : Gathers);
       else if (k.role == Cook) deed = h == 9 || h == 10 || h == 15 ? Gathers : (h == 11 || h == 17 ? Cooks : Sits);
     }
     if (deed != k.deed) {
@@ -886,7 +989,7 @@ void Goldfields::step(Sim& sim, Company& c, bool& over) {
       for (size_t i = 0; i < c.who.size(); ++i) {
         Member& k = c.who[i];
         Agent& a = sim.agents[(size_t)k.agent];
-        const uint8_t deed = i == 0 ? Oversees : (k.role == Cook ? Lays : (k.role == Guard ? Watches : (i % 3 == 0 ? Gathers : Pitches)));
+        const uint8_t deed = k.role == Overseer ? Oversees : (k.role == Cook ? Lays : (k.role == Guard ? Watches : (i % 3 == 0 ? Gathers : Pitches)));
         if (k.deed != deed) k.deed = deed, walkTo(sim, c.trail, a, placeAt(sim.world, c, i, deed));
         else if (!a.moving) a.activity = ACT_work, c.set = std::min(1.f, c.set + 1.f / (float)kSetting);
       }

@@ -126,6 +126,11 @@ struct Task {
   WorkPlace place;
   std::string siteSpec;       // as written, until Jobs::load has read every guild
   bool trip = false;          // a day out in the wilds: what they carry in their pack counts, and wears (sim/outfitters.h)
+  // Work that gets the gear ready for other work: bait on the lines, nets steeped in bark. Without it the others bring in less.
+  std::vector<std::string> readies;  // ids of those tasks; empty for most
+  float lasts = 0;            // days a day of it holds for everybody who did it
+  float without = 1;          // part of a catch that is left when it has not been done
+  std::vector<int> needs;     // index of the tasks that ready this one
   bool picksByPrice(const Economy& econ) const;  // one of several wares they could bring in or make, and so whichever sells
   bool always() const { return (step == LS_none || step == LS_stack) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
   bool gathers() const { return name.find("{plant}") != std::string::npos; }  // picks what grows wild
@@ -171,6 +176,7 @@ struct Occupation {
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
   bool digs = false;           // takes what it makes out of the ground at the first of `sites` (sim/mines.h)
+  float fells = 0;             // takes trees for it: how much of what it makes first is in one (sim/woodland.h)
   bool hunts = false;          // lives on the wild animals: they give the outputs (sim/hunting.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn

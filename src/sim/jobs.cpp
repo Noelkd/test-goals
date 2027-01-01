@@ -255,6 +255,12 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   markResold(t.inputs, t.outputs);
   if (t.step == LS_stack && t.outputs.size() != 1) return fail(" must have one output, the hay");
   if (t.step == LS_thresh && t.outputs.empty()) return fail(" must have outputs, the corn first");
+  for (auto& id : util::split(n.attr("readies"), ','))
+    if (!util::trim(id).empty()) t.readies.push_back(util::trim(id));
+  t.lasts = std::strtof(n.attr("lasts", "0").c_str(), nullptr);
+  t.without = std::strtof(n.attr("without", "1").c_str(), nullptr);
+  if (t.readies.empty() ? t.lasts > 0 || t.without != 1.f : !(t.lasts >= 1.f) || !(t.without > 0.f && t.without < 1.f) || t.step != LS_none || t.inputs.empty() || !t.outputs.empty())
+    return fail(" needs readies, lasts=\"1\" day or more, without between 0 and 1, inputs, outputs=\"\" and no step, all of them or none");
   return true;
 }
 }  // namespace
@@ -563,6 +569,11 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         }
         o.digs = od->attr("digs", "false") == "true";
+        o.fells = std::strtof(od->attr("fells", "0").c_str(), nullptr);
+        if (o.fells < 0 || (o.fells > 0 && (o.at != AT_forest || o.outputs.empty()))) {
+          err = path + ": occupation " + o.id + " has fells, and so needs at=\"forest\" and something that it makes";
+          return false;
+        }
         o.hunts = od->attr("hunts", "false") == "true";
         o.onlyAtSite = od->attr("only-at-site", "false") == "true";
         o.begs = od->attr("begs", "false") == "true";
@@ -586,6 +597,15 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             for (auto& l : leaves) i.leaves |= i.res == l.res;
           o.tasks.push_back(std::move(t));
         }
+        for (size_t k = 0; k < o.tasks.size(); ++k)
+          for (auto& id : o.tasks[k].readies) {
+            const auto it = std::find_if(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.id == id; });
+            if (it == o.tasks.end() || !it->readies.empty()) {
+              err = path + ": task '" + o.tasks[k].id + "' of " + o.id + " readies \"" + id + "\", which is no other work of theirs";
+              return false;
+            }
+            it->needs.push_back((int)k);
+          }
         o.steady = od->hasAttr("steady") ? od->attr("steady") == "true" : j.steady;
         o.leaveMonths = j.leaveMonths;
         if (od->hasAttr("leave-months") && !parseMonths(od->attr("leave-months"), o.leaveMonths)) {
@@ -595,7 +615,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         // whatever the month, the water and the weather, there has to be something to do that never runs out
         for (int m = 0; m < 12 && !o.tasks.empty(); ++m)
           for (int by : {WA_sea, WA_river})
-            if (std::none_of(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.always() && (t.by == WA_any || t.by == by) && (t.months >> m & 1); })) {
+            if (std::none_of(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.always() && t.readies.empty() && (t.by == WA_any || t.by == by) && (t.months >> m & 1); })) {
               err = path + ": occupation " + o.id + " has no task without a step in " + kMonths[m] + (o.at == AT_water ? (by == WA_sea ? " ashore in towns by the sea" : " on the bank in towns by a river") : "");
               return false;
             }
