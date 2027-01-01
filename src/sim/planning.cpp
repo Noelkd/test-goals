@@ -11,6 +11,8 @@ const char* kHouse = "house_large";
 constexpr int kPerSite = 4;          // builders sent to a lot before the next gets any
 constexpr int kStages = 4;           // steps in which a house is seen to grow
 constexpr int kWaits = 20;           // days before a request nobody could grant is dropped
+constexpr float kHouseHigh = 8.2f;
+constexpr float kAhead = 0.2f, kOrdered = 0.5f;  // of the work: how early materials are bought, and what is only needed later on, as it may have to be made first
 constexpr double kDayMinutes = 480;  // of work
 
 int stageOf(const Planning::Works& k) { return std::min(kStages - 1, (int)(k.progress() * kStages)); }
@@ -21,13 +23,28 @@ int stageOf(const Planning::Works& k) { return std::min(kStages - 1, (int)(k.pro
 bool Planning::describe(const Sim& sim, Works& k) const {
   k.materials.clear();
   auto add = [&](const char* id, float qty) {
-    if (const int r = sim.econ.index(id); r >= 0) k.materials.push_back({r, qty, 0.f});
+    if (const int r = sim.econ.index(id); r >= 0) k.materials.push_back({r, qty});
+  };
+  // Walls, roof and windows, by its size. What the structure's own list names already stays as it is there.
+  auto fabric = [&](const std::string& sprite, float high) {
+    const float wall = 2.f * (k.w + k.d) * high, under = k.w * k.d;
+    auto part = [&](const char* id, float qty, float from, float to) {
+      const int r = sim.econ.index(id);
+      if (r >= 0 && std::none_of(k.materials.begin(), k.materials.end(), [&](const Works::Item& m) { return m.res == r; })) k.materials.push_back({r, std::max(0.1f, std::round(qty * 10.f) / 10.f), 0.f, from, to});
+    };
+    part("stone", wall * (town::isMasonry(sprite) ? rules.stoneWall : rules.footing), 0.f, 0.5f);
+    part("lime", wall * rules.lime, 0.f, 0.8f);
+    part("hardware", under * rules.nails, 0.f, 1.f);
+    if (sprite == "cistern") return;  // open to the sky
+    part("tiles", under * rules.tiles, 0.5f, 0.85f);
+    part("glass", wall * rules.glass, 0.8f, 1.f);
+    part("lead", wall * rules.glass * rules.cames, 0.8f, 1.f);
   };
   if (k.structure.empty() || k.structure == kHouse) {
     k.structure = kHouse, k.name = "House", k.guild = -1;
     k.w = 8.f, k.d = 11.f, k.ground = GR_street;
     k.need = k.w * k.d * rules.workPerArea;
-    add("wood", 12), add("stone", 8), add("planks", 3);
+    add("wood", 12), add("planks", 3), fabric(kHouse, kHouseHigh);
     return true;
   }
   if (k.guild < 0 || k.guild >= sim.jobs.count()) return false;
@@ -38,19 +55,28 @@ bool Planning::describe(const Sim& sim, Works& k) const {
   k.w = sd->width, k.d = sd->depth, k.ground = sd->ground;
   const bool yard = town::isYard(sd->sprite);
   k.need = std::max(4.f, k.w * k.d * (yard ? rules.yardWork : rules.workPerArea));
-  for (auto& c : sd->cost) k.materials.push_back({c.res, c.qty, 0.f});
-  if (k.materials.empty()) add("wood", yard ? 6.f : 12.f), add("stone", yard ? 3.f : 8.f);
+  for (auto& c : sd->cost) k.materials.push_back({c.res, c.qty});
+  if (k.materials.empty()) {
+    add("wood", yard ? 6.f : 12.f);
+    if (yard) add("stone", 3);
+  }
+  if (!yard) fabric(sd->guildHall ? sim.jobs.at(k.guild).guildHallSprite : sd->sprite, sd->height);
   return true;
+}
+
+double Planning::goods(const Sim& sim, const Works& k) const {
+  double sum = 0;
+  for (auto& m : k.materials) sum += (double)m.qty * sim.priceOf(k.town, m.res);
+  return sum * (1.0 + rules.spare);
 }
 
 double Planning::priceOf(const Sim& sim, int town, int guild, const std::string& structure) const {
   Works k;
-  k.guild = guild, k.structure = structure;
+  k.town = town, k.guild = guild, k.structure = structure;
   if (!describe(sim, k)) return 0;
-  double sum = labour(k);
-  for (auto& m : k.materials) sum += (double)m.qty * sim.priceOf(town, m.res);
+  double sum = labour(k) + goods(sim, k);
   if (guild >= 0)
-    if (const StructureDef* sd = sim.jobs.at(guild).structure(structure)) sum += sd->costCoin;  // fittings and tools
+    if (const StructureDef* sd = sim.jobs.at(guild).structure(structure)) sum += sd->costCoin;  // furniture and tools
   float fee = rules.lotFee;
   if (sim.nobility.governs(town)) fee *= 0.5f + 1.5f * sim.nobility.character(sim, (uint32_t)sim.nobility.rulerOf(town)).greed;
   return std::ceil(sum * (1.0 + fee));
@@ -71,10 +97,9 @@ Planning::Works& Planning::ask(Sim& sim, int town, uint8_t client, int guild, co
 
 double Planning::priceAmongNeighbours(const Sim& sim, int town) const {
   Works k;
+  k.town = town;
   describe(sim, k);
-  double sum = 0;
-  for (auto& m : k.materials) sum += (double)m.qty * sim.priceOf(town, m.res);
-  return std::ceil(sum * 1.1 * (1.0 + sim.apprentices.rules.plot));
+  return std::ceil(goods(sim, k) * (1.0 + sim.apprentices.rules.plot));
 }
 
 const Planning::Works* Planning::raising(int village) const {
@@ -96,10 +121,7 @@ Planning::Reply Planning::eldersAsk(Sim& sim, int town, int village, PersonId wh
 float Planning::lendAHand(int building, float days) {
   for (Works& k : works) {
     if (k.building != building || k.stage != Building_) continue;
-    float stocked = 1.f;
-    for (auto& m : k.materials) stocked = std::min(stocked, m.qty > 0 ? m.bought / m.qty : 1.f);
-    if (stocked > 0.999f) stocked = 1.f;
-    const float did = std::clamp(k.need * stocked - k.done, 0.f, days);
+    const float did = std::clamp(k.need * k.stocked() - k.done, 0.f, days);
     k.done += did;
     return did;
   }
@@ -434,11 +456,11 @@ void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
   buy(sim, k);
 }
 
-// Materials are bought at the market as the work goes on, always a fifth ahead of it.
+// Materials are bought at the market as the work goes on, always a fifth ahead of it, and tiles and glass earlier.
 void Planning::buy(Sim& sim, Works& k) {
-  const float ahead = std::min(1.f, k.progress() + 0.2f);
   for (auto& m : k.materials) {
-    float want = m.qty * ahead - m.bought;
+    const float ahead = k.progress() + (m.from > 0 ? kOrdered : kAhead);
+    const float want = m.qty * std::clamp((ahead - m.from) / (m.to - m.from), 0.f, 1.f) - m.bought;
     if (want <= 1e-3f) continue;
     Settlement* from = &sim.world.settlements[(size_t)k.town];
     if (from->marketStock[(size_t)m.res] < want) {
@@ -454,6 +476,7 @@ void Planning::buy(Sim& sim, Works& k) {
     from->marketStock[(size_t)m.res] -= got;
     from->marketCoin += cost, k.purse -= cost;
     m.bought += got;
+    tally.bought[(size_t)m.res] += got, tally.lacking[(size_t)m.res] += got < want * 0.999f;
   }
 }
 
@@ -470,7 +493,7 @@ void Planning::finish(Sim& sim, Works& k) {
   if (k.guild < 0) {
     b.structureId = b.spriteName = kHouse;
     b.name = "Home";
-    b.kind = BK_home, b.job = -1, b.capacity = 6, b.h = 8.2f;
+    b.kind = BK_home, b.job = -1, b.capacity = 6, b.h = kHouseHigh;
   } else {
     const StructureDef* sd = sim.jobs.at(k.guild).structure(k.structure);
     b.structureId = k.structure;
@@ -487,6 +510,7 @@ void Planning::finish(Sim& sim, Works& k) {
   charge(sim, k, -k.purse);  // what is over
   k.purse = 0;
   ++raised, ++revision;
+  ++tally.done, tally.days += k.finished - k.started;
   sim.buildingsChanged();
   const Person& owner = sim.families.person(k.person);
   if (k.family && k.client == Villager && owner.alive() && owner.town == k.town) {
@@ -647,6 +671,7 @@ void Planning::found(Sim& sim) {
   works.clear(), notes.clear();
   banks.assign(S, {});
   purses.assign(S * (size_t)sim.jobs.count(), 0.0);
+  tally = {}, tally.bought.assign((size_t)sim.econ.count(), 0.0), tally.lacking.assign(tally.bought.size(), 0);
   next_ = 1, revision = 0, raised = loansMade = seized = 0, lentInAll = 0;
   for (size_t t = 0; t < S; ++t) {  // the town puts up what its bank starts with
     Settlement& s = sim.world.settlements[t];
@@ -663,10 +688,10 @@ void Planning::found(Sim& sim) {
     k.stage = Building_;
     k.need = k.w * k.d * rules.workPerArea;
     k.done = k.need * rng.range(0.1f, 0.6f);
-    k.price = labour(k) + 60;
+    k.price = labour(k) + goods(sim, k);
     k.purse = std::min(std::max(0.0, sim.world.settlements[(size_t)k.town].treasury), k.price * (1.0 - k.progress()));
     sim.world.settlements[(size_t)k.town].treasury -= k.purse;
-    for (auto& m : k.materials) m.bought = m.qty * std::min(1.f, k.progress() + 0.2f);
+    for (auto& m : k.materials) m.bought = m.qty * std::clamp((k.progress() + kAhead - m.from) / (m.to - m.from), 0.f, 1.f);
     b.name = "House being built";
     b.progress = (float)stageOf(k) / kStages;
   }
@@ -686,10 +711,7 @@ void Planning::minute(Sim& sim) {
     if (it == at.end()) continue;
     Works& k = *it->second;
     ++k.hands;
-    float stocked = 1.f;  // no further than the materials reach
-    for (auto& m : k.materials) stocked = std::min(stocked, m.qty > 0 ? m.bought / m.qty : 1.f);
-    if (stocked > 0.999f) stocked = 1.f;
-    const float days = std::min((float)(kEvery / kDayMinutes) * (0.72f + 0.28f * a.skill / 100.f), k.need * stocked - k.done);
+    const float days = std::min((float)(kEvery / kDayMinutes) * (0.72f + 0.28f * a.skill / 100.f), k.need * k.stocked() - k.done);  // no further than the materials reach
     if (days <= 0.f) continue;
     k.done += days;
     const double pay = std::min(k.purse, (double)days * rules.dayPay);
@@ -730,6 +752,7 @@ void Planning::night(Sim& sim) {
     }
     k.idle = k.started < sim.day() && before <= k.seen + 0.01f ? k.idle + 1 : 0;
     k.seen = before;
+    tally.idle += k.idle > 0;
     if (const float shown = (float)stageOf(k) / kStages; shown != b.progress) b.progress = shown, ++revision;
   }
   bool opened = false;

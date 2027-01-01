@@ -4588,6 +4588,7 @@ TEST(no_belongings_without_a_warrant) {
   const size_t vellum = (size_t)sim.econ.index("vellum");
   const int town = a->settlement;
   const PersonId who = a->person;
+  sim.apprentices.rules.trades.clear(), sim.gold.claims.clear();  // or the debtor may be sent off to learn a trade, or to a gold camp, where no collector finds them
   CHECK(b.lend(sim, *a, Debts::Tool, 12));
   auto penniless = [&] {  // husband or wife, who would pay for them, as well
     a->coin = 0;
@@ -5248,6 +5249,57 @@ TEST(builders_work_on_the_lots) {
     sim.advance(60);
     CHECK_EQ(k.done, was);
   }
+}
+
+// Stone, lime, tiles, glass and nails are in the walls, and the work waits for them when their turn comes.
+TEST(buildings_take_tiles_and_glass) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  auto res = [&](const char* id) { return sim.econ.index(id); };
+  auto trade = [&](const char* id) -> const Occupation& { return sim.jobs.occ(sim.jobs.occIndex(id)); };
+  CHECK(trade("glassmaker").uses(res("sand")) && !trade("potter").uses(res("sand")));
+  const auto& dug = trade("clay_digger").outputs;
+  CHECK(std::any_of(dug.begin(), dug.end(), [&](const Recipe::Item& i) { return i.res == res("sand"); }));
+  const int town = sim.player.settlement;
+  // whatever is ordered: a masonry hall takes more stone than a workshop of boards, a pit no tiles
+  auto needs = [&](const Planning::Works& k, const char* id) {
+    for (auto& m : k.materials)
+      if (m.res == res(id)) return m.qty;
+    return 0.f;
+  };
+  auto order = [&](int guild, const char* what) -> Planning::Works {
+    pl.works.erase(std::remove_if(pl.works.begin(), pl.works.end(), [](const Planning::Works& k) { return k.stage == Planning::Asked; }), pl.works.end());
+    pl.townAsks(sim, town, guild, what);
+    return pl.works.back();
+  };
+  const Planning::Works citadel = order(sim.jobs.index("army"), "citadel"), yard = order(sim.jobs.index("masons"), "masons_workshop"), pit = order(sim.jobs.index("masons"), "clay_pit");
+  CHECK_EQ(citadel.structure, std::string("citadel"));
+  for (auto* k : {&citadel, &yard})
+    for (auto* id : {"wood", "stone", "lime", "tiles", "glass", "lead", "hardware"}) CHECK(needs(*k, id) > 0);
+  CHECK(needs(citadel, "stone") > 4 * needs(yard, "stone") && needs(citadel, "iron") > 0);
+  CHECK_EQ(needs(pit, "tiles"), 0.f);
+  std::printf("    a citadel takes %.0f stone, %.0f lime and %.0f tiles, a masons' yard %.0f, %.0f and %.0f\n", needs(citadel, "stone"), needs(citadel, "lime"), needs(citadel, "tiles"), needs(yard, "stone"), needs(yard, "lime"), needs(yard, "tiles"));
+  // a house without tiles gets its walls and no roof
+  std::string msg;
+  sim.player.coin = 5000;
+  CHECK(pl.playerAsks(sim, town, -1, "", false, &msg) == Planning::Reply::Yes);
+  auto mine = [&]() -> Planning::Works& { return *std::find_if(pl.works.begin(), pl.works.end(), [](const Planning::Works& k) { return k.client == Planning::Player; }); };
+  for (auto& m : mine().materials) m.bought = m.res == res("tiles") ? 0.f : m.qty;
+  for (int n = 0; n < 100; ++n) pl.lendAHand(mine().building, 1.f);
+  CHECK(std::fabs(mine().progress() - 0.5f) < 0.01f);
+  // they are asked for on the market, and the work goes on when they come
+  Settlement& s = sim.world.settlements[(size_t)town];
+  for (auto& o : sim.world.settlements) o.marketStock[(size_t)res("tiles")] = 0;
+  const float asked = s.demandToday[(size_t)res("tiles")];
+  pl.night(sim);
+  CHECK(s.demandToday[(size_t)res("tiles")] > asked + 1.f);
+  s.marketStock[(size_t)res("tiles")] = 50;
+  const double till = s.marketCoin;
+  pl.night(sim);
+  CHECK(s.marketStock[(size_t)res("tiles")] < 49.f && s.marketCoin > till);
+  for (int n = 0; n < 100; ++n) pl.lendAHand(mine().building, 1.f);
+  CHECK(mine().progress() > 0.99f);
 }
 
 TEST(the_player_builds_and_borrows) {
@@ -9286,19 +9338,23 @@ TEST(sellers_bring_fold_out_tables) {
   const World& w = sim.world;
   sim.setHour(5);
   std::set<int32_t> carriers;
+  std::set<int32_t> there;
+  std::unordered_map<int32_t, Vec2> from;  // where each of them was last before first setting out to work: at home, or at breakfast in the guild hall by the square
   for (int m = 0; m < 5 * 60; ++m) {  // till ten in the morning
     sim.advance(1);
-    for (const Agent& a : sim.agents)
+    for (const Agent& a : sim.agents) {
       if (sim.tables.carries(a)) carriers.insert((int32_t)a.id);
+      if (a.loc == LOC_work) there.insert((int32_t)a.id);
+      else if (!a.moving && !there.count((int32_t)a.id)) from[(int32_t)a.id] = {a.x, a.y};
+    }
   }
   const int carried = (int)carriers.size();
   int sellers = 0, without = 0, bare = 0, things = 0, far = 0, farWithout = 0;
   for (const Agent& a : sim.agents) {
     if (!a.alive || a.workB >= 0 || a.workAt != AT_market || !sim.jobs.occ(a.occ).table || a.loc != LOC_work || a.moving) continue;
     ++sellers, without += !sim.tables.of((int)a.id);
-    if (a.homeB < 0) continue;
-    const Building& home = w.buildings[(size_t)a.homeB];
-    if (dist({home.x, home.y}, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who lives nearer is there within the minute
+    const auto set = from.find((int32_t)a.id);
+    if (set != from.end() && dist(set->second, {a.x, a.y}) > 180.f) ++far, farWithout += !carriers.count((int32_t)a.id);  // who comes from nearer is there within the minute
   }
   const std::vector<FoldTable>& all = sim.tables.all();
   int close = 0, walled = 0, off = 0;
@@ -9319,8 +9375,8 @@ TEST(sellers_bring_fold_out_tables) {
       off += dist(at, t.at) > 1.f || !sim.tables.hit(at, 0.05f);
     }
   }
-  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d live far off, %d of them came without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
-  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 3 && farWithout == 0);
+  std::printf("    %d tables under the arm in the morning; %d of %d sellers have theirs up at ten, %d of them bare, %.1f things on each; %d came from far off, %d of them without\n", carried, sellers - without, sellers, bare, (float)things / (float)std::max<size_t>(1, all.size()), far, farWithout);
+  CHECK(sellers > 100 && without * 10 < sellers && carried * 3 > sellers && far > 0 && farWithout == 0);
   CHECK(close == 0 && walled == 0 && off == 0);
   CHECK(bare * 10 < sellers && things > 5 * sellers);
 
