@@ -15,6 +15,7 @@ std::string join(const std::vector<std::string>& v, std::string_view sep);
 bool startsWith(std::string_view s, std::string_view p);
 std::string fmt(const char* f, ...);
 std::string formatSi(double v);
+std::string price(double coins);  // "12"; below one coin "0.25", so that nothing cheap looks free
 
 bool fileExists(const std::string& path);
 bool dirExists(const std::string& path);
