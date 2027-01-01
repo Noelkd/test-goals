@@ -1105,7 +1105,7 @@ void Goldfields::fight(Sim& sim, Raid& r, Company& c) {
   const bool held = hashFloat(r.gang[0].agent, salt, 9926) < theirs / std::max(0.01f, theirs + ours);
   auto wound = [&](int agent, float least, float more) {
     Agent& a = sim.agents[(size_t)agent];
-    a.health = std::max(14.f, a.health - least - more * hashFloat(agent, salt, 9927));
+    a.health = std::max(14.f, a.health - sim.spared(a) * (least + more * hashFloat(agent, salt, 9927)));
     if (hashFloat(agent, salt, 9928) < 0.03f) release(a), sim.killAgent(a), ++tally.killed;
   };
   const std::string town = sim.world.settlements[(size_t)r.town].name, what = r.camp ? "the gold camp of " : "a cart of gold ore on the way to ";

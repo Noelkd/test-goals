@@ -522,6 +522,7 @@ void Sim::spawnAgents() {
   foraging.clear();
   Rng rng = Rng::fromSeed(world.params.seed, 9001);
   findPitches();
+  hoards.found(*this);
   mapWorkplaces();
   for (auto& s : world.settlements) {
     int sid = s.id;
@@ -932,7 +933,7 @@ void Sim::treat(Agent& a, ThreadDelta& td, int32_t m) const {
   constexpr float kIll = 70.f, kDying = 30.f;
   constexpr uint8_t kDose = 62;              // of Agent::wear
   if (a.health >= kIll || a.loc != LOC_home || a.moving || m - a.dosedAt < kBetween) return;
-  auto have = [&](int k) { return k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0; };
+  auto have = [&](int k) { return owns(a, k); };
   auto wantsNew = [&](int res) { td.demand[(size_t)a.settlement * (size_t)econ.count() + (size_t)res] += 1.f; };
   if (const int k = econ.wantIndex(econ.elixirs); a.health < kDying && have(k)) {
     a.wear[(size_t)k] = 0, a.health = std::min(100.f, a.health + 60.f), a.dosedAt = m;
@@ -1048,7 +1049,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   else a.warmth -= dm * 0.2f;
   if (a.hunger >= 96.f) a.health -= dm * 0.03f;
   if (a.warmth >= 92.f) a.health -= dm * 0.015f;
-  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= dm * 0.05f;  // a fever, but nobody dies of a cold bed alone
+  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= dm * 0.05f * spared(a);  // a fever, but nobody dies of a cold bed alone
   if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f && a.health < 100.f) {
     const int k = econ.wantIndex(econ.care);  // with a doctor to look after them they mend sooner
     const bool cared = k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0;
@@ -1625,7 +1626,8 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   }
   const float flow = eff / 480.f;
   const float grade = toOrder ? 1.f : oc.digs ? mines.grade(*this, a) : oc.fells > 0 ? woodland.grade(*this, a) : task ? tackle(a, *task) : 1.f;
-  bool ok = grade > 0.f;  // there has to be something left in the ground
+  const bool searches = oc.unearths >= 0 && !outputs.empty() && outputs[0].res == oc.unearths;  // for old treasure
+  bool ok = grade > 0.f && (!searches || hoards.share(a) > 0.f);  // there has to be something left in the ground
   auto using_ = [&](const Recipe::Item& in, float* qty) {  // the material itself, or what they have that does as well
     *qty = in.qty;
     int res = in.res;
@@ -1679,7 +1681,8 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (out.resold || out.side || out.given) continue;
       if (out.leaves && stored(a, out.res) >= out.qty * (oc.steady ? kShelfDays : kBarnDays)) continue;  // straw that nobody wants is ploughed in
       const auto [made, perDay] = out.choice(out.picks ? choice : 0);
-      const float q = perDay * flow * grade;
+      float q = perDay * flow * grade;
+      if (searches && out.res == oc.unearths) q = std::min(q, hoards.share(a)), a.unearthed += q;
       if (oc.soakDays > 0) {
         const int32_t ready = m / kMinutesPerDay + oc.soakDays;
         if (a.pits.empty() || a.pits.back().ready != ready || a.pits.back().res != out.res) a.pits.push_back({out.res, 0.f, ready});
@@ -2209,8 +2212,16 @@ bool Sim::startTravel(Agent& a, int destSettlement) {
   return true;
 }
 
+bool Sim::hasChart(const Agent& a) const { return econ.maps >= 0 && (owns(a, econ.wantIndex(econ.maps)) || stored(a, econ.maps) >= 1.f); }
+
+float Sim::pace(const Agent& a) const {
+  if (a.onRock()) return 1.f;  // no chart helps there
+  const Settlement& s = world.settlements[a.settlement];
+  return dist2({a.x, a.y}, s.center) > s.radius * s.radius && hasChart(a) ? kChartPace : 1.f;
+}
+
 void Sim::advanceMovement(Agent& a, int32_t m) {
-  float remaining = 1.45f * 60.f;  // 1.45 m/s -> metres per sim minute
+  float remaining = 1.45f * 60.f * pace(a);  // 1.45 m/s -> metres per sim minute
   while (remaining > 0.f && a.pathIdx < (int)a.path.size()) {
     Vec2 target = a.path[(size_t)a.pathIdx];
     float dx = target.x - a.x, dy = target.y - a.y;
@@ -2763,6 +2774,7 @@ void Sim::finishDay() {
   hearths.night(*this);
   liftPits();
   mines.night(*this);
+  hoards.night(*this);
   woodland.night(*this);
   hunting.night(*this);
   sales.retail(*this, retail_);
@@ -3175,6 +3187,7 @@ void Sim::changeTrades() {
         if (oc.herd != SK_none || oc.dairy || oc.shop) continue;  // every herd has its keeper, and Dairy::night finds maids and milkmen
         if (oc.onlyAtSite && std::none_of(oc.sites.begin(), oc.sites.end(), [&](int k) { return !sites_[(size_t)s.id * jobs.sites.size() + (size_t)k].empty(); })) continue;
         if (oc.digs && !mines.anyFor(s.id, oc.sites[0])) continue;
+        if (oc.unearths >= 0 && !hoards.anyFor(*this, s.id, o)) continue;
         if (oc.worksLand() && (float)s.jobCounts[(size_t)oc.guild] >= farmPlaces) continue;  // no farm has room for another hand
         float v = prospects(oc);
         if (oc.hunts) v *= std::min(1.f, 2.f * hunting.plenty(s.id));  // the woods are empty

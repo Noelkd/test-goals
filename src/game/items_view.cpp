@@ -152,6 +152,8 @@ void App::drawItemCard(ScreenSize screen) {
       const int n = (int)std::lround(c / each);
       lines.push_back({util::fmt("%d %s left of the bundle", n, n == 1 ? "candle" : "candles"), 16, ui::th.text});
     }
+    if (t.res >= 0 && t.res == sim_.econ.maps) lines.push_back({"Whoever carries one walks faster out in the country", 16, ui::th.text});
+    if (t.res >= 0 && t.res == sim_.econ.trinkets) lines.push_back({"Said to bring luck: blows do less harm", 16, ui::th.text});
     std::string whose = t.table >= 0 ? "On sale at the table of " + sim_.agents[(size_t)t.table].name : t.kind == Thing::OnSale ? "On sale at " + o.name : t.kind == Thing::Store ? (o.kind == belongings::Owner::Person ? "Made to sell by " + o.name : "Stock of " + o.name) : "Belongs to " + o.name;
     if (mine) whose = "Yours to take";
     if (o.kind != belongings::Owner::Nobody || mine) lines.push_back({whose, 15, ui::th.dim});

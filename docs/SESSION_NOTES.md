@@ -471,6 +471,16 @@ Tests: `there_are_rocks_to_climb_on_every_island`, `adventurers_camp_climb_and_c
 
 Tests: `every_island_has_gold_to_find`, `towns_strike_the_earth_for_gold`, `gold_makes_only_the_coin_that_is_struck`, `bandits_come_for_the_gold`, `gold_diggers_come_home_when_the_clock_is_set`. `test_goals_sim --market` prints the tally.
 
+### 5g-5b. Old treasure, and what charts and trinkets do
+
+`src/sim/hoards.{h,cpp}` (`Sim::hoards`). Trinkets come from three kinds of places, each with a number of finds in it: barrows (8 % of `Sim::wilds_`), climbing rocks, and churchyards. The numbers in `HoardRules` are first guesses.
+- `Hoards::plan` runs at the end of `planWork` and shares out what a place holds among those who search there tomorrow (`Agent::hoard`), so the worker threads only read it and nobody finds what is not there. `Hoards::night` takes off what was found (`Agent::unearthed`). Parties take theirs at once.
+- Only the dead put anything back (`Hoards::bury`): half of those who had a trinket. So barrows and rocks are empty some day. Then `Sim::takes` refuses the trip, which ends the camps of that town as well, and adventurers walk the road and practise.
+- `Sim::pace`: 15 % faster outside the town for whoever has a chart, in their chest or, for explorers, in their store. `Sim::spared`: a tenth less harm from blows and fevers with a trinket. `App::updatePlayer` and `Skirmish` do the same for the player.
+- Presses are made by joiners as `<side>` work, when one has been sold and the price is fair: there are only a few printers.
+
+Tests: `treasure_runs_out`, `charts_and_trinkets_are_good_for_something`, `ink_and_printing_presses`, `wizards_bring_home_herbs`. `test_goals_sim --market` prints what is left ("Old treasure").
+
 ### 5g-6b. Felling
 
 `src/sim/woodland.{h,cpp}` (`Sim::woodland`). Which trees stand in a cell of forest follows from its coordinates (`Woodland::stems`, `timber`), here and in `WorldRenderer::plantTrees`, so keep the two in step. Only cells in which something was felled are stored.

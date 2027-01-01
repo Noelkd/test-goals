@@ -290,7 +290,7 @@ bool Expeditions::start(Sim& sim, int town, const std::vector<Agent*>& who) {
   std::vector<std::pair<float, int>> sites;
   for (size_t i = 0; i < sim.world.climbs.size(); ++i) {
     const float d = dist(sim.world.climbs[i].camp, s.center);
-    if (d < rules.furthest && std::none_of(parties.begin(), parties.end(), [&](const Party& p) { return p.site == (int)i; })) sites.push_back({d + 2500.f * hashFloat((int)i, sim.day(), 9711), (int)i});
+    if (d < rules.furthest && sim.hoards.atRock((int)i) > 0.f && std::none_of(parties.begin(), parties.end(), [&](const Party& p) { return p.site == (int)i; })) sites.push_back({d + 2500.f * hashFloat((int)i, sim.day(), 9711), (int)i});
   }
   std::sort(sites.begin(), sites.end());
   const std::vector<Vec2>* way = nullptr;
@@ -385,14 +385,14 @@ void Expeditions::enter(Sim& sim, Party& p, uint8_t stage) {
 }
 
 // Minutes of looking for things worth selling, the same work as on a day out (Sim::doWork).
-void Expeditions::search(Sim& sim, Agent& a, float share) {
+void Expeditions::search(Sim& sim, Agent& a, int site, float share) {
   if (const Task* t = sim.taskOf(a); !t || !t->trip) return;
   const float eff = (0.72f + 0.28f * a.skill / 100.f) * sim.outfitters.tripFactor(sim, a) * share;
   const float effort = eff / 480.f;
   a.labour += effort / std::max(0.1f, share);
   for (auto& out : sim.outputsOf(a)) {
     if (sim.econ.def(out.res).service || Sim::stored(a, out.res) >= out.qty * kShelfDays) continue;
-    const float q = out.qty * effort;
+    const float q = out.res == sim.jobs.occ(a.occ).unearths ? sim.hoards.takeRock(site, out.qty * effort) : out.qty * effort;
     Sim::stow(a, out.res, q);
     sim.world.settlements[a.settlement].supplyToday[(size_t)out.res] += q;
     a.offered += effort;
@@ -417,7 +417,7 @@ void Expeditions::outing(Sim& sim, Party& p) {
     if (a.onRock()) {
       if (!p.roped) p.roped = true;
       tally.metres += rules.climb;
-      search(sim, a, rules.finds);
+      search(sim, a, p.site, rules.finds);
       continue;
     }
     if (a.moving) continue;
@@ -456,7 +456,7 @@ void Expeditions::outing(Sim& sim, Party& p) {
       continue;
     }
     a.activity = ACT_work;
-    search(sim, a, rules.finds);
+    search(sim, a, p.site, rules.finds);
   }
 }
 

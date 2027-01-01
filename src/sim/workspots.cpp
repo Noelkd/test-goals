@@ -98,6 +98,8 @@ bool Sim::spotAt(int town, uint8_t at, int place, int slot, Vec2* p) const {
   return !world.blocked(p->x, p->y, 0.4f);
 }
 
+int Sim::placeOfSpot(const Agent& a) { return a.spot && (uint8_t)(a.spot >> 40) == a.workAt ? (int)(uint32_t)(a.spot >> 8) : -1; }
+
 void Sim::leaveSpot(Agent& a) {
   if (!a.spot) return;
   if (const auto it = spots_.find(a.spot & ~(uint64_t)0xFF); it != spots_.end()) it->second &= (uint16_t)~(1u << (a.spot & 0xFF));
@@ -151,6 +153,14 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   if (a.workAt == AT_water && (a.boat >= 0 || shore_[(size_t)town].empty())) {
     a.pitch = waterPitch(a, salt);
     return;
+  }
+  if (a.workAt == AT_wilds && jobs.occ(a.occ).unearths >= 0) {  // where there is still something to be found, and every day at the same place until it is empty
+    int slots = 0;
+    const int n = placesFor(town, AT_wilds, &slots);
+    for (int k = 0; k < n; ++k) {
+      const int place = (int)((hash64(a.id * 131u) + (uint64_t)k) % (uint64_t)n);
+      if (hoards.atBarrow(town, place) > 0.f && hold(AT_wilds, place, slots, [&](int i, Vec2* p) { return spotAt(town, AT_wilds, place, i, p); })) return;
+    }
   }
   // Where a kind of place is full they go to the next best: from the gate out along the road, from the market into the streets.
   uint8_t kinds[3] = {a.workAt, AT_COUNT, AT_COUNT};

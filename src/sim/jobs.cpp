@@ -575,6 +575,13 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           return false;
         }
         o.hunts = od->attr("hunts", "false") == "true";
+        if (od->hasAttr("unearths")) {
+          o.unearths = econ.index(od->attr("unearths"));
+          if (o.unearths < 0 || std::none_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) { return i.res == o.unearths; })) {
+            err = path + ": occupation " + o.id + " unearths '" + od->attr("unearths") + "', which has to be one of its outputs";
+            return false;
+          }
+        }
         o.onlyAtSite = od->attr("only-at-site", "false") == "true";
         o.begs = od->attr("begs", "false") == "true";
         o.collects = od->attr("collects", "false") == "true";

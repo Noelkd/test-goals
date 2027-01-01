@@ -22,10 +22,10 @@ const std::unordered_map<std::string, Kept>& places() {
     put(Kept::Chest, {"garments", "old_clothes", "hats", "veils", "hose", "gloves", "shoes", "pattens", "belts", "purses", "embroidery", "linen", "furs", "jewellery", "beads", "pins",
                       "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "climbing_hooks", "tinderbox"});
     put(Kept::Wall, {"paintings", "tapestry", "clocks", "bows", "instruments"});
-    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "straw", "tar", "fish_oil", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
+    put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "straw", "tar", "soot", "fish_oil", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
     put(Kept::Hearth, {"cauldron"});
     put(Kept::Bed, {"bedding"});
-    put(Kept::Nowhere, {"furniture", "chests", "carts", "boats", "horses", "hay", "livestock", "loom"});
+    put(Kept::Nowhere, {"furniture", "chests", "carts", "boats", "horses", "hay", "livestock", "loom", "presses"});
     return m;
   }();
   return k;

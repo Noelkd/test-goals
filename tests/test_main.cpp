@@ -11251,6 +11251,186 @@ TEST(mines_run_out_and_towns_dig_new_ones) {
   CHECK(m.anyFor(town, site) && m.tally.opened > 0);
 }
 
+TEST(treasure_runs_out) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Hoards& h = sim.hoards;
+  const int find = sim.econ.trinkets, adventurer = sim.jobs.occIndex("adventurer"), robber = sim.jobs.occIndex("grave_robber");
+  CHECK(find >= 0 && sim.jobs.occ(adventurer).unearths == find && sim.jobs.occ(robber).unearths == find);
+  // it comes from nowhere else
+  for (int o = 0; o < sim.jobs.occCount(); ++o)
+    for (int w : sim.jobs.occ(o).wares)
+      if (w == find) CHECK_EQ(sim.jobs.occ(o).unearths, find);
+  const double had = h.left();
+  const int town = sim.agents[0].settlement;
+  CHECK(had > 100 && h.wilds(town) && h.anyFor(sim, town, adventurer) && h.anyFor(sim, town, robber));
+  int robbers = 0;
+  for (Agent& a : sim.agents)
+    if (a.occ == sim.jobs.occIndex("laborer") && robbers < 4) robbers += sim.changeTrade(a, robber);
+  CHECK(robbers > 0);
+  sim.advance(3 * Sim::kMinutesPerDay);
+  std::printf("    %.1f found, %.0f buried, %.0f of %.0f left\n", h.tally.found, h.tally.buried, h.left(), had);
+  CHECK(h.tally.found > 1);
+  CHECK(std::fabs(had + h.tally.buried - h.tally.found - h.left()) < 1.0);  // what was found is gone from the ground, and nothing else
+  // whoever goes out looks where there is something
+  int searching = 0;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.hoard < 0 || a.occ != adventurer) continue;
+    ++searching;
+    CHECK(h.hoards[(size_t)a.hoard].left > 0 && h.share(a) > 0);
+  }
+  std::printf("    %d adventurers in the wilds\n", searching);
+  // the last of it
+  for (auto& x : h.hoards) x.left = std::min(x.left, 0.3f);
+  for (int d = 0; d < 6; ++d) sim.advance(Sim::kMinutesPerDay);
+  for (auto& x : h.hoards) CHECK(x.left >= 0.f);
+  for (auto& x : h.hoards) x.left = 0;
+  const size_t told = sim.tidings.size();
+  h.night(sim);
+  CHECK(!h.wilds(town) && !h.anyFor(sim, town, adventurer) && !h.anyFor(sim, town, robber));
+  CHECK(sim.tidings.size() > told || told >= 24);
+  sim.skipToDay((sim.dayOfYear() + 1) % 120);
+  for (const Agent& a : sim.agents)
+    if (const Task* t = sim.taskOf(a); t && a.alive && a.occ == adventurer) CHECK(!t->trip);
+  const double before = h.tally.found;
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).unearths == find) a.store.clear();
+  sim.advance(Sim::kMinutesPerDay - 120);
+  CHECK_EQ(h.tally.found, before);
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.occ == robber) CHECK_EQ(Sim::stored(a, find), 0.f);
+  // the dead take some of it with them
+  Agent* dead = nullptr;
+  const int k = sim.econ.wantIndex(find);
+  for (Agent& a : sim.agents)
+    if (a.alive && Sim::owns(a, k)) dead = &a;
+  CHECK(dead != nullptr);
+  const double rest = h.left();
+  h.rules.buried = 1.f;
+  h.bury(sim, *dead);
+  CHECK(std::fabs(h.left() - rest - 1.0) < 1e-4);
+  dead->wear[(size_t)k] = 0;
+  h.bury(sim, *dead);
+  CHECK(std::fabs(h.left() - rest - 1.0) < 1e-4);
+}
+
+TEST(ink_and_printing_presses) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  auto res = [&](const char* id) { return sim.econ.index(id); };
+  auto makers = [&](const char* id) {
+    std::set<std::string> s;
+    for (int o = 0; o < sim.jobs.occCount(); ++o)
+      for (int w : sim.jobs.occ(o).wares)
+        if (w == res(id)) s.insert(sim.jobs.occ(o).id);
+    return s;
+  };
+  using Names = std::set<std::string>;
+  CHECK(makers("oak_galls") == Names{"woodcutter"} && makers("soot") == Names{"collier"} && makers("presses") == Names{"joiner"});
+  const Occupation &stationer = sim.jobs.occ(sim.jobs.occIndex("stationer")), &printer = sim.jobs.occ(sim.jobs.occIndex("printer"));
+  CHECK(stationer.uses(res("oak_galls")) && stationer.uses(res("soot")) && stationer.uses(res("feathers")));
+  CHECK(printer.uses(res("quills")) && printer.tool == res("presses"));
+  // put somebody to each of the trades and see what comes of the materials
+  std::vector<Agent*> free;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.occ == sim.jobs.occIndex("laborer") && free.size() < 3) free.push_back(&a);
+  CHECK_EQ(free.size(), (size_t)3);
+  if (free.size() < 3) return;
+  auto works = [&](Agent& a, const char* trade, std::vector<Ware> with) {
+    CHECK(sim.changeTrade(a, sim.jobs.occIndex(trade)));
+    a.toolWear = 0, a.toolAsked = false, a.skill = 80;
+    a.store = std::move(with);
+  };
+  works(*free[0], "stationer", {{res("feathers"), 9.f}, {res("soot"), 2.f}});
+  works(*free[1], "stationer", {{res("feathers"), 9.f}});
+  works(*free[2], "joiner", {{res("wood"), 3.f}, {res("iron"), 1.f}});
+  for (auto& s : sim.world.settlements) s.marketStock[(size_t)res("oak_galls")] = s.marketStock[(size_t)res("soot")] = 0;  // and none to be had
+  for (Agent& a : sim.agents)
+    if (a.alive && a.id != free[0]->id)
+      for (auto& w : a.store)
+        if (w.res == res("oak_galls") || w.res == res("soot")) w.qty = 0;
+  sim.setHour(7);
+  double ink = 0, dry = 0, presses = 0;
+  for (int n = 0; n < 9; ++n) {
+    sim.advance(60);
+    for (Agent& a : sim.agents)  // what is felled and burnt today is not for them yet
+      if (a.alive && a.id != free[0]->id)
+        for (auto& w : a.store)
+          if (w.res == res("oak_galls") || w.res == res("soot")) w.qty = 0;
+    ink = std::max(ink, (double)Sim::stored(*free[0], res("quills"))), dry = std::max(dry, (double)Sim::stored(*free[1], res("quills"))), presses = std::max(presses, (double)Sim::stored(*free[2], res("presses")));
+  }
+  std::printf("    %.1f quills and ink, %.1f without soot or galls, %.2f of a press\n", ink, dry, presses);
+  CHECK(ink > 1 && presses > 0.05);
+  CHECK_EQ(dry, 0.0);
+}
+
+TEST(charts_and_trinkets_are_good_for_something) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int maps = sim.econ.wantIndex(sim.econ.maps), luck = sim.econ.wantIndex(sim.econ.trinkets);
+  CHECK(maps >= 0 && luck >= 0);
+  Agent& a = sim.agents[0];
+  const Settlement& s = sim.world.settlements[a.settlement];
+  auto walked = [&](uint8_t chart, Vec2 from) {
+    a.wear[(size_t)maps] = chart;
+    a.x = from.x, a.y = from.y;
+    a.path = {from + Vec2{1000.f, 0.f}}, a.pathIdx = 0, a.moving = true, a.faceLeg = -1;
+    return sim.pace(a);
+  };
+  const Vec2 far = s.center + Vec2{s.radius + 500.f, 0.f};
+  a.store.clear();
+  CHECK_EQ(walked(Agent::kNoUse, far), 1.f);
+  CHECK_EQ(walked(0, far), 1.f);  // worn out
+  CHECK_EQ(walked(200, far), Sim::kChartPace);
+  CHECK_EQ(walked(200, s.center), 1.f);  // everybody knows their way about town
+  a.faceLeg = 0;
+  CHECK_EQ(sim.pace(a), 1.f);
+  walked(0, far);
+  a.store = {{sim.econ.maps, 1.5f}};  // explorers use their own
+  CHECK_EQ(sim.pace(a), Sim::kChartPace);
+  // and the harm that somebody with a trinket is spared
+  a.wear[(size_t)luck] = Agent::kNoUse;
+  CHECK_EQ(sim.spared(a), 1.f);
+  a.wear[(size_t)luck] = 100;
+  CHECK(sim.spared(a) < 1.f && sim.spared(a) > 0.5f);
+}
+
+TEST(wizards_bring_home_herbs) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int herbs = sim.econ.index("wild_flowers"), wizard = sim.jobs.occIndex("wizard"), enchanter = sim.jobs.occIndex("enchanter"), potions = sim.econ.potions;
+  for (int o : {wizard, enchanter})
+    for (auto& t : sim.jobs.occ(o).tasks)
+      if (t.id == "herbs") {
+        CHECK(t.gathers() && t.ownInputs && t.inputs.empty() && t.outputs.size() == 1 && t.outputs[0].res == herbs);
+        for (int m = 0; m < 12; ++m)
+          if (t.months >> m & 1) CHECK(sim.econ.def(herbs).inSeason(m));
+      }
+  Agent* a = nullptr;
+  for (int d = 0; d < 20 && !a; ++d) {
+    sim.skipToDay((sim.dayOfYear() + 1) % 120);
+    for (Agent& x : sim.agents)
+      if (const Task* t = sim.taskOf(x); x.alive && (x.occ == wizard || x.occ == enchanter) && !x.hallDay && t && t->id == "herbs") a = &x;
+  }
+  CHECK(a != nullptr);
+  if (!a) return;
+  a->store.clear(), a->coin = 20;
+  CHECK_EQ((int)a->workAt, (int)AT_wilds);
+  sim.setHour(8);
+  a->loc = LOC_none;
+  sim.advance(8 * 60);
+  const float got = Sim::stored(*a, herbs);
+  std::printf("    %s: %.1f herbs, %.1f kept for the still\n", sim.workText(*a).c_str(), got, got - sim.spare(*a, herbs));
+  CHECK(got > 0.5f);
+  CHECK_EQ(Sim::stored(*a, potions), 0.f);  // nobody brews while they are out picking
+  // what they need themselves does not go to the market
+  a->occ = (uint16_t)wizard;
+  a->store = {{herbs, 3.f}};
+  CHECK_EQ(sim.spare(*a, herbs), 0.f);
+  a->store = {{herbs, 30.f}};
+  CHECK(sim.spare(*a, herbs) > 10.f && sim.spare(*a, herbs) < 30.f);
+}
+
 TEST(towns_sell_spare_gold_to_goldsmiths) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -11279,6 +11459,9 @@ TEST(bandits_come_for_the_gold) {
   Goldfields& g = sim.gold;
   const Goldfields::Tally& t = g.tally;
   g.rules.raid = g.rules.ambush = 1.f, g.rules.layLow = 1;
+  // the small towns here take more than a week to come by tents and carts (gold_caravans_buy_their_tools looks at that)
+  for (auto& s : sim.world.settlements)
+    for (const char* ware : {"tools", "tents", "carts"}) s.marketStock[(size_t)sim.econ.index(ware)] += 20.f;
   const int bandit = sim.jobs.occIndex("bandit");
   std::vector<int> made(sim.world.settlements.size(), 0);
   for (auto& a : sim.agents)
