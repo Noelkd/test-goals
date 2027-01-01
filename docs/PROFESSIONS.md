@@ -79,6 +79,9 @@ More ways to write down what a trade uses and makes:
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
 * `digs="true"`: what they make comes out of a pit, the first building of their `site`. That `<structure>` needs `lasts`, the days of work for
   one pair of hands in it (each pit gets 60 to 140 % of that). Without a pit they bring up nothing, and nobody new takes up the trade there. `src/sim/mines.h` has the rest.
+* `unearths="trinkets"`: this one of their `outputs` comes out of old graves and hidden places and from nowhere else (`src/sim/hoards.h`). At `wilds` they search the barrow at their
+  pitch, at `churchyard` the graves of the town, and a party of adventurers what lies behind the rock they climb. All of these run out, and nobody takes up the trade, or goes on a `trip`, where nothing is left.
+* **Own materials**: what somebody brings home and uses as well (wizards and their herbs) is only for sale beyond four days of work (`Sim::spare`).
 * `hunts="true"`: lives on the wild animals of `src/sim/hunting.h`. What they get is in `kGame` in `hunting.cpp`; the `outputs` only tell the planner what
   an average day brings. `leaves` and `finds` do not apply.
 * **One of several things a day**: `<task>`s without a calendar, each with its own `outputs`, as the smelters have for the five ores. When these `outputs` are raw materials

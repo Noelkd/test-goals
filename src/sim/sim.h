@@ -27,6 +27,7 @@
 #include "sim/economy.h"
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
+#include "sim/hoards.h"
 #include "sim/mines.h"
 #include "sim/hunting.h"
 #include "sim/family.h"
@@ -185,6 +186,8 @@ struct Agent {
   int16_t boat = -1;        // fishers by the sea: index into Fishery::boats
   bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
   float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
+  int32_t hoard = -1;       // what they search today: index into Hoards::hoards
+  float unearthed = 0;      // and what they have found there
   float labour = 0;         // work done on the task today, in days of 8 hours
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
   uint32_t horse = 0;       // the one they own (Stables::Horse::id), or 0
@@ -385,6 +388,15 @@ class Sim {
     const Task* t = taskOf(a);
     return t && t->ownOutputs ? t->outputs : jobs.occ(a.occ).outputs;
   }
+  static bool owns(const Agent& a, int want) { return want >= 0 && (size_t)want < a.wear.size() && a.wear[(size_t)want] != Agent::kNoUse && a.wear[(size_t)want] > 0; }  // want: index into Economy::wants()
+  // What charts and trinkets are good for. First guesses.
+  static constexpr float kChartPace = 1.15f;  // with a chart one finds the short ways, out in the country
+  static constexpr float kLuck = 0.1f;        // share of a blow or a fever that somebody with a trinket is spared
+  bool hasChart(const Agent& a) const;        // one of their own, or one they have drawn
+  float pace(const Agent& a) const;           // on foot, 1 being usual
+  float spared(const Agent& a) const { return owns(a, econ.wantIndex(econ.trinkets)) ? 1.f - kLuck : 1.f; }  // the part of a harm that reaches them
+  static int placeOfSpot(const Agent& a);     // of the kind of place where they work: which one; -1 when they hold none
+  float spare(const Agent& a, int res) const; // in their store, and not needed for their own work in the next days
   static float daysIn(const Agent& a, const Recipe::Item& i);  // of work for which they have this material, or what does as well
   std::string plantPicked(const Agent& a, int res) const;      // "blackberries": which of the plants in season they are after
   bool salaried(const Occupation& o) const;       // paid by the town or the house; everybody else lives from what they sell
@@ -543,6 +555,7 @@ class Sim {
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
   Mines mines;                       // what is left in the mines, quarries and clay pits
+  Hoards hoards;                     // what is left in old graves and hidden places
   Hunting hunting;                   // the wild animals, and who shoots them
   Goldfields gold;                   // the gold in the hills, from the scouts to the coin
   Harbour harbour;                   // the spice ship, and the mint
@@ -569,6 +582,7 @@ class Sim {
   friend class Outfitters;
   friend class Rustlers;
   friend class Expeditions;
+  friend class Hoards;
   friend class Goldfields;
   friend class Foraging;
   friend class Harbour;

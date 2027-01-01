@@ -140,6 +140,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
   if (candles >= 0 && res_[(size_t)candles].burnHours <= 0) candles = -1;
   for (int i = (int)res_.size() - 1; i >= 0; --i)
     if (res_[(size_t)i].lampNight > 0) lampOil = i;
+  maps = index("maps"), trinkets = index("trinkets");
   potions = index("potions"), elixirs = index("elixirs"), care = index("care");
   for (int i = 0; i < (int)res_.size(); ++i)
     if (res_[(size_t)i].import) imports.push_back(i);

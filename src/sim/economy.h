@@ -118,6 +118,7 @@ class Economy {
   int candles = -1;  // what has burn-hours
   int lampOil = -1;  // what has lamp-night
   int potions = -1, elixirs = -1, care = -1;  // what makes people well again (Sim::treat)
+  int maps = -1, trinkets = -1;  // who has a chart walks faster in open country, and a trinket brings luck (Sim::pace, Sim::luck)
   int seals = -1;    // wax for papers and letters (sim/contracts.h)
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;

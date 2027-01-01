@@ -61,6 +61,9 @@
   <resource id="bark" name="Oak Bark" category="material" price="0.5" weight="4" stock-per-capita="0.06"/>
   <resource id="tar" name="Wood Tar" category="material" price="2" weight="2" stock-per-capita="0.015"/>
   <resource id="ash" name="Wood Ash" category="material" price="0.5" weight="1" stock-per-capita="0.05"/>
+  <!-- for ink: galls from the oaks that are felled, or soot out of the charcoal burners' smoke (leaves="..." as well) -->
+  <resource id="oak_galls" name="Oak Galls" category="material" price="2" weight="0.2" stock-per-capita="0.002"/>
+  <resource id="soot" name="Soot" category="material" price="1" weight="0.3" stock-per-capita="0.002"/>
   <resource id="malt" name="Malt" category="material" price="3" weight="3" stock-per-capita="0.1993"/>
   <resource id="flour" name="Flour" category="material" price="1.92" weight="1" stock-per-capita="2.2" keeps="10" assize="true"/>
   <!-- what threshing and milling leave (leaves="..." in assets/jobs): straw for the stables and for mattresses, bran for the hens -->
@@ -131,7 +134,7 @@
   <resource id="wild_greens" name="Wild Greens" category="goods" price="1.5" weight="0.3" stock-per-capita="0" life-days="10" want="0.1" larder="0.4" keeps="6" grows="wilds"
             plants="nettles:feb-may,wild garlic:feb-apr,sorrel:mar-may,dandelion leaves:mar-may,chickweed:feb-may,alexanders:feb-apr,garlic mustard:apr,cleavers:mar,mallow:apr-may"/>
   <resource id="wild_flowers" name="Wild Flowers" category="material" price="2" weight="0.1" stock-per-capita="0.004" grows="wilds"
-            plants="gorse flowers:feb-may,sweet violets:feb-mar,oxeye daisies:may,honeysuckle:jun,lime flowers:jun-jul,pineapple weed:jun-jul"/>
+            plants="gorse flowers:feb-may,sweet violets:feb-mar,oxeye daisies:may,honeysuckle:jun,lime flowers:jun-jul,pineapple weed:jun-jul,yarrow:jul-oct,tansy:jul-oct,mugwort:aug-sep,eyebright:jul-sep"/>
   <resource id="berries" name="Berries and Wild Fruit" category="goods" price="0.9" weight="0.4" stock-per-capita="0.08" life-days="10" want="0.15" larder="0.4" keeps="6" grows="wilds"
             plants="wild strawberries:jun-aug,redcurrants:jun-aug,bilberries:jul-aug,blackberries:aug-oct,crab apples:sep-nov,haws:sep-nov,sloes:oct-dec,rosehips:oct-dec"/>
   <resource id="nuts" name="Nuts" category="goods" price="2.5" weight="0.5" stock-per-capita="0" life-days="15" want="0.1" larder="0.8" grows="forest"
@@ -225,6 +228,7 @@
   <resource id="spindle" name="Spindles" material="Wood" category="goods" price="1.5" weight="0.2" stock-per-capita="0.0004181" tool-days="120"/>
   <resource id="cards" name="Wool Cards and Combs" category="goods" price="4" weight="0.5" stock-per-capita="0.0001075" tool-days="180"/>
   <resource id="loom" name="Looms" material="Wood" category="goods" price="35" weight="70" stock-per-capita="7.708e-05" tool-days="1200"/>
+  <resource id="presses" name="Printing Presses" category="goods" price="45" weight="150" stock-per-capita="0.0003" tool-days="2000"/>
   <resource id="nets" name="Fishing Nets" material="Hemp" category="goods" price="8" weight="6" stock-per-capita="0.007717" tool-days="160"/>
   <resource id="needles" name="Needles" material="Copper" category="goods" price="1" weight="0.01" stock-per-capita="0.03483" life-days="300" want="0.4" tool-days="60"/>
   <resource id="knives" name="Knives and Shears" material="Iron" category="goods" price="5" weight="0.3" stock-per-capita="0.03065" life-days="700" want="0.9" tool-days="220"/>

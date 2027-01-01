@@ -906,6 +906,11 @@ void App::updatePlayer(float dt) {
   float speed = sprint ? 9.2f : 4.8f;
   if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
+  if (pl.cave < 0 && sim_.playerHas(sim_.econ.maps) > 0) {  // as Sim::pace
+    bool town = false;
+    for (const Settlement& q : w.settlements) town |= dist2(pl.pos, q.center) < q.radius * q.radius;
+    if (!town) speed *= Sim::kChartPace;
+  }
   speed *= combat_.playerSpeed();
 #ifdef TEST_GOALS_MOBILE
   if (const float push = std::hypot(stick.x, stick.y); push > 0.f && !sprint) speed *= std::max(0.3f, push);

@@ -461,6 +461,14 @@ int main(int argc, char** argv) {
       const Expeditions::Tally& e = sim.expeditions.tally;
       std::printf("Expeditions: %zu climbing places; %d parties of %.1f people, %d nights in a tent, %d climbs, %.0f m of rock, %.0f things found; %d came home, %d did not come as far, %zu parties are out now\n",
                   sim.world.climbs.size(), e.parties, (double)e.people / std::max(1, e.parties), e.nights, e.climbs, e.metres, e.finds, e.home, e.lost, sim.expeditions.parties.size());
+      {
+        const Hoards& h = sim.hoards;
+        double had[3] = {}, left[3] = {};
+        int some[3] = {};
+        for (auto& x : h.hoards) had[x.kind] += x.had, left[x.kind] += x.left, some[x.kind] += x.left > 0;
+        std::printf("Old treasure: %.0f found and %.0f buried with the dead, %d places emptied; left: %.0f of %.0f in %d graves in the wilds, %.0f of %.0f behind %d rock faces, %.0f in the churchyards\n", h.tally.found, h.tally.buried, h.tally.emptied,
+                    left[0], had[0], some[0], left[1], had[1], some[1], left[2]);
+      }
       const Goldfields::Tally& y = sim.gold.tally;
       size_t rich = 0;
       double ground = 0, vault = 0;

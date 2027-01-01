@@ -169,6 +169,7 @@ struct Occupation {
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
   bool digs = false;           // takes what it makes out of the ground at the first of `sites` (sim/mines.h)
+  int unearths = -1;           // this ware they find in old graves and hidden places and nowhere else (sim/hoards.h)
   bool hunts = false;          // lives on the wild animals: they give the outputs (sim/hunting.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
   std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn

@@ -21,7 +21,7 @@
     <occupation id="cutpurse" name="Cutpurse" at="market" headcount="1.047" tool="knives" loot="5" steals="stalls"/>
     <occupation id="burglar" name="Burglar" at="doors" headcount="0.323" tool="tools" outputs="stolen_goods:1.8" steals="homes"/>
     <occupation id="rogue" name="Rogue" at="tavern" headcount="1.047" tool="knives" loot="5" shift="late"/>
-    <occupation id="grave_robber" name="Grave Robber" at="churchyard" headcount="1.047" tool="tools" outputs="trinkets:1"/>
+    <occupation id="grave_robber" name="Grave Robber" at="churchyard" headcount="1.047" tool="tools" outputs="trinkets:1" unearths="trinkets"/>
     <occupation id="fence" name="Fence" at="market" headcount="1.047" outputs="retail:4.5" deals="trinkets,tableware,belts"/>
     <occupation id="poacher" name="Poacher" hunts="true" at="forest" headcount="1.047" tool="bows" inputs="arrows:6" outputs="meat:1.9,skins:0.7,furs:0.4"/>
   </occupations>

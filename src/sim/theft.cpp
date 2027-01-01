@@ -484,7 +484,7 @@ void Thefts::reckon(Sim& sim, const Attack& f) {
   const float theirs = strength(a), ours = 1.2f * strength(w);  // the thief did not expect it
   const bool won = hashFloat(f.who, m, 9707) < ours / (ours + theirs);
   Agent& hurt = won ? a : w;
-  hurt.health = std::max(5.f, hurt.health - 20.f - 35.f * hashFloat((int)hurt.id, m, 9708));
+  hurt.health = std::max(5.f, hurt.health - sim.spared(hurt) * (20.f + 35.f * hashFloat((int)hurt.id, m, 9708)));
   const bool dies = hashFloat((int)hurt.id, m, 9709) < 0.02f;
   if (won) struckDown(sim, f.thief);
   if (!dies) return;

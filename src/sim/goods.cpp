@@ -129,6 +129,19 @@ void Sim::stow(Agent& a, int res, float qty) {
   if (qty > 0) a.store.push_back({res, qty});
 }
 
+// Wizards bring home the herbs they work with, and sell only what is over.
+float Sim::spare(const Agent& a, int res) const {
+  const float have = stored(a, res);
+  float keep = 0;
+  for (auto& i : jobs.occ(a.occ).inputs) {
+    if (i.resold || i.side) continue;
+    if (i.res == res) keep += i.qty * kOrderDays;
+    for (auto& [other, qty] : i.instead)
+      if (other == res) keep += qty * kOrderDays;
+  }
+  return std::max(0.f, have - keep);
+}
+
 bool Sim::dealsIn(const Agent& a, int res) const {
   const Occupation& oc = jobs.occ(a.occ);
   return oc.imports && econ.def(res).import && std::any_of(oc.inputs.begin(), oc.inputs.end(), [&](const Recipe::Item& i) { return i.res == res && i.resold; });
@@ -333,7 +346,7 @@ void Sim::placeOrders(int32_t m) {
     bool carries = false;
     for (auto& o : oc.outputs) carries |= o.res == econ.haulage;
     for (int r : oc.wares)
-      if (!econ.def(r).service && stored(a, r) > 0.05f) sellers[a.settlement * R + (size_t)r].push_back((int)a.id);
+      if (!econ.def(r).service && spare(a, r) > 0.05f) sellers[a.settlement * R + (size_t)r].push_back((int)a.id);
     if (carries && free(a)) porters[a.settlement].push_back((int)a.id);
   }
   std::unordered_set<uint64_t> open;
@@ -386,7 +399,7 @@ void Sim::placeOrders(int32_t m) {
       i.res = cheapest(*this, a, wanted, [&](int r) {
         float most = s.marketStock[(size_t)r];
         for (int c : sellers[(size_t)sid * R + (size_t)r])
-          if (c != (int)a.id) most = std::max(most, stored(agents[(size_t)c], r));
+          if (c != (int)a.id) most = std::max(most, spare(agents[(size_t)c], r));
         return most;
       }, &i.qty);
       if (i.side) i.qty = perDay(wanted);
@@ -415,7 +428,7 @@ void Sim::placeOrders(int32_t m) {
         from = -1;
         for (int c : sellers[(size_t)sid * R + (size_t)i.res]) {
           const Agent& o = agents[(size_t)c];
-          const float q = stored(o, i.res);
+          const float q = spare(o, i.res);
           if (c == (int)a.id || o.storeB < 0 || q <= 0.05f || std::find(said.begin(), said.end(), c) != said.end()) continue;
           if (i.resold && std::any_of(jobs.occ(o.occ).inputs.begin(), jobs.occ(o.occ).inputs.end(), [&](auto& x) { return x.resold && x.res == i.res; })) continue;  // not from another dealer
           const Building& b = world.buildings[(size_t)o.storeB];
@@ -435,7 +448,7 @@ void Sim::placeOrders(int32_t m) {
       if (from >= 0) {
         const Agent& b = agents[(size_t)from];
         o.seller = from, o.sellerWas = b.person, o.from = b.storeB;
-        o.qty = std::min(want, stored(b, i.res)), o.coin = o.qty * list * (i.resold ? kBulkPrice : kMakerPrice);
+        o.qty = std::min(want, spare(b, i.res)), o.coin = o.qty * list * (i.resold ? kBulkPrice : kMakerPrice);
       } else {
         o.qty = std::min(want, shelf), o.coin = o.qty * list;
         if (!s.marketStalls.empty()) {
@@ -500,12 +513,12 @@ bool Sim::sendFor(Agent& a, const Recipe::Item& wanted, float days) {
   Settlement& s = world.settlements[sid];
   auto sells = [&](const Agent& o, int res) {
     const Occupation& oc = jobs.occ(o.occ);
-    return o.alive && o.settlement == sid && o.id != a.id && o.storeB >= 0 && !salaried(oc) && stored(o, res) > 0.05f && std::find(oc.wares.begin(), oc.wares.end(), res) != oc.wares.end();
+    return o.alive && o.settlement == sid && o.id != a.id && o.storeB >= 0 && !salaried(oc) && spare(o, res) > 0.05f && std::find(oc.wares.begin(), oc.wares.end(), res) != oc.wares.end();
   };
   i.res = cheapest(*this, a, wanted, [&](int r) {
     float most = s.marketStock[(size_t)r];
     for (const Agent& o : agents)
-      if (sells(o, r)) most = std::max(most, stored(o, r));
+      if (sells(o, r)) most = std::max(most, spare(o, r));
     return most;
   }, &i.qty);
   const float price = priceOf((int)sid, i.res), want = std::min(i.qty * days, (a.coin - 1.f) / price);
@@ -516,7 +529,7 @@ bool Sim::sendFor(Agent& a, const Recipe::Item& wanted, float days) {
   bool enough = false;
   for (Agent& o : agents) {
     if (!sells(o, i.res) || grudges.bears(o.person, a.person)) continue;
-    const float q = stored(o, i.res);
+    const float q = spare(o, i.res);
     const Building& b = world.buildings[(size_t)o.storeB];
     const float d = dist2({b.x, b.y}, {home.x, home.y});
     if (q >= want ? !enough || d < bestD : !enough && q > most) from = &o, enough = q >= want, bestD = d, most = q;
@@ -527,7 +540,7 @@ bool Sim::sendFor(Agent& a, const Recipe::Item& wanted, float days) {
   o.town = (int)sid, o.buyer = o.runner = (int)a.id, o.buyerWas = a.person, o.res = i.res, o.placed = minute_, o.to = a.storeB;
   if (from) {
     o.seller = (int)from->id, o.sellerWas = from->person, o.from = from->storeB;
-    o.qty = std::min(want, stored(*from, i.res)), o.coin = o.qty * price * kMakerPrice;
+    o.qty = std::min(want, spare(*from, i.res)), o.coin = o.qty * price * kMakerPrice;
   } else {
     o.qty = std::min(want, shelf), o.coin = o.qty * price;
     if (!s.marketStalls.empty()) o.from = s.marketStalls[(size_t)i.res % s.marketStalls.size()];
@@ -787,7 +800,7 @@ void Sim::sellToMarket() {
   };
   auto forTheStalls = [&](const Agent& a, int res) {
     const Recipe::Item* o = item(a, res);
-    return o && o->resold ? std::min(stored(a, res), o->qty * a.offered) : stored(a, res);
+    return o && o->resold ? std::min(stored(a, res), o->qty * a.offered) : spare(a, res);
   };
   std::vector<float> offered(S * R, 0.f), served(S * R, 0.f);
   for (size_t t = 0; t < S; ++t)
