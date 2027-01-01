@@ -30,8 +30,8 @@
       <task id="thresh"        name="threshing corn in the barn" step="thresh" tool="flail" outputs="grain:7.8,straw:6.2"/>
       <task id="reap_winter"   name="reaping the winter corn" on="winter_corn" step="reap" months="aug-sep" days="9" rush="true" hours="6-18" tool="sickle"/>
       <task id="reap_spring"   name="reaping the spring corn" on="spring_corn" step="reap" months="sep-oct" days="8" rush="true" hours="6-18" tool="sickle"/>
-      <task id="sow_spring"    name="sowing the spring corn"  on="spring_corn" step="sow"  months="mar-apr" days="5" yield="164" seed="30" tool="seed basket"/>
-      <task id="sow_winter"    name="sowing the winter corn"  on="fallow"      step="sow"  months="oct-nov" days="5" yield="201" seed="37" tool="seed basket"/>
+      <task id="sow_spring"    name="sowing the spring corn"  on="spring_corn" step="sow"  months="mar-apr" days="5" yield="196" seed="30" tool="seed basket"/>
+      <task id="sow_winter"    name="sowing the winter corn"  on="fallow"      step="sow"  months="oct-nov" days="5" yield="240" seed="37" tool="seed basket"/>
       <task id="plough_fallow" name="ploughing the fallow"    on="fallow"      step="plough" months="apr-jul,sep" days="9" tool="hoe"/>
       <task id="plough_winter" name="ploughing the stubble under" on="winter_corn" step="plough" months="nov-feb" days="8" tool="hoe"/>
       <task id="weed_winter"   name="weeding the winter corn" on="winter_corn" step="weed" months="may-jul" days="5" tool="hoe"/>

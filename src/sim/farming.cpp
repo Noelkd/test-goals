@@ -171,6 +171,7 @@ constexpr float kChicks = 4.f;         // a year from each hen, those that live
 constexpr float kHenFeed = 0.008f;     // corn a day for each bird
 constexpr float kSeedShare = 0.25f;    // of the corn that is carried in, until there is enough to sow all the fields again
 constexpr float kThreshInHarvest = 0.22f;  // of the hands, if there is corn in the barn
+constexpr size_t kCanSpareOne = 5;     // hands; on a smaller farm all of them reap
 constexpr float kBranForCorn = 1.5f;   // how much bran feeds a hen as well as one of corn
 constexpr int kHatchDays = 70;
 constexpr int kLotDays = 8;
@@ -383,7 +384,7 @@ void Sim::planFarm(int farm, std::vector<Agent*>& hands) {
     for (int d = 0; d < kDaysPerYear; ++d)
       if ((doy + d) % kDaysPerYear == 60) { until = d + 1; break; }
     const bool harvest = std::any_of(tasks->begin(), tasks->end(), [&](const Task& o) { return o.step == LS_reap && (o.months >> now & 1); });
-    const float few = harvest ? kThreshInHarvest * (float)hands.size() : 0.f;  // a good part of the new corn is put by for seed, and the towns want bread meanwhile
+    const float few = harvest && hands.size() >= kCanSpareOne ? kThreshInHarvest * (float)hands.size() : 0.f;  // a good part of the new corn is put by for seed, and the towns want bread meanwhile
     assign(k, std::min({left, std::max(few, left / (float)std::max(until, 4)), 0.6f * (float)hands.size()}));
   }
   for (size_t k = 0; k < tasks->size(); ++k) {  // as many make hay as it takes to fill the stack before August

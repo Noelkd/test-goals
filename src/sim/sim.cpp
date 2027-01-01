@@ -2925,6 +2925,7 @@ void Sim::tradeBetweenTowns() {
 
 // Labour follows the money: each day a few villagers whose trade pays badly take up one that is short of hands.
 constexpr float kSafeGranary = 0.8f;  // of the food the world began with, in every town, before farmers are let go easily
+constexpr float kCornAHead = 1.2f;    // of the bread somebody eats: for the hens, the malt and what is lost
 constexpr float kSparedHands = 1.1f;  // what those who stay grow in a year, of what is asked for
 
 void Sim::changeTrades() {
@@ -2942,6 +2943,15 @@ void Sim::changeTrades() {
     for (auto& f : farmland.farms) ableAll[(size_t)econ.hay] += f.stack / (float)kDaysPerYear;
   for (auto& s : world.settlements)
     for (size_t r = 0; r < R; ++r) askedAll[r] += s.demandAvg[r];
+  // the millers buy more one week and less the next, but people eat bread every day
+  int mouths = 0;
+  for (auto& s : world.settlements) mouths += s.population;
+  for (int f : econ.foods())
+    if (econ.def(f).raw) askedAll[(size_t)f] = std::max(askedAll[(size_t)f], kCornAHead * (float)mouths * econ.dietShare(f) / econ.def(f).nutrition);
+  // as long as the land brings in less than that, nobody is let go who works it
+  auto needed = [&](const Occupation& o) {
+    return o.steady && std::any_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) { return econ.def(i.res).raw && ableAll[(size_t)i.res] / 0.8f < askedAll[(size_t)i.res]; });
+  };
   // with full granaries and more hands on the land than the island can eat from, a farmer is as free to go as anybody
   float least = 1e30f;
   for (auto& s : world.settlements) least = std::min(least, foodDays(s.id));
@@ -3017,6 +3027,7 @@ void Sim::changeTrades() {
       if (cur.tavern == TR_keeper && a.tavern >= 0 && !(a.coin < 2.f && a.income < 1.5f)) continue;  // it is their home, too
       const bool spare = spared(cur);
       // farmers see the harvest in first, and even then most would not dream of leaving the land
+      if (needed(cur) && a.coin >= 2.f) continue;
       if (!(cur.leaveMonths >> month() & 1) || (cur.steady && a.rng.f() > (spare ? 0.75f : 0.25f))) continue;
       if (((s.isCity && s.occCounts[a.occ] < 2) || hands[a.occ] < 2.f) && !cur.begs && !(a.coin < 2.f && a.income < 0.5f)) continue;  // the last of a craft keeps it going, unless nobody will pay for it
       if (isBuilder(a) && planning.sitesIn(s.id) > 0) continue;  // there is work waiting on the lots
