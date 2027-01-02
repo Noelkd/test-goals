@@ -29,6 +29,8 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `yield` | for `sow`: what a field sown by one worker brings in |
 | `seed` | for `sow`: the corn that goes into it. It is kept back from the harvest (`Farm::seed`) |
 | `rush` | `true`: all hands until it is done |
+| `lays-up` | what a day of it brings into the cellar, the loft or the rick, such as `vegetables:6`. It is sold bit by bit until the next harvest (see "Harvests" below) |
+| `sows` | the seed that goes into the ground for that, for each worker a year: `vegetables:7` |
 | `readies`, `lasts`, `without` | gear for other tasks: which ones, for how many days, and the part of their `outputs` that is left without it (see the fishers below) |
 
 Every month needs at least one task without a `step` that can be done whatever the weather, in a town by the sea and in one
@@ -43,11 +45,33 @@ On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work o
 are paid by the hour from the town's chest: the guild's `wage` times `post-pay` in `assets/economy/economy.xml`. All others are
 makers and have only what they sell, so the `outputs` of a new trade must be worth more than its `inputs`, and somebody must
 want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
-`soak-days="10"` keeps what is made in the pits for ten days before it can be sold (tanners). A `<side inputs="calfskins:1,lime:1.5" outputs="vellum:2.5" share="0.07"/>`
+`soak-days="10"` keeps what is made in the pits, in the vat or on the shelf for ten days before it can be sold (tanners, brewers, vintners, colliers...). `soaks="cheese"` names the ware that has to wait, when the others are ready at once. A `<side inputs="calfskins:1,lime:1.5" outputs="vellum:2.5" share="0.07"/>`
 inside an `<occupation>` is finer work done instead of the usual on days when there are materials for it; nobody is idle for want of them. Use it rather than a new trade
 for something the island needs little of: the only one of a craft soon runs out of coin.
 `test_goals_sim --market` ends with a table of what the people of each guild sell a day, how many are broke, and how many are
 idle for want of materials.
+
+### Harvests
+
+What grows comes in at its own time of year and has to last until the next. Write the average day of the year into `outputs` (what is sold)
+and the harvest into the tasks:
+
+```xml
+<occupation id="vegetable_grower" ... outputs="vegetables:2">
+  <task id="plant" name="planting out cabbages and leeks" on="garden" months="mar-may" sows="vegetables:7"/>
+  <task id="pick"  name="pulling vegetables" on="garden" months="jul-dec" often="3" lays-up="vegetables:6"/>
+```
+
+Nobody sells from the field: a ware that some task of a trade lays up comes only out of the cellars of that trade in that town (`src/sim/cellars.h`),
+as much each day as lasts until the next harvest. So let the harvests bring in a little more than `outputs` times the 120 days of the year, because some
+of it rots and some is kept for seed. `test_goals_sim --days 120` prints what was picked, sold, lost and sown ("Laid up").
+Keep `lays-up` and `sows` in step with `outputs` when you change one of them.
+
+`water="3"` on an `<occupation>`: buckets a day. They buy them from the water bearers; if there are none, they walk to the nearest well or river
+themselves and lose working time by it. Trades whose workshop stands by the water need no one.
+
+`patch="14" regrows="10"` on a wild `<resource>`: a place gives 14 of it and is then bare, and it takes ten days until all has grown back.
+`cooks="true"` on a food: it takes a fire, at home and in the tavern.
 
 More ways to write down what a trade uses and makes:
 

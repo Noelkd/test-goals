@@ -1682,7 +1682,8 @@ void App::drawRoomPanel() {
   const float kidsH = kids.empty() ? 0.f : ui::wrapHeight(kids.c_str(), 302, 15) + 6.f;
   std::string goods = sim_.storeText(sim_.storeOf(bi), 6);
   if (!goods.empty()) goods = "In store: " + goods;
-  if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "In the pits: " : ".  In the pits: ") + pits;
+  if (const std::string pits = sim_.storeText(sim_.pitsOf(bi), 3); !pits.empty()) goods += (goods.empty() ? "Not ready yet: " : ".  Not ready yet: ") + pits;
+  if (const std::string laid = sim_.storeText(sim_.cellars.at(sim_, bi), 4); !laid.empty()) goods += (goods.empty() ? "Laid up: " : ".  Laid up: ") + laid;
   if (!sim_.hearths.lit(bi)) goods += (goods.empty() ? "" : ".  ") + std::string("The hearth is cold: there is no wood in the house");
   const int papers = papersHere();
   if (papers == bi) goods += (goods.empty() ? "" : ".  ") + std::string("[C] Papers: ") + papersLine(bi);

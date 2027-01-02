@@ -123,6 +123,9 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
   const Settlement& s = world.settlements[(size_t)town];
   const uint64_t h = hash64((uint64_t)a.id * 2654435761u + salt);
   const uint64_t before = a.spot & ~(uint64_t)0xFF;
+  foraging.book(*this, a);
+  a.moveOn = false;
+  const int plant = foraging.plantOf(*this, a);
   leaveSpot(a);
   if (jobs.occ(a.occ).hunts && a.workAt == AT_forest && hunting.giveGround(*this, a, salt)) return;
   auto hold = [&](uint8_t at, int place, int slots, auto&& where) {
@@ -182,9 +185,11 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
       for (int k = 0; k < stalls && !jobs.occ(a.occ).table; ++k)
         if (take((int)((h + (uint64_t)k) % (uint64_t)stalls))) return;
     }
-    for (const bool again : {false, true})  // performers do not play the same corner twice running, if there is another
+    for (const bool again : {false, true})  // performers do not play the same corner twice running, if there is another; and nobody picks where others have just been
       for (int k = 0; k < n - stalls; ++k) {
         const int place = stalls + (int)((h + (uint64_t)k) % (uint64_t)(n - stalls));
+        if (Vec2 p; plant >= 0 && !again && spotAt(town, at, place, 0, &p) && foraging.left(*this, p, plant) < 0.9f) continue;
+        if (plant >= 0 && again && spotKey(town, at, place) != before && take(place)) return;
         if ((at == AT_stage && spotKey(town, at, place) == before) == again && take(place)) return;
       }
   }

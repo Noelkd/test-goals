@@ -630,6 +630,7 @@ void Sim::spawnAgents() {
   startFishing();
   startFarms();
   stockWorkshops();
+  cellars.found(*this);
   livestock.found(*this);
   startTeams();
   stables.found(*this);
@@ -1301,7 +1302,9 @@ void Sim::doEat(Agent& a, ThreadDelta& td, int32_t m) {
   const bool packed = out && out->trip && outfitters.eatsFromPack(*this, a);
   if (packed || a.larder >= econ.mealFoodUnits) {
     if (!packed) a.larder -= econ.mealFoodUnits;
-    a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal);
+    const bool home = a.loc == LOC_home, fire = home && hearths.lit(a.homeB);
+    if (home) (fire ? td.hot : td.cold)++, a.cooked = (uint8_t)std::min(250, a.cooked + fire);
+    a.hunger = std::max(0.f, a.hunger - econ.hungerPerMeal * (home && !fire ? Hearths::kColdMeal : 1.f));
     a.mealsToday++;
     a.busyUntil = m + 12;
     a.activity = ACT_eat;
@@ -1592,12 +1595,19 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       if (!rd.service) glut = false;
       if (out.resold) full = false;  // a dealer buys no more than sells
       if (rd.service && town.marketStock[(size_t)out.res] < 4.f + 3.f * town.demandAvg[(size_t)out.res] + rd.stockPerCapita * (float)town.population) glut = false;
-      if (rd.service || (out.picks ? daysIn(a, out) < kShelfDays : stored(a, out.res) < out.qty * unsoldDays(rd, oc.steady))) full = false;
+      float have = stored(a, out.res), most = out.qty * unsoldDays(rd, oc.steady);
+      if (out.soaks) {  // with what lies in the vats
+        most += out.qty * (float)oc.soakDays;
+        for (auto& p : a.pits) have += p.res == out.res ? p.qty : 0.f;
+      }
+      if (rd.service || (out.picks ? daysIn(a, out) < kShelfDays : have < most)) full = false;
     }
+    if (task && !oc.keeps.empty()) full = false;  // the land is seen to whatever lies unsold, and the cellar takes what it has room for
     if (glut) eff *= 0.25f;
     if (full) eff = 0.f;  // nobody has bought anything for a while
     if (mints(oc) && a.offered * outputs[0].qty >= harbour.quota) eff = 0.f;  // no more coin than is missing
   }
+  if (oc.water > 0 && !toOrder && eff > 0.f && !a.shortOf) eff *= carriesWater(a, oc, eff / 480.f, td);
   const float flow = eff / 480.f;
   const float grade = toOrder ? 1.f : oc.digs ? mines.grade(*this, a) : oc.fells > 0 ? woodland.grade(*this, a) : task ? tackle(a, *task) : 1.f;
   const bool searches = oc.unearths >= 0 && !outputs.empty() && outputs[0].res == oc.unearths;  // for old treasure
@@ -1657,12 +1667,14 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       const auto [made, perDay] = out.choice(out.picks ? choice : 0);
       float q = perDay * flow * grade;
       if (searches && out.res == oc.unearths) q = std::min(q, hoards.share(a)), a.unearthed += q;
-      if (oc.soakDays > 0) {
+      if (out.soaks) {
         const int32_t ready = m / kMinutesPerDay + oc.soakDays;
-        if (a.pits.empty() || a.pits.back().ready != ready || a.pits.back().res != out.res) a.pits.push_back({out.res, 0.f, ready});
-        a.pits.back().qty += q;
+        auto pit = std::find_if(a.pits.rbegin(), a.pits.rend(), [&](const Soaking& p) { return p.ready <= ready && p.res == out.res; });  // the newest of it
+        if (pit == a.pits.rend() || pit->ready != ready) a.pits.push_back({out.res, 0.f, ready}), pit = a.pits.rbegin();
+        pit->qty += q;
         continue;
       }
+      if (econ.def(made).patch > 0 && a.workB < 0) q *= foraging.left(*this, a, made), a.gathered += q;
       if (oc.clips > 0) td.marketCoin[sid] -= q * oc.clips, td.clipped += q * oc.clips;  // they pass the coins on, and the stallkeepers are left with light ones
       if (out.res == econ.coinage) a.coin += q, a.earned += q, td.minted += q;
       else if (post || econ.def(made).service) td.stock[base + (size_t)made] += q;
@@ -1670,6 +1682,15 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       td.supply[base + (size_t)made] += q;
       td.foodProd[sid] += (double)q * econ.def(out.res).foodValue();
     }
+    if (task && !toOrder)
+      for (auto& i : task->laysUp) {
+        const auto k = std::find_if(oc.keeps.begin(), oc.keeps.end(), [&](const Occupation::Kept& x) { return x.res == i.res; });
+        float q = i.qty * flow * grade * (k == oc.keeps.end() ? 1.f : cellars.comesUp(*this, a, (size_t)(k - oc.keeps.begin())));
+        if (econ.def(i.res).patch > 0 && a.workB < 0) q *= foraging.left(*this, a, i.res), a.gathered += q;
+        const auto w = std::find_if(a.picked.begin(), a.picked.end(), [&](const Ware& x) { return x.res == i.res; });
+        if (w == a.picked.end()) a.picked.push_back({i.res, q});
+        else w->qty += q;
+      }
     if (task && &outputs != &oc.outputs && !outputs.empty() && !waiting && !post)  // and what comes off whatever they bring in today
       for (auto& out : oc.outputs)
         if (out.leaves && stored(a, out.res) < out.qty * kBarnDays) stow(a, out.res, out.qty * flow * grade), td.supply[base + (size_t)out.res] += out.qty * flow * grade;
@@ -1700,6 +1721,33 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   const bool roams = a.workAt == AT_street || a.workAt == AT_water || a.workAt == AT_forest || a.workAt == AT_road || a.workAt == AT_doors;
   if (a.workB < 0 && roams && a.boat < 0 && !(task && task->on == LU_weir) && a.rng.f() < (a.workAt == AT_doors ? 1.f / 45.f : 1.f / 100.f)) {
     a.moveOn = true;
+  }
+}
+
+// Water for the vats and the dough comes from a water bearer, if there is one with a full barrel and they can pay. Otherwise they go to the
+// well themselves, two buckets at a time, and that takes part of the day. Whoever works by the river has it at the door.
+float Sim::carriesWater(Agent& a, const Occupation& oc, float flow, ThreadDelta& td) {
+  if (econ.water < 0 || a.workAt == AT_water) return 1.f;
+  const size_t at = (size_t)a.settlement * (size_t)econ.count() + (size_t)econ.water;
+  const float need = oc.water * flow, cost = need * priceOf(a.settlement, econ.water);
+  td.demand[at] += need;
+  if (a.coin > 5.f && snapshot_[at] + td.stock[at] >= 1.f) {
+    td.stock[at] -= need, a.coin -= cost, a.earned -= cost;
+    td.marketCoin[a.settlement] += cost, td.services[at] += cost;
+    td.used.water += need;
+    return 1.f;
+  }
+  td.used.carried += need;
+  const float trip = a.workB >= 0 && a.workB < (int)wellTrip_.size() ? wellTrip_[(size_t)a.workB] : 4.f;
+  return 1.f / (1.f + 0.5f * oc.water * trip / 480.f);
+}
+
+void Sim::findWells() {
+  wellTrip_.assign(world.buildings.size(), 12.f);
+  for (auto& w : world.buildings) {
+    if (w.structureId != "well") continue;
+    for (auto& b : world.buildings)
+      if (b.settlement == w.settlement) wellTrip_[(size_t)b.id] = std::min(wellTrip_[(size_t)b.id], 2.f + 2.f * dist({b.x, b.y}, {w.x, w.y}) / 70.f);  // minutes there and back, and the winding
   }
 }
 
@@ -1747,17 +1795,27 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
         float price = 2.f;
         std::array<int, 16> order;
         const int nf = foodsByPrice(a, order, true);
+        // whatever burns and is cheapest; without any there is only what needs no fire
+        int fuel = -1;
+        float burns = 0, fire = 0;
+        for (int f : econ.fuels) {
+          const float q = Hearths::kWoodPerMeal * econ.def(econ.fuels[0]).price / econ.def(f).price, costs = q * priceOf(a.settlement, f);
+          if (snapshot_[(size_t)base_ + f] + td.stock[(size_t)base_ + f] >= 1.f && (fuel < 0 || costs < fire)) fuel = f, burns = q, fire = costs;
+        }
         for (int i = 0; i < nf; ++i) {
           const int f = order[(size_t)i];
           const ResourceDef& rd = econ.def(f);
           const float mealQty = econ.mealFoodUnits / std::max(0.01f, rd.foodValue());  // one meal in item units
-          const float costs = mealQty * priceOf(a.settlement, f);
+          if (rd.cooks && fuel < 0) continue;
+          const float costs = mealQty * priceOf(a.settlement, f) + (rd.cooks ? fire : 0.f);
           if (costs > std::min(kDearestMeal, a.coin)) continue;
           float avail = snapshot_[(size_t)base_ + f] + td.stock[(size_t)base_ + f];
           if (avail < mealQty) continue;
           td.stock[(size_t)base_ + f] -= mealQty;
           td.demand[(size_t)base_ + f] += mealQty;
           td.empties[a.settlement] += mealQty * rd.cask;
+          if (rd.cooks) td.stock[(size_t)base_ + fuel] -= burns, td.demand[(size_t)base_ + fuel] += burns, td.fuelForMeals += burns;
+          ++(rd.cooks ? td.tavernHot : td.tavernCold);
           price = std::max(price, costs);
           // Same food-unit accounting as a home meal (doEat): a meal is mealFoodUnits wherever it is eaten.
           td.foodCons[a.settlement] += econ.mealFoodUnits;
@@ -2654,6 +2712,7 @@ void Sim::tick() {
     std::fill(td.deaths.begin(), td.deaths.end(), 0);
     std::fill(td.order.begin(), td.order.end(), 0.f);
     td.meals = 0;
+    td.hot = td.cold = td.tavernHot = td.tavernCold = 0, td.fuelForMeals = 0;
     td.used = {};
     td.promotions = 0;
   });
@@ -2737,6 +2796,8 @@ void Sim::tick() {
     }
     dayMeals_ += td.meals;
     used.visits += td.used.visits, used.doses += td.used.doses, used.bandages += td.used.bandages, used.atHome += td.used.atHome, used.elixirs += td.used.elixirs, used.filled += td.used.filled, used.dry += td.used.dry;
+    used.water += td.used.water, used.carried += td.used.carried;
+    hearths.hot += td.hot, hearths.cold += td.cold, hearths.tavernHot += td.tavernHot, hearths.tavernCold += td.tavernCold, hearths.fuelForMeals += td.fuelForMeals;
     dayPromotions_ += td.promotions;
     for (int s = 0; s < sidN; ++s) {
       dayFoodProd_ += td.foodProd[(size_t)s];
@@ -2808,6 +2869,7 @@ void Sim::finishDay() {
   d.deaths = dayDeaths_;
   d.relief = dayRelief_;
   d.destitute = dayRelief_;
+  hearths.countMeals(*this);
   double sh = 0, shl = 0, ssec = 0, sbel = 0, sest = 0, spur = 0, scoin = 0;
   int alive = 0;
   int totalDeaths = 0;
@@ -2843,6 +2905,8 @@ void Sim::finishDay() {
   candles.night(*this);
   hearths.night(*this);
   liftPits();
+  cellars.night(*this);
+  foraging.night(*this);
   mines.night(*this);
   hoards.night(*this);
   woodland.night(*this);
@@ -3405,6 +3469,7 @@ void Sim::findPitches() {
 }
 
 void Sim::mapWorkplaces() {
+  findWells();
   const size_t K = jobs.sites.size();
   sites_.assign(world.settlements.size() * std::max<size_t>(K, 1), {});
   homes_.assign(world.settlements.size(), {});
@@ -3816,7 +3881,8 @@ bool Sim::playerPromote(int job, std::string* msg) {
 }
 
 // A day at the bench for the guild: of what its members make, whatever the town is shortest of and has the materials for. The guild
-// buys those on the market and sells what comes of it there. Empty for guilds that make nothing one can put on a stall.
+// buys those on the market and sells what comes of it there; what has to stand for days first is bought by a member who has the
+// cellar for it (Occupation::soakDays). Empty for guilds that make nothing one can put on a stall.
 std::string Sim::shiftMakes(int job) {
   const JobDef& jd = jobs.at(job);
   const int town = player.settlement;
@@ -3824,17 +3890,25 @@ std::string Sim::shiftMakes(int job) {
   const float days = 0.5f + 0.5f * player.skill / 100.f;
   const Occupation* best = nullptr;
   float most = 0, part = 0;
+  Agent* cellarer = nullptr;
   for (int o = jd.occFirst; o < jd.occFirst + jd.occCount; ++o) {
     const Occupation& oc = jobs.occ(o);
-    // not what needs land, a boat, a herd, a pit or a long time; nor what is taken from others
-    if (oc.outputs.empty() || oc.worksLand() || oc.sails() || oc.herd != SK_none || oc.dairy || oc.hunts || oc.digs || oc.fells > 0 || oc.unearths >= 0 || oc.clips > 0 || oc.rustles || oc.imports || oc.steals || oc.soakDays > 0 || mints(oc)) continue;
+    // not what needs land, a boat, a herd or a long time; nor what is taken from others
+    if (oc.outputs.empty() || oc.worksLand() || oc.sails() || oc.herd != SK_none || oc.dairy || oc.hunts || oc.digs || oc.fells > 0 || oc.unearths >= 0 || oc.clips > 0 || oc.rustles || oc.imports || oc.steals || mints(oc)) continue;
     if (std::any_of(oc.inputs.begin(), oc.inputs.end(), [&](const Recipe::Item& i) { return i.res == econ.livestock || econ.def(i.res).untaxed; })) continue;
     float comes = 0, costs = 0, can = 1;
     for (auto& out : oc.outputs)
       if (!out.resold && !out.side && !out.given && !econ.def(out.res).service) comes += out.qty * priceOf(town, out.res) * (float)kGuildPrice;
     for (auto& in : oc.inputs)
       if (!in.resold && !in.side) costs += in.qty * priceOf(town, in.res), can = std::min(can, s.marketStock[(size_t)in.res] * 0.5f / (in.qty * days));
-    if (const float gain = (comes - costs) * can; comes > 0 && gain > most) most = gain, best = &oc, part = can;
+    Agent* keeper = nullptr;  // the richest of them, who can pay for what they will not sell for a while
+    if (oc.soakDays > 0) {
+      for (auto& a : agents)
+        if (a.alive && a.occ == o && a.settlement == town && a.travelPhase == 0 && (!keeper || a.coin > keeper->coin)) keeper = &a;
+      if (!keeper || comes <= 0) continue;
+      can = std::min(can, (float)keeper->coin * 0.5f / (comes * days));
+    }
+    if (const float gain = (comes - costs) * can; comes > 0 && gain > most) most = gain, best = &oc, part = can, cellarer = keeper;
   }
   if (!best) {  // who serves others has served them: there is so much more of it to be had today
     for (int o = jd.occFirst; o < jd.occFirst + jd.occCount && !best; ++o)
@@ -3855,7 +3929,13 @@ std::string Sim::shiftMakes(int job) {
   std::string made;
   for (auto& out : best->outputs) {
     if (out.resold || out.side || out.given || econ.def(out.res).service) continue;
-    guildSells(town, job, out.res, out.qty * n);
+    if (out.soaks) {
+      const double coin = (double)(out.qty * n) * priceOf(town, out.res) * kGuildPrice;
+      cellarer->coin -= coin, toGuild(town, job, coin);
+      cellarer->pits.push_back({out.res, out.qty * n, day() + best->soakDays});
+    } else {
+      guildSells(town, job, out.res, out.qty * n);
+    }
     if (made.empty()) made = util::fmt("%.1f %s", out.qty * n, util::lower(econ.def(out.res).name).c_str());
   }
   return made;

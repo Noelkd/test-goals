@@ -18,7 +18,7 @@
     <structure id="windmill" like="mill" name="Windmill" sprite="windmill" width="8" depth="8" height="13" capacity="4" hands="1" ground="edge"/>
   </structures>
   <occupations>
-    <occupation id="baker" name="Baker" at="home" gear="oven" site="bakers_workshop" headcount="16" tool="cauldron" inputs="flour:32,wood:1.5" outputs="bread:40" shift="early"/>
+    <occupation id="baker" name="Baker" at="home" gear="oven" site="bakers_workshop" headcount="16" tool="cauldron" inputs="flour:32,wood:1.5" outputs="bread:40" shift="early" water="1"/>
     <occupation id="miller" name="Miller" at="home" site="windmill,bakers_workshop" headcount="5" tool="sacks" inputs="grain:80" outputs="flour:72" leaves="bran:8"/>
     <occupation id="mealman" name="Mealman" at="market" headcount="2.5" tool="sacks" inputs="grain:80" outputs="flour:72" leaves="bran:8"/>
     <occupation id="piebaker" name="Piebaker" at="home" gear="oven" site="cookshop,bakers_workshop" headcount="3.442" tool="cauldron" inputs="flour:2,meat:0.6,wood:0.5|coal:1" outputs="pies:3.75" aka="pastelar,pasteler"/>

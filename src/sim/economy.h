@@ -69,6 +69,9 @@ struct ResourceDef {
   float mend = 0;           // part of a new one's life that mending gives back to a worn one; 0: cannot be mended (Sim::toMend)
   bool service = false;     // perishes: what is offered and not used is soon lost
   std::vector<WildPlant> plants;  // what it is when it is gathered in the wild; empty for everything else
+  float patch = 0;          // how much of it one place gives before it is picked bare, and the days until all of it has grown back (sim/foraging.h)
+  float regrows = 0;
+  bool cooks = false;       // has to be boiled or roasted, and so takes a fire
   std::string grows;        // and where: a place of work out of doors, "wilds", "forest" or "water"
   bool inSeason(int month) const {
     for (auto& p : plants)
@@ -133,6 +136,8 @@ class Economy {
   int maps = -1, trinkets = -1;  // who has a chart walks faster in open country, and a trinket brings luck (Sim::pace, Sim::luck)
   int seals = -1;    // wax for papers and letters (sim/contracts.h)
   int linen = -1;    // for bandages
+  int water = -1;    // what the water bearers bring round
+  std::vector<int> fuels;  // wood of every kind, and charcoal: what is burnt under a pot
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;
   ShipDef ship;

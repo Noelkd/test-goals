@@ -217,6 +217,7 @@ void Sim::skipToDay(int dayOfYear) {
   for (auto& a : agents)
     for (float& until : a.ready) until += skipped;
   for (auto& a : agents) a.task = -1, a.labour = 0;
+  cellars.settle(*this);
   planWork();
   settleBoats();
 }

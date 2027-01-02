@@ -20,12 +20,13 @@
        keeps: days until it goes off, for any resource (Sim::spoil); without it, it keeps.
        assize: the price follows that of corn, as the law wants it, and millers and bakers get their corn and flour on the slate.
        One of corn makes 0.9 of flour and 0.1 of bran, and that 1.125 of bread, which feeds as many as 0.9 of corn: nothing is gained on the way.
+       cooks: it has to be boiled or roasted, and a tavern burns a little wood or charcoal for it.
        cask: barrels to one of it, which go back to the maker when it is used up (Sim::returnBarrels). -->
-  <resource id="grain"      name="Grain"        category="food"     price="1.6" weight="1"  nutrition="1.0" raw="true"/>
+  <resource id="grain"      name="Grain"        category="food"     price="1.6" weight="1"  nutrition="1.0" raw="true" cooks="true"/>
   <resource id="bread"      name="Bread"        category="food"     price="1.85" weight="0.8" nutrition="0.8" initial-share="0.55" keeps="6" assize="true"/>
-  <resource id="vegetables" name="Vegetables"   category="food"     price="2.4" weight="1"  nutrition="1.0" initial-share="0.25" keeps="40"/>
-  <resource id="fish"       name="Fish"         category="food"     price="3.8" weight="0.8"  nutrition="1.2" initial-share="0.12" keeps="4"/>
-  <resource id="meat"       name="Meat"         category="food"     price="5.0" weight="1"  nutrition="1.5" initial-share="0.08" keeps="5"/>
+  <resource id="vegetables" name="Vegetables"   category="food"     price="2.4" weight="1"  nutrition="1.0" initial-share="0.25" keeps="40" cooks="true"/>
+  <resource id="fish"       name="Fish"         category="food"     price="3.8" weight="0.8"  nutrition="1.2" initial-share="0.12" keeps="4" cooks="true"/>
+  <resource id="meat"       name="Meat"         category="food"     price="5.0" weight="1"  nutrition="1.5" initial-share="0.08" keeps="5" cooks="true"/>
 
   <resource id="wood"       name="Timber"       category="material" price="3.0" weight="8"  stock-per-capita="2.2" life-days="12" want="0.5" shared="true"/>
   <resource id="iron"       name="Iron"         category="material" price="4.0" weight="4"  stock-per-capita="0.6"/>
@@ -96,7 +97,7 @@
   <resource id="peppers" name="Hot Peppers" category="material" price="3" weight="0.3" stock-per-capita="0.006"/>
   <resource id="red_pepper" name="Ground Red Pepper" category="material" price="8" weight="0.2" stock-per-capita="0.004" life-days="400" want="0.06"/>
   <resource id="hay" name="Hay" category="material" price="1" weight="5" stock-per-capita="2.405" life-days="10" want="0.08" shared="true"/>
-  <resource id="osiers" name="Osiers" category="material" price="1" weight="4" stock-per-capita="0.0735"/>
+  <resource id="osiers" name="Osiers" category="material" price="1" weight="4" stock-per-capita="0.0735" patch="60" regrows="100"/>
   <resource id="parchment" name="Parchment" category="material" price="4" weight="0.1" stock-per-capita="0.08636"/>
   <resource id="vellum" name="Vellum" category="material" price="6" weight="0.1" stock-per-capita="0.004"/>
   <!-- rags on a resource: how many linen rags are left of one that is past mending -->
@@ -152,24 +153,25 @@
   <resource id="cheese" name="Cheese" category="goods" price="5.4" weight="1" stock-per-capita="0.25" life-days="55" want="0.5" larder="0.8"/>
   <resource id="butter" name="Butter" category="goods" price="5" weight="0.5" stock-per-capita="0.11" life-days="45" want="0.25" larder="0.5" keeps="30"/>
   <resource id="fruit" name="Fruit" category="goods" price="1" weight="0.5" stock-per-capita="1" life-days="10" want="0.5" keeps="20"/>
-  <!-- what grows wild. plants: every plant it may be, and when it is picked; grows: where, "wilds", "forest" or "water" (by the sea) -->
-  <resource id="wild_greens" name="Wild Greens" category="goods" price="1.5" weight="0.3" stock-per-capita="0" life-days="10" want="0.1" larder="0.4" keeps="6" grows="wilds"
+  <!-- what grows wild. plants: every plant it may be, and when it is picked; grows: where, "wilds", "forest" or "water" (by the sea).
+       patch: how much of it one place gives before it is picked bare; regrows: days until all of that has grown back -->
+  <resource id="wild_greens" name="Wild Greens" category="goods" price="1.5" weight="0.3" stock-per-capita="0" life-days="10" want="0.1" larder="0.4" keeps="6" grows="wilds" patch="8" regrows="6"
             plants="nettles:feb-may,wild garlic:feb-apr,sorrel:mar-may,dandelion leaves:mar-may,chickweed:feb-may,alexanders:feb-apr,garlic mustard:apr,cleavers:mar,mallow:apr-may"/>
-  <resource id="wild_flowers" name="Wild Flowers" category="material" price="2" weight="0.1" stock-per-capita="0.004" grows="wilds"
+  <resource id="wild_flowers" name="Wild Flowers" category="material" price="2" weight="0.1" stock-per-capita="0.004" grows="wilds" patch="6" regrows="6"
             plants="gorse flowers:feb-may,sweet violets:feb-mar,oxeye daisies:may,honeysuckle:jun,lime flowers:jun-jul,pineapple weed:jun-jul,yarrow:jul-oct,tansy:jul-oct,mugwort:aug-sep,eyebright:jul-sep"/>
-  <resource id="berries" name="Berries and Wild Fruit" category="goods" price="0.9" weight="0.4" stock-per-capita="0.08" life-days="10" want="0.15" larder="0.4" keeps="6" grows="wilds"
+  <resource id="berries" name="Berries and Wild Fruit" category="goods" price="0.9" weight="0.4" stock-per-capita="0.08" life-days="10" want="0.15" larder="0.4" keeps="6" grows="wilds" patch="14" regrows="10"
             plants="wild strawberries:jun-aug,redcurrants:jun-aug,bilberries:jul-aug,blackberries:aug-oct,crab apples:sep-nov,haws:sep-nov,sloes:oct-dec,rosehips:oct-dec"/>
-  <resource id="nuts" name="Nuts" category="goods" price="2.5" weight="0.5" stock-per-capita="0" life-days="15" want="0.1" larder="0.8" grows="forest"
+  <resource id="nuts" name="Nuts" category="goods" price="2.5" weight="0.5" stock-per-capita="0" life-days="15" want="0.1" larder="0.8" grows="forest" patch="8" regrows="30"
             plants="hazelnuts:aug-oct,beech nuts:sep-nov,acorns:sep-oct,chestnuts:oct-nov,walnuts:oct,pine nuts:aug-sep"/>
-  <resource id="seaweed" name="Seaweed" category="material" price="1" weight="1" stock-per-capita="0" larder="0.3" grows="water" plants="seaweed:mar-feb"/>
-  <resource id="mussels" name="Mussels" category="material" price="0.8" weight="1" stock-per-capita="0" keeps="4" grows="water" plants="mussels:oct-apr"/>
+  <resource id="seaweed" name="Seaweed" category="material" price="1" weight="1" stock-per-capita="0" larder="0.3" grows="water" patch="14" regrows="8" plants="seaweed:mar-feb"/>
+  <resource id="mussels" name="Mussels" category="material" price="0.8" weight="1" stock-per-capita="0" keeps="4" grows="water" patch="16" regrows="15" plants="mussels:oct-apr"/>
   <resource id="wafers" name="Wafers" category="goods" price="1.5" weight="0.2" stock-per-capita="0.1818" life-days="30" want="0.3"/>
-  <resource id="poultry" name="Poultry" category="goods" price="4" weight="1.5" stock-per-capita="0.06" life-days="30" want="0.4" larder="1" keeps="8"/>
+  <resource id="poultry" name="Poultry" category="goods" price="4" weight="1.5" stock-per-capita="0.06" life-days="30" want="0.4" larder="1" keeps="8" cooks="true"/>
   <resource id="stockfish" name="Salt Fish" category="goods" price="5.2" weight="0.8" stock-per-capita="0.12" life-days="45" want="0.3" larder="1" cask="0.05"/>
   <!-- life-days of these is what people drink at home; the rest of it goes over the counters of the taverns -->
   <resource id="ale" name="Ale" category="goods" price="1" weight="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14" cask="0.048" shared="true"/>
   <resource id="beer" name="Beer" category="goods" price="1.25" weight="1.2" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17" cask="0.06" shared="true"/>
-  <resource id="wine" name="Wine" category="goods" price="6" weight="1.2" stock-per-capita="0.1364" life-days="55" want="0.2" mug="0.04" strength="20" shared="true"/>
+  <resource id="wine" name="Wine" category="goods" price="6" weight="1.2" stock-per-capita="0.1364" life-days="55" want="0.2" mug="0.04" strength="20" cask="0.048" shared="true"/>
   <resource id="garments" washes="true" name="Clothes" material="Wool" category="goods" price="25" weight="2.5" stock-per-capita="0.035" life-days="180" want="1" rags="0.4" second="old_clothes" scrap="wool_rags:0.5"/>
   <resource id="dyed_garments" kind-of="garments" material="Dyed Wool" price="29" weight="2.5" stock-per-capita="0.028" scrap="wool_rags:0.5"/>
   <resource id="linen_garments" kind-of="garments" material="Linen" price="23" weight="1.8" stock-per-capita="0.025"/>

@@ -1359,6 +1359,21 @@ TEST(a_guild_pays_from_its_purse) {
   for (size_t r = 0; r < had.size(); ++r) more += s.marketStock[r] > had[r] + 1e-4f, less += s.marketStock[r] < had[r] - 1e-4f;
   CHECK(more > 0 && less > 0);
   CHECK(std::fabs(allCoin(sim) - all) < 1e-3);
+  // what has to stand for a while goes into the vat of somebody of the guild, who pays for it
+  const int brewer = sim.jobs.occIndex("brewer"), ale = sim.econ.index("ale");
+  for (auto& in : sim.jobs.occ(brewer).inputs) s.marketStock[(size_t)in.res] += 200.f;
+  auto inVats = [&] {
+    float n = 0;
+    for (const auto& a : sim.agents)
+      if (a.alive && a.settlement == town)
+        for (auto& p : a.pits) n += p.qty;
+    return n;
+  };
+  const float stood = inVats(), onStall = s.marketStock[(size_t)ale];
+  const double coins = allCoin(sim);
+  CHECK(!sim.shiftMakes(sim.jobs.occ(brewer).guild).empty());
+  CHECK(inVats() > stood + 0.5f && s.marketStock[(size_t)ale] <= onStall);
+  CHECK(std::fabs(allCoin(sim) - coins) < 1e-3);
   // and it pays no more than there is
   purse = sim.guildHas(town, smith);
   const double can = sim.guildCanPay(town, smith);
@@ -3177,8 +3192,14 @@ TEST(raw_materials_come_from_somewhere) {
     stack += f.stack;
     CHECK(f.hens > 0 || f.hands == 0);
   }
+  auto smoking = [&] {  // charcoal burns for days under its turf (Agent::pits); this is the wood that was lit today
+    float n = 0;
+    for (auto& a : sim.agents)
+      for (auto& p : a.pits) n += p.res == coal && p.ready == sim.day() + sim.jobs.occ(a.occ).soakDays ? p.qty : 0.f;
+    return n;
+  };
   evening();
-  CHECK(made(coal) > 0 && made(poultry) > 0);
+  CHECK(smoking() > 0 && made(poultry) > 0);
   int mowers = 0;
   for (auto& a : sim.agents) mowers += sim.taskOf(a) && sim.taskOf(a)->step == LS_stack;
   while (mowers == 0 && sim.month() < 5) {
@@ -3189,9 +3210,11 @@ TEST(raw_materials_come_from_somewhere) {
   CHECK(stack > 0);
   // no timber, no charcoal; no hens, no poultry; no hay on the farms, none on the market but what the haymakers bring
   const int haymaker = sim.jobs.occIndex("haymaker"), farmer = sim.jobs.occIndex("farmer");
+  auto noRicks = [&] { for (auto& s : sim.world.settlements) sim.cellars.of(sim, s.id, haymaker, 0).laid = 0; };
   for (int d = 0; d < 3; ++d) {
     for (auto& s : sim.world.settlements) s.marketStock[(size_t)wood] = s.marketStock[(size_t)hens] = 0;
     for (auto& f : sim.farmland.farms) f.hens = f.chicks = f.pullets = f.stack = 0;
+    noRicks();
     sim.orders.clear();
     for (auto& a : sim.agents) {
       a.fetching = false;
@@ -3201,11 +3224,12 @@ TEST(raw_materials_come_from_somewhere) {
     }
     sim.advance(60);
   }
+  noRicks();
   while (sim.minute() % 1440 != 0) sim.advance(1);
   for (auto& f : sim.farmland.farms) f.hens = f.chicks = f.pullets = f.stack = 0;
   sim.advance(15 * 60);
-  std::printf("    without timber, hens and mowers: %.1f charcoal, %.1f poultry, %.1f hay in a day\n", made(coal), made(poultry), made(hay));
-  CHECK(made(coal) < 0.5f && made(poultry) < 0.5f && made(hay) < 0.5f);
+  std::printf("    without timber, hens and mowers: %.1f charcoal, %.1f poultry, %.1f hay in a day\n", smoking(), made(poultry), made(hay));
+  CHECK(smoking() < 0.5f && made(poultry) < 0.5f && made(hay) < 0.5f);
 }
 
 TEST(cooks_take_what_is_in_season) {
@@ -3694,6 +3718,189 @@ TEST(dung_and_ditches_feed_the_corn) {
   std::printf("    %.0f loads fell, %.0f were carted out, %.0f on the heaps; %.2f of what the fallow can take\n", t.dung, t.carted, heap, on / (double)sim.farmland.farms.size());
   CHECK(t.dung > 0 && t.carted > 0 && on > 0);
   CHECK(t.carted + heap <= t.dung * 1.001);
+}
+
+// Vegetables, fruit, flax, hay, honey and willow come in once a year, and the cellars carry the island through to the next time.
+TEST(harvests_come_in_their_season) {
+  Sim sim(0);
+  CHECK(makeSmallIsland(sim));
+  auto trade = [&](const char* id) { return sim.jobs.occIndex(id); };
+  std::set<std::string> kept;
+  for (const Occupation& oc : sim.jobs.occs) {
+    if (oc.worksLand()) CHECK(oc.keeps.empty());  // corn has its barn
+    for (const auto& k : oc.keeps) {
+      kept.insert(sim.econ.def(k.res).id);
+      CHECK(k.aDay > 0 && k.picked != 0 && (k.picked & k.sown) == 0);
+      for (const Task& t : oc.tasks)
+        for (auto& i : t.outputs) CHECK(i.res != k.res);  // never straight to the market
+    }
+  }
+  CHECK(kept == (std::set<std::string>{"vegetables", "fruit", "hops", "peppers", "dye_plants", "flax", "hemp", "tow", "linseed_oil", "hay", "osiers", "honey", "wax"}));
+  // over an ordinary year no cellar is empty for long, nor does anything pile up
+  const int gardener = trade("gardener"), grower = trade("vegetable_grower");
+  for (auto [id, ware] : {std::pair<const char*, size_t>{"vegetable_grower", 0}, {"gardener", 0}, {"gardener", 1}, {"gardener", 2}, {"flax_grower", 0}, {"haymaker", 0}, {"beekeeper", 0}, {"osier_cutter", 0}}) {
+    const int o = trade(id);
+    const auto& k = sim.jobs.occ(o).keeps[ware];
+    float least = 1e30f, most = 0;
+    int town = -1;
+    for (auto& s : sim.world.settlements)
+      if (town < 0 && s.occCounts[(size_t)o] > 0) town = s.id;
+    if (town < 0) continue;
+    sim.skipToDay(0);
+    const float first = sim.cellars.of(sim, town, o, ware).laid;
+    for (int d = 0; d < Sim::kDaysPerYear; d += 5) {
+      sim.skipToDay(d);
+      const float days = sim.cellars.of(sim, town, o, ware).laid / (k.aDay * 0.8f * (float)sim.world.settlements[(size_t)town].occCounts[(size_t)o]);
+      least = std::min(least, days), most = std::max(most, days);
+    }
+    sim.skipToDay(0);
+    std::printf("    %s, %s: %.0f to %.0f days in store\n", id, sim.econ.def(k.res).id.c_str(), least, most);
+    CHECK(least >= 0 && least < 20 && most > 40 && most < 120);
+    CHECK(std::fabs(sim.cellars.of(sim, town, o, ware).laid - first) < 0.02f * first + 0.1f);
+  }
+  const size_t veg = (size_t)sim.econ.index("vegetables"), fruit = (size_t)sim.econ.index("fruit");
+  CHECK(sim.jobs.occ(grower).keeps[0].res == (int)veg && gardener >= 0);
+  sim.skipToDay(104);  // January
+  sim.advance(3 * 1440);
+  const Cellars::Tally winter = sim.cellars.tally[veg], apples = sim.cellars.tally[fruit];
+  sim.skipToDay(52);  // August
+  sim.advance(3 * 1440);
+  const Cellars::Tally summer = sim.cellars.tally[veg];
+  std::printf("    vegetables in three days: %.0f picked and %.0f sold in January, %.0f and %.0f in August\n", winter.picked, winter.sold, summer.picked, summer.sold);
+  CHECK_EQ(winter.picked, 0.0);
+  CHECK_EQ(apples.picked, 0.0);
+  CHECK(winter.sold > 0 && apples.sold > 0 && winter.rotted > 0);
+  CHECK(summer.picked > summer.sold);
+}
+
+// What was not sown in spring does not come up in summer.
+TEST(growers_keep_seed_for_the_spring) {
+  Sim sim(0);
+  CHECK(makeSmallIsland(sim));
+  const int o = sim.jobs.occIndex("vegetable_grower"), veg = sim.econ.index("vegetables");
+  sim.skipToDay(0);
+  auto& towns = sim.world.settlements;
+  const int poor = 0, rich = 1;
+  CHECK(towns[poor].occCounts[(size_t)o] > 0 && towns[rich].occCounts[(size_t)o] > 0);
+  CHECK(sim.cellars.of(sim, rich, o, 0).seed > 0);
+  for (int d = 0; d < 12; ++d) {
+    Cellars::Store& s = sim.cellars.of(sim, poor, o, 0);
+    s.seed = s.laid = 0, towns[poor].marketStock[(size_t)veg] = 0;
+    sim.advance(1440);
+  }
+  const float a = sim.cellars.of(sim, poor, o, 0).sown, b = sim.cellars.of(sim, rich, o, 0).sown;
+  std::printf("    after twelve days %.2f of the beds sown without seed, and %.2f with it\n", a, b);
+  CHECK(a < 0.1f && b > 0.3f);
+  CHECK(sim.cellars.tally[(size_t)veg].sown > 0);
+  for (const Agent& g : sim.agents)
+    if (g.alive && g.occ == o && g.settlement == poor) CHECK(sim.cellars.comesUp(sim, g, 0) < 0.1f);
+}
+
+// Ale has to work, cheese has to ripen and wine has to lie. The butter that comes with the cheese is fresh.
+TEST(ale_and_cheese_take_their_time) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  for (const char* id : {"brewer", "beerbrewer", "maltmonger", "blader", "vintner", "cheesemonger", "fishmonger", "stockfishmonger", "collier", "parchment_maker", "tanner"}) {
+    const Occupation& oc = sim.jobs.occ(sim.jobs.occIndex(id));
+    CHECK(oc.soakDays >= 4);
+    CHECK(oc.outputs[0].soaks);
+    for (auto& i : oc.outputs)
+      if (i.leaves || sim.econ.def(i.res).id == "butter") CHECK(!i.soaks);
+  }
+  const Occupation& vintner = sim.jobs.occ(sim.jobs.occIndex("vintner"));
+  CHECK(vintner.uses(sim.econ.barrels) && vintner.soakDays >= 20 && sim.econ.def(sim.econ.index("wine")).cask > 0);
+  const int cheesemonger = sim.jobs.occIndex("cheesemonger"), cheese = sim.econ.index("cheese"), butter = sim.econ.index("butter");
+  while (sim.hour() < 18) sim.advance(30);
+  int makers = 0;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive || a.occ != cheesemonger) continue;
+    int today = 0;
+    for (const Soaking& p : a.pits) {
+      CHECK(p.res == cheese && p.res != butter);
+      today += p.ready == sim.day() + sim.jobs.occ(cheesemonger).soakDays;
+    }
+    CHECK(today <= 1);  // one batch, however many minutes went into it
+    makers += today;
+  }
+  CHECK(makers > 0);
+}
+
+// No fire, no roast: a tavern without wood or charcoal has bread and cheese, and a cold supper at home does not fill as well.
+TEST(cooking_takes_a_fire) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  CHECK(sim.econ.fuels.size() >= 2);
+  for (const char* id : {"fish", "meat", "vegetables", "grain", "poultry"}) CHECK(sim.econ.def(sim.econ.index(id)).cooks);
+  for (const char* id : {"bread", "cheese", "pies", "stockfish"}) CHECK(!sim.econ.def(sim.econ.index(id)).cooks);
+  sim.advance(1440);
+  const long hot = sim.hearths.tavernHot;
+  CHECK(hot > 0 && sim.hearths.fuelForMeals > 0 && sim.hearths.hot > 0);
+  for (int h = 0; h < 24; ++h) {
+    for (Settlement& s : sim.world.settlements)
+      for (int f : sim.econ.fuels) s.marketStock[(size_t)f] = 0;
+    sim.advance(60);
+  }
+  std::printf("    %ld meals cooked in the taverns on a day with wood, %ld without; %ld cold\n", hot, sim.hearths.tavernHot - hot, sim.hearths.tavernCold);
+  CHECK(sim.hearths.tavernHot - hot < hot / 4 + 2);  // some is brought to the market during the hour
+  CHECK(sim.hearths.tavernCold > 0);
+  // and who cooks more at home burns more
+  const int wood = sim.econ.index("wood"), coal = sim.econ.index("coal");
+  int home = -1;
+  for (const Agent& a : sim.agents)
+    if (a.alive && a.homeB >= 0 && sim.world.buildings[(size_t)a.homeB].kind == BK_home && (Sim::owns(a, sim.econ.wantIndex(wood)) || Sim::owns(a, sim.econ.wantIndex(coal)))) { home = a.homeB; break; }
+  CHECK(home >= 0);
+  for (Agent& a : sim.agents) a.cooked = 0;
+  sim.hearths.countMeals(sim);
+  const float without = sim.hearths.pace(1, home);
+  for (Agent& a : sim.agents) a.cooked = a.homeB == home ? 2 : 0;
+  sim.hearths.countMeals(sim);
+  CHECK(sim.hearths.pace(1, home) > without);
+}
+
+TEST(a_picked_bush_needs_time) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  const int berries = sim.econ.index("berries"), fruiterer = sim.jobs.occIndex("fruiterer");
+  CHECK(sim.econ.def(berries).patch > 0);
+  sim.skipToDay(55);
+  sim.setHour(6);
+  Agent* picker = nullptr;
+  for (int d = 0; d < 6 && !picker; ++d) {
+    for (Agent& a : sim.agents)
+      if (!picker && a.alive && a.occ == fruiterer && sim.foraging.plantOf(sim, a) == berries) picker = &a;
+    if (!picker) sim.advance(1440);
+  }
+  CHECK(picker != nullptr);
+  if (!picker) return;
+  const Vec2 at = picker->pitch;
+  CHECK_EQ(sim.foraging.left(sim, at, berries), 1.f);
+  picker->gathered = sim.econ.def(berries).patch;
+  sim.foraging.book(sim, *picker);
+  CHECK_EQ(sim.foraging.left(sim, at, berries), 0.f);
+  CHECK(picker->moveOn);
+  const int days = (int)sim.econ.def(berries).regrows;
+  for (int d = 0; d < days / 2; ++d) sim.foraging.night(sim);
+  CHECK(sim.foraging.left(sim, at, berries) > 0.f);
+  for (int d = 0; d < days; ++d) sim.foraging.night(sim);
+  CHECK_EQ(sim.foraging.left(sim, at, berries), 1.f);
+}
+
+// Brewers, dyers, bakers and the like buy water from the bearers, and carry it themselves when there is none.
+TEST(vats_want_water) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  for (const char* id : {"brewer", "beerbrewer", "maltmonger", "baker", "dyer", "sopere", "tanner", "parchment_maker"}) CHECK(sim.jobs.occ(sim.jobs.occIndex(id)).water > 0);
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).water > 0) a.coin += 20.f;
+  sim.advance(2 * 1440);
+  const double bought = sim.used.water, carried = sim.used.carried;
+  CHECK(bought > 0);
+  for (Agent& a : sim.agents)
+    if (sim.jobs.occ(a.occ).id == "waterbearer") a.spell = Agent::Away;
+  for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.water] = 0;
+  sim.advance(1440);
+  std::printf("    %.0f buckets bought and %.0f carried in two days; without water bearers %.0f and %.0f\n", bought, carried, sim.used.water - bought, sim.used.carried - carried);
+  CHECK(sim.used.carried - carried > sim.used.water - bought);
 }
 
 TEST(beer_wants_hops) {
@@ -9177,13 +9384,18 @@ TEST(vellum_needs_calves) {
         if (k && w.res == sim.econ.calfskins) w.qty = 0;
     sim.advance(1430 - sim.minute() % 1440);  // to just before midnight, when the day is counted
     for (int d = 0; d < 5; ++d) {
-      for (const Settlement& s : sim.world.settlements) made[k] += s.supplyToday[vellum], sheep[k] += s.supplyToday[parchment];
+      for (const Agent& a : sim.agents)
+        for (auto& p : a.pits) {  // it lies in lime and on the frame for days before it can be sold; this is what was begun today
+          if (p.ready != sim.day() + sim.jobs.occ(a.occ).soakDays) continue;
+          if (p.res == (int)vellum) made[k] += p.qty;
+          if (p.res == (int)parchment) sheep[k] += p.qty;
+        }
       sim.advance(1440);
     }
   }
   std::printf("    vellum and parchment in 5 days: %.1f and %.1f with calves, %.1f and %.1f without\n", made[0], sheep[0], made[1], sheep[1]);
   CHECK(made[0] > 1.f);
-  CHECK(made[1] < 0.01f);
+  CHECK(made[1] < made[0] * 0.05f);  // now and then a heifer calf dies
   CHECK(sheep[1] > sheep[0] * 0.5f && sheep[1] > 10.f);
 }
 
@@ -10109,7 +10321,7 @@ TEST(a_home_without_wood_is_cold_in_winter) {
   for (size_t b = 0; b < sim.world.buildings.size(); ++b) CHECK(sim.hearths.lit((int)b));  // everybody starts with some
   float mean = 0;
   for (int s = 0; s < 4; ++s) mean += Hearths::pace(s) / 4.f;
-  CHECK(std::fabs(mean - 1.f) < 1e-4f);
+  CHECK(std::fabs(mean + Hearths::kCooking - 1.f) < 1e-4f);
   sim.skipToDay(100);
   CHECK_EQ(sim.season(), 3);
   sim.setHour(22);
@@ -11409,7 +11621,7 @@ TEST(hens_and_oxen_need_looking_after) {
   for (int d = 0; d < 20; ++d) {
     for (Farm& x : sim.farmland.farms) x.stack = 0.f;
     sim.advance(1439 - sim.minute() % 1440);
-    for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.hay] = 0.f;
+    for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.hay] = 0.f, sim.cellars.of(sim, s.id, sim.jobs.occIndex("haymaker"), 0).laid = 0.f;
     for (Agent& a : sim.agents)
       if (const float has = Sim::stored(a, sim.econ.hay); has > 0.f) Sim::stow(a, sim.econ.hay, -has);
     sim.advance(1);

@@ -9,12 +9,14 @@ bool isHome(const Building& b) { return b.kind == BK_home || b.kind == BK_farmho
 }  // namespace
 
 float Hearths::pace(int season) {
-  static constexpr float k[4] = {0.9f, 0.6f, 0.9f, 1.6f};  // GUESS. In summer the fire is only there to cook on
+  static constexpr float k[4] = {0.65f, 0.35f, 0.65f, 1.35f};  // GUESS. What is cooked comes on top of it: countMeals
   return k[season & 3];
 }
 
 void Hearths::found(Sim& sim) {
   winter = rest = {};
+  hot = cold = tavernHot = tavernCold = 0, fuelForMeals = 0;
+  cooking_.assign(sim.world.buildings.size(), kCooking);
   share(sim, true);
   look(sim);
 }
@@ -38,6 +40,22 @@ void Hearths::share(Sim& sim, bool stocked) {
     a.wear[(size_t)kw] = stocked ? (uint8_t)(1 + hash64(a.id * 53u + sim.world.params.seed) % 250u) : 0;
     if (!stocked) sim.world.settlements[a.settlement].demandToday[(size_t)wood_] += 1.f;
   }
+}
+
+void Hearths::countMeals(Sim& sim) {
+  constexpr float kPerMeal = 0.1f;  // GUESS: of a day's fuel. One fire under one pot, however many eat from it, so it is less for each of a large house
+  const size_t n = sim.world.buildings.size();
+  const int kw = sim.econ.wantIndex(wood_), kc = sim.econ.wantIndex(coal_);
+  std::vector<float> meals(n, 0.f), keepers(n, 0.f);
+  for (Agent& a : sim.agents) {
+    if (a.alive && a.homeB >= 0 && a.homeB < (int)n) {
+      meals[(size_t)a.homeB] += a.cooked;
+      for (int k : {kw, kc}) keepers[(size_t)a.homeB] += k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse;
+    }
+    a.cooked = 0;
+  }
+  cooking_.assign(n, 0.f);
+  for (size_t b = 0; b < n; ++b) cooking_[b] = std::min(1.f, kPerMeal * meals[b] / std::max(1.f, keepers[b]));
 }
 
 void Hearths::look(Sim& sim) {

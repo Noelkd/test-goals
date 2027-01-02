@@ -20,6 +20,7 @@
 #include "sim/contracts.h"
 #include "sim/sales.h"
 #include "sim/candles.h"
+#include "sim/cellars.h"
 #include "sim/comforts.h"
 #include "sim/hearths.h"
 #include "sim/dairy.h"
@@ -226,6 +227,9 @@ struct alignas(64) Agent {
   // what they have made and not yet sold, and the materials for more (sim/goods.h)
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
+  std::vector<Ware> picked;   // today, for the cellar (sim/cellars.h)
+  float gathered = 0;         // of what grows wild, at this pitch, and not yet booked there (Foraging::book)
+  uint8_t cooked = 0;         // meals today that were cooked on the fire at home (sim/hearths.h)
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t lodgesB = -1;     // an apprentice: the master's house
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
@@ -427,7 +431,8 @@ class Sim {
   float postWage(const Agent& a) const;           // and what the town can pay of it
   void payWage(Agent& a);                         // for a minute of work outside the usual round; main thread only
   void budget(Settlement& s) const;               // decides at night what part of the wages the town can pay tomorrow
-  static float stored(const Agent& a, int res);
+  static float heldIn(const std::vector<Ware>& wares, int res);
+  static float stored(const Agent& a, int res) { return heldIn(a.store, res); }
   static void stow(Agent& a, int res, float qty);  // puts into the store, or takes out of it
   std::vector<Ware> storeOf(int building) const;  // all that is kept there, the most first
   std::vector<Ware> pitsOf(int building) const;   // and what lies in the pits there
@@ -585,12 +590,14 @@ class Sim {
   Clothes clothes;                   // what becomes of worn-out clothes
   Heirlooms heirlooms;               // what the dead leave, and used things
   Candles candles;                   // in every room, and who puts in new ones
+  Cellars cellars;                   // the harvest of everything but the corn, and how long it lasts
   Hearths hearths;                   // which homes have something to burn
   Comforts comforts;                 // what laundry, housework, shaves and prayers do, and who mourns
   struct Used {                      // since the world began
     long visits = 0, doses = 0;      // to the healer, and how many of those got a dose of a potion
     long bandages = 0;               // and, of the others, a clean bandage
     long atHome = 0, elixirs = 0;    // doses and elixirs taken at home
+    double water = 0, carried = 0;   // buckets that the trades bought, and those they went to the well for
     long filled = 0, dry = 0;        // street lanterns given oil for the night, and those for which there was none
   } used;
   Dairy dairy;                       // dairymaids, milkmen and their rounds
@@ -635,6 +642,7 @@ class Sim {
 
  private:
   friend class Candles;
+  friend class Cellars;
   friend class Contracts;
   friend class Dairy;
   friend class Stables;
@@ -677,6 +685,8 @@ class Sim {
     std::vector<int> deaths;
     std::vector<float> order;          // public safety contribution
     int meals = 0, promotions = 0;
+    int hot = 0, cold = 0, tavernHot = 0, tavernCold = 0;  // see Hearths
+    double fuelForMeals = 0;
     Used used;
     double sold = 0;
     double minted = 0, clipped = 0;
@@ -734,6 +744,8 @@ class Sim {
   void movePitches();               // every minute, for those whose work takes them from place to place
   void findPitches();
   void findStages();
+  void findWells();                 // how far everybody at work has to go for a bucket of water
+  float carriesWater(Agent& a, const Occupation& oc, float flow, ThreadDelta& td);  // the part of the day that is left for the work
   void mapWorkplaces();             // which buildings each kind of workplace has in each town
   void setWorkplace(Agent& a);      // the building of their trade if the town has one, else home or a pitch
   void changePlaces();              // every hour: who goes on to work somewhere else, and which patient is next
@@ -924,6 +936,7 @@ class Sim {
   bool scanFiles();
 
   // snapshot of market stock at the start of a tick (read-only inside the parallel phase)
+  std::vector<float> wellTrip_;  // by building: minutes to the nearest well and back
   std::vector<float> snapshot_;
   std::unique_ptr<gpu::Thinker> card_;  // null: they think on the CPU
   std::vector<float> townFood_, breadPrice_;  // per settlement, as everybody sees them this minute

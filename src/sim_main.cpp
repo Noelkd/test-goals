@@ -643,6 +643,12 @@ int main(int argc, char** argv) {
     }
     std::printf("Mending: %d worn things mended\n", sim.mendedToDate());
     {
+      std::printf("Laid up (picked, sold, rotted, sown of it, bought as seed; now in store):\n");
+      for (int r = 0; r < sim.econ.count(); ++r)
+        if (const Cellars::Tally& t = sim.cellars.tally[(size_t)r]; t.picked + t.sold > 0)
+          std::printf("  %-18s %8.0f %8.0f %7.0f %6.0f %6.0f ; %8.0f\n", sim.econ.def(r).name.c_str(), t.picked, t.sold, t.rotted, t.sown, t.bought, sim.cellars.inStore(sim, r));
+      std::printf("Cooking: at home %ld meals from the fire and %ld from a cold hearth; in the taverns %ld cooked with %.0f of fuel, %ld cold\n", sim.hearths.hot, sim.hearths.cold, sim.hearths.tavernHot, sim.hearths.fuelForMeals, sim.hearths.tavernCold);
+      std::printf("Water: the trades bought %.0f buckets and carried %.0f themselves; pickers left %ld places bare\n", sim.used.water, sim.used.carried, sim.foraging.bare);
       const Sim::FoodTally& f = sim.larderTally;
       std::printf("Food: %.0f units bought at the stalls, %.1f%% of them corn for want of bread; %.0f units went off, last day %.0f; barrels: %.0f came back, %.0f were past use\n", f.meals, 100.0 * f.pottage / std::max(1.0, f.meals), f.spoilt,
                   f.spoiltToday, f.barrelsBack, f.barrelsWorn);

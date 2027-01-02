@@ -13,7 +13,55 @@ constexpr float kBasket = 1.f;       // food units that a trip brings home
 constexpr int kPicking = 90;         // minutes on the spot
 constexpr int kLongest = 300;        // minutes, with the way there
 constexpr int kFirst = 7, kLast = 18;  // o'clock: when they set off
+constexpr float kThin = 0.3f;        // of a place, below which it takes longer to find anything
+constexpr float kMoveOn = 0.1f;      // and below which one goes elsewhere
+uint64_t patchKey(const Sim& sim, Vec2 at, int res) {
+  const World& w = sim.world;
+  return (uint64_t)(uint32_t)(w.toCell(at.y) * w.S + w.toCell(at.x)) << 16 | (uint64_t)(uint32_t)res;
+}
 }  // namespace
+
+float Foraging::left(const Sim& sim, const Agent& a, int res) const { return left(sim, a.pitch, res); }
+
+float Foraging::left(const Sim& sim, Vec2 at, int res) const {
+  const ResourceDef& rd = sim.econ.def(res);
+  if (rd.patch <= 0) return 1.f;
+  const auto it = taken_.find(patchKey(sim, at, res));
+  return it == taken_.end() ? 1.f : std::clamp((1.f - it->second / rd.patch) / kThin, 0.f, 1.f);
+}
+
+void Foraging::take(const Sim& sim, Vec2 at, int res, float qty) {
+  if (const float most = sim.econ.def(res).patch; most > 0 && qty > 0) {
+    float& t = taken_[patchKey(sim, at, res)];
+    t = std::min(most, t + qty);
+  }
+}
+
+int Foraging::plantOf(const Sim& sim, const Agent& a) const {
+  const Task* t = sim.taskOf(a);
+  if (!t || a.workB >= 0) return -1;
+  for (auto* list : {&t->outputs, &t->laysUp})
+    for (auto& i : *list)
+      if (sim.econ.def(i.res).patch > 0) return i.res;
+  return -1;
+}
+
+void Foraging::book(const Sim& sim, Agent& a) {
+  if (a.gathered <= 0) return;
+  if (const int res = plantOf(sim, a); res >= 0) {
+    take(sim, a.pitch, res, a.gathered);
+    if (left(sim, a.pitch, res) * kThin < kMoveOn && !a.moveOn) a.moveOn = true, ++bare;
+  }
+  a.gathered = 0;
+}
+
+void Foraging::night(const Sim& sim) {
+  for (auto it = taken_.begin(); it != taken_.end();) {
+    const ResourceDef& rd = sim.econ.def((int)(it->first & 0xFFFF));
+    it->second -= rd.patch / std::max(1.f, rd.regrows);
+    it = it->second <= 0.f ? taken_.erase(it) : std::next(it);
+  }
+}
 
 std::string Sim::plantPicked(const Agent& a, int res) const {
   const ResourceDef& rd = econ.def(res);
@@ -66,7 +114,7 @@ void Foraging::sendOut(Sim& sim) {
       const Vec2 mid = (*places)[hash64((uint64_t)a.id * 97u + (uint64_t)(day * 8 + k)) % places->size()];
       const Vec2 p{mid.x + (hashFloat((int)a.id, day + k, 9312) - 0.5f) * 14.f, mid.y + (hashFloat((int)a.id, day + k, 9313) - 0.5f) * 14.f};
       const float d = dist2(p, {a.x, a.y});
-      if (d >= best || sim.world.blocked(p.x, p.y, 0.5f) || sim.world.isWaterCell(sim.world.toCell(p.x), sim.world.toCell(p.y))) continue;
+      if (d >= best || left(sim, p, res) < 0.5f || sim.world.blocked(p.x, p.y, 0.5f) || sim.world.isWaterCell(sim.world.toCell(p.x), sim.world.toCell(p.y))) continue;
       best = d, a.errandAt = p, any = true;
     }
     if (!any) continue;
@@ -85,13 +133,17 @@ void Foraging::finish(Sim& sim, const Trip& t, bool full) {
   if (a.loc == LOC_errand) a.loc = LOC_none, a.activity = ACT_idle;
   a.fetching = false;
   if (!full || !a.alive) return;
-  a.larder = std::min(sim.econ.larderCap, a.larder + kBasket);
-  fed += kBasket;
-  sim.dayFoodProd_ += kBasket;
+  const float found = kBasket * left(sim, a.errandAt, t.res);
+  take(sim, a.errandAt, t.res, found / std::max(0.05f, sim.econ.def(t.res).foodValue()));
+  a.larder = std::min(sim.econ.larderCap, a.larder + found);
+  fed += found;
+  sim.dayFoodProd_ += found;
 }
 
 void Foraging::minute(Sim& sim) {
   const int32_t m = sim.minute();
+  if (m % 20 == 0)
+    for (Agent& a : sim.agents) book(sim, a);
   if (m % 30 == 0 && sim.hour() >= kFirst && sim.hour() <= kLast) sendOut(sim);
   for (size_t i = 0; i < trips.size();) {
     Trip& t = trips[i];

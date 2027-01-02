@@ -20,7 +20,7 @@
     <occupation id="chandler" name="Chandler" at="market" headcount="1.239" outputs="retail:4.5" deals="candles,tallow,wax"/>
     <occupation id="tallowchandler" name="Tallowchandler" at="home" gear="vat" site="chandlers_workshop" headcount="2.400" tool="cauldron" inputs="tallow:3,linen_yarn:0.06|yarn:0.06" outputs="candles:15"/>
     <occupation id="waxchandler" name="Waxchandler" at="home" gear="vat" site="chandlers_workshop" headcount="2.400" tool="cauldron" inputs="wax:1.2,linen_yarn:0.06|yarn:0.06" outputs="candles:15"/>
-    <occupation id="sopere" name="Sopere" at="home" gear="vat" site="chandlers_workshop" headcount="2.689" tool="cauldron" inputs="tallow:3,ash:1.5" outputs="soap:10"/>
+    <occupation id="sopere" name="Sopere" at="home" gear="vat" site="chandlers_workshop" headcount="2.689" tool="cauldron" inputs="tallow:3,ash:1.5" outputs="soap:10" water="2"/>
     <occupation id="basketmaker" name="Basketmaker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
     <occupation id="pannier_maker" name="Pannier-Maker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
     <occupation id="roper" name="Roper" at="street" site="ropewalk" headcount="0.291" tool="tools" inputs="hemp:3|tow:4" outputs="rope:3.75"/>

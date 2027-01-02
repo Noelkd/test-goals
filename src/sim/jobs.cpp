@@ -251,6 +251,10 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
   if (!items(what, n.attr("outputs"), t.outputs)) return false;
   t.ownInputs = n.hasAttr("inputs");
   if (!items(what, n.attr("inputs"), t.inputs)) return false;
+  if (!items(what, n.attr("lays-up"), t.laysUp) || !items(what, n.attr("sows"), t.sows)) return false;
+  for (auto* list : {&t.laysUp, &t.sows})
+    for (auto& i : *list)
+      if (!i.instead.empty() || t.step != LS_none) return fail(" lays up or sows one thing and no other, and has no step");
   if (t.ownInputs && !t.ownOutputs) return fail(" has inputs of its own, and so needs outputs of its own");
   markResold(t.inputs, t.outputs);
   if (t.step == LS_stack && t.outputs.size() != 1) return fail(" must have one output, the hay");
@@ -502,6 +506,23 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
           err = path + ": occupation " + o.id + " needs soak-days between 0 and 60";
           return false;
         }
+        {  // soaks="cheese": that alone, and not the butter; without it all but the leavings
+          std::vector<int> only;
+          for (auto& part : util::split(od->attr("soaks"), ',')) {
+            if (util::trim(part).empty()) continue;
+            only.push_back(econ.index(util::trim(part)));
+            if (o.soakDays == 0 || std::none_of(o.outputs.begin(), o.outputs.end(), [&](const Recipe::Item& i) { return i.res == only.back() && !i.leaves; })) {
+              err = path + ": occupation " + o.id + " has soaks=\"" + util::trim(part) + "\", which needs soak-days and has to be one of its outputs";
+              return false;
+            }
+          }
+          for (auto& i : o.outputs) i.soaks = o.soakDays > 0 && !i.leaves && !i.given && (only.empty() || std::find(only.begin(), only.end(), i.res) != only.end());
+        }
+        o.water = std::strtof(od->attr("water", "0").c_str(), nullptr);
+        if (!(o.water >= 0.f && o.water <= 12.f)) {
+          err = path + ": occupation " + o.id + " needs water between 0 and 12 buckets a day";
+          return false;
+        }
         if (auto* sd = od->child("side")) {
           const std::string who = "side work of " + o.id;
           if (!parseItems(who, sd->attr("inputs"), o.sideIn) || !parseItems(who, sd->attr("outputs"), o.sideOut)) return false;
@@ -514,6 +535,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             for (auto& i : from)
               if (std::none_of(to.begin(), to.end(), [&](const Recipe::Item& x) { return x.res == i.res; })) to.push_back(i), to.back().qty *= share, to.back().side = true;
           };
+          for (auto& i : o.sideOut) i.soaks = o.soakDays > 0;
           average(o.sideIn, o.inputs), average(o.sideOut, o.outputs);
         }
         // "silver:0.3|wood:1" makes "jewellery:0.3|wood_jewellery:2"
@@ -612,6 +634,36 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
             for (auto& l : leaves) i.leaves |= i.res == l.res;
           o.tasks.push_back(std::move(t));
         }
+        for (auto& t : o.tasks) {
+          for (auto& i : t.laysUp) {
+            auto it = std::find_if(o.keeps.begin(), o.keeps.end(), [&](const Occupation::Kept& k) { return k.res == i.res; });
+            if (it == o.keeps.end()) it = o.keeps.insert(o.keeps.end(), {i.res});
+            it->picked |= t.months;
+          }
+        }
+        for (auto& k : o.keeps)
+          for (auto& i : o.outputs)
+            if (i.res == k.res) k.aDay += i.qty;
+        for (auto& t : o.tasks)
+          for (auto& i : t.sows) {
+            const auto it = std::find_if(o.keeps.begin(), o.keeps.end(), [&](const Occupation::Kept& k) { return k.res == i.res; });
+            if (it == o.keeps.end() || (it->seed > 0) || (it->picked & t.months)) {
+              err = path + ": task '" + t.id + "' of " + o.id + " sows '" + econ.def(i.res).id + "', which one other task lays up later in the year, and which is sown in no other";
+              return false;
+            }
+            it->seed = i.qty, it->sown = t.months;
+          }
+        for (auto& k : o.keeps)
+          if (!(k.aDay > 0) || k.picked == 0x0FFF || econ.def(k.res).service) {
+            err = path + ": occupation " + o.id + " lays up '" + econ.def(k.res).id + "', which has to be among its outputs (what is sold on a day of the year), and be harvested in some months only";
+            return false;
+          }
+        if (!o.keeps.empty())  // what is laid up comes in by those tasks and by no others
+          for (auto& t : o.tasks) {
+            auto kept = [&](const Recipe::Item& i) { return std::any_of(o.keeps.begin(), o.keeps.end(), [&](const Occupation::Kept& k) { return k.res == i.res; }); };
+            if (!t.ownOutputs) t.ownOutputs = true, t.outputs = o.outputs;
+            t.outputs.erase(std::remove_if(t.outputs.begin(), t.outputs.end(), kept), t.outputs.end());
+          }
         for (size_t k = 0; k < o.tasks.size(); ++k)
           for (auto& id : o.tasks[k].readies) {
             const auto it = std::find_if(o.tasks.begin(), o.tasks.end(), [&](const Task& t) { return t.id == id; });

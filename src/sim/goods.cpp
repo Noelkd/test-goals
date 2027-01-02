@@ -114,8 +114,8 @@ void Sim::budget(Settlement& s) const {
   s.wagesDue = s.wagesPaid = 0;
 }
 
-float Sim::stored(const Agent& a, int res) {
-  for (auto& w : a.store)
+float Sim::heldIn(const std::vector<Ware>& wares, int res) {
+  for (auto& w : wares)
     if (w.res == res) return w.qty;
   return 0;
 }
@@ -223,7 +223,10 @@ void Sim::liftPits() {
   for (auto& a : agents) {
     if (a.pits.empty()) continue;
     for (auto& p : a.pits)
-      if (p.ready <= day()) stow(a, p.res, p.qty), world.settlements[a.settlement].supplyToday[(size_t)p.res] += p.qty;
+      if (p.ready <= day()) {
+        stow(a, p.res, p.qty), world.settlements[a.settlement].supplyToday[(size_t)p.res] += p.qty;
+        dayFoodProd_ += (double)p.qty * econ.def(p.res).foodValue();
+      }
     a.pits.erase(std::remove_if(a.pits.begin(), a.pits.end(), [&](const Soaking& p) { return p.ready <= day(); }), a.pits.end());
   }
 }
@@ -333,7 +336,7 @@ void Sim::stockWorkshops() {
       if (!econ.def(o.res).service && o.res != econ.livestock && o.res != econ.coinage && !o.resold && econ.def(o.res).inSeason(month())) {
         const auto [res, qty] = o.choice(o.picks ? choice : 0);
         stow(a, res, qty * 2.f * hashFloat((int)a.id, res, 8102));
-        for (int d = 1; d <= oc.soakDays; ++d) a.pits.push_back({o.res, o.qty * 0.8f, day() + d});
+        for (int d = 1; d <= oc.soakDays && o.soaks; ++d) a.pits.push_back({o.res, o.qty * 0.8f, day() + d});
       }
   }
 }

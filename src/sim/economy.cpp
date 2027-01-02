@@ -77,6 +77,12 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
       }
     }
     number("rags", d.rags);
+    d.cooks = r->attr("cooks", "false") == "true";
+    number("patch", d.patch), number("regrows", d.regrows);
+    if (d.patch < 0 || (d.patch > 0) != (d.regrows >= 1.f)) {
+      err = path + ": resource " + d.id + " needs both patch and regrows=\"1\" day or more";
+      return false;
+    }
     d.grows = r->attr("grows");
     for (auto& part : util::split(r->attr("plants"), ',')) {
       const auto kv = util::split(util::trim(part), ':');
@@ -173,7 +179,10 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     if (const ResourceDef& d = res_[(size_t)i]; !d.food && !d.service && !d.shopOnly && d.plants.empty() && d.larder >= 0.6f) dishes_.push_back(i);
   for (int f : foods_)
     if (res_[(size_t)f].raw) dishes_.push_back(f);
-  haulage = index("haulage"), coinage = index("coinage"), linen = index("linen");
+  haulage = index("haulage"), coinage = index("coinage"), linen = index("linen"), water = index("water");
+  fuels.clear();
+  for (const char* id : {"wood", "coal"})
+    if (const int f = index(id); f >= 0) fuels.insert(fuels.end(), kindsOf(f).begin(), kindsOf(f).end());
   candles = index("candles");
   if (candles >= 0 && res_[(size_t)candles].burnHours <= 0) candles = -1;
   for (int i = (int)res_.size() - 1; i >= 0; --i)

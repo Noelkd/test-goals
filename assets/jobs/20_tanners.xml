@@ -16,7 +16,7 @@
     <structure id="tanners_hall" name="Tanners' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="tanner" name="Tanner" at="water" site="tanners_workshop" headcount="1.65" tool="knives" inputs="hides:2.04,lime:1.5,bark:3" outputs="tanned:4.36" soak-days="10"/>
+    <occupation id="tanner" name="Tanner" at="water" site="tanners_workshop" headcount="1.65" tool="knives" inputs="hides:2.04,lime:1.5,bark:3" outputs="tanned:4.36" soak-days="10" water="3"/>
     <occupation id="tawyer" name="Tawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1,salt:1,alum:0.2" outputs="white_leather:2.14"/>
     <occupation id="whittawyer" name="Whittawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1,salt:1,alum:0.2" outputs="white_leather:2.14"/>
     <occupation id="greytawyer" name="Greytawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.464" tool="knives" inputs="skins:3" outputs="furs:1.25"/>
@@ -26,7 +26,7 @@
     <occupation id="furrier" name="Furrier" at="home" gear="vat" site="tanners_workshop" headcount="2.163" tool="needles" inputs="furs:0.5,linen_yarn:0.06" outputs="fur_garments:0.55" aka="peleter"/>
     <occupation id="fellmonger" name="Fellmonger" at="market" site="tanners_workshop" headcount="0.667" tool="knives" inputs="skins:4" outputs="pelts:4,wool:2.5"/>
     <occupation id="leatherseller" name="Leatherseller" at="market" headcount="1.239" outputs="retail:4.5" deals="leather,belts,gloves"/>
-    <occupation id="parchment_maker" name="Parchment-Maker" at="home" gear="vat" site="tanners_workshop" headcount="1.368" tool="knives" inputs="pelts:1,lime:1.5" outputs="parchment:3.75">
+    <occupation id="parchment_maker" name="Parchment-Maker" at="home" gear="vat" site="tanners_workshop" headcount="1.368" tool="knives" inputs="pelts:1,lime:1.5" outputs="parchment:3.75" soak-days="6" water="2">
       <side inputs="calfskins:1,lime:1.5" outputs="vellum:2.5" share="0.07"/>
     </occupation>
     <occupation id="horner" name="Horner" at="home" headcount="0.291" tool="knives" inputs="horn:3" outputs="horn_cups:5"/>

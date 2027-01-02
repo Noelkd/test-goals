@@ -28,7 +28,7 @@
     <occupation id="chaloner" name="Chaloner" at="home" gear="loom" headcount="0.291" tool="loom" inputs="yarn:1.5" outputs="bedding:0.833"/>
     <occupation id="tirteyn_maker" name="Tirteyn Maker" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:0.75,linen_yarn:0.75" outputs="grey_cloth:1.88"/>
     <occupation id="fuller" name="Fuller" at="water" site="fulling_mill" headcount="0.510" tool="tools" inputs="grey_cloth:3,clay:0.3" outputs="fulled_cloth:3"/>
-    <occupation id="dyer" name="Dyer" at="home" gear="vat" site="dyehouse" headcount="0.510" tool="cauldron" inputs="fulled_cloth:1.8,dyestuff:0.72|dye_plants:2.16" outputs="dyed_cloth:1.8"/>
+    <occupation id="dyer" name="Dyer" at="home" gear="vat" site="dyehouse" headcount="0.510" tool="cauldron" inputs="fulled_cloth:1.8,dyestuff:0.72|dye_plants:2.16" outputs="dyed_cloth:1.8" water="4"/>
     <occupation id="shearman" name="Shearman" at="home" site="weavers_workshop" headcount="0.510" tool="knives" inputs="fulled_cloth:3" outputs="cloth:3"/>
     <occupation id="tenter" name="Tenter" at="home" site="tenter_ground" headcount="0.510" tool="tools" inputs="fulled_cloth:3" outputs="cloth:3"/>
     <occupation id="friser" name="Friser" at="home" site="weavers_workshop" headcount="0.510" tool="cards" inputs="fulled_cloth:3" outputs="cloth:3"/>

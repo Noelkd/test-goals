@@ -39,6 +39,7 @@ struct Recipe {
     bool leaves = false; // comes off with the work: nobody works for its sake, and what there is no room for is thrown away
     bool picks = false;  // the maker chooses the material, and what comes of it is made of that: with the nth choice of the input goes the nth of the output
     std::pair<int, float> choice(int k) const { return k <= 0 || k > (int)instead.size() ? std::pair<int, float>{res, qty} : instead[(size_t)k - 1]; }
+    bool soaks = false;  // it has to lie for Occupation::soakDays before it is done
     bool given = false;  // comes with the beasts the butcher buys, not from his work (sim/livestock.h)
   };
   std::vector<Item> inputs, outputs;
@@ -124,6 +125,8 @@ struct Task {
   std::vector<Recipe::Item> outputs;  // per 8-hour day
   bool ownInputs = false;     // needs `inputs` instead of the trade's
   std::vector<Recipe::Item> inputs;
+  std::vector<Recipe::Item> laysUp;   // per 8-hour day: a harvest that goes into the cellar and is sold all through the year (sim/cellars.h)
+  std::vector<Recipe::Item> sows;     // seed for that, over the year, for each worker
   bool moves = false;         // done at `place` instead of where the trade usually works
   WorkPlace place;
   std::string siteSpec;       // as written, until Jobs::load has read every guild
@@ -173,7 +176,16 @@ struct Occupation {
   std::vector<Recipe::Item> sideIn, sideOut;  // finer work they do instead whenever they get the materials; per 8-hour day of it
   std::vector<Recipe::Item> meanIn, meanOut;  // inputs and outputs, with an equal part of every choice where there is one (Recipe::Item::picks)
   int choices = 1;             // materials to choose from
-  int soakDays = 0;            // what they make lies in the pits for so long before it can be sold (Agent::pits)
+  int soakDays = 0;            // what they make lies in the pits, in the vat or on the shelf for so long before it can be sold (Agent::pits)
+  float water = 0;             // buckets a day: from the water bearer, or else they go to the well themselves (Sim::carriesWater)
+  // Of what they make, that which comes in only at some time of the year and is laid up (sim/cellars.h).
+  struct Kept {
+    int res = -1;
+    float aDay = 0;            // of it in `outputs`: what is sold, on average over the year
+    uint16_t picked = 0, sown = 0;  // the months (bits as in Task::months)
+    float seed = 0;            // kept back for the next year, for each worker
+  };
+  std::vector<Kept> keeps;
   std::vector<Recipe::Item> finds;            // comes to light now and then, whole: the chance in a day
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
