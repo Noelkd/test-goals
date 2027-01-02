@@ -102,7 +102,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, felling (woodcutters in the forest), mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, vault (of a town; try --days 25 for gold in it), cave or chamber (in a cave), horses (on the farm), stables or horsecart,\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, plough (behind two oxen), quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, felling (woodcutters in the forest), mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, vault (of a town; try --days 25 for gold in it), cave or chamber (in a cave), horses (on the farm), stables or horsecart,\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -1133,6 +1133,7 @@ void App::drawGame() {
   drawExpeditions();
   drawGold();
   drawHorses();
+  drawPloughs();
   renderer_.minuteOfDay = (float)(sim_.minute() % Sim::kMinutesPerDay) + std::min(simAccum_, 1.f);
   renderer_.drawWorld(camera_, sim_, crowd_, (float)GetTime(), df, drawPlayer, sim_.player.pos);
   drawCombat3D(drawPlayer);

@@ -2985,10 +2985,16 @@ TEST(the_farming_year_goes_round) {
   CHECK(count(FL_ripe) * 25 < count(FL_stubble));
   CHECK(doing(LS_sow) > 0 && doing(LS_thresh) > 0 && doing(LS_reap) == 0);
   until(100);  // January
+  const Farmland::Tally& t = sim.farmland.tally;
+  std::printf("    %.0f days of service mended, %.0f days with the plough and %.0f with the hoe\n", t.mended, t.ploughed, t.hoed);
+  CHECK(t.mended > 0);
+  CHECK(t.ploughed > 20 * t.hoed);
   CHECK(count(FL_ploughed) > 0 && count(FL_sprout) > 0);
   CHECK(doing(LS_thresh) > 0);
   until(35);  // the next summer, with last year's fallow under corn
   CHECK(count(FL_stubble) * 10 < count(FL_green));  // hardly a corner was left unsown
+  std::printf("    by the summer %.0f of %.0f loads of dung are on the fields\n", t.carted, t.dung);
+  CHECK(t.carted > 0 && t.carted < t.dung);  // most of it goes out from February to May
   const DayStats& last = sim.lastStats();
   std::printf("    a year later: %.1f days of food, %.0f in the barns\n", (double)last.foodDays, barns());
   CHECK(last.foodDays > 25.f);
@@ -3405,6 +3411,7 @@ TEST(every_ware_is_made_and_used) {
     if (o.horse)
       for (int r : {sim.econ.horses, sim.econ.livery, sim.econ.farriery, sim.econ.saddlery}) used[(size_t)r]++;
   }
+  for (int r : {sim.econ.ploughs, sim.econ.whey}) used[(size_t)r]++;  // the farms buy them, for the fields and for the hens
   for (int r : sim.econ.wants()) {
     used[(size_t)r]++;
     if (const int second = sim.econ.def(r).second; second >= 0) used[(size_t)second]++, made[(size_t)sim.econ.castOffs]++;  // left over when people get another
@@ -3500,6 +3507,132 @@ TEST(the_price_of_bread_follows_the_corn) {
   CHECK(city.priceMul[bread] > was * 1.1f);
 }
 
+// ------------------------------------------------------------------ ploughs, dung, and what else the farms were missing
+static bool makeSmallIsland(Sim& sim) {
+  std::string err;
+  WorldParams p = testParams(22);
+  p.cityPopulation = 420, p.townPopulationMin = 120, p.townPopulationMax = 160;
+  return sim.loadAssets(gAssets, err) && sim.createWorld(p, &err);
+}
+
+// Every other farm loses its plough, and has to turn its stubble under with the hoe until there are ploughs to buy.
+TEST(oxen_draw_the_ploughs) {
+  Sim sim(0);
+  CHECK(makeSmallIsland(sim));
+  const int plough = sim.econ.ploughs;
+  CHECK(plough >= 0);
+  for (const char* id : {"carpenter", "wheelwright"}) {
+    const auto& side = sim.jobs.occ(sim.jobs.occIndex(id)).sideOut;
+    CHECK(side.size() == 1 && side[0].res == plough);
+  }
+  std::vector<Farm>& farms = sim.farmland.farms;
+  for (const Farm& f : farms)
+    if (f.hands > 0) CHECK(f.teams() >= 1);
+  sim.skipToDay(95);  // December, when they plough the stubble under
+  for (size_t i = 0; i < farms.size(); ++i) {
+    sim.farmland.fieldOf(farms[i], LU_winter_corn).ploughed = 0;
+    if (i % 2) farms[i].ploughs.clear();
+  }
+  for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)plough] = 0;
+  sim.farmland.tally = Farmland::Tally{};
+  sim.advance(1440);
+  int behind = 0, wrong = 0;
+  for (int h = 0; h < 24; ++h) {  // at the busiest hour of the next day
+    sim.advance(60);
+    int n = 0;
+    for (const Farm& f : farms) {
+      if (f.ploughman < 0) continue;
+      const Agent& a = sim.agents[(size_t)f.ploughman];
+      n += sim.ploughing(a), wrong += f.teams() == 0 || sim.farmland.farmAt(a.workB) != (int)(&f - farms.data());
+    }
+    behind = std::max(behind, n);
+  }
+  const Farmland::Tally& t = sim.farmland.tally;
+  double gain[2] = {}, hands[2] = {};
+  for (size_t i = 0; i < farms.size(); ++i) gain[i % 2] += sim.farmland.fieldOf(farms[i], LU_winter_corn).ploughed * farms[i].hands, hands[i % 2] += farms[i].hands;
+  std::printf("    %.2f of the stubble turned under with ploughs and %.2f with hoes; %.0f and %.0f days of work; %d teams in the field\n", gain[0] / hands[0], gain[1] / hands[1], t.ploughed, t.hoed, behind);
+  CHECK(behind > 0);
+  CHECK_EQ(wrong, 0);
+  CHECK(t.ploughed > 0 && t.hoed > 0);
+  CHECK(gain[0] / hands[0] > 1.3 * gain[1] / hands[1]);
+  // they buy a new one as soon as there is one and they have the coin
+  for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)plough] = 20;
+  sim.advance(3 * 1440);
+  std::printf("    %d ploughs bought\n", t.ploughsBought);
+  CHECK(t.ploughsBought > 0);
+  // an ox is a beast like any other, and nowhere twice
+  std::set<uint32_t> ids;
+  size_t beasts = 0;
+  for (const Herd& h : sim.livestock.herds)
+    for (const Beast& b : h.beasts) ids.insert(b.id), ++beasts;
+  for (const Farm& f : farms)
+    for (const Beast& b : f.oxen) {
+      ids.insert(b.id), ++beasts;
+      CHECK(b.male && sim.livestock.grown(b, sim.day()));
+    }
+  CHECK_EQ(ids.size(), beasts);
+}
+
+TEST(dung_and_ditches_feed_the_corn) {
+  Sim sim(0);
+  CHECK(makeSmallIsland(sim));
+  Farm f = sim.farmland.farms[0];
+  Field bare, full;
+  full.dunged = 1.f;
+  f.ditches = 0;
+  CHECK_EQ(sim.heart(f, bare, LU_winter_corn), 1.f);
+  const float winter = sim.heart(f, full, LU_winter_corn), spring = sim.heart(f, full, LU_spring_corn);
+  CHECK(winter > spring && spring > 1.f && winter < 1.3f);  // the first corn gets the most of it
+  f.ditches = 1.f;
+  CHECK(sim.heart(f, full, LU_winter_corn) > winter);
+  // the dung is there because the beasts are, and it goes from the heap to the fallow
+  for (Farm& x : sim.farmland.farms) x.dung = 0;
+  sim.skipToDay(110);  // February
+  for (Farm& x : sim.farmland.farms) sim.farmland.fieldOf(x, LU_fallow).dunged = 0;
+  sim.advance(4 * 1440);
+  double on = 0, heap = 0;
+  for (Farm& x : sim.farmland.farms) on += sim.farmland.fieldOf(x, LU_fallow).dunged, heap += x.dung;
+  const Farmland::Tally& t = sim.farmland.tally;
+  std::printf("    %.0f loads fell, %.0f were carted out, %.0f on the heaps; %.2f of what the fallow can take\n", t.dung, t.carted, heap, on / (double)sim.farmland.farms.size());
+  CHECK(t.dung > 0 && t.carted > 0 && on > 0);
+  CHECK(t.carted + heap <= t.dung * 1.001);
+}
+
+TEST(beer_wants_hops) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  const int hops = sim.econ.index("hops"), beer = sim.econ.index("beer");
+  CHECK(hops >= 0 && beer >= 0);
+  CHECK(sim.jobs.occ(sim.jobs.occIndex("beerbrewer")).uses(hops) > 0);
+  CHECK_EQ(sim.jobs.occ(sim.jobs.occIndex("brewer")).uses(hops), 0);
+  auto total = [&](int r) {
+    double n = 0;
+    for (auto& s : sim.world.settlements) n += s.marketStock[(size_t)r];
+    for (auto& a : sim.agents) n += Sim::stored(a, r);
+    return n;
+  };
+  const double first = total(hops);
+  sim.advance(8 * 1440);
+  std::printf("    hops %.0f to %.0f, %.0f of beer\n", first, total(hops), total(beer));
+  CHECK(total(hops) > 0 && total(beer) > 0);
+}
+
+TEST(dairies_churn_butter) {
+  Sim sim(0);
+  CHECK(makeTestWorld(sim));
+  const int butter = sim.econ.index("butter"), whey = sim.econ.whey;
+  CHECK(butter >= 0 && whey >= 0);
+  const Occupation& dairy = sim.jobs.occ(sim.jobs.occIndex("cheesemonger"));
+  for (auto& o : dairy.outputs) CHECK_EQ(o.leaves, o.res == whey);
+  double made = 0, left = 0, asked = 0;
+  for (int d = 0; d < 8; ++d) {
+    sim.advance(1440);
+    for (auto& s : sim.world.settlements) made += s.supplyAvg[(size_t)butter], left += s.supplyAvg[(size_t)whey], asked += s.demandAvg[(size_t)whey];
+  }
+  std::printf("    %.1f butter and %.1f whey a day; the hens could do with %.0f\n", made / 8, left / 8, asked / 8);
+  CHECK(made > 0 && left > 0 && asked > 0);
+}
+
 // A quarter of the harvest is put by until there is enough for the fields, and a farm that has eaten it sows thin.
 TEST(seed_corn_is_kept_and_sown) {
   Sim sim(0);
@@ -3524,15 +3657,16 @@ TEST(seed_corn_is_kept_and_sown) {
   const size_t robbed = 0;
   Farm& poor = sim.farmland.farms[robbed];
   CHECK(poor.hands > 1);
+  const int handsWere = poor.hands;
   poor.seed = poor.barn = 0;
   for (int d = 0; d < 21; ++d) poor.seed = poor.barn = 0, sim.advance(1440);
   std::printf("    %.0f of seed before the sowing, %.0f after\n", full, seed());
   CHECK(seed() < full * 0.8);
-  auto sown = [&](const Farm& f) { return sim.farmland.fieldOf(f, LU_winter_corn).stand + sim.farmland.fieldOf(f, LU_fallow).stand; };
+  auto sown = [&](const Farm& f) { return sim.farmland.fieldOf(f, LU_fallow).stand; };  // what stands on the other fields is from the year before
   double others = 0, hands = 0;
   for (size_t i = 0; i < sim.farmland.farms.size(); ++i)
     if (i != robbed) others += sown(sim.farmland.farms[i]), hands += sim.farmland.farms[i].hands;
-  std::printf("    %.1f a head stands in the winter corn, %.1f where there was no seed\n", others / hands, sown(poor) / poor.hands);
+  std::printf("    %.1f a head stands in the new corn, %.1f where there was no seed, with %d hands of %d; %.1f is left of the old\n", others / hands, sown(poor) / poor.hands, poor.hands, handsWere, sim.farmland.fieldOf(poor, LU_winter_corn).stand / poor.hands);
   CHECK(others > 0);
   CHECK(sown(poor) / poor.hands < 0.7 * others / hands);
 }
@@ -7911,13 +8045,45 @@ TEST(the_player_keeps_a_dog) {
   CHECK(s.town.find(id) && s.town.find(id)->leader == wild::TownAnimal::kNobody);
 }
 
+// Mice eat the corn of their town. Where somebody takes all the cats away there are soon more of them, and where there is no corn, fewer.
+TEST(cats_guard_the_corn) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int n = (int)sim.world.settlements.size(), catless = 1, cornless = 2, other = 3;
+  CHECK(n > 3);
+  auto mice = [&](int town) {
+    int k = 0;
+    for (const Pet& p : sim.pets.all()) k += p.kind == PK_mouse && p.owner == kNoPerson && p.town == town;
+    return k;
+  };
+  const int before[3] = {mice(catless), mice(cornless), mice(other)};
+  for (int d = 0; d < 20; ++d) {
+    for (const Pet& p : sim.pets.all())
+      if (p.kind == PK_cat && p.town == catless) const_cast<Pet&>(p).along = true;  // out of town, and no new ones come for them
+    sim.world.settlements[cornless].marketStock[(size_t)sim.econ.grain] = 0;
+    sim.advance(1440);
+  }
+  const Pets::Tally& t = sim.pets.tally;
+  std::printf("    mice: %d to %d without cats, %d to %d without corn, %d to %d as ever; they ate %.0f, and cats caught %d\n", before[0], mice(catless), before[1], mice(cornless), before[2], mice(other), t.corn, t.caught);
+  // to a head of people, and not more of them than the corn can feed
+  auto crowd = [&](int town) { return (double)mice(town) / (double)sim.families.living(town).size(); };
+  std::printf("    for a hundred people: %.1f without cats, %.1f as ever\n", crowd(catless) * 100, crowd(other) * 100);
+  CHECK(mice(catless) * 2 > before[0] * 3);
+  CHECK(crowd(catless) > crowd(other) * 1.25);
+  CHECK(mice(cornless) < before[1]);
+  CHECK(crowd(other) < 0.13);
+  CHECK(t.corn > 0 && t.caught > 0 && t.scraps > 0);
+}
+
 TEST(cats_chase_mice) {
   TownScene s;
   CHECK(s.start(23));
   int chases = 0, bolted = 0, mice = 0;
   std::unordered_map<uint32_t, uint32_t> after;
   std::set<uint32_t> hidden;
-  const int before = s.sim.pets.count(PK_mouse, true);
+  // those born overnight come on top, and those caught out of sight go off
+  auto left = [&] { return s.sim.pets.count(PK_mouse, true) - s.sim.pets.tally.born + s.sim.pets.tally.caught; };
+  const int before = left();
   // where a cat and a mouse live closest together
   float best = 1e9f;
   for (const Pet& c : s.sim.pets.all())
@@ -7937,7 +8103,7 @@ TEST(cats_chase_mice) {
       }
     }
   });
-  const int caught = before - s.sim.pets.count(PK_mouse, true);
+  const int caught = before - left();
   std::printf("    %d chases, %d mice caught, into a hole %d times; %d jumps, %d in walls\n", chases, caught, bolted, s.jumps, s.inWall);
   CHECK(mice > 0);
   CHECK(chases > 0);
@@ -7993,6 +8159,7 @@ TEST(herds_through_the_year) {
       }
       for (const Beast& b : h.beasts) {
         CHECK(now.insert(b.id).second);  // nowhere twice
+        if (h.kind == SK_cattle && b.male && !b.keep && sim.livestock.grown(b, sim.day())) known.insert(b.id);  // an old ox that a farm gave back
         if (h.kind == SK_horses && sim.livestock.grown(b, sim.day())) known.insert(b.id);  // from a dealer, who turned it out to grass
         if (known.insert(b.id).second) ++born, bornFrom = std::min(bornFrom, (int32_t)sim.dayOfYear()), bornTo = std::max(bornTo, (int32_t)sim.dayOfYear());
       }

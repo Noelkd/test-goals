@@ -26,7 +26,7 @@ const std::unordered_map<std::string, Look>& looks() {
   static const std::unordered_map<std::string, Look> k = {
       // food and drink
       {"grain", {Sack, D_straw, D_ochre, S}}, {"vegetables", {Greens, D_green, D_ochre}}, {"fish", {Fish, D_steel, D_blue}}, {"meat", {Joint, D_meat, D_cream}},
-      {"bread", {Loaf, D_crust, D_cream}}, {"pies", {Pie, D_crust, D_clay}}, {"cheese", {Cheese, D_gold, D_ochre}}, {"fruit", {Heap, D_red, D_green}},
+      {"bread", {Loaf, D_crust, D_cream}}, {"pies", {Pie, D_crust, D_clay}}, {"cheese", {Cheese, D_gold, D_ochre}}, {"butter", {Crock, D_clay, D_gold}}, {"fruit", {Heap, D_red, D_green}},
       {"wild_greens", {Greens, D_green, D_green}}, {"berries", {Heap, D_purple, D_red}}, {"nuts", {Heap, D_leather, D_ochre}}, {"seaweed", {Greens, D_green, D_dark}},
       {"wafers", {Pie, D_cream, D_wood}}, {"poultry", {Bird, D_cream, D_crust}}, {"stockfish", {Fish, D_cream, D_ochre}}, {"hens", {Bird, D_crust, D_red}},
       {"ale", {Jug, D_clay, D_cream, B}}, {"beer", {Jug, D_leather, D_cream, B}}, {"wine", {Jug, D_green, D_red, B}}, {"milk", {Jug, D_cream, D_paper, B}},
@@ -38,7 +38,7 @@ const std::unordered_map<std::string, Look>& looks() {
       {"wool_rags", {Sack, D_ochre, D_stone, S}}, {"scrap_leather", {Heap, D_leather, D_dark, S}}, {"scrap_iron", {Heap, D_dark, D_crust, S}}, {"scrap_copper", {Heap, D_copper, D_gold, S}},
       {"wax", {Bars, D_gold, D_gold}}, {"tallow", {Bars, D_paper, D_cream, B}}, {"clay", {Heap, D_clay, D_clay, S}}, {"sand", {Heap, D_straw, D_cream, S}}, {"stone", {Heap, D_stone, D_stone, S}}, {"lime", {Sack, D_cream, D_paper, S}},
       {"coal", {Heap, D_coal, D_coal, S}}, {"bark", {Heap, D_wood, D_leather, S}}, {"tar", {Keg, D_dark, D_coal, B}}, {"ash", {Sack, D_stone, D_cream, S}}, {"soot", {Sack, D_coal, D_dark, S}}, {"oak_galls", {Heap, D_wood, D_ochre, S}}, {"mussels", {Heap, D_dark, D_blue, S}}, {"malt", {Sack, D_ochre, D_straw, S}}, {"flour", {Sack, D_paper, D_cream, S}}, {"salt", {Pouch, D_paper, D_cream, S}}, {"spices", {Pouch, D_red, D_ochre}},
-      {"dyestuff", {Pouch, D_blue, D_purple}}, {"feathers", {Sack, D_cream, D_paper, S}}, {"horn", {Heap, D_cream, D_leather, S}}, {"bones", {Heap, D_paper, D_cream, S}}, {"hay", {Bunch, D_straw, D_straw, S}}, {"straw", {Bunch, D_straw, D_ochre, S}}, {"bran", {Sack, D_ochre, D_straw, S}}, {"osiers", {Bunch, D_ochre, D_green}},
+      {"dyestuff", {Pouch, D_blue, D_purple}}, {"feathers", {Sack, D_cream, D_paper, S}}, {"horn", {Heap, D_cream, D_leather, S}}, {"bones", {Heap, D_paper, D_cream, S}}, {"hay", {Bunch, D_straw, D_straw, S}}, {"straw", {Bunch, D_straw, D_ochre, S}}, {"bran", {Sack, D_ochre, D_straw, S}}, {"osiers", {Bunch, D_ochre, D_green}}, {"hops", {Sack, D_green, D_straw, S}}, {"whey", {Keg, D_wood, D_cream, B}},
       {"wild_flowers", {Bunch, D_green, D_purple}}, {"wool", {Sack, D_cream, D_straw, S}}, {"flax", {Bunch, D_straw, D_ochre, S}}, {"hemp", {Bunch, D_ochre, D_green, S}}, {"silk", {Skein, D_cream, D_gold}},
       {"yarn", {Skein, D_paper, D_red}}, {"linen_yarn", {Skein, D_cream, D_cream}}, {"silk_thread", {Skein, D_gold, D_purple}}, {"wire", {Skein, D_steel, D_steel}},
       {"hides", {Hide, D_leather, D_cream}}, {"skins", {Hide, D_ochre, D_cream}}, {"calfskins", {Hide, D_crust, D_cream}}, {"pelts", {Hide, D_leather, D_dark}}, {"tanned", {Hide, D_leather, D_leather}},

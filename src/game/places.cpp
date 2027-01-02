@@ -602,7 +602,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       pl.settlement = pick->town, pl.thirdPerson = false;
       pl.yaw = facing(pick->at + Vec2{std::cos(pick->yaw), std::sin(pick->yaw)}), pl.pitch = -0.08f;
     }
-  } else if (what == "cattle" || what == "sheep" || what == "goats" || what == "horses" || what == "stables" || what == "horsecart" || what == "drover") {
+  } else if (what == "cattle" || what == "sheep" || what == "goats" || what == "horses" || what == "stables" || what == "horsecart" || what == "drover" || what == "plough") {
     // beside the nearest big herd, or beasts on their way to the butcher
     if (skipTime) {
       if (opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
@@ -644,6 +644,15 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       for (const Horse& h : sim_.stables.all)
         if (Vec2 p; h.at == best && best >= 0 && h.slot < 4 && sim_.stables.standsAt(sim_, h, &p, nullptr)) mid = mid + p, ++n;
       if (n) beside(mid * (1.f / (float)n), 7.f);
+    } else if (what == "plough") {  // the team nearest to home, from the side
+      found = false;
+      float near = 1e30f;
+      for (const Farm& f : sim_.farmland.farms) {
+        if (f.ploughman < 0 || !sim_.ploughing(sim_.agents[(size_t)f.ploughman])) continue;
+        const Agent& a = sim_.agents[(size_t)f.ploughman];
+        const float yaw = sim_.rowYaw(a), d = dist({a.x, a.y}, home);
+        if (d < near) near = d, beside(Vec2{a.x, a.y} + Vec2{std::cos(yaw), std::sin(yaw)} * 2.5f, 7.f);
+      }
     } else if (what == "horsecart") {  // a carter on the way through the town
       found = false;
       for (int wait = 0; wait < (skipTime ? 120 : 1) && !found; ++wait) {
@@ -1241,6 +1250,7 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
     else if (what == "archer" || what.rfind("soldier", 0) == 0) toast(what == "soldier:bare" ? "Every soldier at drill has armour on." : "Nobody is at drill now. Try again in the morning.", 1);
     else if (what == "drinker") toast("Nobody has a flask at their lips out of doors now. Try again in a while.", 1);
     else if (what == "drover") toast("Nobody is driving beasts to the butcher now. Try again in the morning.", 1);
+    else if (what == "plough") toast("Nobody is ploughing now. Try again on a morning in winter, or in early summer.", 1);
     else if (what == "horsecart") toast("No carter is on the road now. Try again in the morning.", 1);
     else if (what == "guard") toast("Nobody guards a herd now. Try again after dark.", 1);
     else if (what == "rustlers") toast("No rustlers are about now. Try again after dark.", 1);
@@ -1298,7 +1308,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"}, {"camp", "Adventurers' camp"}, {"climb", "Climbers in the rock"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"horses", "Mares and foals"}, {"stables", "Stables"}, {"horsecart", "Carter with a horse"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"felling", "Woodcutters in the forest"}, {"show", "Street performers"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"plough", "Plough and oxen"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"horses", "Mares and foals"}, {"stables", "Stables"}, {"horsecart", "Carter with a horse"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"felling", "Woodcutters in the forest"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
 #ifdef TEST_GOALS_MOBILE

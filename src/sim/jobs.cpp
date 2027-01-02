@@ -210,11 +210,11 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
     if (t.on >= LU_sea) t.by = t.on == LU_sea ? WA_sea : WA_river;
   }
   if (n.hasAttr("step")) {
-    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh", "tar", "stack"});
+    const int step = nameIndex(n.attr("step"), {"", "plough", "sow", "weed", "reap", "thresh", "tar", "stack", "muck", "ditch", "mend"});
     if (step < 1) return fail(" has unknown step \"" + n.attr("step") + "\"");
     t.step = (uint8_t)step;
     if (t.step == LS_tar) t.by = WA_sea;
-    else if (t.step != LS_thresh && t.step != LS_stack && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
+    else if (t.step != LS_thresh && !fillsTheDay(t.step) && t.on > LU_spring_corn) return fail(" needs a field of corn or fallow for its step");
   }
   if (n.hasAttr("by")) {
     const int by = nameIndex(n.attr("by"), {"", "sea", "river"});
@@ -239,7 +239,7 @@ bool parseTask(const xml::Node& n, const std::string& path, const Occupation& o,
     t.place.at = (uint8_t)at;
   }
   if (t.moves && (t.on != LU_none || t.step != LS_none)) return fail(" cannot be on the land or the water and at a place of work as well");
-  if (t.step != LS_none && t.step != LS_thresh && t.step != LS_stack && !(t.days > 0)) return fail(" needs days above 0 for its step");
+  if (t.step != LS_thresh && !fillsTheDay(t.step) && !(t.days > 0)) return fail(" needs days above 0 for its step");
   if (t.step == LS_sow && !(t.yield > 0)) return fail(" needs a yield above 0");
   if (n.hasAttr("hours")) {
     const auto h = util::split(n.attr("hours"), '-');

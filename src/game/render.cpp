@@ -3376,6 +3376,8 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         m.act = s && s->applause(sim.minute()) ? FigureAct::Clap : FigureAct::Stand;
         p.toolInHand = p.toolInHand && m.act == FigureAct::Stand;
       }
+      const bool ploughs = !chatting && sim.ploughing(a) && sim.farmland.farms[(size_t)sim.farmland.farmAt(a.workB)].ploughman == (int)a.id;
+      if (ploughs) m.act = FigureAct::Stand, p.toolInHand = false;
       if (!p.toolInHand) m.carry = 0;
       const bool cries = !body.walking && sim.thefts.crying(body.agent, sim.minute());  // for the watch
       const bool quarrel = cries || (body.chatWith >= 0 && body.quarrel);
@@ -3402,7 +3404,11 @@ void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd,
         p.pos.y = ground + 0.43f;
         p.yaw = b.rot + (back ? 0.f : PI);
       }
-      animate(motion_[a.id], p, m, body.yaw, dt, body.walking);
+      animate(motion_[a.id], p, m, ploughs ? sim.rowYaw(a) : body.yaw, dt, body.walking);
+      if (ploughs) {  // both hands on the plough
+        for (const int arm : {FB_armR, FB_armL}) p.pose.j[arm] = {0.48f, 0.10f, 0.f}, p.pose.j[arm + 1].swing = 0.62f;
+        p.pose.j[FB_chest].swing = 0.14f;
+      }
       if (p.lantern) p.pose.j[FB_armR] = {0.04f, 0.22f, 0.f}, p.pose.j[FB_foreR] = {};  // held still while the rest walks
       auto fight = fighting.find(body.agent);
       if (fight != fighting.end()) addFighter(p, fight->second, motion_[a.id]);

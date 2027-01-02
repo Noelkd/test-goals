@@ -10,6 +10,14 @@
 namespace {
 constexpr float kPeoplePerStray[PK_COUNT] = {60.f, 110.f, 16.f};
 constexpr float kHomesWithPet[PK_COUNT] = {0.20f, 0.13f, 0.02f};  // share of the homes that keep one
+// Mice. With as many cats as a town usually has these come to one for every ten to sixteen people, with none at all to one for six.
+constexpr float kPeoplePerMouse = 6.f;  // where nothing stops them
+constexpr float kLitters = 0.16f;       // young for each in a night, while there is room and corn
+constexpr float kCatches = 1.27f;       // the part of the mice caught in a night, for every cat to a head of people
+constexpr float kMouseCorn = 0.1f;      // a night: each that one sees stands for a nest of them
+constexpr float kCornForAll = 1.f;      // for each head of people in the granary, below which there is less for the mice too
+constexpr float kBite[PK_COUNT] = {0.02f, 0.08f, 0.f};  // food units a day for a pet, from a larder
+constexpr float kLeastLarder = 1.5f;    // in which there are more than these
 constexpr float kMovedIn = 0.12f;  // share of the homes still without that get one on any night
 
 const std::vector<std::string>& names(uint8_t kind) {
@@ -183,7 +191,7 @@ void Pets::caught(uint32_t id) {
 
 void Pets::found(const Sim& sim) {
   pets_.clear(), at_.clear();
-  last_ = 0;
+  last_ = 0, tally = Tally{};
   rng_ = Rng::fromSeed(sim.world.params.seed, 6601);
   std::vector<int> homes;
   for (const Settlement& s : sim.world.settlements) {
@@ -197,6 +205,44 @@ void Pets::found(const Sim& sim) {
         if (const PersonId keeper = keeperIn(sim, homes[i])) give(sim, add(sim, k, s.id), keeper), --left;
     }
   }
+}
+
+void Pets::feed(Sim& sim) {
+  std::vector<int> mice(sim.world.settlements.size(), 0);
+  for (const Pet& p : pets_) {
+    if (p.kind == PK_mouse) {
+      if (p.owner == kNoPerson) ++mice[(size_t)p.town];
+      continue;
+    }
+    const int who = p.owner != kNoPerson && p.owner != sim.player.person ? sim.families.person(p.owner).agent : -1;
+    if (who < 0 || !sim.agents[(size_t)who].alive) continue;
+    if (float& larder = sim.agents[(size_t)who].larder; larder > kLeastLarder) larder -= kBite[p.kind], tally.scraps += kBite[p.kind];
+  }
+  tally.cornToday = 0;
+  if (sim.econ.grain < 0) return;
+  for (Settlement& s : sim.world.settlements) {
+    float& corn = s.marketStock[(size_t)sim.econ.grain];
+    const float q = std::min(corn, kMouseCorn * (float)mice[(size_t)s.id]);
+    corn -= q, tally.cornToday += q * sim.econ.def(sim.econ.grain).foodValue();
+  }
+  tally.corn += tally.cornToday;
+}
+
+// The more there are the more the cats find, and the less room there is for young ones.
+void Pets::breedMice(const Sim& sim, int town, std::vector<uint32_t>& mice, int cats) {
+  const float people = (float)std::max<size_t>(1, sim.families.living(town).size()), n = (float)mice.size();
+  const int grain = sim.econ.grain;
+  const float corn = grain >= 0 ? std::min(1.f, sim.world.settlements[(size_t)town].marketStock[(size_t)grain] / (kCornForAll * people)) : 1.f;
+  auto whole = [&](float x) { return (int)x + (rng_.chance(x - std::floor(x)) ? 1 : 0); };
+  const int born = whole(kLitters * n * std::max(0.f, corn - n * kPeoplePerMouse / people)) + (n < 2.f ? 1 : 0);  // now and then one comes in with a cart
+  const int caught = std::min((int)mice.size(), whole(n * std::min(0.5f, kCatches * (float)cats / people)));
+  for (int k = 0; k < caught; ++k) {
+    const size_t i = (size_t)(rng_.next() % mice.size());
+    if (const auto it = at_.find(mice[i]); it != at_.end()) remove(it->second);
+    mice[i] = mice.back(), mice.pop_back();
+  }
+  for (int k = 0; k < born; ++k) add(sim, PK_mouse, town);
+  tally.born += born, tally.caught += caught;
 }
 
 void Pets::night(const Sim& sim) {
@@ -248,6 +294,10 @@ void Pets::night(const Sim& sim) {
         if (adopt(sim, strays[k][i], keeper) != Adopted::Yes) continue;
         strays[k][i] = strays[k].back(), strays[k].pop_back();
         with[k].insert(home), --moves;
+      }
+      if (k == PK_mouse) {
+        breedMice(sim, s.id, strays[k], (int)std::count_if(pets_.begin(), pets_.end(), [&](const Pet& p) { return p.kind == PK_cat && p.town == s.id && !p.along; }));
+        continue;
       }
       // young ones take the free corners; where there are too many, some wander off
       const int free = wantStrays[k] - (int)strays[k].size();

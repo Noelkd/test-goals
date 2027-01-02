@@ -739,6 +739,19 @@ void buildProp(Shape& S, CampProp what) {
       }
       S.spike({-1.0f, 1.24f, 0.05f}, {1.15f, 1.24f, 0.05f}, 0.11f, 0.11f, 0, {196, 180, 146, 255}, 8);
       break;
+    case CampProp::Plough: {  // whoever holds it is at 0, and the yoke lies on the necks of two oxen ahead along x
+      const Color ash{150, 116, 74, 255};
+      for (float z : {-1.f, 1.f}) S.spike({1.45f, 0.14f, 0.05f * z}, {0.48f, 0.94f, 0.25f * z}, 0.034f, 0.024f, 0, ash, 6);  // the stilts
+      S.spike({0.95f, 0.56f, -0.15f}, {0.95f, 0.56f, 0.15f}, 0.018f, 0.018f, 0, ash, 5);
+      S.spike({1.05f, 0.08f, 0}, {1.95f, 0.06f, 0}, 0.065f, 0.055f, 0, shade(kWood, 0.8f), 6);    // the sole
+      S.spike({1.90f, 0.07f, 0}, {2.28f, -0.04f, 0}, 0.085f, 0.012f, 0, shade(kIron, 0.8f), 6);  // the share
+      S.spike({1.35f, 0.12f, 0.06f}, {1.95f, 0.30f, 0.20f}, 0.030f, 0.090f, 0, shade(kWood, 0.9f), 6);  // turns the sod over
+      S.spike({1.30f, 0.20f, 0}, {1.75f, 0.58f, 0}, 0.050f, 0.050f, 0, ash, 6);
+      S.spike({1.65f, 0.56f, 0}, {4.30f, 1.16f, 0}, 0.055f, 0.040f, 0, ash, 7);                    // the beam
+      S.spike({2.12f, 0.66f, 0}, {2.26f, 0.00f, 0}, 0.026f, 0.018f, 0, kIron, 5);                // the coulter
+      S.spike({4.30f, 1.24f, -0.98f}, {4.30f, 1.24f, 0.98f}, 0.060f, 0.060f, 0, kWood, 7);        // the yoke
+      for (float z : {-0.80f, -0.34f, 0.34f, 0.80f}) S.spike({4.30f, 1.24f, z}, {4.34f, 0.74f, z * 0.92f + (z > 0 ? 0.045f : -0.045f)}, 0.020f, 0.016f, 0, ash, 5);
+    } break;
     case CampProp::Boat: buildBoat(S, false, false); break;
     case CampProp::BoatSailing: buildBoat(S, true, false); break;
     case CampProp::BoatKeelUp: buildBoat(S, false, true); break;

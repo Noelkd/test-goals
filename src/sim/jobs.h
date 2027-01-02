@@ -100,7 +100,9 @@ enum ShiftKind : uint8_t { SHIFT_day = 0, SHIFT_early, SHIFT_late, SHIFT_night, 
 // The land a farm has. The three arable fields take turns: fallow, winter corn, spring corn, and fallow again.
 // Fishers go out on the sea with a boat, to the bank of a river, or to a weir in it (sim/fishing.h).
 enum LandUse : uint8_t { LU_fallow = 0, LU_winter_corn, LU_spring_corn, LU_garden, LU_meadow, LU_sea, LU_river, LU_weir, LU_COUNT, LU_none = 255 };
-enum LandStep : uint8_t { LS_none = 0, LS_plough, LS_sow, LS_weed, LS_reap, LS_thresh, LS_tar, LS_stack };  // tar: a boat's hull; stack: hay, for the farm's own stack
+enum LandStep : uint8_t { LS_none = 0, LS_plough, LS_sow, LS_weed, LS_reap, LS_thresh, LS_tar, LS_stack, LS_muck, LS_ditch, LS_mend, LS_COUNT };  // tar: a boat's hull; stack: hay, for the farm's own stack
+// Work on a farm for whoever has nothing more urgent to do. It is never finished, but what is done of it counts.
+inline bool fillsTheDay(uint8_t step) { return step == LS_none || (step >= LS_stack && step < LS_COUNT); }
 enum Water : uint8_t { WA_any = 0, WA_sea, WA_river };
 
 // Something a trade does at certain times of the year. A trade without tasks does the same thing every day.
@@ -132,7 +134,7 @@ struct Task {
   float without = 1;          // part of a catch that is left when it has not been done
   std::vector<int> needs;     // index of the tasks that ready this one
   bool picksByPrice(const Economy& econ) const;  // one of several wares they could bring in or make, and so whichever sells
-  bool always() const { return (step == LS_none || step == LS_stack) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
+  bool always() const { return fillsTheDay(step) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
   bool gathers() const { return name.find("{plant}") != std::string::npos; }  // picks what grows wild
 };
 
