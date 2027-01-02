@@ -1,6 +1,7 @@
 #pragma once
 // A sampling profiler for Windows: where the main thread is, once a millisecond. Only with -DPAGEANT_SAMPLE.
 #include <windows.h>
+#include <mmsystem.h>
 #include <atomic>
 #include <cstdio>
 #include <thread>
@@ -13,7 +14,7 @@ struct Sampler {
     t = std::thread([this] {
       const uint64_t base = (uint64_t)GetModuleHandle(nullptr);
       while (!stop) {
-        Sleep(1);
+        { static const int ok = (timeBeginPeriod(1), 0); (void)ok; Sleep(1); }
         if (SuspendThread(h) == (DWORD)-1) continue;
         CONTEXT c; c.ContextFlags = CONTEXT_CONTROL;
         uint64_t ip = GetThreadContext(h, &c) ? c.Rip - base : 0;

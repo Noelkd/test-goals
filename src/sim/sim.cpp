@@ -2555,13 +2555,13 @@ void Sim::streetChats(int32_t m) {
    for (size_t q = c * kPart; q < std::min(cells.size(), (c + 1) * kPart); ++q) {
     const Cell& kv = *cells[q];
     const int sx = (int)(kv.first >> 32), sz = (int)(int32_t)(kv.first & 0xFFFFFFFF);
-    const std::vector<int>& here = kv.second;
+    const auto& here = kv.second;
     for (int dx = -1; dx <= 1; ++dx)
       for (int dz = -1; dz <= 1; ++dz) {
         if (dx < 0 || (dx == 0 && dz < 0)) continue;  // each cell pair once
         auto it = grid.find(key(sx + dx, sz + dz));
         if (it == grid.end()) continue;
-        const std::vector<int>& other = it->second;
+        const auto& other = it->second;
         const bool same = (dx == 0 && dz == 0);
         for (size_t ia = 0; ia < here.size(); ++ia) {
           for (size_t ib = same ? ia + 1 : 0; ib < other.size(); ++ib) {
@@ -2619,7 +2619,8 @@ void Sim::tick() {
   for (int s = 0; s < sidN; ++s)
     for (int r = 0; r < R; ++r) snapshot_[(size_t)s * R + r] = world.settlements[(size_t)s].marketStock[(size_t)r];
 
-  for (auto& td : chunkDeltas_) {
+  pool.parallelFor(chunkDeltas_.size(), 4, [&](size_t c, int) {
+    ThreadDelta& td = chunkDeltas_[c];
     for (auto* v : {&td.stock, &td.demand, &td.supply, &td.services, &td.retail})
       std::fill(v->begin() + (size_t)td.sid0 * R, v->begin() + (size_t)(td.sid0 + td.sidN) * R, 0.f);
     td.sold = td.minted = td.clipped = 0;
@@ -2638,7 +2639,7 @@ void Sim::tick() {
     td.meals = 0;
     td.used = {};
     td.promotions = 0;
-  }
+  });
 
   townFood_.resize((size_t)sidN), breadPrice_.resize((size_t)sidN);
   for (int s = 0; s < sidN; ++s) townFood_[(size_t)s] = foodDays(s), breadPrice_[(size_t)s] = priceOf(s, econ.foods()[0]);
@@ -2682,19 +2683,30 @@ void Sim::tick() {
   });
 
   // deterministic aggregation (chunk order, then settlement order)
+  // ware by ware, each thread some of the wares: the chunks are still added up in order
+  pool.run((size_t)R, std::max<size_t>(1, (size_t)R / 16 + 1), [&](size_t from, size_t to, int) {
+    for (auto& td : chunkDeltas_)
+      for (int s = td.sid0; s < td.sid0 + td.sidN; ++s) {
+        Settlement& S = world.settlements[(size_t)s];
+        const size_t at = (size_t)s * (size_t)R;
+        float *stock = S.marketStock.data(), *demand = S.demandToday.data(), *supply = S.supplyToday.data(), *sold = retail_.data() + at;
+        double* coin = serviceCoin_.data() + at;
+        const float *dStock = td.stock.data() + at, *dDemand = td.demand.data() + at, *dSupply = td.supply.data() + at, *dCoin = td.services.data() + at, *dSold = td.retail.data() + at;
+        for (size_t r = from; r < to; ++r) {
+          const float v = stock[r] + dStock[r];
+          stock[r] = v < 0.f ? 0.f : v;
+        }
+        for (size_t r = from; r < to; ++r) demand[r] += dDemand[r];
+        for (size_t r = from; r < to; ++r) supply[r] += dSupply[r];
+        for (size_t r = from; r < to; ++r) coin[r] += dCoin[r];
+        for (size_t r = from; r < to; ++r) sold[r] += dSold[r];
+      }
+  });
   for (auto& td : chunkDeltas_) {
     daySold_ += td.sold, harbour.tally.minted += td.minted, harbour.tally.clipped += td.clipped;
     mended_ += td.mended;
     for (int s = td.sid0; s < td.sid0 + td.sidN; ++s) {
       Settlement& S = world.settlements[(size_t)s];
-      for (int r = 0; r < R; ++r) {
-        float v = S.marketStock[(size_t)r] + td.stock[(size_t)s * R + r];
-        S.marketStock[(size_t)r] = v < 0.f ? 0.f : v;
-        S.demandToday[(size_t)r] += td.demand[(size_t)s * R + r];
-        S.supplyToday[(size_t)r] += td.supply[(size_t)s * R + r];
-        serviceCoin_[(size_t)s * R + r] += td.services[(size_t)s * R + r];
-        retail_[(size_t)s * R + r] += td.retail[(size_t)s * R + r];
-      }
       S.marketCoin += td.marketCoin[(size_t)s];
       S.treasury += td.treasury[(size_t)s];
       S.wagesDue += td.wagesDue[(size_t)s];

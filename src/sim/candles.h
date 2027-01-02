@@ -66,6 +66,9 @@ class Candles {
   void burn(Sim& sim, float hours);
   void send(Sim& sim);
   void restock(Sim& sim);
+  // Who lives in a building, and who keeps their store there: the first, and for everybody the next
+  std::vector<int> firstHome_, nextHome_, firstStore_, nextStore_;
+  int32_t listedAt_ = -1;
   bool fetchOne(Sim& sim, int building);   // takes a new candle from whatever the house has
   std::vector<uint32_t> up_;               // by building: the rooms somebody is up in
   std::vector<int> have_;                  // and the new candles there are
