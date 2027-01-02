@@ -255,11 +255,13 @@ void Thefts::returned(Sim& sim, int building, const belongings::Thing& thing) {
   }
 }
 
-Thefts::Seen Thefts::byVillager(Sim& sim, int agent, int building, const belongings::Thing& thing, const Ware& ware) {
+Thefts::Seen Thefts::byVillager(Sim& sim, int agent, int building, const belongings::Thing& thing, const Ware& ware, const belongings::Tags& tags, uint32_t lot) {
   Agent& a = sim.agents[(size_t)agent];
   Theft t;
   t.id = ++last_, t.thief = agent, t.who = a.person, t.building = building, t.thing = thing, t.ware = ware;
   t.town = sim.world.buildings[(size_t)building].settlement;
+  t.tags = tags, t.lot = lot;
+  t.tags.steal(a.name, a.person);
   t.at = {a.x, a.y}, t.floor = sim.floorOf(a), t.when = sim.minute();
   const std::vector<Eye> eyes = watching(sim, agent, t.who, t.at, t.floor, nullptr);
   if (ware.res >= 0) a.bought = (int16_t)ware.res;  // in their hands
@@ -403,10 +405,14 @@ bool Thefts::step(Sim& sim, Job& j) {
       return false;
     }
   }
-  const Ware got = j.cargo ? sim.harbour.pilfer(sim, a.settlement, rules.armful) : belongings::take(sim, j.building, j.thing);
+  belongings::Tags tags = belongings::tagsOf(sim, j.building, j.thing);  // of cargo, as long as no dealer has bought it: the market
+  int dealer = -1;
+  const Ware got = j.cargo ? sim.harbour.pilfer(sim, a.settlement, rules.armful, &dealer) : belongings::take(sim, j.building, j.thing);
+  if (dealer >= 0) tags.fence(sim.agents[(size_t)dealer].name, sim.personOf(dealer));
+  else if (j.cargo) tags.fence("the market of " + sim.world.settlements[a.settlement].name, kNoPerson);
   if (got.qty > 0.f) {
     if (j.cargo) j.thing.res = (int16_t)got.res, ++tally.cargo;
-    const Seen seen = byVillager(sim, j.agent, j.building, j.thing, got);
+    const Seen seen = byVillager(sim, j.agent, j.building, j.thing, got, tags, j.cargo ? 0 : unlist(sim, j.building, j.thing));
     release(a);
     if (seen.witnesses && !a.inCombat) sim.startMove(a, LOC_home, a.homeB);  // they run
   } else release(a);
@@ -460,6 +466,7 @@ void Thefts::giveBack(Sim& sim, Theft& t) {
   if (t.thief != kPlayer) sim.agents[(size_t)t.thief].bought = -1;
   // to its place again; if they have found another meanwhile, or are gone, it is sold at the market
   if (!belongings::putBack(sim, t.building, t.thing, t.ware) && t.ware.res >= 0) sim.world.settlements[(size_t)t.town].marketStock[(size_t)t.ware.res] += t.ware.qty;
+  relist(t.lot);
 }
 
 int Thefts::recover(Sim& sim) {
@@ -472,6 +479,7 @@ int Thefts::recover(Sim& sim) {
     ++n;
     if (!belongings::putBack(sim, t.building, t.thing, t.ware) && t.ware.res >= 0)
       sim.world.settlements[(size_t)sim.world.buildings[(size_t)t.building].settlement].marketStock[(size_t)t.ware.res] += t.ware.qty;
+    relist(t.lot);
   }
   for (Theft& t : thefts) t.over = t.over || t.thief == kPlayer;
   return n;
@@ -487,7 +495,7 @@ void Thefts::arrest(Sim& sim, Theft& t, int guard) {
   g.standing += 2.f;
   town.safety = std::min(100.f, town.safety + 0.2f);
   ++tally.caught;
-  tell(0, {g.x, g.y}, false, g.name + " of the watch has caught " + a.name + " with stolen " + nameOf(sim, t) + ".");
+  tell(0, {g.x, g.y}, false, g.name + " of the watch has caught " + a.name + " with stolen " + nameOf(sim, t) + ". It belongs to " + t.tags.ownedBy + ".");
 }
 
 // ============================================================ blows
@@ -542,6 +550,64 @@ void Thefts::minute(Sim& sim) {
   for (auto it = cries_.begin(); it != cries_.end();) it = it->second <= m ? cries_.erase(it) : std::next(it);
   for (Theft& t : thefts)
     if (t.thief != kPlayer && !t.over && m - t.when >= kSoldAfter) sellOn(sim, t);
+  for (Theft& t : thefts)  // sold from the stalls
+    if (t.hawked && sim.world.settlements[(size_t)t.town].marketStock[(size_t)t.ware.res] < 0.05f) t.hawked = false;
+}
+
+// ============================================================ tags
+
+// They lie in front: the first place on the stall is for the one hawked first. A table shows them only where no stall sells such things.
+const Thefts::Theft* Thefts::lotAt(const Sim& sim, int building, const belongings::Thing& thing) const {
+  if (thing.kind != belongings::Thing::OnSale || building < 0) return nullptr;
+  const int town = sim.world.buildings[(size_t)building].settlement;
+  int nth = 0;
+  for (const Theft& t : thefts)
+    if (t.hawked && t.town == town && t.ware.res == thing.res && nth++ == thing.unit) {
+      for (const int s : sim.world.settlements[(size_t)town].marketStalls)
+        if (sim.world.buildings[(size_t)s].stallRes == thing.res) return thing.table < 0 && s == building ? &t : nullptr;
+      return &t;
+    }
+  return nullptr;
+}
+
+uint32_t Thefts::unlist(const Sim& sim, int building, const belongings::Thing& thing) {
+  const Theft* t = lotAt(sim, building, thing);
+  if (!t) return 0;
+  find(t->id)->hawked = false;
+  return t->id;
+}
+
+void Thefts::relist(uint32_t lot) {
+  if (Theft* t = lot ? find(lot) : nullptr) t->hawked = true;
+}
+
+bool Thefts::canFence(const Sim& sim, const Agent& f, const belongings::Taken& t) const {
+  return f.alive && sim.jobs.occ(f.occ).fences && t.ware.res >= 0 && t.ware.qty > 0.f && t.tags.stolen();
+}
+
+float Thefts::fencePays(const Sim& sim, const Agent& f, int town, const Ware& w) const {
+  const float price = belongings::worth(sim, town, w) * rules.fence, own = std::clamp(f.coin - kFenceKeeps, 0.f, price);
+  return own + std::min(price - own, (float)(std::max(0.0, sim.world.settlements[(size_t)town].marketCoin) * kFenceLent));
+}
+
+float Thefts::fence(Sim& sim, Agent& f, int town, const Ware& w, belongings::Tags& tags) {
+  const float pay = fencePays(sim, f, town, w), own = std::min(pay, std::max(0.f, f.coin - kFenceKeeps)), lent = pay - own;
+  f.coin -= own, f.slate += lent, sim.world.settlements[(size_t)town].marketCoin -= lent;
+  f.earned -= pay;
+  Sim::stow(f, w.res, w.qty);
+  tags.fence(f.name, f.person);
+  ++tally.fenced;
+  return pay;
+}
+
+float Thefts::sellToFence(Sim& sim, int agent, size_t i) {
+  Agent& f = sim.agents[(size_t)agent];
+  if (i >= sim.player.taken.size() || !canFence(sim, f, sim.player.taken[i])) return -1.f;
+  belongings::Taken t = sim.player.taken[i];
+  sim.player.taken.erase(sim.player.taken.begin() + (std::ptrdiff_t)i);
+  const float pay = fence(sim, f, f.settlement, t.ware, t.tags);
+  sim.player.coin += pay;
+  return pay;
 }
 
 // What they got away with goes to a fence, or, in a town without one, straight among the wares of the market.
@@ -551,25 +617,19 @@ void Thefts::sellOn(Sim& sim, Theft& t) {
   Settlement& town = sim.world.settlements[(size_t)t.town];
   float& shelf = town.marketStock[(size_t)t.ware.res];
   if (!a.alive || a.person != t.who) {
-    shelf += t.ware.qty;
+    shelf += t.ware.qty, t.hawked = true;
     return;
   }
-  Agent* fence = nullptr;  // whoever can pay best
+  Agent* buyer = nullptr;  // whoever can pay best
   for (Agent& f : sim.agents)
-    if (f.alive && f.settlement == t.town && f.id != a.id && sim.jobs.occ(f.occ).fences && (!fence || f.coin > fence->coin)) fence = &f;
-  const float price = worthOf(sim, t) * rules.fence;
+    if (f.alive && f.settlement == t.town && f.id != a.id && sim.jobs.occ(f.occ).fences && (!buyer || f.coin > buyer->coin)) buyer = &f;
   float pay;
-  if (fence) {
-    const float own = std::clamp(fence->coin - kFenceKeeps, 0.f, price), lent = std::min(price - own, (float)(std::max(0.0, town.marketCoin) * kFenceLent));
-    pay = own + lent;
-    fence->coin -= own, fence->slate += lent, town.marketCoin -= lent;
-    fence->earned -= pay;
-    Sim::stow(*fence, t.ware.res, t.ware.qty);
-    ++tally.fenced;
+  if (buyer) {
+    pay = fence(sim, *buyer, t.town, t.ware, t.tags);
   } else {
-    pay = (float)std::clamp((double)price, 0.0, std::max(0.0, town.marketCoin));
+    pay = (float)std::clamp((double)(worthOf(sim, t) * rules.fence), 0.0, std::max(0.0, town.marketCoin));
     town.marketCoin -= pay;
-    shelf += t.ware.qty;
+    shelf += t.ware.qty, t.hawked = true;
     ++tally.hawked;
   }
   a.coin += pay, a.earned += pay;

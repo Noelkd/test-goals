@@ -661,6 +661,15 @@ Owner ownerOf(const Sim& sim, int building, const Thing& t) {
   return o;
 }
 
+Tags tagsOf(const Sim& sim, int building, const Thing& t) {
+  if (const Thefts::Theft* lot = sim.thefts.lotAt(sim, building, t)) return lot->tags;
+  const Owner o = ownerOf(sim, building, t);
+  Tags tags;
+  tags.ownedBy = tags.soldBy = o.name;
+  if (o.kind == Owner::Person && o.agent >= 0) tags.owner = tags.seller = sim.personOf(o.agent);
+  return tags;
+}
+
 bool mayTake(const Sim& sim, PersonId who, int building, const Thing& t) {
   if (who == kNoPerson || t.kind == Thing::Book) return false;
   const Person& p = sim.families.person(who);

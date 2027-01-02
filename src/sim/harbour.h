@@ -65,7 +65,7 @@ class Harbour {
     purse += coin, takings += coin, tally.takings += coin;
     if (untaxed) undeclared += coin, tally.untaxed += coin;
   }
-  Ware pilfer(const Sim& sim, int town, float worth);  // off a cart that is on its way to somebody there: so much at most, and never more than a third of the load
+  Ware pilfer(const Sim& sim, int town, float worth, int* owner = nullptr);  // off a cart that is on its way to somebody there: so much at most, and never more than a third of the load
   bool carting(int town) const;  // is there such a cart
   float neededOf(const Sim& sim, int res) const;  // what the island would have to get to be well supplied until she comes again
 
