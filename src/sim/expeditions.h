@@ -4,7 +4,8 @@
 // In the morning those whose day is a trip into the wilds, and who have the gear between them, meet at a gate of the town in
 // parties of up to three. They walk to one of World::climbs, pitch their tents, dig a pit for the fire with the spade, gather wood,
 // and climb: up a face of the mountain, or down the wall of a gorge. In the evening they light the fire with flint and tinder,
-// cook in the pot and sleep on their camp rolls. After one or two nights they pack up and walk home. The cold pit stays for some days.
+// cook in the pot and sleep on their camp rolls. While the others are out one of them gathers what grows wild for it; what is
+// missing comes out of the food packs. After one or two nights they pack up and walk home. The cold pit stays for some days.
 //
 // Everything on the way happens along Party::trail, one line from the gate through the camp and over the face. The people one sees
 // (sim/crowd.h) follow the same line, so a body that is behind its agent climbs the face too, instead of walking up it.
@@ -30,12 +31,13 @@ struct ExpeditionRules {
   float climb = 1.3f;                  // metres along the rock in a minute: up, and down on the rope
   float finds = 2.4f;                  // as against a usual day, for the hours that are left after the walk and the camp: few have looked in such places
   int tent = 25, pit = 20, wood = 25, pack = 15;  // minutes of work for one
+  float forage = 90;                   // minutes to gather enough for one person and a day
   int cold = 5;                        // days after which a pit is grown over
 };
 
 class Expeditions {
  public:
-  enum Deed : uint8_t { Walks = 0, Waits, Pitches, Digs, Gathers, Lights, Cooks, Sits, Eats, Sleeps, Climbs, Searches, Packs };
+  enum Deed : uint8_t { Walks = 0, Waits, Pitches, Digs, Gathers, Lights, Cooks, Sits, Eats, Sleeps, Climbs, Searches, Packs, Forages };
   struct Member {
     int agent = -1;
     PersonId was = kNoPerson;
@@ -56,12 +58,13 @@ class Expeditions {
     int tents = 0;
     float pitched = 0, dug = 0, wood = 0;  // done, 0 .. 1 (pitched: .. tents)
     bool lit = false, pot = false;
+    float greens = 0;                  // food units: gathered wild, for the pot
     bool roped = false;                // the rope hangs in the face
     int32_t back = 0;                  // when they turn round
     bool turned = false;
   };
   struct Pit { Vec2 at; int day = 0; };  // of a camp that has gone
-  struct Tally { int parties = 0, people = 0, nights = 0, climbs = 0, home = 0, lost = 0; double metres = 0, finds = 0; };
+  struct Tally { int parties = 0, people = 0, nights = 0, climbs = 0, home = 0, lost = 0; double metres = 0, finds = 0, greens = 0, eaten = 0; };  // greens and eaten: food units gathered, and those out of the pot
 
   void found(Sim& sim);
   void minute(Sim& sim);
@@ -96,6 +99,7 @@ class Expeditions {
   bool start(Sim& sim, int town, const std::vector<Agent*>& who);
   void step(Sim& sim, Party& p, bool& over);
   void outing(Sim& sim, Party& p);
+  static float potFull(const Sim& sim, const Party& p);  // food units for two meals, 0 when nothing to eat grows now or there is no pot
   void search(Sim& sim, Agent& a, int site, float share);  // site: what there is to find lies there (sim/hoards.h)
   void walkTo(Sim& sim, Party& p, size_t member, Vec2 to);
   void enter(Sim& sim, Party& p, uint8_t stage);

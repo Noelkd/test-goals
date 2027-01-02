@@ -105,6 +105,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/sim/debts.{h,cpp}` | Small loans to villagers, the collectors' rounds, who loses home and trade (§5g-2). |
 | `src/sim/grudges.{h,cpp}` | Quarrels between villagers, and what they refuse each other afterwards (§5g-3). |
 | `src/world/{landforms,caves}.{h,cpp}`, `noise.h` | Plains, hills, mountains, river beds and gorges, road grades; caves (§5d). |
+| `src/sim/comforts.{h,cpp}` | What laundry, housework, shaves and prayers do, and mourning (§5g-3). |
 | `src/sim/expeditions.{h,cpp}`, `src/world/climbs.{h,cpp}`, `src/game/camp_view.cpp` | Adventurers' camps, the rock faces they climb, and how both are drawn (§5g-5). |
 | `src/sim/goldfields.{h,cpp}`, `src/world/lodes.{h,cpp}`, `src/game/gold_view.cpp` | Gold: outcrops, scouts, caravans, carts, mints and bars, and how they are drawn (§5g-6). |
 | `src/sim/mines.{h,cpp}` | Mines, quarries and clay pits that run out (§5g-7). |
@@ -411,6 +412,10 @@ Spawns: populations `share` per job (`assets/jobs/*.xml`); `a.rng` seeded per ag
   butcher's shop), work on a building that a villager or noble has ordered, a coin for a beggar, marriage, and stopping for a talk (`Sim::acquainted`).
   The one who asks goes to the next, then to the market. New requests between two villagers should ask `grudges.refuses(who, by, what)`, which also counts.
 * **What it does not touch**: what people do by post (watch, doctors, collectors), the bank, guild chests, alms from the town, and the market stalls.
+* **Prayers** (`Comforts`, `src/sim/comforts.{h,cpp}`): a grudge that is three days old loses an extra day every second night while its bearer has prayers said (`Comforts::prays`).
+  `Comforts::calm` of a town follows, by 5% a day, how many of those who want prayers have them, and below 60% talks go badly more often (`quarrelsome`).
+  The player can pay a priest for `TalkAct::Prayers`, which takes the place of "Who rules here?" while somebody of that town bears them a grudge (`Grudges::soothe`, once a day each).
+* **Mourning** (`Comforts::bereave`): the spouse, parents and children of somebody who died lose some belonging at once and a little each night for four days, half as much and about a day less with prayers. Nothing else depends on it, apart from what they say (`mourning`).
 * Crowd shows a quarrel between two bodies within 5 m (`Body::quarrel`: red bubbles, `FigureAct::Scold`). `test_goals --play --at quarrel` finds one.
   `test_goals_sim` prints the tally; `--no-grudges` runs without, which gives the same island as before they existed.
 
@@ -457,7 +462,7 @@ Tests: `the_adventurers_shop_sells_gear_made_on_the_island`, `good_gear_finds_mo
 - `Party::trail` is one line from the gate through the camp and over the face. Agents and bodies both follow it (`Expeditions::route`), so **a body that is hours behind its agent still climbs the face** and never walks up it. `Agent::faceLeg` and `Body::face` are the leg of the way that is in the rock; there they move at `climbPace`.
 - Stages: Meeting, Going, Setting (tent, pit and wood, each done by whoever is free), Outing, Evening, Night, Morning, then another Outing, Packing and Returning. A party whose members all have full food packs stays two nights.
 - Climbers need hooks of their own and one rope for the party; the others search near the camp. What they find goes into their store like on any trip, at `rules.finds`, and gear wears as on any trip.
-- Gear matters: without a camp roll or a place in the tent they sleep badly, with a pot they eat what they gathered (otherwise their packs), without a waterskin they are thirsty.
+- Gear matters: without a camp roll or a place in the tent they sleep badly, with a pot they eat what the last of them gathered while the others were out (`Forages`, `Party::greens`, only in months when something grows), and otherwise their packs, without a waterskin they are thirsty.
 - `Agent::fetching` is set while they are out. Setting the clock sends everybody home; a trade that ends while they are out ends after they are back.
 - Drawn in `App::drawExpeditions` (tents, pit, flames, pot, camp rolls, rope) and `poseCamper` in `render.cpp`; `FigureAct::Climb` and `Dig`, `FigureMotion::legs` (sit, kneel) and `Person::lean` (parallel to the rock) are new. No plants grow within 16 m of a camp site.
 
@@ -708,7 +713,7 @@ Tests: `things_come_in_kinds`, `wax_seals_are_used_up`. `test_goals_sim --market
   Only the renderer knows how a flame is lit or put out gently (`Lamps::flame_`). A house without any candle or fire shows no light in its windows.
 * **Street lanterns burn oil**: `Sim::fillLantern` takes `lamp-night` (`economy.xml`, on `fish_oil`) out of the town's market, at the town's expense, when the lamplighter lights one.
   Without oil the lantern stays dark (`StreetLantern::dry`) until the next evening. `setHour` lights them without oil.
-* **Hearths** (`src/sim/hearths.{h,cpp}`, `Sim::hearths`): `lit(building)` is false for a home in which nobody has firewood or charcoal left (`Agent::wear` of `wood` and `coal`, or a maker's store). It is looked at once an hour.
+* **Hearths** (`src/sim/hearths.{h,cpp}`, `Sim::hearths`): `lit(building)` is false for a home in which nobody has firewood or charcoal left (`Agent::wear` of `wood` and `coal`, or a maker's store). It is looked at once an hour. `sound(building)` is false where most of the household have used up their `building` work: fuel goes a quarter faster there, and in winter it takes longer to get warm.
   Fuel goes 1.6 times as fast in winter and 0.6 times in summer (`pace`, 1 on average). At least one person in every home buys it. In winter `Sim::coldAtHome` then makes `Agent::warmth` rise indoors and health fall, never below 25;
   the percept `cold_home` sends people to the market, where they buy fuel with their last coins, and to the tavern to get warm. Everywhere but in homes there is always a fire.
 * **Healing** (`Sim::treat`, `V_heal`): whoever is below 70 health at home takes a quarter of their potion every twelve hours, or below 30 their whole elixir. The healer gives a dose out of the market, paid for from the fee; without one it helps less than half as much.

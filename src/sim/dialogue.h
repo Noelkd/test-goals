@@ -58,7 +58,8 @@ struct Acquaintance {
 enum class TalkAct : uint8_t {
   Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, Fence, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell,
   Ruler, Petition, AskTax, AskAlms, AskWatch, AskFeast, AskNobility, Gift,  // the lord of the town, and speaking to one
-  Propose, Supper  // come after Family: marriage, and eating with one's wife
+  Propose, Supper,  // come after Family: marriage, and eating with one's wife
+  Prayers           // a priest is paid to pray with somebody who bears the player a grudge
 };
 struct TalkOption {
   TalkAct act = TalkAct::Farewell;

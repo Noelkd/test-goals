@@ -7,9 +7,11 @@
 //
 // Every horse eats every day. Grooms and palfreymen look after those in the stables of the town, and the owner pays them for
 // it (the service "livery"); where there is no groom, or no room, it stands at home and the owner buys the hay. Shoes and
-// harness wear out, and a horse without them does less. Between towns horses are ridden over, which takes as long as the way.
+// harness wear out, and a horse without them does less. A young one comes from the farm with neither: its first owner goes to the
+// farrier and the saddler, unless the harness of an earlier horse of theirs is still good. Between towns horses are ridden over, which takes as long as the way.
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "sim/family.h"
@@ -51,6 +53,8 @@ class Stables {
   static bool deals(const Sim& sim, const Agent& a);        // is a dealer in horses
   float worth(const Sim& sim, const Horse& h, int town) const;  // coins there, at its age
 
+  float keptHarness(PersonId who) const;       // of a horse that died: 1 new .. 0 none
+
   std::vector<Horse> all;
   struct Tally { int bred = 0, sold = 0, died = 0, returned = 0, turnedOut = 0; double livery = 0, hay = 0, shoeing = 0; int unshod = 0, unfed = 0, lacking = 0; } tally;  // the last three: last night
 
@@ -65,6 +69,8 @@ class Stables {
   void customers(Sim& sim);
   void restock(Sim& sim);
   bool shoe(Sim& sim, Agent& a, Horse& h);
+  bool harness(Sim& sim, Agent& a, Horse& h);  // the one they have kept, or a new one
   void refit(Sim& sim);  // Agent::horse and Agent::pull as they are now
+  std::unordered_map<PersonId, float> kept_;
   std::vector<std::vector<int>> yards_;  // settlement -> its stables
 };

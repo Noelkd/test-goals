@@ -663,14 +663,44 @@ void Nobility::decree(Sim& sim, int seat) {
 void Nobility::feast(Sim& sim, int seat) {
   Seat& s = seats[(size_t)seat];
   Settlement& town = sim.world.settlements[(size_t)seat];
-  const double price = feastPrice(sim, seat);
-  s.coffer -= price;
-  town.marketCoin += price;
-  const int ale = sim.econ.index("ale");
-  if (ale >= 0) town.marketStock[(size_t)ale] = std::max(0.f, town.marketStock[(size_t)ale] - std::min(0.4f * (float)town.population, 0.5f * town.marketStock[(size_t)ale]));
+  // Bought at the market like anything else, by the head: as much as the lord will pay for, and as the town can spare.
+  struct Dish { const char* id; float each, share; };
+  constexpr Dish kTable[] = {{"ale", 0.4f, 0.5f}, {"bread", 0.2f, 0.3f}, {"meat", 0.05f, 0.3f}};
+  constexpr double kCooks = 0.1;  // of what is on the table, for those who cook it
+  const float heads = (float)town.population;
+  double asked = 0, spent = 0;
+  for (const Dish& d : kTable)
+    if (const int r = sim.econ.index(d.id); r >= 0) asked += (double)(d.each * heads) * sim.priceOf(seat, r);
+  const float part = (float)std::min(1.0, feastPrice(sim, seat) / std::max(1.0, asked * (1.0 + kCooks)));
+  float full = 0, food = 0;  // 0 .. 1, and food units
+  for (const Dish& d : kTable) {
+    const int r = sim.econ.index(d.id);
+    if (r < 0) continue;
+    float& stock = town.marketStock[(size_t)r];
+    const float q = std::min(part * d.each * heads, d.share * stock);
+    stock -= q, town.demandToday[(size_t)r] += part * d.each * heads;
+    spent += (double)q * sim.priceOf(seat, r);
+    sim.retail_[(size_t)seat * (size_t)sim.econ.count() + (size_t)r] += q;  // the stallkeepers write it down, and the barrels go back (Sim::returnBarrels)
+    full += q / std::max(1e-3f, d.each * heads) / (float)std::size(kTable);
+    if (sim.econ.def(r).food) food += q * sim.econ.def(r).nutrition;
+  }
+  town.marketCoin += spent, s.coffer -= spent;
+  std::vector<Agent*> cooks;
+  const int meals = sim.econ.index("hot_meals");
   for (Agent& a : sim.agents)
-    if (a.alive && a.settlement == seat) a.belonging = std::min(100.f, a.belonging + 12.f);
-  s.glow = 12.f;
+    if (a.alive && a.settlement == seat && !a.spell)
+      for (auto& out : sim.jobs.occ(a.occ).outputs)
+        if (out.res == meals && meals >= 0) cooks.push_back(&a);
+  for (Agent* a : cooks) {
+    const float pay = (float)(spent * kCooks / (double)cooks.size());
+    a->coin += pay, a->earned += pay, s.coffer -= pay;
+  }
+  const float eaten = heads > 0 ? food / heads : 0.f;  // by each
+  sim.dayFoodCons_ += food;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.settlement == seat) a.belonging = std::min(100.f, a.belonging + 12.f * full), a.hunger = std::max(0.f, a.hunger - sim.econ.hungerPerMeal * eaten / sim.econ.mealFoodUnits);
+  ++feastTally.feasts, feastTally.food += food, feastTally.coin += spent, feastTally.full += full;
+  s.glow = 12.f * full;
   s.lastFeast = sim.day();
   s.feastPromise = false;
   tell(sim, seat, 0, util::fmt("%s gave a feast for all of %s.", lordName(sim, seat).c_str(), town.name.c_str()));

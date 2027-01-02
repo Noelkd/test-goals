@@ -20,7 +20,7 @@
     <occupation id="cardsharp" name="Cardsharp" at="tavern" headcount="0.861" outputs="gambling:9" shift="late"/>
     <occupation id="forger" name="Forger" at="home" headcount="1.047" tool="quills" inputs="parchment:0.375" loot="7" shift="night"/>
     <occupation id="coin_clipper" name="Coin Clipper" at="home" headcount="1.047" tool="knives" outputs="silver:0.36" clips="true"/>
-    <occupation id="quack" name="Quack" at="market" headcount="1.047" outputs="care:1.5" deals="potions,beads"/>
+    <occupation id="quack" name="Quack" at="market" headcount="1.047" inputs="linen:0.15|rags:0.3,wild_flowers:0.2|honey:0.15|salt:0.15" outputs="care:1.5" deals="potions,beads"/>
     <occupation id="beggar" name="Beggar" at="market" headcount="1.047" begs="true" shift="late"/>
     <occupation id="false_relic_seller" name="False Relic Seller" at="market" headcount="1.047" tool="knives" inputs="horn:3|wood:1.5|bones:4" outputs="beads:3.75|wood_beads:4.5|bone_beads:4"/>
   </occupations>

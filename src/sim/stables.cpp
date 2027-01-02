@@ -140,7 +140,7 @@ void Stables::refit(Sim& sim) {
 }
 
 void Stables::found(Sim& sim) {
-  all.clear(), tally = Tally{};
+  all.clear(), kept_.clear(), tally = Tally{};
   for (Agent& a : sim.agents) a.horse = 0, a.pull = 1.f;
   if (sim.econ.horses < 0) return;
   yards_.assign(sim.world.settlements.size(), {});
@@ -172,6 +172,7 @@ void Stables::bought(Sim& sim, const Drive& d) {
     all.emplace_back();
     Horse& h = all.back();
     h.beast = b, h.beast.keep = false, h.town = d.town, h.sale = true;
+    h.shoes = h.harness = 0;  // whoever buys it sees to that
     if (there) own(sim, h, a);
     place(sim, h);
     ++tally.bred;
@@ -184,7 +185,11 @@ void Stables::handOver(Sim& sim, const Order& o) {
   Agent& a = sim.agents[(size_t)o.buyer];
   h->promised = false;
   if (a.person == o.buyerWas && needs(sim, a) && !a.horse) {
-    own(sim, *h, a), place(sim, *h), refit(sim);
+    own(sim, *h, a), place(sim, *h);
+    if (const auto it = kept_.find(o.sellerWas); it != kept_.end() && it->second > h->harness) h->harness = it->second, kept_.erase(it);  // the dealer had one left
+    if (h->shoes <= 0.f) shoe(sim, a, *h);
+    if (h->harness <= 0.f) harness(sim, a, *h);
+    refit(sim);
     ++tally.sold;
   } else {
     h->owner = -1, h->ownerWas = kNoPerson, h->sale = true;  // paid for, and nobody there: the night finds it a dealer
@@ -317,6 +322,29 @@ bool Stables::shoe(Sim& sim, Agent& a, Horse& h) {
   return false;
 }
 
+float Stables::keptHarness(PersonId who) const {
+  const auto it = kept_.find(who);
+  return it == kept_.end() ? 0.f : it->second;
+}
+
+bool Stables::harness(Sim& sim, Agent& a, Horse& h) {
+  if (const auto it = kept_.find(a.person); it != kept_.end()) {
+    const bool better = it->second > h.harness;
+    if (better) h.harness = it->second;
+    kept_.erase(it);
+    if (better) return true;
+  }
+  const size_t r = (size_t)sim.econ.saddlery;
+  Settlement& s = sim.world.settlements[(size_t)h.town];
+  const float price = sim.priceOf(h.town, (int)r);
+  if (s.marketStock[r] < 1.f || !(a.coin >= price + 5.f || fund(sim, a, price)) || a.coin < price) return false;
+  a.coin -= price, a.earned -= sim.salaried(sim.jobs.occ(a.occ)) ? 0.f : price;
+  s.marketCoin += price, sim.daySold_ += price;
+  s.marketStock[r] -= 1.f, s.demandToday[r] += 1.f;
+  h.harness = 1.f;
+  return true;
+}
+
 void Stables::night(Sim& sim) {
   const Economy& e = sim.econ;
   if (e.horses < 0) return;
@@ -338,6 +366,7 @@ void Stables::night(Sim& sim) {
       const double coin = std::min((double)q * sim.priceOf(a.settlement, e.hides) * 0.88, std::max(0.0, s.marketCoin));
       s.marketStock[(size_t)e.hides] += q, s.supplyToday[(size_t)e.hides] += q;
       s.marketCoin -= coin, a.coin += (float)coin, a.earned += (float)coin;
+      if (h.harness > 0.f) kept_[a.person] = std::max(keptHarness(a.person), h.harness);  // for the next one
     }
     if (h.owner >= 0 && theirs(h, sim.agents[(size_t)h.owner])) sim.agents[(size_t)h.owner].horse = 0;
     return true;
@@ -400,12 +429,7 @@ void Stables::night(Sim& sim) {
       h.shoes = std::max(0.f, h.shoes - 1.f / std::max(1.f, e.def(e.farriery).lifeDays));
       h.harness = std::max(0.f, h.harness - 1.f / std::max(1.f, e.def(e.saddlery).lifeDays));
       if (h.shoes <= 0.f && (sim.jobs.at(a->job).closed ? fund(sim, *a, 6.f) : true) && !shoe(sim, *a, h)) ++tally.unshod, s.demandToday[(size_t)e.farriery] += 1.f;
-      if (h.harness <= (sim.jobs.at(a->job).closed ? kShabby : 0.f)) {
-        const size_t r = (size_t)e.saddlery;
-        const float price = sim.priceOf(h.town, e.saddlery);
-        if (s.marketStock[r] >= 1.f && (a->coin >= price + 5.f || fund(sim, *a, price)) && pays(price)) s.marketStock[r] -= 1.f, h.harness = 1.f, s.demandToday[r] += 1.f;
-        else s.demandToday[r] += 0.1f;
-      }
+      if (h.harness <= (sim.jobs.at(a->job).closed ? kShabby : 0.f) && !harness(sim, *a, h)) s.demandToday[(size_t)e.saddlery] += 0.1f;
     }
     place(sim, h);
   }

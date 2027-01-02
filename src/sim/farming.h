@@ -29,14 +29,17 @@ struct Farm {
   float seed = 0;          // and the best of it, kept back for sowing
   float stack = 0;         // hay, made in June and July and sold until the next
   float hens = 0;          // the layers; the hands look after them beside their work
-  float chicks = 0, pullets = 0;  // hatched since March; and grown, for sale over the year
+  float chicks = 0, pullets = 0;  // hatched since March; and grown, for the flock and for sale over the year
+  float spent = 0;                // old layers, and those there is no place for: they go to market for the pot
   int hands = 0;           // who work its fields
   // what the ploughing is done with, and what keeps the land in heart (sim/teams.cpp)
   std::vector<Beast> oxen;     // two to a plough; steers from the cowherds
   std::vector<float> ploughs;  // 1 new .. 0 worn out
+  float oxCare = 1;            // how well the oxen have been fed of late, 0..1
   float dung = 0;              // cartloads on the heap, from the herds and the oxen that stand here
   float ditches = 0;           // 1 all clear .. 0 silted up
   int ploughman = -1;          // agent who walks behind the first of the ploughs today
+  float pull() const;          // what the teams do of a full day's ploughing
   size_t teams() const { return std::min(ploughs.size(), oxen.size() / 2); }
 };
 
@@ -66,6 +69,7 @@ class Farmland {
   struct Tally {
     double ploughed = 0, hoed = 0;       // days of ploughing with a team, and by hand for want of one
     double dung = 0, carted = 0, mended = 0;  // loads that fell, and that came on the fields; days of service given back to the tools
+    double oxHay = 0, oxHungry = 0;           // hay they had in winter; and days on which one of them went without
     int oxenBought = 0, oxenSwapped = 0, oxenDied = 0, ploughsBought = 0, ploughsWorn = 0;
   } tally;
 

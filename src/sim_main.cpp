@@ -449,6 +449,21 @@ int main(int argc, char** argv) {
         std::printf("Warmth, light and healing: homes without a fire %.1f%% of the time in winter and %.1f%% otherwise; %d people with a cold home now, %d ill; %ld visits to the healer, %ld of them with a dose, %ld doses and %ld elixirs taken at home; lanterns were filled with oil %ld times, and %ld times there was none\n",
                     100.0 * (double)w.out / std::max(1L, w.homes), 100.0 * (double)r.out / std::max(1L, r.homes), cold, ill, k.visits, k.doses, k.atHome, k.elixirs, k.filled, k.dry);
       }
+      {
+        const Comforts::Tally& c = sim.comforts.tally;
+        const auto& g = sim.grudges.tally;
+        const Nobility::FeastTally& n = sim.nobility.feastTally;
+        const Farmland::Tally& w = sim.farmland.tally;
+        const Expeditions::Tally& x = sim.expeditions.tally;
+        double calm = 1;
+        for (size_t t = 0; t < sim.world.settlements.size(); ++t) calm = std::min(calm, (double)sim.comforts.calm((int)t));
+        const Hearths::Tally &cold = sim.hearths.winter, &warm = sim.hearths.rest;
+        std::printf("Comforts: clothes of %ld people are washed for them, and %ld would like that again; %d mourned; prayers took %d days off grudges; the town with the least of them is at %.0f%% calm; %.1f%% of homes need a mason\n", c.washed, c.unwashed, c.mourners, g.prayed, 100 * calm,
+                    100.0 * (double)(cold.draughty + warm.draughty) / (double)std::max(1L, cold.homes + warm.homes));
+        std::printf("Used up for it: %ld bandages at the healer's; %d feasts for %.0f coins with %.0f food, the tables %.0f%% full; %ld lines of sales found no paper; %.0f food gathered for camp fires, %.0f eaten there\n", sim.used.bandages, n.feasts, n.coin, n.food,
+                    100 * n.full / std::max(1, n.feasts), sim.sales.tally.unwritten, x.greens, x.eaten);
+        std::printf("Beasts: %d sires were fetched from elsewhere; the oxen ate %.0f hay out of the stack or the market, and went without on %.0f days\n", sim.livestock.siresFetched, w.oxHay, w.oxHungry);
+      }
       const Dairy& y = sim.dairy;
       const Dairy::Tally &t = y.all, &l = y.yesterday;
       int men = 0, homes = 0, maids = 0, wanted = 0;
