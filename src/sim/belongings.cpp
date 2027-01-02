@@ -20,7 +20,7 @@ const std::unordered_map<std::string, Kept>& places() {
     auto put = [&](Kept at, std::initializer_list<const char*> ids) { for (const char* id : ids) m[id] = at; };
     put(Kept::Table, {"grain", "vegetables", "fish", "meat", "bread", "pies", "cheese", "butter", "fruit", "wild_greens", "berries", "nuts", "wafers", "poultry", "stockfish", "honey", "ale", "beer", "wine", "milk", "food_pack"});
     put(Kept::Chest, {"garments", "old_clothes", "hats", "veils", "hose", "gloves", "shoes", "pattens", "belts", "purses", "embroidery", "linen", "furs", "jewellery", "beads", "pins",
-                      "buckles", "laces", "needles", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "climbing_hooks", "tinderbox"});
+                      "buckles", "laces", "needles", "fish_hooks", "locks", "trinkets", "maps", "books", "armour", "weapons", "contraband", "climbing_hooks", "tinderbox"});
     put(Kept::Wall, {"paintings", "tapestry", "clocks", "bows", "instruments"});
     put(Kept::Floor, {"baskets", "barrels", "rope", "tools", "sacks", "wood", "coal", "bark", "bran", "whey", "hops", "straw", "tar", "soot", "fish_oil", "scrap_iron", "scrap_copper", "ash", "mussels", "iron_ore", "copper_ore", "tin_ore", "lead_ore", "silver_ore", "planks", "saddlery", "hardware", "arrows", "tents", "spade", "camp_roll"});
     put(Kept::Hearth, {"cauldron"});

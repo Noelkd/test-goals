@@ -170,6 +170,7 @@ namespace {
 constexpr float kStackPerHand = 10.f;  // hay for which there is room
 constexpr float kChicks = 4.f;         // a year from each hen, those that live
 constexpr float kHenFeed = 0.008f;     // corn a day for each bird
+constexpr float kLays = 240.f;         // days until a hen is past laying
 constexpr float kSeedShare = 0.25f;    // of the corn that is carried in, until there is enough to sow all the fields again
 constexpr float kThreshInHarvest = 0.22f;  // of the hands, if there is corn in the barn
 constexpr float kBranForCorn = 1.5f;   // how much bran feeds a hen as well as one of corn
@@ -329,10 +330,16 @@ void Sim::bookFarm(int farm, const std::vector<Agent*>& hands) {
 }
 
 // The hens find most of what they eat round the farmstead, and get whey from the dairy, bran from the mill, or else a little of the corn.
-// Chicks hatch from March to September.
+// Chicks hatch from March to September. The best of the young hens take the places of the old ones, which go to market with the rest;
+// a farm that has no young ones left buys some there.
 void Sim::tendHens(Farm& f, Agent& buyer, float keep, int doy) {
   if (keep <= 0 || econ.hens < 0) return;
-  f.hens += (keep - f.hens) * 0.03f;
+  const float old = std::max(f.hens / kLays, (f.hens - keep) * 0.03f);
+  f.hens -= old, f.spent += old;
+  if (const float lack = (keep - f.hens) * 0.1f; lack > 0) {
+    const float own = std::min(lack, f.pullets);
+    f.pullets -= own, f.hens += own + (own < lack && f.hens < 0.9f * keep ? feedFor(f, buyer, lack - own, econ.hens, 1.f) : 0.f);
+  }
   const float feed = kHenFeed * (f.hens + f.chicks + f.pullets), whey = feedFor(f, buyer, feed, econ.whey, kWheyForCorn), bran = whey + feedFor(f, buyer, feed - whey, econ.bran, kBranForCorn),
               corn = std::min(feed - bran, f.barn * 0.05f), fed = bran + corn;
   f.barn -= corn;
@@ -371,7 +378,10 @@ void Sim::sellFromFarm(int farm, const std::vector<Agent*>& hands, int doy) {
     stow(a, res, lot);
     s.supplyToday[(size_t)res] += lot;
   };
-  sell(econ.hay, f.stack, 0.f);
+  // the oxen have to get through what is left of the winter on it
+  float kept = std::min(f.stack, oxHayUntilGrass(f, doy));
+  f.stack -= kept, sell(econ.hay, f.stack, 0.f), f.stack += kept;
+  if (econ.hens >= 0 && f.spent > 0) stow(a, econ.hens, f.spent), s.supplyToday[(size_t)econ.hens] += f.spent, f.spent = 0;
   sell(econ.hens, f.pullets, f.chicks + f.hens * kChicks * (float)std::max(0, kHatchDays - doy) / (float)kHatchDays * (doy < 30 ? 0.f : 1.f));  // before June, this year's are for the next
 }
 

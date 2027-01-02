@@ -4,7 +4,8 @@
 // Two people who stop for a talk (Sim::streetChats) now and then fall out, and so do buyers with the makers and porters
 // they deal with, over the counter (Sim::haggle). Each of them may then bear the other a
 // grudge, and as long as it lasts they refuse what that person asks of them: see Ask. That is all a grudge does.
-// It fades by itself. People who share a home or are close relatives quarrel too, but nothing comes of it, so it is left out.
+// It fades by itself, sooner in somebody who has prayers said, and it can be prayed over for coin (soothe). In a town that has
+// lost its calm talks go badly more often: see sim/comforts.h. People who share a home or are close relatives quarrel too, but nothing comes of it, so it is left out.
 // What somebody does because it is their post (the watch, doctors, the bank, the guild chest, alms from the town) is
 // not a favour and is never refused, and nor is what is sold over the counter of the market.
 // Everything runs on the main thread. Asking is only reading a map; a grudge ends at night, in Sim::finishDay.
@@ -38,6 +39,7 @@ class Grudges {
     int since = 0, until = 0;     // days
     int32_t met = -1000;          // minute when they last passed each other in the street
     int refused = 0;              // times `who` has turned `against` away
+    int soothed = -1000;          // day on which a priest last spoke to them about it
   };
   struct Quarrel {                // a talk that is going badly just now
     PersonId a = kNoPerson, b = kNoPerson;
@@ -46,6 +48,7 @@ class Grudges {
   struct Tally {
     long talks = 0;               // between people who could fall out
     int quarrels = 0, business = 0, grudges = 0, faded = 0;  // business: of the quarrels, those over a counter
+    int prayed = 0, soothed = 0;  // days that prayers have taken off them, and times somebody paid to have one prayed over
     int refused[ASK_COUNT] = {};
     int without = 0;              // orders for materials that nobody else could fill either, for that hour
   };
@@ -57,6 +60,9 @@ class Grudges {
   void found();
   bool talk(const Sim& sim, const Agent& a, const Agent& b, int32_t until, bool business = false);  // true if it goes badly
   void bear(PersonId who, PersonId against, uint8_t over, int day, int days);
+  // A priest prays with them: so many days less. Once a day; false if there is no grudge, or that has been done today.
+  bool soothe(PersonId who, PersonId against, int day, int days);
+  const Grudge* against(const Sim& sim, PersonId whom, int town) const;  // the one somebody of that town bears them that will last longest
   void minute(int32_t m);         // quarrels that are over
   void night(const Sim& sim);     // grudges that have faded, or whose people have died
 

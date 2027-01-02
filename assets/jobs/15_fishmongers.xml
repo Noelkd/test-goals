@@ -37,7 +37,7 @@
       <task id="pots"     name="lifting the crab and lobster pots"    on="sea" months="jun-aug" often="2" hours="5-14"  tool="line" outputs="fish:2.6"/>
       <task id="herring"  name="drifting for herring"                 on="sea" months="sep-nov" often="7" hours="15-23" tool="line" outputs="fish:5"/>
       <task id="tar"      name="scraping and tarring the boat"        step="tar" days="2" months="mar-oct" tool="tar brush" inputs="tar:0.5" outputs=""/>
-      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" inputs="mussels:0.5" outputs="" readies="lines" lasts="10" without="0.4"/>
+      <task id="bait"     name="baiting the long lines with mussels"  by="sea" months="dec-mar" tool="torn net" inputs="mussels:0.5,fish_hooks:0.4,rope:0.04" outputs="" readies="lines" lasts="10" without="0.4"/>
       <task id="bark"     name="steeping the nets in oak bark"        by="sea" months="apr,aug" tool="cauldron" inputs="bark:1" outputs="" readies="mackerel,trammel,herring" lasts="50" without="0.7"/>
       <task id="salmon"   name="netting salmon"                       on="river" months="mar-aug" often="5" hours="6-14" tool="nets" outputs="fish:2.7"/>
       <task id="eels"     name="lifting eel baskets at the weir"      on="weir" months="sep-nov" often="6" hours="5-13" tool="eel basket" outputs="fish:3.2"/>

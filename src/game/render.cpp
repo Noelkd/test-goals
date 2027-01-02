@@ -2953,7 +2953,7 @@ static void poseCamper(const Sim& sim, const Agent& a, const Body& body, const E
   switch (who.deed) {
     case Expeditions::Digs: m.act = FigureAct::Dig; break;
     case Expeditions::Searches: m.act = p.toolInHand ? FigureAct::Dig : FigureAct::Reap; break;
-    case Expeditions::Gathers: case Expeditions::Packs: m.act = FigureAct::Reap; break;
+    case Expeditions::Gathers: case Expeditions::Packs: case Expeditions::Forages: m.act = FigureAct::Reap; break;
     case Expeditions::Pitches: m.act = FigureAct::Hammer, m.legs = 2; break;
     case Expeditions::Lights: m.act = FigureAct::Fine, m.legs = 2; break;
     case Expeditions::Cooks: m.act = FigureAct::Stir, m.legs = 2; break;

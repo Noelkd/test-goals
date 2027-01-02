@@ -11308,7 +11308,8 @@ TEST(adventurers_camp_climb_and_come_home) {
   CHECK(x.tally.parties >= 2 && x.tally.nights >= 4 && x.tally.home >= 4 && x.tally.finds > 1.0);
   CHECK(x.tally.climbs >= 2 && lowest < 0.15f && highest > 0.85f);  // all the way
   CHECK_EQ((int)stages.size(), 9);
-  for (int d : {Expeditions::Pitches, Expeditions::Digs, Expeditions::Gathers, Expeditions::Lights, Expeditions::Sits, Expeditions::Eats, Expeditions::Sleeps, Expeditions::Climbs, Expeditions::Searches, Expeditions::Packs}) CHECK(deeds.count(d) > 0);
+  for (int d : {Expeditions::Pitches, Expeditions::Digs, Expeditions::Gathers, Expeditions::Lights, Expeditions::Sits, Expeditions::Eats, Expeditions::Sleeps, Expeditions::Climbs, Expeditions::Searches, Expeditions::Packs, Expeditions::Forages}) CHECK(deeds.count(d) > 0);
+  CHECK(x.tally.greens > 0.5 && x.tally.eaten > 0.4 && x.tally.eaten <= x.tally.greens + 1e-3);  // nothing is in the pot that nobody gathered
   CHECK_EQ(stuck, 0);
   CHECK_EQ(wide, 0);
   CHECK_EQ(idle, 0);
@@ -11350,6 +11351,300 @@ TEST(adventurers_camp_climb_and_come_home) {
   sim.tick();
   CHECK(x.parties.empty() || x.parties[0].began + 1 == sim.minute());
   for (int i : all) CHECK(!sim.agents[(size_t)i].onRock());
+}
+
+// A flock without a ram has no lambs, until its keeper has got one from somebody who has a ram to spare.
+TEST(no_young_without_a_sire) {
+  Sim sim(0);
+  CHECK(makeSmallIsland(sim));
+  Livestock& l = sim.livestock;
+  sim.skipToDay(119);
+  auto born = [&](uint8_t kind) {
+    int n = 0;
+    for (const Herd& h : l.herds)
+      for (const Beast& b : h.beasts) n += h.kind == kind && b.born >= sim.day() - 3;
+    return n;
+  };
+  int spare = 0;
+  for (Herd& h : l.herds) {
+    CHECK(h.farm < 0 || l.sired(sim, h));
+    if (h.kind != SK_sheep) continue;
+    h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [](const Beast& b) { return b.male; }), h.beasts.end());
+  }
+  for (const Herd& h : l.herds)
+    if (h.kind == SK_sheep) CHECK(!l.sired(sim, h));
+  sim.advance(4 * 1440);
+  std::printf("    %d lambs without a ram, and %d calves\n", born(SK_sheep), born(SK_cattle));
+  CHECK_EQ(born(SK_sheep), 0);
+  CHECK(born(SK_cattle) > 0);
+  // one keeper has two to spare: the others fetch one each
+  Herd* rich = nullptr;
+  for (Herd& h : l.herds)
+    if (h.kind == SK_sheep && h.farm >= 0 && h.keeper >= 0 && !rich) rich = &h;
+  CHECK(rich != nullptr);
+  if (!rich) return;
+  for (Beast& b : rich->beasts)
+    if (!b.keep && l.grown(b, sim.day()) && spare < 3) b.male = true, ++spare;
+  if (!spare) return;
+  const size_t head = l.heads()[SK_sheep];
+  sim.advance(2 * 1440);
+  std::printf("    %d rams to spare, %d fetched; %zu sheep before and %d after\n", spare, l.siresFetched, head, l.heads()[SK_sheep]);
+  CHECK(l.sired(sim, *rich));
+  if (spare > 1) CHECK(l.siresFetched > 0);
+}
+
+// Old hens go to the pot and young ones take their places; with no hay to be had the oxen pull less.
+TEST(hens_and_oxen_need_looking_after) {
+  Sim sim(0);
+  CHECK(makeSmallIsland(sim));
+  sim.skipToDay(95);
+  Farm* f = nullptr;
+  for (Farm& x : sim.farmland.farms)
+    if (!f && x.hands > 0 && x.hens > 1.f && !x.oxen.empty()) f = &x;
+  CHECK(f != nullptr);
+  if (!f) return;
+  f->hens *= 0.5f, f->pullets = 50.f;
+  const float few = f->hens, fresh = f->pull();
+  CHECK(fresh > 0.95f);
+  for (int d = 0; d < 20; ++d) {
+    for (Farm& x : sim.farmland.farms) x.stack = 0.f;
+    sim.advance(1439 - sim.minute() % 1440);
+    for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.hay] = 0.f;
+    for (Agent& a : sim.agents)
+      if (const float has = Sim::stored(a, sim.econ.hay); has > 0.f) Sim::stow(a, sim.econ.hay, -has);
+    sim.advance(1);
+  }
+  std::printf("    %.1f hens, and %.1f after twenty days; hungry oxen pull %.2f as much\n", few, f->hens, f->pull());
+  CHECK(f->hens > few * 1.3f);
+  CHECK(f->pull() < 0.75f && sim.farmland.tally.oxHungry > 10);
+  f->oxCare = 1.f, f->stack = 1000.f;  // plenty again
+  const int oxen = (int)f->oxen.size();
+  sim.advance(1440);
+  CHECK(f->pull() > 0.95f && f->stack < 1000.f && oxen > 0);
+}
+
+// Builders with a lot to work on leave their own stone alone, and nothing leaves the market that the purse cannot pay for.
+TEST(building_sites_pay_and_builders_do_one_job) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Planning& pl = sim.planning;
+  sim.player.coin = 5000;
+  CHECK(pl.playerAsks(sim, sim.player.settlement, -1, "", false, nullptr) == Planning::Reply::Yes);
+  sim.setHour(8);
+  sim.advance(20);
+  const int building = sim.econ.index("building");
+  std::vector<std::pair<Agent*, float>> held;
+  auto holds = [&](const Agent& a) {
+    float q = 0;
+    for (auto& in : sim.jobs.occ(a.occ).inputs) q += Sim::stored(a, in.res);
+    return q;
+  };
+  for (Agent& a : sim.agents)
+    if (a.alive && a.loc == LOC_work && !a.moving && a.workB >= 0 && sim.isBuilder(a) && pl.busyAt(a.workB)) held.push_back({&a, holds(a)});
+  CHECK(held.size() > 2);
+  sim.advance(60);
+  int same = 0, still = 0;
+  for (auto& [a, q] : held)
+    if (a->workB >= 0 && pl.busyAt(a->workB)) ++still, same += holds(*a) >= q - 1e-4f;
+  std::printf("    %zu builders on lots, %d an hour later; %d have used none of their own\n", held.size(), still, same);
+  CHECK(still > 0 && same == still && building >= 0);
+  // an empty purse
+  for (const Planning::Works& w : pl.works) {
+    if (w.stage != Planning::Building_) continue;
+    Planning::Works& k = const_cast<Planning::Works&>(w);
+    k.purse = 0, k.idle = 0;
+    for (auto& m : k.materials) m.bought = 0;
+  }
+  for (Settlement& s : sim.world.settlements) s.treasury = 0;
+  sim.advance(1440 - sim.minute() % 1440);
+  for (const Planning::Works& k : pl.works) CHECK(k.purse >= -1e-6);
+}
+
+// Laundry spares clothes; prayers make a grudge fade sooner and grief shorter; and a house nobody mends gets draughty.
+TEST(small_services_do_something) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Comforts& c = sim.comforts;
+  auto want = [&](const char* id) { const int k = sim.econ.wantIndex(sim.econ.index(id)); CHECK(k >= 0); return (size_t)std::max(0, k); };
+  const size_t prayers = want("prayers"), laundry = want("laundry"), clothes = want("garments"), knives = want("knives"), building = want("building");
+  Agent &a = sim.agents[10], &b = sim.agents[20];
+  a.wear[laundry] = 200, b.wear[laundry] = 0;
+  CHECK(c.wearPace(a, clothes) < 1.f && c.wearPace(b, clothes) > 1.f);
+  CHECK_EQ(c.wearPace(a, knives), 1.f);
+  a.wear[laundry] = Agent::kNoUse;
+  CHECK_EQ(c.wearPace(a, clothes), 1.f);
+  // the same grudge, with prayers and without
+  const PersonId foe = sim.agents[30].person;
+  const int until = sim.day() + 20;
+  sim.grudges.bear(a.person, foe, Grudges::Coin, sim.day(), 20), sim.grudges.bear(b.person, foe, Grudges::Coin, sim.day(), 20);
+  // and a death in the family
+  Agent *dead = nullptr, *kin = nullptr;
+  for (Agent& x : sim.agents)
+    if (!dead && x.alive && x.id > 40)
+      if (const PersonId s = sim.families.spouseOf(x.person); s && sim.families.person(s).agent > 40) dead = &x, kin = &sim.agents[(size_t)sim.families.person(s).agent];
+  CHECK(kin != nullptr);
+  if (!kin) return;
+  const PersonId widow = kin->person;
+  sim.killAgent(*dead);
+  for (int d = 0; d < 8; ++d) {
+    a.wear[prayers] = 250, b.wear[prayers] = Agent::kNoUse, kin->wear[prayers] = Agent::kNoUse;
+    sim.advance(1440 - sim.minute() % 1440);
+    if (d == 0) CHECK(c.mourns(widow) || kin->person != widow);
+  }
+  CHECK(!c.mourns(widow));
+  const auto& all = sim.grudges.all();
+  const auto of = [&](const Agent& x) { const auto it = all.find((uint64_t)x.person << 32 | foe); return it == all.end() ? -1 : it->second.until; };
+  std::printf("    the grudge ends on day %d with prayers and %d without; %d people mourned\n", of(a), of(b), c.tally.mourners);
+  if (of(b) >= 0) CHECK_EQ(of(b), until);
+  if (of(a) >= 0) CHECK(of(a) < until && of(a) >= until - 5);
+  // a town nobody prays in gets more quarrelsome, slowly
+  const float calm = c.calm(0);
+  for (int d = 0; d < 3; ++d) {
+    for (Agent& x : sim.agents)
+      if (x.settlement == 0 && x.wear[prayers] != Agent::kNoUse) x.wear[prayers] = 0;
+    sim.comforts.night(sim);
+  }
+  CHECK(calm > 0.9f && c.calm(0) < calm - 0.1f && c.calm(0) > 0.7f && c.quarrelsome(0) > 1.f);
+  // nobody has seen to the walls here
+  CHECK(sim.hearths.sound(a.homeB));
+  for (Agent& x : sim.agents)
+    if (x.homeB == a.homeB) x.wear[building] = 0;
+  sim.advance(60);
+  CHECK(!sim.hearths.sound(a.homeB));
+  CHECK(sim.hearths.pace(3, a.homeB) > Hearths::pace(3));
+}
+
+// A priest is paid to pray with somebody who bears the player a grudge.
+TEST(prayers_calm_who_bears_a_grudge) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int prayers = sim.econ.index("prayers");
+  const Agent *priest = nullptr, *foe = nullptr;
+  for (const Agent& a : sim.agents) {
+    if (!a.alive) continue;
+    const auto& out = sim.jobs.occ(a.occ).outputs;
+    if (!priest && std::any_of(out.begin(), out.end(), [&](const Recipe::Item& o) { return o.res == prayers; })) priest = &a;
+  }
+  CHECK(priest != nullptr);
+  if (!priest) return;
+  for (const Agent& a : sim.agents)
+    if (!foe && a.alive && a.settlement == priest->settlement && &a != priest) foe = &a;
+  sim.setHour(11), sim.advance(5);
+  sim.player.coin = 100;
+  auto talk = [&](Conversation& c) {
+    standBefore(sim, *priest);
+    return sim.startTalk(bodyFor(*priest), c);
+  };
+  Conversation none;
+  CHECK(talk(none));
+  CHECK(optionOf(none, TalkAct::Prayers) < 0);
+  sim.endTalk(none);
+  sim.grudges.bear(foe->person, sim.player.person, Grudges::Words, sim.day(), 9);
+  const int until = sim.grudges.of(foe->person)->until;
+  const float purse = priest->coin;
+  Conversation c;
+  CHECK(talk(c));
+  CHECK(choose(sim, c, TalkAct::Prayers));
+  CHECK(c.log.back().text.find(sim.families.person(foe->person).name()) != std::string::npos);
+  CHECK(sim.player.coin < 100 && priest->coin > purse);
+  CHECK_EQ(sim.grudges.of(foe->person)->until, until - 4);
+  CHECK(!choose(sim, c, TalkAct::Prayers));  // once a day
+  CHECK(sim.grudges.soothe(foe->person, sim.player.person, sim.day() + 1, 9));
+  CHECK(!sim.grudges.bears(foe->person, sim.player.person));
+  sim.endTalk(c);
+}
+
+// Without paper a shop writes between the lines, and then no more.
+TEST(books_without_paper_stay_unwritten) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Sales& s = sim.sales;
+  s.rules.lines = 20;
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (!a && x.alive && x.storeB >= 0 && !sim.jobs.at(x.job).underworld) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  a->coin = 100.f;
+  const int bread = sim.econ.index("bread"), paper = sim.econ.index("paper"), parchment = sim.econ.index("parchment");
+  auto sell = [&] { for (int n = 0; n < 60; ++n) s.sold(sim, *a, bread, 1, 1, Sales::Someone, sim.agents[(size_t)(100 + n)].person); };
+  sell();
+  const Sales::Book* book = s.of(a->storeB);
+  CHECK(book != nullptr);
+  if (!book) return;
+  CHECK(book->written <= 1.25f * 20 + 1 && book->written >= 20 && s.tally.unwritten >= 30);
+  CHECK(book->total >= 60);  // it is sold all the same
+  const float full = book->written;
+  for (int r : {paper, parchment})
+    for (Settlement& t : sim.world.settlements) t.marketStock[(size_t)r] = 0;
+  s.night(sim);
+  CHECK_EQ(s.of(a->storeB)->written, full);
+  for (Settlement& t : sim.world.settlements) t.marketStock[(size_t)paper] = 1000;
+  s.night(sim);
+  CHECK_EQ(s.of(a->storeB)->written, full - 20);
+}
+
+// Everybody who writes, nurses or fishes with long lines needs something to do it with.
+TEST(writing_nursing_and_angling_take_materials) {
+  Sim sim(0);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  auto takes = [&](const char* occ, const char* res) { return sim.jobs.occ(sim.jobs.occIndex(occ)).uses(sim.econ.index(res)); };
+  for (const char* id : {"monk", "parish_clerk", "judge", "pleader"}) CHECK(takes(id, "paper") && takes(id, "parchment"));
+  for (const char* id : {"leech", "nun", "quack"}) CHECK(takes(id, "linen") && takes(id, "rags") && takes(id, "wild_flowers"));
+  const int hooks = sim.econ.index("fish_hooks"), rope = sim.econ.index("rope");
+  bool baits = false, bends = false;
+  for (const Task& t : sim.jobs.occ(sim.jobs.occIndex("fisher")).tasks) {
+    const bool h = std::any_of(t.inputs.begin(), t.inputs.end(), [&](const Recipe::Item& i) { return i.res == hooks; });
+    baits |= h && std::any_of(t.inputs.begin(), t.inputs.end(), [&](const Recipe::Item& i) { return i.res == rope; });
+  }
+  for (const Task& t : sim.jobs.occ(sim.jobs.occIndex("needler")).tasks) bends |= t.outputs[0].res == hooks && t.picksByPrice(sim.econ);
+  CHECK(hooks >= 0 && baits && bends);
+}
+
+// A feast is bread, meat and ale out of the market, paid for, and the barrels come back.
+TEST(a_feast_is_bought_at_the_market) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int seat = sim.player.settlement;
+  Nobility::Seat& s = sim.nobility.seats[(size_t)seat];
+  CHECK(sim.nobility.rulerOf(seat) >= 0);
+  s.coffer = 1e5, s.feastPromise = true;
+  const Settlement& town = sim.world.settlements[(size_t)seat];
+  sim.advance(1439 - sim.minute() % 1440);
+  const float empties = town.empties;
+  const int before = sim.nobility.feastTally.feasts;
+  sim.advance(1);
+  const auto& t = sim.nobility.feastTally;
+  std::printf("    %d feasts, %.0f coins and %.0f food for %d people, %.0f%% of what they could eat; %.1f empty barrels, %.1f before\n", t.feasts - before, t.coin, t.food, town.population, 100 * t.full / std::max(1, t.feasts), town.empties, empties);
+  CHECK(t.feasts > before && t.food > 0 && t.full > 0);
+  CHECK(t.coin <= 1.2 * sim.aliveCount() + 1);
+  CHECK(s.coffer < 1e5 + 1e4 && s.glow > 0 && !s.feastPromise);
+}
+
+// A horse from the farm has neither shoes nor harness until somebody pays for them, and harness outlives the horse.
+TEST(new_horses_need_shoes_and_harness) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  sim.setHour(1);
+  Agent* a = nullptr;
+  for (Agent& x : sim.agents)
+    if (!a && x.alive && x.horse && sim.stables.of(x) && !sim.jobs.at(x.job).closed) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  Horse* h = const_cast<Horse*>(sim.stables.of(*a));
+  const PersonId who = a->person;
+  auto stock = [&](float q) { for (Settlement& s : sim.world.settlements) s.marketStock[(size_t)sim.econ.saddlery] = q; };
+  h->harness = 0.f, a->coin = 500.f;
+  stock(0.f);
+  sim.advance(1440 - sim.minute() % 1440);
+  if (a->person != who || !a->alive || !(h = const_cast<Horse*>(sim.stables.of(*a)))) return;
+  CHECK_EQ(h->harness, 0.f);  // none to be had
+  const float coin = a->coin = 500.f;
+  stock(5.f);
+  sim.advance(1440);
+  if (a->person != who || !a->alive || !(h = const_cast<Horse*>(sim.stables.of(*a)))) return;
+  CHECK(h->harness > 0.9f && a->coin < coin);
 }
 
 TEST(climbers_are_seen_on_the_rock) {

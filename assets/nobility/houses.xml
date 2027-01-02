@@ -8,7 +8,7 @@
   house-share      : the part of the tax the ruling house keeps; the rest pays the town's wages
   crown-share      : the part of that which the lords of the towns pass on to the crown
   upkeep           : coins a day for each member of the household
-  watch-cost, feast-cost : coins per resident for a night of extra watch, and for a feast
+  watch-cost, feast-cost : coins per resident for a night of extra watch, and the most for a feast
   alms             : coins given to somebody destitute
   riot-below       : loyalty under which people riot
 
@@ -30,7 +30,7 @@
 -->
 <nobility>
   <rule tax-level="2" tax-min="0.02" tax-max="0.16" tax-free="15" house-share="0.3" crown-share="0.20" upkeep="1"
-        watch-cost="0.02" feast-cost="0.8" feast-every="14" alms="3" riot-below="25"
+        watch-cost="0.02" feast-cost="1.2" feast-every="14" alms="3" riot-below="25"
         wars="true" war-cost="0.4" war-fund="2.5" battle-every="3" war-days="24" truce-days="45" ransom-lord="3" ransom-noble="1.2"/>
   <leases rent="0.05" most="0.17" rise="0.1" days="120" every="5" behind="10" notice="10" keeps="8" tax="0.2" tithe="0.1" tithe-shop="0.2"/>
   <house name="Ravenscar" colour="#7a2636"/>

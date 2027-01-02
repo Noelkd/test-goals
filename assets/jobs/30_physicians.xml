@@ -21,7 +21,7 @@
     <occupation id="medical_practitioner" name="Medical Practitioner" at="healer" headcount="0.511" tool="knives" inputs="potions:0.429" outputs="care:2.5" aka="medical practicioner"/>
     <occupation id="surgeon" name="Surgeon" at="market" headcount="0.511" tool="knives" inputs="linen:0.667" outputs="care:2.5" later="patients"/>
     <occupation id="barber_surgeon" name="Barber-Surgeon" at="healer" site="physicians_workshop" headcount="2.065" tool="knives" inputs="linen:0.667" outputs="care:1.25,shaves:7.5"/>
-    <occupation id="leech" name="Leech" at="doors" headcount="0.851" tool="baskets" outputs="care:1.5"/>
+    <occupation id="leech" name="Leech" at="doors" headcount="0.851" tool="baskets" inputs="linen:0.15|rags:0.3,wild_flowers:0.2|honey:0.15|salt:0.15" outputs="care:1.5"/>
     <occupation id="barber" name="Barber" at="street" site="physicians_workshop" headcount="1.033" tool="knives" inputs="soap:4" outputs="shaves:15"/>
   </occupations>
   <board>

@@ -20,6 +20,7 @@
 #include "sim/contracts.h"
 #include "sim/sales.h"
 #include "sim/candles.h"
+#include "sim/comforts.h"
 #include "sim/hearths.h"
 #include "sim/dairy.h"
 #include "sim/debts.h"
@@ -585,8 +586,10 @@ class Sim {
   Heirlooms heirlooms;               // what the dead leave, and used things
   Candles candles;                   // in every room, and who puts in new ones
   Hearths hearths;                   // which homes have something to burn
+  Comforts comforts;                 // what laundry, housework, shaves and prayers do, and who mourns
   struct Used {                      // since the world began
     long visits = 0, doses = 0;      // to the healer, and how many of those got a dose of a potion
+    long bandages = 0;               // and, of the others, a clean bandage
     long atHome = 0, elixirs = 0;    // doses and elixirs taken at home
     long filled = 0, dry = 0;        // street lanterns given oil for the night, and those for which there was none
   } used;
@@ -744,6 +747,7 @@ class Sim {
   void startTeams();                     // the ploughs and oxen every farm has on the first day
   void layDung();                        // what the herds left at the farms since last night
   void yokeTeams(const std::vector<std::vector<Agent*>>& crews);  // who walks behind the plough today
+  float oxHayUntilGrass(const Farm& f, int doy) const;
   float plough(Farm& f, float work);     // days of work, at the pace of a team as far as there are teams
   void cartDung(Farm& f, Field& fd, float work);
   void clearDitches(Farm& f, float work);
@@ -828,6 +832,8 @@ class Sim {
   std::string familyTalk(Conversation& c) const;
   std::string rumour(Conversation& c) const;
   void talkOptions(Conversation& c) const;
+  const Grudges::Grudge* prayersFor(const Agent& a) const;  // the grudge against the player that this villager could pray over, if that is their trade
+  float prayerPrice(int town) const;
   void dropErrand();
 
   // movement

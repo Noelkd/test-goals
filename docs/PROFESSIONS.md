@@ -231,6 +231,7 @@ Beggars are not `salaried`.
 * **Ploughs and oxen** (`src/sim/teams.cpp`): a plough and two oxen for every ten hands. A team keeps four people busy; whoever ploughs without one does half as much in a day (`Sim::plough`).
   The hands pay for both together. Ploughs come from the market (`<side>` work of carpenters and wheelwrights) and wear out by the days they are used. Oxen are real beasts (`Farm::oxen`): steers from
   the nearest cowherd, who takes the old one back in part payment and sells it to the butcher.
+  In winter they eat from the farm's stack, or hay from the market; `Farm::oxCare` falls when there is none, and hungry oxen plough less (`Farm::pull`).
 * **Dung** falls where the herds and oxen stand, mostly in winter, and lies on the heap of the farm. `muck` carts it to the fallow, from the biggest heap of the town when their own is empty. The corn sown there gets
   the most of it, the spring corn of the year after the rest (`Field::dunged`, `Sim::heart`). `ditch` keeps the winter corn dry (`Farm::ditches`), `mend` gives tools and ploughs some days of service back.
 * The hens get whey and bran, which one of the hands buys in the market, and only what is lacking in corn.
@@ -239,6 +240,8 @@ Beggars are not `salaried`.
   (`Sim::sellFromFarm`), who sells it as their own.
 * **Hens** (`Sim::tendHens`): 2 to a hand. They hatch chicks in the spring; the chicks grow into pullets, which are sold over the
   year to the poulterers, and eat a little of the farm's corn. There is no other source of poultry.
+  A hen lays for 240 days. Young ones take the places of the old, which are sold for the pot; a farm without any buys some.
+* **Sires** (`Livestock::sired`): without a grown male in the herd, or one at a farm within 1500 m, there are no young. The keeper then buys one from a herd that has one to spare, or gives a cow for it (`fetchSire`).
 * A farm has room for 12 people (`capacity` of the farmhouse), and takes on up to 15 % more.
 * First guesses, to be tuned by playing: the days and yields in the XML, the reluctance to leave the land and the room on
   a farm in `Sim::changeTrades`.

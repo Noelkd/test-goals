@@ -102,7 +102,7 @@ const Expeditions::Party* Expeditions::onTheTrail(const Agent& a) const {
 
 bool Expeditions::inPlace(const Agent& a) const {
   const Member* m = a.moving ? nullptr : memberOf(a);
-  return m && m->deed != Walks && m->deed != Waits && m->deed != Searches && m->deed != Climbs;
+  return m && m->deed != Walks && m->deed != Waits && m->deed != Searches && m->deed != Climbs && m->deed != Forages;
 }
 
 bool Expeditions::sociable(const Agent& a) const {
@@ -135,6 +135,7 @@ std::string Expeditions::text(const Sim& sim, const Agent& a) const {
     case Sleeps: return "sleeping in the camp";
     case Searches: return m.climber ? (gorge ? "looking for old treasure deep in a gorge" : "looking for old graves high in the mountains") : "looking for old graves and lost treasure";
     case Packs: return "striking camp";
+    case Forages: return "gathering wild food for the pot";
     default: return "resting in the camp";
   }
 }
@@ -373,7 +374,7 @@ void Expeditions::enter(Sim& sim, Party& p, uint8_t stage) {
     switch (stage) {
       case Party::Going: m.deed = Waits, walkTo(sim, p, i, placeAt(sim.world, p, i, Waits)); break;
       case Party::Outing:
-        m.deed = m.climber && climb ? Climbs : Searches;
+        m.deed = m.climber && climb ? Climbs : i + 1 == p.who.size() && p.greens < potFull(sim, p) ? Forages : Searches;
         m.next = m.deed == Climbs ? sim.minute() + kBehind * (int32_t)i : sim.minute();
         break;
       case Party::Night: m.deed = Sleeps, walkTo(sim, p, i, placeAt(sim.world, p, i, Sleeps)); break;
@@ -401,6 +402,13 @@ void Expeditions::search(Sim& sim, Agent& a, int site, float share) {
   a.skill = std::min(100.f, a.skill + (a.skill < 85.f ? 0.006f : 0.002f));
   a.standing += 0.044f;
   a.purpose = std::min(100.f, a.purpose + 0.05f);
+}
+
+float Expeditions::potFull(const Sim& sim, const Party& p) {
+  if (!p.pot) return 0.f;
+  for (int r = 0; r < sim.econ.count(); ++r)
+    if (const ResourceDef& d = sim.econ.def(r); !d.plants.empty() && d.grows != "water" && d.foodValue() > 0 && d.inSeason(sim.month())) return 2.f * sim.econ.mealFoodUnits * (float)p.who.size();
+  return 0.f;
 }
 
 void Expeditions::outing(Sim& sim, Party& p) {
@@ -456,6 +464,12 @@ void Expeditions::outing(Sim& sim, Party& p) {
       continue;
     }
     a.activity = ACT_work;
+    if (k.deed == Forages) {
+      const float q = 1.f / rules.forage;
+      p.greens += q, tally.greens += q, sim.dayFoodProd_ += q;
+      if (p.greens >= potFull(sim, p)) k.deed = Searches;
+      continue;
+    }
     search(sim, a, p.site, rules.finds);
   }
 }
@@ -490,7 +504,7 @@ void Expeditions::step(Sim& sim, Party& p, bool& over) {
       continue;
     }
     if (a.moving) continue;
-    if (k.deed != Searches && k.deed != Climbs) {
+    if (k.deed != Searches && k.deed != Climbs && k.deed != Forages) {
       float yaw = a.yaw;
       placeAt(sim.world, p, i, k.deed, &yaw);
       a.yaw = yaw;
@@ -512,17 +526,16 @@ void Expeditions::step(Sim& sim, Party& p, bool& over) {
     else if (Agent& a = sim.agents[(size_t)k.agent]; !a.moving) a.activity = deed == Eats ? ACT_eat : ACT_rest;
   };
   auto meal = [&] {
-    const bool wild = p.pot && sim.month() < 9;  // what they found on the way goes into the pot
     for (Member& k : p.who) {
       Agent& a = sim.agents[(size_t)k.agent];
       if (a.hunger < 25.f) continue;
-      if (!wild) {
+      if (p.greens < sim.econ.mealFoodUnits) {  // what was gathered goes into the pot, and the rest comes out of their packs
         sim.eatOutside(a);
         continue;
       }
       a.hunger = std::max(0.f, a.hunger - sim.econ.hungerPerMeal);
       ++a.mealsToday, ++sim.dayMeals_;
-      sim.dayFoodProd_ += sim.econ.mealFoodUnits, sim.dayFoodCons_ += sim.econ.mealFoodUnits;
+      p.greens -= sim.econ.mealFoodUnits, tally.eaten += sim.econ.mealFoodUnits, sim.dayFoodCons_ += sim.econ.mealFoodUnits;
     }
   };
   switch (p.stage) {
