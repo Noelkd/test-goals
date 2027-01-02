@@ -175,6 +175,7 @@ constexpr float kSeedShare = 0.25f;    // of the corn that is carried in, until 
 constexpr float kThreshInHarvest = 0.22f;  // of the hands, if there is corn in the barn
 constexpr float kBranForCorn = 1.5f;   // how much bran feeds a hen as well as one of corn
 constexpr float kWheyForCorn = 12.f;   // and how much whey, which is mostly water
+constexpr float kDraffForCorn = 4.f;   // and how much of the brewers' grains, which are wet
 constexpr int kHatchDays = 70;
 constexpr int kLotDays = 8;
 int daysToSummer(int doy) { return doy < 30 ? 40 - doy : 160 - doy; }  // until there is new hay, and this year's chicks are grown
@@ -329,7 +330,7 @@ void Sim::bookFarm(int farm, const std::vector<Agent*>& hands) {
   keepTeams(f, hands, doy);
 }
 
-// The hens find most of what they eat round the farmstead, and get whey from the dairy, bran from the mill, or else a little of the corn.
+// The hens find most of what they eat round the farmstead, and get whey from the dairy, wet grains from the brewers, bran from the mill, or else a little of the corn.
 // Chicks hatch from March to September. The best of the young hens take the places of the old ones, which go to market with the rest;
 // a farm that has no young ones left buys some there.
 void Sim::tendHens(Farm& f, Agent& buyer, float keep, int doy) {
@@ -340,8 +341,8 @@ void Sim::tendHens(Farm& f, Agent& buyer, float keep, int doy) {
     const float own = std::min(lack, f.pullets);
     f.pullets -= own, f.hens += own + (own < lack && f.hens < 0.9f * keep ? feedFor(f, buyer, lack - own, econ.hens, 1.f) : 0.f);
   }
-  const float feed = kHenFeed * (f.hens + f.chicks + f.pullets), whey = feedFor(f, buyer, feed, econ.whey, kWheyForCorn), bran = whey + feedFor(f, buyer, feed - whey, econ.bran, kBranForCorn),
-              corn = std::min(feed - bran, f.barn * 0.05f), fed = bran + corn;
+  const float feed = kHenFeed * (f.hens + f.chicks + f.pullets), whey = feedFor(f, buyer, feed, econ.whey, kWheyForCorn), draff = whey + feedFor(f, buyer, feed - whey, econ.draff, kDraffForCorn),
+              bran = draff + feedFor(f, buyer, feed - draff, econ.bran, kBranForCorn), corn = std::min(feed - bran, f.barn * 0.05f), fed = bran + corn;
   f.barn -= corn;
   if (doy < kHatchDays) f.chicks += f.hens * kChicks / (float)kHatchDays * (feed > 0 ? 0.4f + 0.6f * fed / feed : 1.f);
   const float grown = f.chicks / 30.f;  // they take about a month

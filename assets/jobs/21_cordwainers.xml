@@ -20,8 +20,8 @@
     <occupation id="corviser" name="Corviser" at="home" headcount="2.596" tool="needles" inputs="leather:0.857,linen_yarn:0.06" outputs="shoes:1.25"/>
     <occupation id="cobbler" name="Cobbler" at="street" headcount="0.352" tool="needles" inputs="leather:0.857|scrap_leather:2,linen_yarn:0.06" outputs="repairs:7.5"/>
     <occupation id="piecer" name="Piecer" at="home" headcount="0.352" tool="needles" inputs="leather:0.857|scrap_leather:2,linen_yarn:0.06" outputs="repairs:7.5"/>
-    <occupation id="galochemaker" name="Galochemaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3"/>
-    <occupation id="pattenmaker" name="Pattenmaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3"/>
+    <occupation id="galochemaker" name="Galochemaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3" leaves="offcuts:0.45"/>
+    <occupation id="pattenmaker" name="Pattenmaker" at="home" headcount="0.291" tool="knives" inputs="wood:1,leather:0.429" outputs="pattens:3" leaves="offcuts:0.45"/>
     <occupation id="glover" name="Glover" at="home" headcount="0.589" tool="needles" inputs="white_leather:0.857,linen_yarn:0.06" outputs="gloves:2.5"/>
     <occupation id="girdler" name="Girdler" at="home" site="cordwainers_workshop" headcount="0.291" tool="tools" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
     <occupation id="braeler" name="Braeler" at="home" headcount="0.291" tool="needles" inputs="leather:0.429,buckles:1" outputs="belts:2.5"/>
@@ -29,7 +29,7 @@
     <occupation id="pouchmaker" name="Pouchmaker" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.857,linen_yarn:0.06" outputs="purses:3">
       <makes item="backpack" days="0.4" inputs="leather:0.9"/>
     </occupation>
-    <occupation id="purser" name="Purser" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.429,laces:3,linen_yarn:0.06" outputs="purses:3" aka="burser"/>
+    <occupation id="purser" name="Purser" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.8,laces:1,linen_yarn:0.06" outputs="purses:3" aka="burser"/>
     <occupation id="malemaker" name="Malemaker" at="home" headcount="0.291" tool="needles" inputs="white_leather:0.857,linen_yarn:0.06" outputs="purses:3">
       <makes item="backpack" days="0.4" inputs="leather:0.9"/>
     </occupation>
@@ -38,7 +38,7 @@
     </occupation>
     <occupation id="sheather" name="Sheather" at="home" headcount="0.291" tool="knives" inputs="leather:0.857|scrap_leather:2" outputs="sheaths:5"/>
     <occupation id="saddler" name="Saddler" at="home" site="cordwainers_workshop" headcount="0.291" tool="needles" inputs="leather:0.429,wood_frames:0.75,bits:1.07,linen_yarn:0.06" outputs="saddlery:0.536"/>
-    <occupation id="fuster" name="Fuster" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.75"/>
+    <occupation id="fuster" name="Fuster" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.75" leaves="offcuts:0.9"/>
   </occupations>
   <board>
     <posting id="cordwainers_supplies" title="Leather wanted" item="leather" qty="2" reward-coin="23" reward-standing="5"

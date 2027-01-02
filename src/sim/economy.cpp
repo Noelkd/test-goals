@@ -207,7 +207,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     }
   }
   hay = index("hay"), hens = index("hens");
-  grain = index("grain"), straw = index("straw"), bran = index("bran"), barrels = index("barrels");
+  grain = index("grain"), straw = index("straw"), bran = index("bran"), draff = index("draff"), barrels = index("barrels");
   whey = index("whey"), ploughs = index("ploughs");
   livestock = index("livestock");
   carts = index("carts"), horses = index("horses"), farriery = index("farriery"), saddlery = index("saddlery"), livery = index("livery");

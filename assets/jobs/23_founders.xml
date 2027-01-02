@@ -16,11 +16,11 @@
     <structure id="founders_hall" name="Founders' Company Hall" sprite="guild_hall_smith" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="founder" name="Founder" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6|iron:0.9,coal:2" outputs="cauldron:0.9|iron_cauldron:0.95,copper_cups:0.5|iron_cups:0.6"/>
+    <occupation id="founder" name="Founder" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:1.1|iron:0.9,coal:2" outputs="cauldron:0.9|iron_cauldron:0.95,copper_cups:0.5|iron_cups:0.6"/>
     <occupation id="brazier" name="Brazier" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6|scrap_copper:1,tin:0.6,coal:1.5" outputs="brass:1.88"/>
     <occupation id="latoner" name="Latoner" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6|scrap_copper:1,tin:0.6,coal:1.5" outputs="brass:1.88"/>
     <occupation id="batour" name="Batour" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:1.2|scrap_copper:2,coal:1.5" outputs="brass:1.88"/>
-    <occupation id="coppersmith" name="Coppersmith" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:0.6|brass:0.4,coal:2" outputs="cauldron:1.07|brass_cauldron:0.95"/>
+    <occupation id="coppersmith" name="Coppersmith" at="home" site="founders_workshop" headcount="0.291" tool="tools" inputs="copper:1.1|brass:0.8,coal:2" outputs="cauldron:1.07|brass_cauldron:0.95"/>
     <occupation id="pewterer" name="Pewterer" at="home" site="founders_workshop" headcount="0.421" tool="tools" inputs="tin:0.6,lead:0.75,coal:1" outputs="tableware:1.88"/>
     <occupation id="potter" name="Potter" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="clay:3,coal:2" outputs="clay_cauldron:0.9,clay_cups:2.6,clay_tableware:0.8"/>
     <occupation id="tinker" name="Tinker" at="doors" headcount="0.352" tool="tools" inputs="tin:1.2" outputs="repairs:7.5"/>

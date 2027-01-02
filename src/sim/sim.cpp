@@ -1657,7 +1657,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
       const auto [made, perDay] = out.choice(out.picks ? choice : 0);
       float q = perDay * flow * grade;
       if (searches && out.res == oc.unearths) q = std::min(q, hoards.share(a)), a.unearthed += q;
-      if (oc.soakDays > 0) {
+      if (oc.soakDays > 0 && !out.leaves) {  // what comes off is there at once
         const int32_t ready = m / kMinutesPerDay + oc.soakDays;
         if (a.pits.empty() || a.pits.back().ready != ready || a.pits.back().res != out.res) a.pits.push_back({out.res, 0.f, ready});
         a.pits.back().qty += q;

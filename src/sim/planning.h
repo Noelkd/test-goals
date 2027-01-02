@@ -105,6 +105,7 @@ class Planning {
     std::vector<double> bought;            // by resource: what went into buildings
     std::vector<int> lacking;              // by resource: nights on which a lot got less of it than it asked for
     int days = 0, done = 0, idle = 0;      // from the lot to the last day's work, over so many that were finished; nights on which a lot had come no further
+    double timber = 0;                     // out of the trees that stood on the lots
     double toppedUp = 0;                   // coin put in later, as materials had become dearer
   } tally;
 
@@ -161,6 +162,7 @@ class Planning {
   void clearOut(Sim& sim, int building);   // nobody is left inside
   void finish(Sim& sim, Works& k);
   void buy(Sim& sim, Works& k);
+  void useTimber(Sim& sim, Works& k, float wood);
   void topUp(Sim& sim, Works& k, double need);
   void collect(Sim& sim);                  // dues, rent, savings and what is owed
   void wishes(Sim& sim, int town);         // who asks for something tonight

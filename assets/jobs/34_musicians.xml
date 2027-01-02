@@ -24,7 +24,7 @@
     <occupation id="taborer" name="Taborer" at="stage" performs="drum" headcount="0.776" tool="instruments" outputs="music:9" shift="late"/>
     <occupation id="juggler" name="Juggler" at="stage" performs="juggle" headcount="0.776" outputs="music:9" shift="late"/>
     <occupation id="storyteller" name="Storyteller" at="stage" performs="story" headcount="0.776" outputs="music:9" shift="late"/>
-    <occupation id="instrument_maker" name="Instrument Maker" at="home" headcount="0.291" tool="tools" inputs="planks:0.5,wire:0.5" outputs="instruments:0.682"/>
+    <occupation id="instrument_maker" name="Instrument Maker" at="home" headcount="0.291" tool="tools" inputs="planks:0.8,wire:0.5" outputs="instruments:0.682"/>
   </occupations>
   <board>
     <posting id="musicians_supplies" title="Planks wanted" item="planks" qty="2" reward-coin="20" reward-standing="5"

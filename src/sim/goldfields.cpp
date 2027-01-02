@@ -1329,6 +1329,13 @@ void Goldfields::step(Sim& sim, Loot& l, bool& over) {
 
 // ============================================================ the mint and the vault
 
+// Enough in the market to smelt a bar with, and the coin to pay for it.
+bool Goldfields::hasCoal(const Sim& sim, int town) const {
+  const int coal = sim.econ.index("coal");
+  const Settlement& s = sim.world.settlements[(size_t)town];
+  return coal < 0 || (s.marketStock[(size_t)coal] >= rules.coal && s.treasury >= rules.coal * sim.priceOf(town, coal));
+}
+
 // In working hours: somebody who knows metal is called to the mint, if there is anything to do.
 void Goldfields::mint(Sim& sim, int hour) {
   for (size_t t = 0; t < houses.size(); ++t) {
@@ -1340,7 +1347,11 @@ void Goldfields::mint(Sim& sim, int hour) {
     }
     if (h.mint < 0 || sim.townHall((int)t) < 0) continue;
     for (const bool strikes : {true, false}) {
-      const bool work = strikes ? h.bars >= 1.f && sim.planning.banks[t].bars >= 1.f : h.ore >= rules.perBar && hour <= 14;
+      bool work = strikes ? h.bars >= 1.f && sim.planning.banks[t].bars >= 1.f : h.ore >= rules.perBar && hour <= 14;
+      if (work && !strikes && !hasCoal(sim, (int)t)) {  // the ore waits for charcoal, which the town asks for once a day
+        work = false;
+        if (hour == 8) sim.world.settlements[t].demandToday[(size_t)sim.econ.index("coal")] += rules.coal * std::min(12.f, h.ore / rules.perBar), ++tally.noCoal;
+      }
       if (!work || std::any_of(mintings.begin(), mintings.end(), [&](const Minting& k) { return k.town == (int)t && k.strikes == strikes; })) continue;
       Agent* best = nullptr;
       float most = 0;
@@ -1396,12 +1407,16 @@ void Goldfields::step(Sim& sim, Minting& k, bool& over) {
     case Minting::Smelting: {
       a.activity = ACT_work;
       if (m >= k.next && h.ore >= rules.perBar) {
+        if (!hasCoal(sim, k.town)) {
+          k.step = Minting::Bringing;
+          return;
+        }
         h.ore -= rules.perBar, k.bars += 1.f, tally.bars += 1;
         k.next = m + rules.smelting;
         if (const int coal = sim.econ.index("coal"); coal >= 0) {
           s.demandToday[(size_t)coal] += rules.coal;
-          const float q = std::min(rules.coal, s.marketStock[(size_t)coal]), cost = q * sim.priceOf(k.town, coal);
-          s.marketStock[(size_t)coal] -= q, s.marketCoin += cost, s.treasury -= cost;
+          const float cost = rules.coal * sim.priceOf(k.town, coal);
+          s.marketStock[(size_t)coal] -= rules.coal, s.marketCoin += cost, s.treasury -= cost;
         }
       }
       if (h.ore < rules.perBar || sim.hour() >= 17 || k.bars >= 12.f) k.step = Minting::Bringing;

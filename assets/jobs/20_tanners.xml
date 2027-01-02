@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="tanners" name="Tanner" colour="#8a6a4a" share="0.0112" wage="6" civic="false" agent="townsfolk"
+<job id="tanners" name="Tanner" colour="#8a6a4a" share="0.0117" wage="6" civic="false" agent="townsfolk"
      description="Home to tanners, tawyers and whittawyers, and 9 more trades.">
   <guild id="tanners_guild" name="Tanners' Guild" join-fee="5" commission-item="leather" commission-qty="1" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Tanners' Guild Hall">
@@ -16,15 +16,15 @@
     <structure id="tanners_hall" name="Tanners' Guild Hall" sprite="guild_hall_timber" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="tanner" name="Tanner" at="water" site="tanners_workshop" headcount="1.65" tool="knives" inputs="hides:2.04,lime:1.5,bark:3" outputs="tanned:4.36" soak-days="10"/>
-    <occupation id="tawyer" name="Tawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1,salt:1,alum:0.2" outputs="white_leather:2.14"/>
-    <occupation id="whittawyer" name="Whittawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1,salt:1,alum:0.2" outputs="white_leather:2.14"/>
+    <occupation id="tanner" name="Tanner" at="water" site="tanners_workshop" headcount="1.65" tool="knives" inputs="hides:2.04,lime:1.5,bark:3" outputs="tanned:4.36" soak-days="10" leaves="offcuts:0.8"/>
+    <occupation id="tawyer" name="Tawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1.8,salt:0.6,alum:0.2" outputs="white_leather:2.14"/>
+    <occupation id="whittawyer" name="Whittawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.5" tool="knives" inputs="pelts:1.8,salt:0.6,alum:0.2" outputs="white_leather:2.14"/>
     <occupation id="greytawyer" name="Greytawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.464" tool="knives" inputs="skins:3" outputs="furs:1.25"/>
     <occupation id="matritawyer" name="Matritawyer" at="home" gear="vat" site="tanners_workshop" headcount="0.291" tool="knives" inputs="skins:3" outputs="sheepskin_bedding:0.88"/>
     <occupation id="currier" name="Currier" at="home" gear="vat" site="tanners_workshop" headcount="1.65" tool="knives" inputs="tanned:4.36,tallow:1.5" outputs="leather:4.36"/>
     <occupation id="skinner" name="Skinner" at="home" gear="vat" site="tanners_workshop" headcount="0.464" tool="knives" inputs="skins:3" outputs="furs:1.25"/>
     <occupation id="furrier" name="Furrier" at="home" gear="vat" site="tanners_workshop" headcount="2.163" tool="needles" inputs="furs:0.5,linen_yarn:0.06" outputs="fur_garments:0.55" aka="peleter"/>
-    <occupation id="fellmonger" name="Fellmonger" at="market" site="tanners_workshop" headcount="0.667" tool="knives" inputs="skins:4" outputs="pelts:4,wool:2.5"/>
+    <occupation id="fellmonger" name="Fellmonger" at="market" site="tanners_workshop" headcount="1.2" tool="knives" inputs="skins:4" outputs="pelts:4,wool:2.5"/>
     <occupation id="leatherseller" name="Leatherseller" at="market" headcount="1.239" outputs="retail:4.5" deals="leather,belts,gloves"/>
     <occupation id="parchment_maker" name="Parchment-Maker" at="home" gear="vat" site="tanners_workshop" headcount="1.368" tool="knives" inputs="pelts:1,lime:1.5" outputs="parchment:3.75">
       <side inputs="calfskins:1,lime:1.5" outputs="vellum:2.5" share="0.07"/>

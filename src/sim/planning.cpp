@@ -12,6 +12,7 @@ constexpr int kPerSite = 4;          // builders sent to a lot before the next g
 constexpr int kStages = 4;           // steps in which a house is seen to grow
 constexpr int kWaits = 20;           // days before a request nobody could grant is dropped
 constexpr float kHouseHigh = 8.2f;
+constexpr float kGardenTree = 8.f;             // timber in a tree that had to make way; one in the forest gives 20 (fells="...")
 constexpr float kAhead = 0.2f, kOrdered = 0.5f;  // of the work: how early materials are bought, and what is only needed later on, as it may have to be made first
 constexpr double kDayMinutes = 480;  // of work
 
@@ -483,6 +484,22 @@ Planning::Reply Planning::grant(Sim& sim, Works& k, bool wantsLoan) {
   return Reply::Yes;
 }
 
+// What the building has no use for is sold on the market, and the coin is the client's.
+void Planning::useTimber(Sim& sim, Works& k, float wood) {
+  const int res = sim.econ.index("wood");
+  if (res < 0 || wood <= 0) return;
+  tally.timber += wood;
+  for (auto& m : k.materials)
+    if (m.res == res) {
+      const float q = std::min(wood, std::max(0.f, m.qty - m.bought));
+      m.bought += q, wood -= q;
+    }
+  Settlement& town = sim.world.settlements[(size_t)k.town];
+  const double coin = std::min((double)wood * sim.priceOf(k.town, res) * 0.88, std::max(0.0, town.marketCoin));
+  town.marketStock[(size_t)res] += wood, town.supplyToday[(size_t)res] += wood;
+  town.marketCoin -= coin, k.purse += coin;
+}
+
 void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
   World& w = sim.world;
   Settlement& s = k.village >= 0 ? w.villages[(size_t)k.village] : w.settlements[(size_t)k.town];
@@ -500,12 +517,14 @@ void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
   b.doorX = b.x + std::cos(b.rot) * (b.d * 0.5f + 1.f), b.doorY = b.y + std::sin(b.rot) * (b.d * 0.5f + 1.f);
   b.doorNode = sim.nearestStreetNode(s, b.doorX, b.doorY);
   town::finishBuilding(w, b);
-  // the garden trees that stood there, or before the door, are felled
+  // the garden trees that stood there, or before the door, are felled, and the timber lies ready for the builders
+  const size_t stood = s.trees.size();
   s.trees.erase(std::remove_if(s.trees.begin(), s.trees.end(), [&](const Vec2& t) {
     const Vec2 l = b.toLocal(t.x, t.y);
     if (std::fabs(l.x) < 2.5f && l.y > 0.f && l.y < b.d * 0.5f + 6.f) return true;
     return std::fabs(l.x) < b.w * 0.5f + 1.2f && std::fabs(l.y) < b.d * 0.5f + 1.2f;
   }), s.trees.end());
+  useTimber(sim, k, kGardenTree * (float)(stood - s.trees.size()));
   s.plots.erase(std::remove_if(s.plots.begin(), s.plots.end(), [&](const EmptyPlot& e) {
     Building lot;
     lot.x = e.pos.x, lot.y = e.pos.y, lot.rot = e.rot, lot.w = e.w, lot.d = e.d;

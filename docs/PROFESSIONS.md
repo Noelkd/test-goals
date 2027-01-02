@@ -49,6 +49,10 @@ for something the island needs little of: the only one of a craft soon runs out 
 `test_goals_sim --market` ends with a table of what the people of each guild sell a day, how many are broke, and how many are
 idle for want of materials.
 
+**Nothing that is made weighs more than what goes into it.** `weight` in `economy.xml` is in kg, and the test `nothing_is_made_of_nothing` adds up both sides of every recipe.
+Fuel does not count, and ale, beer, potions, elixirs and salt are left out, because most of what they weigh is water. When a new recipe fails, look at the weight first: a wrong one costs
+nothing to put right. If the recipe is what is wrong, let more go in and raise the price by what that costs, so that a day's work still earns the same; letting less come out means that more people have to do it.
+
 More ways to write down what a trade uses and makes:
 
 * `inputs="fruit:3|berries:2.5|nuts:1.2"`: any one of these will do. They buy the cheapest that can be had, each to their own
@@ -58,9 +62,10 @@ More ways to write down what a trade uses and makes:
   leaves them most at today's prices (`bestToMake` in `goods.cpp`) and use whatever they have most of (`Sim::madeOf`).
 * **Another material for something there is already**: `<resource id="clay_cups" kind-of="cups" material="Clay" price=... stock-per-capita=.../>` in `economy.xml`, after the first one.
   It is called "Clay Bowl", after its `material` and the `name` of the first. Give it a maker, or the test `things_come_in_kinds` fails, and a look in `wares.cpp`.
-* `leaves="tar:0.08,ash:0.7"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`), also on days when a `<task>` has `outputs` of its own: fish oil from every catch, bark from felling, tar and ash from
+* `leaves="tar:0.11,ash:1.9"`: comes off with the work besides the `outputs` (`Recipe::Item::leaves`), also on days when a `<task>` has `outputs` of its own: fish oil from every catch, bark from felling, tar and ash from
   charcoal burning. It is sold like any other ware, but nobody works for its sake: a collier whose charcoal does not sell stops, however
   much tar is wanted, and what is over 40 days' worth is thrown away. Straw from threshing and bran from milling are the same.
+  `offcuts` are a kind of `wood`, so every household burns them. Of a trade with `soak-days` only the `outputs` lie in the pits.
 * `assize="true"` on an `<occupation>`: mills or bakes the town's corn (millers, mealmen, bakers). The price of a `<resource assize="true"/>`, flour and bread,
   follows that of the corn. Each evening the stallkeepers bring corn or flour for the next day on the slate (`Sim::advanceCorn`), and take what it cost off the sale.
 * **Work that earns nothing** but uses something up, such as tarring a boat: a `<task>` with `inputs` and `outputs=""`. It is paid for out of what the

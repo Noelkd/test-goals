@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="blacksmith" name="Blacksmith" colour="#b06a3b" share="0.0198" wage="6.5" civic="true"
+<job id="blacksmith" name="Blacksmith" colour="#b06a3b" share="0.0187" wage="6.5" civic="true"
      description="Digs ore in the hills, smelts it with charcoal and forges tools and weapons at the forge.">
   <guild id="order_of_the_anvil" name="Order of the Anvil" join-fee="8" commission-item="iron" commission-qty="2" commission-standing="7"
          hall-sprite="guild_hall_smith">
@@ -33,14 +33,14 @@
     <occupation id="silver_miner" name="Silver Miner" at="forest" site="mine" digs="true" headcount="0.970" tool="tools" outputs="silver_ore:4.5" finds="gems:0.0015"/>
     <!-- one trade for all ores: every few days the ore whose metal fetches most. What stands here is the average of the tasks -->
     <occupation id="smelter" name="Smelter" at="home" site="smelting_house,forge" headcount="2.200" tool="tools" aka="bloomer,finer"
-                inputs="iron_ore:7.02,copper_ore:1.98,tin_ore:0.99,lead_ore:0.66,silver_ore:1.98,coal:4.61" outputs="iron:4.68,copper:0.99,tin:0.49,lead:0.41,silver:0.2">
+                inputs="iron_ore:7.02,copper_ore:1.98,tin_ore:0.99,lead_ore:0.66,silver_ore:1.98,coal:4.61" outputs="iron:4.68,copper:0.99,tin:0.49,lead:0.41,silver:0.2" leaves="slag:4">
       <task id="iron"   name="smelting iron ore"                 often="24" inputs="iron_ore:12,coal:5"     outputs="iron:8"/>
       <task id="copper" name="smelting copper ore"               often="6"  inputs="copper_ore:13.5,coal:4" outputs="copper:6.75"/>
       <task id="tin"    name="smelting tin ore"                  often="3"  inputs="tin_ore:13.5,coal:3"    outputs="tin:6.75"/>
       <task id="lead"   name="smelting lead ore"                 often="2"  inputs="lead_ore:13.5,coal:3"   outputs="lead:8.4"/>
       <task id="silver" name="parting silver from its ore"       often="6"  inputs="silver_ore:13.5,coal:5" outputs="silver:1.35"/>
     </occupation>
-    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="9.200" tool="tools" inputs="wood:1.5" outputs="coal:9" leaves="tar:0.08,ash:0.7,soot:0.03"/>
+    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="8" tool="tools" inputs="wood:4.8" outputs="coal:12" leaves="tar:0.11,ash:1.9,soot:0.04"/>
     <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5|scrap_iron:2.5,coal:1.5" outputs="hardware:3.75"/>
     <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5" deals="hardware,tools,knives"/>
     <occupation id="ironmonger" name="Ironmonger" at="home" site="forge" headcount="0.358" tool="tools" inputs="iron:1.5|scrap_iron:2.5,coal:1.5" outputs="hardware:3.75"/>

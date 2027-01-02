@@ -23,7 +23,7 @@
     <occupation id="mariner" name="Mariner" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
     <occupation id="seaman" name="Seaman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
     <occupation id="shipman" name="Shipman" at="water" site="dock" headcount="0.825" tool="boats" outputs="haulage:4.5"/>
-    <occupation id="shipwright" name="Shipwright" at="water" site="watermen_workshop" headcount="0.291" tool="tools" inputs="planks:0.7,rope:1.05,hardware:0.3,tar:0.2,linen:0.05" outputs="boats:0.193"/>
+    <occupation id="shipwright" name="Shipwright" at="water" site="watermen_workshop" headcount="0.291" tool="tools" inputs="wood:2.5,planks:1.25,rope:1.05,hardware:0.4,tar:0.3,linen:0.05" outputs="boats:0.193"/>
   </occupations>
   <board>
     <posting id="watermen_supplies" title="Planks wanted" item="planks" qty="2" reward-coin="20" reward-standing="5"

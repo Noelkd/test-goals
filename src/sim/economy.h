@@ -120,7 +120,7 @@ class Economy {
   int livestock = -1;  // beasts for slaughter (sim/livestock.h)
   int hides = -1, skins = -1, calfskins = -1;  // of cattle; of sheep, goats and deer; of calves
   int carts = -1, horses = -1, farriery = -1, saddlery = -1, livery = -1;  // a cart, a horse, its shoes, its harness, and its keep (sim/stables.h)
-  int grain = -1, straw = -1, bran = -1, barrels = -1;
+  int grain = -1, straw = -1, bran = -1, draff = -1, barrels = -1;
   int whey = -1, ploughs = -1;  // for the hens, and for the fields (sim/teams.cpp)
   int armour = -1, bows = -1;  // what soldiers wear, and archers shoot with (sim/arms.h)
   int boats = -1;    // what a crew of fishers goes out in (sim/fishing.h)
