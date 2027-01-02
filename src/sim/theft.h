@@ -11,6 +11,9 @@
 //
 // What they get away with goes to a fence of their town (Occupation::fences) after some hours: for part of the price, and no
 // more than the fence and the stallkeepers can find. It lies with the fence's other wares until the market takes it.
+// Every thing has two tags, who owns it and who it is sold by (belongings::Tags). The theft puts the thief's name on the second,
+// the fence puts theirs on both. In a town without a fence the thief sells it on the market, where it lies with both names on it
+// until it is gone or its theft is forgotten (`hawked`).
 // Wreckers (steals="cargo") wait for the carts that bring up what the spice ship has landed, and help themselves.
 //
 // Near the player a fight is fought for real: combat::Skirmish takes it over from `attacks`. Elsewhere it is reckoned.
@@ -68,6 +71,9 @@ class Thefts {
     int witnesses = 0;                 // who saw it
     float bounty = 0;                  // put on the player for it
     bool over = false;                 // given back, taken back, or sold on
+    belongings::Tags tags;             // of what villagers took; what the player has keeps its own (belongings::Taken)
+    bool hawked = false;               // lies among the wares of the market of `town`, with these tags
+    uint32_t lot = 0;                  // it was hawked there before: the id of that theft
   };
   struct Attack {                      // a witness who goes for the thief
     int who = -1, thief = kPlayer;
@@ -111,7 +117,7 @@ class Thefts {
   // And has put it back: the watch lets it rest, but grudges stay.
   void returned(Sim& sim, int building, const belongings::Thing& thing);
   // The same for a villager, who stands where the simulation has them.
-  Seen byVillager(Sim& sim, int agent, int building, const belongings::Thing& thing, const Ware& ware);
+  Seen byVillager(Sim& sim, int agent, int building, const belongings::Thing& thing, const Ware& ware, const belongings::Tags& tags, uint32_t lot = 0);
   // Somebody has been struck down: if they were a thief on the run, what they took goes back.
   void struckDown(Sim& sim, int agent);
 
@@ -135,6 +141,15 @@ class Thefts {
   std::vector<News> news;              // for the player, if they are near; Skirmish tells them
   Tally tally;
 
+  // What was hawked on the market keeps its tags: the theft behind a thing that is for sale there, or null.
+  const Theft* lotAt(const Sim& sim, int building, const belongings::Thing& t) const;
+  uint32_t unlist(const Sim& sim, int building, const belongings::Thing& t);  // it leaves the market; its id, or 0
+  void relist(uint32_t lot);                                                  // and is back
+  // What the player has stolen, or bought although it was: a fence gives part of the price for it.
+  bool canFence(const Sim& sim, const Agent& fence, const belongings::Taken& t) const;
+  float fencePays(const Sim& sim, const Agent& fence, int town, const Ware& w) const;
+  float sellToFence(Sim& sim, int fence, size_t taken);                       // Player::taken; what they paid, < 0 if they will not have it
+
  private:
   struct Eye { int agent = -1; Vec2 pos; float yaw = 0; int floor = 0; };
   std::vector<Eye> watching(const Sim& sim, int thief, PersonId who, Vec2 at, int floor, const Crowd* crowd) const;
@@ -150,6 +165,7 @@ class Thefts {
   const Call* callOf(const Agent& a) const;
   Theft* find(uint32_t id);
   void sellOn(Sim& sim, Theft& t);
+  float fence(Sim& sim, Agent& f, int town, const Ware& w, belongings::Tags& tags);  // buys it, and puts their name on both tags
   void tell(int level, Vec2 at, bool player, const std::string& text);
 
   std::unordered_map<int, int32_t> cries_;       // agent -> until this minute

@@ -19,11 +19,6 @@ std::string kilos(float kg) { return kg >= 9.95f ? util::fmt("%.0f kg", kg) : kg
 
 std::string coins(float v) { return v < 0.95f ? std::string("less than a coin") : util::fmt("about %.0f %s", v, v < 1.5f ? "coin" : "coins"); }
 
-std::string homeName(const Sim& sim, int building) {
-  const Building& b = sim.world.buildings[(size_t)building];
-  return b.kind == BK_home && b.structureId != "tenement" ? "the " + sim.householdName(building) + " household" : b.kind == BK_stall ? "the market" : "the " + util::lower(b.name);
-}
-
 std::string plainName(const std::string& name) { return util::lower(name); }
 }  // namespace
 
@@ -154,9 +149,12 @@ void App::drawItemCard(ScreenSize screen) {
     }
     if (t.res >= 0 && t.res == sim_.econ.maps) lines.push_back({"Whoever carries one walks faster out in the country", 16, ui::th.text});
     if (t.res >= 0 && t.res == sim_.econ.trinkets) lines.push_back({"Said to bring luck: blows do less harm", 16, ui::th.text});
-    std::string whose = t.table >= 0 ? "On sale at the table of " + sim_.agents[(size_t)t.table].name : t.kind == Thing::OnSale ? "On sale at " + o.name : t.kind == Thing::Store ? (o.kind == belongings::Owner::Person ? "Made to sell by " + o.name : "Stock of " + o.name) : "Belongs to " + o.name;
-    if (mine) whose = "Yours to take";
-    if (o.kind != belongings::Owner::Nobody || mine) lines.push_back({whose, 15, ui::th.dim});
+    const belongings::Tags tags = belongings::tagsOf(sim_, item_.building, t);
+    if (!tags.ownedBy.empty())
+      for (const std::string& line : {"Owned by " + tags.ownedBy, "Sold by " + tags.soldBy}) lines.push_back({line, 15, tags.stolen() ? ui::th.bad : ui::th.dim});
+    if (tags.stolen()) lines.push_back({"Stolen goods", 15, ui::th.bad});
+    if (t.table >= 0) lines.push_back({"On the table of " + sim_.agents[(size_t)t.table].name, 15, ui::th.dim});
+    else if (mine) lines.push_back({"Yours to take", 15, ui::th.dim});
     std::string keys;
     if (t.kind == Thing::Paper || t.kind == Thing::Book) keys = "[C] Read";
     const bool sold = t.kind == Thing::OnSale || (t.kind == Thing::Store && !mine && sim_.sellerOf(item_.building, t) >= 0);
@@ -180,30 +178,31 @@ void App::drawItemCard(ScreenSize screen) {
 // What the player carries.
 void App::drawPackPanel(ScreenSize screen) {
   const Player& pl = sim_.player;
-  struct Row { std::string name, count, weight, worth, state; bool stolen; };
+  struct Row { std::string name, count, weight, worth, state; belongings::Tags tags; };
+  belongings::Tags yours;
+  yours.fence("you", pl.person);
   std::vector<Row> rows;
   for (int r = 0; r < (int)pl.goods.size() && r < sim_.econ.count(); ++r)
     if (const int n = pl.goods[(size_t)r]; n > 0)
-      rows.push_back({sim_.econ.def(r).name, util::fmt("%d", n), kilos(sim_.econ.def(r).weight * (float)n), util::price(sim_.priceOf(pl.settlement, r) * (float)n), "bought", false});
-  if (pl.candles > 0) rows.push_back({"Single candles", util::fmt("%d", pl.candles), kilos(sim_.econ.def(sim_.econ.candles).weight * (float)pl.candles / (float)Candles::bundle(sim_)), "", "[P] at an empty holder", false});
-  if (pl.meals > 0) rows.push_back({"Meals", util::fmt("%d", pl.meals), kilos(0.6f * (float)pl.meals), "", "[R] to eat", false});
+      rows.push_back({sim_.econ.def(r).name, util::fmt("%d", n), kilos(sim_.econ.def(r).weight * (float)n), util::price(sim_.priceOf(pl.settlement, r) * (float)n), "", yours});
+  if (pl.candles > 0) rows.push_back({"Single candles", util::fmt("%d", pl.candles), kilos(sim_.econ.def(sim_.econ.candles).weight * (float)pl.candles / (float)Candles::bundle(sim_)), "", "[P] at an empty holder", yours});
+  if (pl.meals > 0) rows.push_back({"Meals", util::fmt("%d", pl.meals), kilos(0.6f * (float)pl.meals), "", "[R] to eat", yours});
   for (const belongings::Taken& t : pl.taken) {
     const float v = t.thing.kind == belongings::Thing::Coin ? t.ware.qty : belongings::worth(sim_, pl.settlement, t.ware);
     std::string state = t.thing.kind == belongings::Thing::Owned ? stateOf(sim_, t.thing, t.ware.qty) : "";
-    if (t.stolen) state += std::string(state.empty() ? "" : ", ") + "stolen from " + (t.thing.table >= 0 && t.thing.owner >= 0 ? sim_.agents[(size_t)t.thing.owner].name : homeName(sim_, t.building));
-    rows.push_back({t.name, "1", kilos(belongings::weight(sim_, t.ware, t.thing.kind)), v < 0.5f ? "" : util::fmt("%.0f", v), state, t.stolen});
+    rows.push_back({t.name, "1", kilos(belongings::weight(sim_, t.ware, t.thing.kind)), v < 0.5f ? "" : util::fmt("%.0f", v), state, t.tags});
   }
   ui::dim({0, 0, screen.w, screen.h}, 0.35f);
-  const float w = std::min(980.f, screen.w - 40), h = std::min(600.f, screen.h - 40);
+  const float w = std::min(1060.f, screen.w - 40), h = std::min(600.f, screen.h - 40);
   const Rectangle p{(screen.w - w) * 0.5f, (screen.h - h) * 0.5f, w, h};
   ui::panelTitle(p, "What you carry");
   float x = p.x + 20, y = p.y + 54;
   const float load = sim_.playerLoad(), most = sim_.playerStrength();
   ui::bar({x, y, w - 40, 20}, std::min(1.f, load / most), load > most * 0.85f ? ui::th.warn : ui::th.good, "load", util::fmt("%.1f of %.0f kg", load, most).c_str());
   y += 34;
-  const float at[5] = {x, x + 290, x + 350, x + 440, x + 510};
-  const char* head[5] = {"Item", "", "Weight", "Worth", "Condition"};
-  for (int k = 0; k < 5; ++k) ui::label(head[k], at[k], y, 15, ui::th.dim);
+  const float at[7] = {x, x + 215, x + 250, x + 315, x + 375, x + 530, x + 785};
+  const char* head[7] = {"Item", "", "Weight", "Worth", "Condition", "Owned by", "Sold by"};
+  for (int k = 0; k < 7; ++k) ui::label(head[k], at[k], y, 15, ui::th.dim);
   y += 24;
   const size_t fit = (size_t)std::max(1.f, (p.y + h - 60 - y) / 24.f);
   for (size_t i = 0; i < rows.size() && i < fit; ++i, y += 24) {
@@ -212,8 +211,8 @@ void App::drawPackPanel(ScreenSize screen) {
       ui::labelf(x, y, 16, ui::th.dim, "and %d more", (int)(rows.size() - i));
       break;
     }
-    const std::string* cell[5] = {&r.name, &r.count, &r.weight, &r.worth, &r.state};
-    for (int k = 0; k < 5; ++k) ui::label(cell[k]->c_str(), at[k], y, 16, k == 4 && r.stolen ? ui::th.bad : ui::th.text);
+    const std::string* cell[7] = {&r.name, &r.count, &r.weight, &r.worth, &r.state, &r.tags.ownedBy, &r.tags.soldBy};
+    for (int k = 0; k < 7; ++k) ui::label(cell[k]->c_str(), at[k], y, 16, k >= 5 && r.tags.stolen() ? ui::th.bad : ui::th.text);
   }
   if (rows.empty()) ui::label("Nothing but your clothes. Point at a thing on a shelf, a stall or in a chest to see what it is.", x, y, 16, ui::th.dim);
   if (ui::button({p.x + p.width - 132, p.y + p.height - 44, 112, 32}, "Close  [I]")) closeModal();

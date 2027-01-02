@@ -6464,8 +6464,9 @@ TEST(villagers_steal_from_each_other) {
     s.crowd.reset(sim);
     float& stock = sim.world.settlements[(size_t)sim.player.settlement].marketStock[(size_t)s.thing.res];
     const float had = stock;
+    const belongings::Tags tags = belongings::tagsOf(sim, s.stall, s.thing);
     const Ware got = belongings::take(sim, s.stall, s.thing);
-    const Thefts::Seen seen = sim.thefts.byVillager(sim, thief, s.stall, s.thing, got);
+    const Thefts::Seen seen = sim.thefts.byVillager(sim, thief, s.stall, s.thing, got, tags);
     CHECK_EQ(seen.witnesses, 1);
     CHECK_EQ(seen.attackers, grudge ? 1 : 0);
     CHECK_EQ(sim.player.bounty, 0.f);
@@ -6481,6 +6482,76 @@ TEST(villagers_steal_from_each_other) {
     if (c && o) CHECK(c->target == thief && !c->fleeing && o->fleeing);
     s.sk.endAll(sim, s.crowd);
   }
+}
+
+// Who owns a thing and who it is sold by: the same, until it is stolen; a fence makes them the same again.
+TEST(stolen_goods_have_two_names_on_them) {
+  TheftScene s;
+  CHECK(s.start(777));
+  if (s.stall < 0) return;
+  Sim& sim = s.sim;
+  Player& pl = sim.player;
+  for (const int b : {s.stall, sim.agents[0].homeB})
+    for (const std::vector<belongings::Inside> in = belongings::lookInto(sim, {b}); const belongings::Thing& t : in[0].things) {
+      const belongings::Tags tags = belongings::tagsOf(sim, b, t);
+      CHECK(!tags.ownedBy.empty() && !tags.stolen());
+    }
+  const int fencing = sim.jobs.occIndex("fence"), thief = s.someone("thieves"), other = s.someone("farm");
+  CHECK(thief >= 0 && other >= 0);
+  if (thief < 0 || other < 0) return;
+  for (Agent& a : sim.agents)  // no fence in town
+    if (a.settlement == pl.settlement && a.occ == fencing) sim.changeTrade(a, sim.jobs.occIndex("beggar"));
+  Agent &f = sim.agents[(size_t)other], &t = sim.agents[(size_t)thief];
+  t.coin = 1, pl.coin = 100;
+  s.put(thief, s.at);
+  // ---- hawked on the market, it keeps both names
+  const belongings::Tags market = belongings::tagsOf(sim, s.stall, s.thing);
+  const std::string owner = market.ownedBy;
+  sim.thefts.byVillager(sim, thief, s.stall, s.thing, belongings::take(sim, s.stall, s.thing), market);
+  for (int i = 0; i < 300 && sim.thefts.tally.hawked == 0; ++i) sim.tick();
+  CHECK_EQ(sim.thefts.tally.hawked, 1);
+  s.stall = sim.world.settlements[(size_t)pl.settlement].marketStalls[0];
+  for (const int b : sim.world.settlements[(size_t)pl.settlement].marketStalls)
+    if (sim.world.buildings[(size_t)b].stallRes == s.thing.res) { s.stall = b; break; }
+  s.thing.unit = 0;
+  const belongings::Tags hot = belongings::tagsOf(sim, s.stall, s.thing);
+  CHECK(hot.stolen() && hot.ownedBy == owner && hot.soldBy == t.name);
+  belongings::Thing next = s.thing;
+  next.unit = 1;
+  CHECK(!belongings::tagsOf(sim, s.stall, next).stolen());
+  // ---- the player steals it in turn, puts it back, and then buys it
+  std::string msg;
+  CHECK(sim.playerTake(s.stall, s.thing, &msg));
+  CHECK(pl.taken.back().tags.ownedBy == owner && pl.taken.back().tags.soldBy == "you");
+  CHECK(!belongings::tagsOf(sim, s.stall, s.thing).stolen());
+  CHECK(sim.playerPutBack(pl.taken.size() - 1, &msg));
+  CHECK(belongings::tagsOf(sim, s.stall, s.thing).soldBy == t.name);
+  const int meals = pl.meals;
+  CHECK(sim.playerBuyThing(s.stall, s.thing, &msg));
+  CHECK(pl.taken.size() == 1 && !pl.taken[0].stolen && pl.taken[0].tags.soldBy == t.name && pl.meals == meals && pl.coin < 100);
+  CHECK(!belongings::tagsOf(sim, s.stall, s.thing).stolen());
+  // ---- only a fence buys it, for part of the price, and then it is theirs
+  CHECK_EQ(sim.thefts.sellToFence(sim, other, 0), -1.f);
+  CHECK(sim.changeTrade(f, fencing));
+  f.coin = 200;
+  const double had = pl.coin;
+  const int res = s.thing.res;
+  const float stock = Sim::stored(f, res), price = sim.priceOf(f.settlement, res);
+  Conversation c;
+  Body face;
+  s.put(other, {pl.pos.x + 1.f, pl.pos.y});
+  face.agent = other, face.pos = {pl.pos.x + 1.f, pl.pos.y};
+  CHECK(sim.startTalk(face, c));
+  for (const TalkAct act : {TalkAct::Trade, TalkAct::Fence})
+    for (size_t i = 0; i < c.options.size(); ++i)
+      if (c.options[i].act == act) { sim.talkChoose(c, i); break; }
+  CHECK(pl.taken.empty());
+  CHECK(std::fabs(pl.coin - had - price * sim.thefts.rules.fence) < 0.01);
+  CHECK(std::fabs(Sim::stored(f, res) - stock - 1.f) < 1e-3f);
+  belongings::Thing wares;
+  wares.kind = belongings::Thing::Store, wares.res = (int16_t)res, wares.owner = other;
+  const belongings::Tags clean = belongings::tagsOf(sim, f.storeB, wares);
+  CHECK(!clean.stolen() && clean.ownedBy == f.name && clean.soldBy == f.name);
 }
 
 // What is stolen goes to a fence, and nothing else does; wreckers take it off the carts from the ship.
@@ -6504,8 +6575,11 @@ TEST(fences_sell_what_was_stolen) {
   f.coin = 200, t.coin = 1;
   s.put(thief, s.at);
   const int res = s.thing.res;
+  const belongings::Tags tags = belongings::tagsOf(sim, s.stall, s.thing);
+  CHECK(!tags.stolen());
   const Ware got = belongings::take(sim, s.stall, s.thing);
-  sim.thefts.byVillager(sim, thief, s.stall, s.thing, got);
+  sim.thefts.byVillager(sim, thief, s.stall, s.thing, got, tags);
+  CHECK(sim.thefts.thefts.back().tags.ownedBy == tags.ownedBy && sim.thefts.thefts.back().tags.soldBy == t.name);
   CHECK_EQ(Sim::stored(f, res), 0.f);
   for (int i = 0; i < 300 && sim.thefts.tally.fenced == 0; ++i) sim.tick();
   CHECK_EQ(sim.thefts.tally.fenced, 1);
@@ -6513,6 +6587,7 @@ TEST(fences_sell_what_was_stolen) {
   const std::vector<int> wares = sim.waresOf(f);
   CHECK(std::find(wares.begin(), wares.end(), res) != wares.end());
   CHECK(sim.thefts.thefts.back().over);
+  CHECK(sim.thefts.thefts.back().tags.ownedBy == f.name && !sim.thefts.thefts.back().tags.stolen());
   // ---- a cart from the ship
   Harbour& h = sim.harbour;
   int w = -1;

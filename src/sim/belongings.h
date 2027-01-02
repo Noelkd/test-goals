@@ -88,17 +88,31 @@ Owner ownerOf(const Sim& sim, int building, const Thing& t);
 // and in a workshop whoever keeps their wares there. Anybody else steals it.
 bool mayTake(const Sim& sim, PersonId who, int building, const Thing& t);
 
+// The two tags that every owned thing has. As a rule both name the same: whoever owns it. A theft only changes who it is
+// sold by, so the two differ, and that is how stolen goods are known. A fence who buys it puts their own name on both.
+// Nothing is written down for the many things whose tags agree: see tagsOf. Stolen ones are in Taken and Thefts::Theft.
+struct Tags {
+  std::string ownedBy, soldBy;
+  PersonId owner = kNoPerson, seller = kNoPerson;  // nobody in particular: a workshop, the market, an office
+  bool stolen() const { return owner != seller || ownedBy != soldBy; }
+  void steal(const std::string& thief, PersonId who) { soldBy = thief, seller = who; }
+  void fence(const std::string& name, PersonId who) { ownedBy = soldBy = name, owner = seller = who; }
+};
+Tags tagsOf(const Sim& sim, int building, const Thing& t);
+
 float condition(const Sim& sim, const Thing& t);           // 1 new .. 0 worn out; what is for sale is new
 float worth(const Sim& sim, int town, const Ware& w);      // about what it would fetch in that town
 float weight(const Sim& sim, const Ware& w, uint8_t kind);  // kg
 
-// Something that the player has taken and still has.
+// Something that the player has taken and still has, or has bought although it was stolen.
 struct Taken {
   int building = -1;
   Thing thing;                   // as it lay there
   Ware ware;                     // what take() gave
   std::string name;
-  bool stolen = false;
+  bool stolen = false;           // by the player
+  Tags tags;
+  uint32_t lot = 0;              // it lay on the market as what another thief had sold there: Thefts::Theft::id
 };
 std::string nameOf(const Sim& sim, const Thing& t);        // "Loan note of Tom Reed"
 

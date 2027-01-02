@@ -702,6 +702,13 @@ void Sim::talkOptions(Conversation& c) const {
                        res, have > 0 && a.coin >= price + kFoodMoney});
     });
   }
+  if (here)
+    for (size_t i = 0; i < player.taken.size() && trade.size() < 8; ++i) {  // more when those are sold
+      const belongings::Taken& t = player.taken[i];
+      if (!thefts.canFence(*this, a, t)) continue;
+      const float pay = thefts.fencePays(*this, a, s.id, t.ware);
+      trade.push_back({TalkAct::Fence, util::fmt("Sell the stolen %s for %s coins", util::lower(t.name).c_str(), coins(pay).c_str()), t.ware.res, pay > 0.f, (int)i});
+    }
   c.options.clear();
   auto add = [&](TalkAct act, const std::string& text) { c.options.push_back({act, text, -1, true}); };
   if (c.page == Conversation::Page::Trade) {
@@ -849,6 +856,9 @@ void Sim::talkChoose(Conversation& c, size_t option) {
       say(talkLine(c, "trade_sold", {{"ware", ware}, {"price", coins(price)}}));
       break;
     }
+    case TalkAct::Fence:
+      if (const float pay = thefts.sellToFence(*this, (int)a.id, (size_t)o.taken); pay >= 0.f) say(talkLine(c, "trade_sold", {{"ware", ware}, {"price", coins(pay)}}));
+      break;
     case TalkAct::AskErrand: {
       c.offer = errandFrom(a);
       if (c.offer.kind == Errand::None) {
