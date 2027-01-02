@@ -77,11 +77,12 @@ void Hoards::night(Sim& sim) {
   look(sim, true);
 }
 
-void Hoards::bury(Sim& sim, const Agent& a) {
+void Hoards::bury(Sim& sim, Agent& a) {
   const int k = sim.econ.wantIndex(sim.econ.trinkets);
   if (k < 0 || !sim.owns(a, k) || hashFloat((int)a.person, sim.day(), 9964) >= rules.buried) return;
   hoards[yards_ + a.settlement].left += 1.f;
   tally.buried += 1;
+  a.wear[(size_t)k] = 0;  // and nobody inherits it
 }
 
 float Hoards::share(const Agent& a) const { return a.hoard >= 0 && (a.workAt == AT_wilds || a.workAt == AT_churchyard) ? std::max(0.f, hoards[(size_t)a.hoard].each - a.unearthed) : 0.f; }

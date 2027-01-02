@@ -180,6 +180,7 @@ bool Sim::wed(PersonId a, PersonId b) {
     const int i = families.person(b).agent;
     if (i >= 0) {
       sellUp(agents[(size_t)i]);
+      heirlooms.pack(*this, agents[(size_t)i]);
       families.person(b).purse += agents[(size_t)i].coin;
       vacate(i, day);
     }
@@ -546,6 +547,7 @@ void Sim::joinHouse(PersonId id, int seat, bool children) {
     if (p.town != seat) {
       if (p.agent >= 0) {
         sellUp(agents[(size_t)p.agent]);
+        heirlooms.pack(*this, agents[(size_t)p.agent]);
         p.purse += agents[(size_t)p.agent].coin;
         vacate(p.agent, day);
       }
@@ -585,7 +587,7 @@ int Sim::commonTrade(const Person& p, int town, Rng& r) const {
   for (int k = 0; k < 400; ++k) {
     const int o = (int)(r.next() % (uint64_t)jobs.occCount());
     const JobDef& g = jobs.at(jobs.occ(o).guild);
-    if (s.occCounts[(size_t)o] > 0 && !g.appointed && !g.underworld && !jobs.occ(o).celibate && (p.id == kNoPerson ? jobs.occ(o).sex < 0 : suits(p, o))) return o;
+    if (s.occCounts[(size_t)o] > 0 && !g.appointed && !g.underworld && !jobs.occ(o).celibate && heirlooms.toolToHand(*this, town, o) && (p.id == kNoPerson ? jobs.occ(o).sex < 0 : suits(p, o))) return o;
   }
   return -1;
 }
@@ -740,12 +742,14 @@ void Sim::familyNight(DayStats& d) {
     a.fate = families.person(a.person).cause;
     hoards.bury(*this, a);
     sellUp(a);
+    heirlooms.leave(*this, a);
     const float coin = debts.settleEstate(*this, a.person, a.coin + (float)planning.closeSavings(a.person)), larder = a.larder;
     vacate((int)i, day);
     bequeath(a.person, coin, larder);
   }
   for (auto& n : news) {
     if (n.kind == FamilyNews::Birth) ++d.births, ++world.settlements[(size_t)n.town].births;
+    if (n.kind == FamilyNews::Death) heirlooms.leave(*this, n.who);  // who had no place of their own yet
     if (n.kind == FamilyNews::Death && families.person(n.who).purse > 0) {
       const float purse = families.person(n.who).purse;
       families.person(n.who).purse = 0;
@@ -822,9 +826,9 @@ void Sim::fillPlaces(int32_t day) {
     Rng r = Rng::fromSeed(p.id, 6062);
     for (PersonId parent : {p.father, p.mother}) {
       const int t = families.person(parent).trade;
-      if (t >= 0 && !jobs.occ(t).begs && suits(p, t) && !jobs.occ(t).celibate && !jobs.at(jobs.occ(t).guild).appointed && r.chance(0.6f)) return t;
+      if (t >= 0 && !jobs.occ(t).begs && suits(p, t) && !jobs.occ(t).celibate && !jobs.at(jobs.occ(t).guild).appointed && heirlooms.toolToHand(*this, town, t) && r.chance(0.6f)) return t;
     }
-    if (ok) return left;
+    if (ok && heirlooms.toolToHand(*this, town, left)) return left;
     const int o = commonTrade(p, town, r);
     return o >= 0 ? o : left;
   };
@@ -861,12 +865,14 @@ void Sim::fillPlaces(int32_t day) {
         fill(to, id);
       } else if (families.age(id) >= families.rules.grown + 6.f) {
         families.depart(id, day);
+        heirlooms.gone(id);
       }
     }
   for (size_t t = 0; t < T; ++t) {  // many empty places draw strangers from over the sea
     Rng r = Rng::fromSeed(world.params.seed + (uint64_t)day * 131u, 6063 + t);
     for (int k = (int)places[t].size() - size[t] / 50; k > 0; --k) {
       const PersonId id = families.arrive((int)t, r.chance(0.5f), r.range(17.f, 35.f), day);
+      heirlooms.landed(*this, id);
       families.moveHome(id, roomiestHome((int)t));
       fill(t, id);
     }
@@ -896,14 +902,6 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   if (manor >= 0 && p.home != manor && closed && (p.house >= 0 || (!families.spouseOf(id) && families.childrenOf(id).empty()))) families.moveHome(id, manor);  // servants live in
   if (p.home < 0 || (p.home == manor && !closed)) families.moveHome(id, roomiestHome(a.settlement));
   n.homeB = p.home;
-  // the eldest at home shares the first tools and clothes of a new household
-  n.wear.resize(econ.wants().size());
-  for (size_t k = 0; k < n.wear.size(); ++k) {
-    const int res = econ.wants()[k];
-    n.wear[k] = hashFloat((int)id, res, world.params.seed + 77u) < econ.def(res).want ? (uint8_t)(1 + n.rng.next() % 250u) : Agent::kNoUse;
-    giveKind(n, k, kindFor(n, res, 1e30f));
-  }
-  n.toolWear = n.rng.f() * 0.95f;
   if (p.house >= 0) n.rank = 1;
   n.tradeSince = day;
   n.skill = 12.f + n.rng.f() * 10.f;
@@ -915,11 +913,15 @@ void Sim::takeSlot(int slot, PersonId id, int occ) {
   n.skill = std::max(n.skill, taught);
   n.coin = p.purse;
   p.purse = 0;
-  for (PersonId parent : {p.father, p.mother}) {  // something to start with
+  heirlooms.settle(*this, n);
+  // something to start with, and a little more for whoever still needs a tool, or a coat
+  const int tool = jobs.occ(occ).tool;
+  const float start = 12.f + (tool >= 0 && tool != econ.horses && n.toolWear >= 1.f ? std::min(12.f, priceOf(n.settlement, tool)) : 0.f) + (clothes.inRags(*this, n) ? 8.f : 0.f);
+  for (PersonId parent : {p.father, p.mother}) {
     const Person& q = families.person(parent);
-    if (!q.alive() || q.agent < 0 || n.coin >= 12.f) continue;
+    if (!q.alive() || q.agent < 0 || n.coin >= start) continue;
     Agent& from = agents[(size_t)q.agent];
-    const float gift = std::min(12.f - n.coin, from.coin * 0.25f);
+    const float gift = std::min(start - n.coin, from.coin * 0.25f);
     from.coin -= gift, n.coin += gift;
   }
   n.larder = 0;

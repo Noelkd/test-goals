@@ -53,12 +53,15 @@ void Clothes::renew(const Sim& sim, Agent& a, size_t want, bool second) const {
 
 void Clothes::leave(const Sim& sim, Agent& a, int res) const {
   for (auto& left : sim.econ.def(res).scrap) {
+    float over = left.qty;
     if (const int fire = sim.hearths.isFuel(left.res) ? sim.econ.wantIndex(left.res) : -1; fire >= 0 && (size_t)fire < a.wear.size() && a.wear[(size_t)fire] != Agent::kNoUse) {
-      a.wear[(size_t)fire] = (uint8_t)std::min(250.f, (float)a.wear[(size_t)fire] + 250.f * left.qty);
-      continue;
+      const float burns = std::min(left.qty, 1.f - (float)a.wear[(size_t)fire] / 250.f);
+      a.wear[(size_t)fire] = (uint8_t)((float)a.wear[(size_t)fire] + 250.f * burns + 0.5f);
+      over -= burns;
+      if (over < 0.5f) continue;  // the rest is kindling; but of a cart there are beams to sell
     }
     if (a.bundle.empty()) a.bundledOn = sim.day();
-    add(a.bundle, left.res, left.qty);
+    add(a.bundle, left.res, over);
   }
 }
 
