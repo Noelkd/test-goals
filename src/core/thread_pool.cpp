@@ -45,7 +45,6 @@ ThreadPool::~ThreadPool() {
   {
     std::lock_guard<std::mutex> lk(mu_);
     stop_ = true;
-    ++gen_;
   }
   cv_.notify_all();
   for (auto& t : workers_) t.join();
@@ -71,7 +70,7 @@ void ThreadPool::workerLoop(int id) {
   tlsWorkerId = id;
   uint64_t seen = 0;
   for (;;) {
-    auto called = [&] { return gen_.load() != seen || stop_.load(); };
+    auto called = [&] { return state_.load() / kJob != seen || stop_.load(); };
     if (!tune::spin || !spinUntil(called)) {
       std::unique_lock<std::mutex> lk(mu_);
       ++asleep_;
@@ -79,9 +78,13 @@ void ThreadPool::workerLoop(int id) {
       --asleep_;
     }
     if (stop_) return;
-    seen = gen_.load();
+    uint64_t now = state_.load();
+    seen = now / kJob;
+    bool in = false;
+    while (!in && (now & kOpen) && now / kJob == seen) in = state_.compare_exchange_weak(now, now + 1);
+    if (!in) continue;  // done without this one
     drain(id);
-    if (remaining_.fetch_sub(1) == 1 && !tune::spin) {
+    if (((state_.fetch_sub(1) - 1) & (kOpen | kHelpers)) == 0 && !tune::spin) {
       std::lock_guard<std::mutex> dlk(doneMu_);
       doneCv_.notify_one();
     }
@@ -104,7 +107,7 @@ void ThreadPool::run(size_t count, size_t grain, const Fn& fn) {
   std::lock_guard<std::mutex> runLk(runMu_);
   bool wake = true;
   {
-    // Everybody has checked out of the last job (remaining_ was 0), so nobody reads these now.
+    // Everybody has checked out of the last job (nobody was at it any more, and it was closed), so nobody reads these now.
     fn_ = &fn;
     total_ = count;
     grain_ = grain;
@@ -114,25 +117,27 @@ void ThreadPool::run(size_t count, size_t grain, const Fn& fn) {
     } else {
       next_.end = count, next_.at.store(0);
     }
-    remaining_.store((int)workers_.size());
+    const uint64_t job = (state_.load() / kJob + 1) * kJob + kOpen;
     if (tune::spin) {
-      ++gen_;
-      // Whoever goes to sleep counts themselves before looking at gen_ once more, under mu_: either they see it, or they are seen here.
+      state_.store(job);
+      // Whoever goes to sleep counts themselves before looking at state_ once more, under mu_: either they see it, or they are seen here.
       wake = asleep_.load() > 0;
       if (wake) std::lock_guard<std::mutex> lk(mu_);
     } else {
       std::lock_guard<std::mutex> lk(mu_);
-      ++gen_;
+      state_.store(job);
     }
   }
   if (wake) cv_.notify_all();
   ++tlsNest;
   drain(0);
+  state_.fetch_and(~kOpen);
+  auto left = [&] { return (state_.load() & kHelpers) == 0; };
   if (tune::spin) {
-    while (!spinUntil([&] { return remaining_.load() == 0; })) std::this_thread::yield();
+    while (!spinUntil(left)) std::this_thread::yield();
   } else {
     std::unique_lock<std::mutex> dlk(doneMu_);
-    doneCv_.wait(dlk, [&] { return remaining_.load() == 0; });
+    doneCv_.wait(dlk, left);
   }
   --tlsNest;
   fn_ = nullptr;

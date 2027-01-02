@@ -144,7 +144,8 @@ void Shows::minute(Sim& sim) {
 
 void Shows::begin(Sim& sim) {
   const int32_t m = sim.minute();
-  static std::vector<int> some;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
   sim.sift(some, [&](const Agent& a) { return a.nextShow > m + 60 || (a.alive && a.loc == LOC_work && !a.moving && !a.onStage && sim.jobs.occ(a.occ).performs != PF_none); });
   for (const int i : some) {
     Agent& a = sim.agents[(size_t)i];
@@ -185,7 +186,8 @@ void Shows::gather(Sim& sim) {
   std::vector<std::vector<Show*>> of(sim.world.settlements.size());
   for (Show& s : now)
     if (m >= s.from - 2 && m < s.until - 10) of[(size_t)s.town].push_back(&s);
-  static std::vector<int> some;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
   sim.sift(some, [&](const Agent& a) {
     if (of[a.settlement].empty() || !a.alive || a.fetching || a.listening >= 0 || a.onStage || a.listenAgain > m || a.chatUntil > m || a.travelPhase != 0) return false;
     const bool walking = a.moving && (a.moveTo == LOC_home || a.moveTo == LOC_tavern || a.moveTo == LOC_temple || (a.moveTo == LOC_plaza && a.moveBuilding < 0));

@@ -2516,7 +2516,8 @@ void Sim::streetChats(int32_t m) {
     size_t operator()(int64_t k) const { return (size_t)((uint64_t)k * 0x9E3779B97F4A7C15ull >> 17); }
   };
   // Who talks to whom depends on the order the cells come in, and that on the map: so it stays one, with its nodes in one piece of memory.
-  static std::vector<std::byte> room(4 << 20);
+  static thread_local std::vector<std::byte> roomKept(4 << 20);
+  auto& room = roomKept;
   std::pmr::monotonic_buffer_resource pieces(room.data(), room.size());
   std::pmr::unordered_map<int64_t, std::pmr::vector<int>, CellHash> grid(&pieces);
   auto key = [&](int sx, int sz) { return ((int64_t)sx << 32) ^ (int64_t)(uint32_t)sz; };
@@ -2524,7 +2525,8 @@ void Sim::streetChats(int32_t m) {
     if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.listening >= 0 || a.onStage || a.onRock()) return false;
     return (a.moving && (a.activity == ACT_walk || a.activity == ACT_social)) || (!a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep);
   };
-  static std::vector<int> some;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
   sift(some, [&](const Agent& a) { return (a.chatUntil > m && a.chatWith != 0) || about(a); });
   for (const int i : some) {
     Agent& a = agents[(size_t)i];
@@ -2542,8 +2544,10 @@ void Sim::streetChats(int32_t m) {
   int chats = 0;
   // Who is near enough to an acquaintance: nothing that a chat changes, so all threads look for it.
   using Cell = std::pair<const int64_t, std::pmr::vector<int>>;
-  static std::vector<const Cell*> cells;
-  static std::vector<std::vector<std::pair<int, int>>> meets;
+  static thread_local std::vector<const Cell*> cellsKept;
+  auto& cells = cellsKept;
+  static thread_local std::vector<std::vector<std::pair<int, int>>> meetsKept;
+  auto& meets = meetsKept;
   cells.clear();
   for (auto& kv : grid) cells.push_back(&kv);
   constexpr size_t kPart = 32;

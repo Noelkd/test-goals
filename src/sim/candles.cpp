@@ -120,7 +120,8 @@ void Candles::burn(Sim& sim, float hours) {
   if (dark) {
     auto up = [&](int b, int room) { if (b >= 0 && b < (int)up_.size() && room >= 0) up_[(size_t)b] |= 1u << (room & 31); };
     struct Lit { int b, room, home, chamber; };
-    static std::vector<Lit> lit;
+    static thread_local std::vector<Lit> litKept;
+    auto& lit = litKept;
     lit.resize(sim.agents.size());
     Lit* to = lit.data();
     sim.pool.run(sim.agents.size(), 192, [&](size_t from, size_t end, int) {
@@ -149,7 +150,8 @@ void Candles::burn(Sim& sim, float hours) {
     }
   }
   const float use = hours / std::max(0.1f, sim.econ.def(sim.econ.candles).burnHours);
-  static std::vector<Tally> parts;
+  static thread_local std::vector<Tally> partsKept;
+  auto& parts = partsKept;
   constexpr size_t kPart = 256;
   parts.assign(houses.size() / kPart + 1, {});
   sim.pool.run(houses.size(), kPart, [&](size_t from, size_t to, int) {
@@ -181,8 +183,10 @@ void Candles::send(Sim& sim) {
   const int k = bundleWant(sim), one = each(sim), pack = bundle(sim);
   have_.assign(houses.size(), 0);
   for (size_t b = 0; b < houses.size(); ++b) have_[b] = houses[b].spare;
-  static std::vector<int> some;
-  static std::vector<std::pair<int, int>> bundles;  // where, and how many they have
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
+  static thread_local std::vector<std::pair<int, int>> bundlesKept;  // where, and how many they have
+  auto& bundles = bundlesKept;
   bundles.resize(sim.agents.size());
   std::pair<int, int>* mine = bundles.data();
   sim.sift(some, [&](const Agent& a) {

@@ -197,7 +197,8 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
 }
 
 void Sim::movePitches() {
-  static std::vector<int> some;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
   sift(some, [](const Agent& a) { return a.moveOn; });
   for (const int i : some) {
     Agent& a = agents[(size_t)i];

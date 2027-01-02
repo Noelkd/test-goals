@@ -56,8 +56,10 @@ class ThreadPool {
   };
   Cursor next_;                       // chunks for whoever comes first
   std::unique_ptr<Cursor[]> own_;     // or, sticky, a share of them for each thread, who help each other afterwards
-  alignas(64) std::atomic<int> remaining_{0};
-  alignas(64) std::atomic<uint64_t> gen_{0};
+  // The job's number, whether it still takes helpers, and how many are at it. The caller works through the job itself and
+  // waits only for those who did join in, so a busy computer that lets a worker wait costs the others nothing.
+  static constexpr uint64_t kOpen = 1u << 16, kHelpers = kOpen - 1, kJob = kOpen << 1;
+  alignas(64) std::atomic<uint64_t> state_{0};
   std::atomic<int> asleep_{0};        // workers that wait on cv_
   std::atomic<bool> stop_{false};
   std::atomic<uint64_t> tasksRun_{0};

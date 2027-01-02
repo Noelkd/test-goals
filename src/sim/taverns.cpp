@@ -258,7 +258,8 @@ void Taverns::minute(Sim& sim) {
   std::vector<std::vector<Agent*>> asking(houses.size()), serving(houses.size());
   std::vector<std::pair<int, Agent*>> flasks;
   // Everybody outside a tavern puts the mug down. Those within, the staff, and those with a flask in hand come one after the other.
-  static std::vector<int> some;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
   sim.sift(some, [&](Agent& a) {
     if ((a.alive && !a.moving && a.loc == LOC_tavern && a.locBuilding >= 0) || a.tavern >= 0) return true;
     if (!a.alive || !a.nips || m >= a.drinkUntil || a.drinkUntil > m + 60) a.drink = -1, a.nips = false;

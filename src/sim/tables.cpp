@@ -200,7 +200,8 @@ void FoldTables::minute(Sim& sim) {
     return !stays;
   });
   if (all_.size() != stood) index();
-  static std::vector<int> some;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
   sim.sift(some, [&](const Agent& a) { return packed_[a.id] || sells(a); });
   for (const int i : some) {
     Agent& a = sim.agents[(size_t)i];
