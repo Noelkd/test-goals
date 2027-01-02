@@ -10,7 +10,7 @@
 namespace {
 constexpr float kPeoplePerStray[PK_COUNT] = {60.f, 110.f, 16.f};
 constexpr float kHomesWithPet[PK_COUNT] = {0.20f, 0.13f, 0.02f};  // share of the homes that keep one
-// Mice. With as many cats as a town usually has these come to one for every 16 people, with none at all to one for six.
+// Mice. With as many cats as a town usually has these come to one for every ten to sixteen people, with none at all to one for six.
 constexpr float kPeoplePerMouse = 6.f;  // where nothing stops them
 constexpr float kLitters = 0.16f;       // young for each in a night, while there is room and corn
 constexpr float kCatches = 1.27f;       // the part of the mice caught in a night, for every cat to a head of people

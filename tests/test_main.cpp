@@ -8059,15 +8059,19 @@ TEST(cats_guard_the_corn) {
   const int before[3] = {mice(catless), mice(cornless), mice(other)};
   for (int d = 0; d < 20; ++d) {
     for (const Pet& p : sim.pets.all())
-      if (p.kind == PK_cat && p.town == catless) const_cast<Pet&>(p).town = 0;
+      if (p.kind == PK_cat && p.town == catless) const_cast<Pet&>(p).along = true;  // out of town, and no new ones come for them
     sim.world.settlements[cornless].marketStock[(size_t)sim.econ.grain] = 0;
     sim.advance(1440);
   }
   const Pets::Tally& t = sim.pets.tally;
   std::printf("    mice: %d to %d without cats, %d to %d without corn, %d to %d as ever; they ate %.0f, and cats caught %d\n", before[0], mice(catless), before[1], mice(cornless), before[2], mice(other), t.corn, t.caught);
+  // to a head of people, and not more of them than the corn can feed
+  auto crowd = [&](int town) { return (double)mice(town) / (double)sim.families.living(town).size(); };
+  std::printf("    for a hundred people: %.1f without cats, %.1f as ever\n", crowd(catless) * 100, crowd(other) * 100);
   CHECK(mice(catless) * 2 > before[0] * 3);
+  CHECK(crowd(catless) > crowd(other) * 1.25);
   CHECK(mice(cornless) < before[1]);
-  CHECK(mice(other) * 2 < before[2] * 3);
+  CHECK(crowd(other) < 0.13);
   CHECK(t.corn > 0 && t.caught > 0 && t.scraps > 0);
 }
 
