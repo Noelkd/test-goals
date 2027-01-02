@@ -38,6 +38,7 @@ const std::map<std::string, std::vector<std::string>>& knownSections() {
       {"rumour_birth", {"mother", "father", "child"}},
       {"rumour_death", {"dead", "years", "cause"}},
       {"ruler", {"lord", "house", "tax"}},
+      {"prayed_over", {"other"}},
       {"rumour_shortage", {"ware", "price"}},
       {"rumour_bargain", {"ware", "price", "other_town", "other_price"}},
       {"rumour_neighbour", {"other", "other_trade", "other_place"}},
@@ -90,7 +91,7 @@ bool knownTag(const std::string& t) {
       "married", "widowed", "single", "vowed", "parent", "young", "old", "rough_sea", "calm_sea", "no_boat", "poor_gear", "one_child", "mother", "father", "orphan", "our_marriage", "our_child",
       "at:workshop", "at:home", "at:water", "at:forest", "at:market", "at:street", "at:tavern", "at:temple", "at:healer", "at:hall",
       "at:gate", "at:road", "at:wilds", "at:doors", "at:household", "at:churchyard", "at:patients", "at:stage", "hall_day",
-      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender", "alcoholic", "cold_home"};
+      "sober", "merry", "drunk", "drinking", "waiting", "keeper", "bartender", "alcoholic", "cold_home", "draughty_home", "mourning"};
   if (plain.count(t)) return true;
   static const std::set<std::string> steps = {"task:plough", "task:sow", "task:weed", "task:reap", "task:thresh", "task:tar", "task:stack", "task:other"};
   if (steps.count(t)) return true;
@@ -257,6 +258,8 @@ constexpr float kErrandStanding = 2.f;     // guild standing for helping a membe
 constexpr int kRumoursPerTalk = 3;
 constexpr int kFriendFavours = 2;          // favours before a villager calls the player a friend
 constexpr float kHungry = 45.f;
+constexpr float kPrayersPaid = 5.f;       // as many prayers as anybody has said for themselves go into making peace
+constexpr int kPrayersTake = 4;           // and the days that takes off a grudge
 constexpr float kGift = 25.f;              // coins offered to a lord at a time
 constexpr int kFreshNews = 4;              // days that the doings of the lord are talked about
 
@@ -347,6 +350,8 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
   if (a.drink >= 0) t.insert("drinking");
   if (a.alcoholic) t.insert("alcoholic");
   if (coldAtHome(a)) t.insert("cold_home");
+  if (season() == 3 && !hearths.sound(a.homeB)) t.insert("draughty_home");
+  if (comforts.mourns(a.person)) t.insert("mourning");
   if (a.asks >= 0) t.insert("waiting");
   if (const Taverns::House* h = taverns.houseOf(a)) t.insert(h->keeper == (int)a.id ? "keeper" : "bartender");
   if (const Debts::Debt* d = debts.of(a.person)) t.insert(d->overdue > 0 ? "overdue" : "debt");
@@ -754,13 +759,27 @@ void Sim::talkOptions(Conversation& c) const {
   }
   add(TalkAct::Town, "Tell me about " + s.name);
   if (nobility.seatOf((int)a.id) >= 0 && !feuds.prisoner(a)) add(TalkAct::Petition, "I have something to ask of you");
-  else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
+  else if (const Grudges::Grudge* g = prayersFor(a)) {
+    const float price = prayerPrice(a.settlement);
+    add(TalkAct::Prayers, util::fmt("Pray with %s, who bears me a grudge (%.0f coins)", families.person(g->who).name().c_str(), price));
+    c.options.back().enabled = here && player.coin >= price && g->soothed != day();
+  } else if (a.settlement < nobility.seats.size()) add(TalkAct::Ruler, "Who rules here?");
   add(TalkAct::Rumour, "Heard any rumours?");
   if (!trade.empty()) add(TalkAct::Trade, "Let us trade");
   if (e.kind == Errand::None) add(TalkAct::AskErrand, "Do you need a hand with anything?");
   else if (e.giver == a.id) add(TalkAct::Abandon, "I cannot do that favour after all");
   add(TalkAct::Farewell, "Farewell");
 }
+
+const Grudges::Grudge* Sim::prayersFor(const Agent& a) const {
+  const int prayers = econ.index("prayers");
+  const auto& out = jobs.occ(a.occ).outputs;
+  if (prayers < 0 || std::none_of(out.begin(), out.end(), [&](const Recipe::Item& o) { return o.res == prayers; })) return nullptr;
+  const Grudges::Grudge* g = grudges.against(*this, player.person, a.settlement);
+  return g && g->who != a.person ? g : nullptr;
+}
+
+float Sim::prayerPrice(int town) const { return std::ceil(kPrayersPaid * priceOf(town, econ.index("prayers"))); }
 
 void Sim::talkChoose(Conversation& c, size_t option) {
   if (!c.open || option >= c.options.size() || !c.options[option].enabled) return;
@@ -804,6 +823,17 @@ void Sim::talkChoose(Conversation& c, size_t option) {
     case TalkAct::Town: say(talkLine(c, "town")); break;
     case TalkAct::Rumour: say(rumour(c)); break;
     case TalkAct::Ruler: say(talkLine(c, "ruler")); break;
+    case TalkAct::Prayers: {
+      const Grudges::Grudge* g = prayersFor(a);
+      const float price = prayerPrice(a.settlement);
+      if (!g || player.coin < price) break;
+      const std::string other = families.person(g->who).name();
+      if (!grudges.soothe(g->who, player.person, day(), kPrayersTake)) break;
+      player.coin -= price, a.coin += price, a.earned += price;
+      sales.sold(*this, a, econ.index("prayers"), kPrayersPaid, price, Sales::Someone, player.person);
+      say(talkLine(c, "prayed_over", {{"other", other}}));
+      break;
+    }
     case TalkAct::Petition:
       c.page = Conversation::Page::Petition;
       say(talkLine(c, "petition"));

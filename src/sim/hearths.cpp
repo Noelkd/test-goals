@@ -44,14 +44,17 @@ void Hearths::look(Sim& sim) {
   wood_ = sim.econ.index("wood"), coal_ = sim.econ.index("coal");  // the list of wares may have been loaded anew
   const int kw = sim.econ.wantIndex(wood_), kc = sim.econ.wantIndex(coal_);
   const std::vector<Building>& all = sim.world.buildings;
-  out_.assign(all.size(), 0);
+  out_.assign(all.size(), 0), draughty_.assign(all.size(), 0);
   if (kw < 0 && kc < 0) return;
   std::vector<char> lived(all.size(), 0), fuel(all.size(), 0);
+  const int building = sim.econ.index("building"), kb = building >= 0 ? sim.econ.wantIndex(building) : -1;
+  std::vector<int16_t> waits(all.size(), 0);  // with no work done on the house, as against those with some
   auto has = [&](const Agent& a, int k) { return k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0; };
   for (const Agent& a : sim.agents) {
     if (!a.alive) continue;
     if (a.homeB >= 0 && a.homeB < (int)all.size()) {
       lived[(size_t)a.homeB] = 1;
+      if (kb >= 0 && (size_t)kb < a.wear.size() && a.wear[(size_t)kb] != Agent::kNoUse) waits[(size_t)a.homeB] += a.wear[(size_t)kb] ? -1 : 1;
       if (has(a, kw) || has(a, kc)) fuel[(size_t)a.homeB] = 1;
     }
     if (a.storeB >= 0 && a.storeB < (int)all.size() && ((wood_ >= 0 && Sim::stored(a, wood_) > 0.05f) || (coal_ >= 0 && Sim::stored(a, coal_) > 0.05f))) fuel[(size_t)a.storeB] = 1;
@@ -61,6 +64,7 @@ void Hearths::look(Sim& sim) {
     if (!lived[b] || !isHome(all[b])) continue;
     ++t.homes;
     if (!fuel[b]) out_[b] = 1, ++t.out;
+    if (waits[b] > 0) draughty_[b] = 1, ++t.draughty;
   }
 }
 

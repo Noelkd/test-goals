@@ -35,7 +35,7 @@ bool Grudges::talk(const Sim& sim, const Agent& a, const Agent& b, int32_t until
   auto broke = [&](const Agent& x) { return x.coin < kNoCoin; };
   auto worried = [&](const Agent& x) { return x.hunger >= kHungry || broke(x); };
   const float ta = temper(a.person), tb = temper(b.person);
-  const float chance = rules.falling * (ta + tb) * (tavern ? rules.drink : 1.f) * (business ? rules.haggling : 1.f) * (worried(a) || worried(b) ? rules.worry : 1.f);
+  const float chance = rules.falling * (ta + tb) * (tavern ? rules.drink : 1.f) * (business ? rules.haggling : 1.f) * (worried(a) || worried(b) ? rules.worry : 1.f) * sim.comforts.quarrelsome(a.settlement);
   if (hashFloat((int)a.person, (int)b.person, hash64((uint64_t)m + 9202)) >= chance || sim.families.related(a.person, b.person)) return false;
   ++tally.quarrels, tally.business += business;
   quarrels.push_back({a.person, b.person, m, until});
@@ -64,7 +64,9 @@ void Grudges::minute(int32_t m) {
 void Grudges::night(const Sim& sim) {
   const int day = sim.day();
   for (auto it = held_.begin(); it != held_.end();) {
-    const Grudge& g = it->second;
+    Grudge& g = it->second;
+    if (day - g.since >= 3 && ((uint32_t)day + g.who) % 2 == 0)  // the first days nobody wants to hear of forgiving
+      if (const int i = sim.families.person(g.who).agent; i >= 0 && sim.agents[(size_t)i].person == g.who && sim.comforts.prays(sim.agents[(size_t)i])) --g.until, ++tally.prayed;
     const bool faded = day >= g.until;
     if (!faded && sim.families.person(g.who).alive() && sim.families.person(g.against).alive()) {
       ++it;
@@ -73,6 +75,23 @@ void Grudges::night(const Sim& sim) {
     tally.faded += faded;
     it = held_.erase(it);
   }
+}
+
+bool Grudges::soothe(PersonId who, PersonId against, int day, int days) {
+  const auto it = held_.find(key(who, against));
+  if (it == held_.end() || it->second.soothed == day) return false;
+  it->second.until -= days, it->second.soothed = day, ++tally.soothed;
+  if (it->second.until <= day) held_.erase(it), ++tally.faded;
+  return true;
+}
+
+const Grudges::Grudge* Grudges::against(const Sim& sim, PersonId whom, int town) const {
+  const Grudge* worst = nullptr;
+  for (const auto& [id, g] : held_) {
+    if (g.against != whom || (worst && g.until <= worst->until)) continue;
+    if (const Person& p = sim.families.person(g.who); p.alive() && p.town == town) worst = &g;
+  }
+  return worst;
 }
 
 bool Grudges::refuses(PersonId who, PersonId by, Ask what) {

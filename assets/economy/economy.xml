@@ -129,7 +129,7 @@
   <resource id="fulled_cloth" name="Fulled Cloth" category="material" price="10" weight="2.5" stock-per-capita="0.02"/>
   <resource id="cloth" name="Cloth" material="Plain" category="material" price="12" weight="2.5" stock-per-capita="0.042"/>
   <resource id="dyed_cloth" kind-of="cloth" material="Dyed" price="17" stock-per-capita="0.033"/>
-  <resource id="linen" name="Linen" category="material" price="9" weight="1.5" stock-per-capita="0.08694" life-days="700" want="0.6" rags="1"/>
+  <resource id="linen" washes="true" name="Linen" category="material" price="9" weight="1.5" stock-per-capita="0.08694" life-days="700" want="0.6" rags="1"/>
   <resource id="leather" name="Leather" category="material" price="7" weight="2" stock-per-capita="0.12"/>
   <resource id="white_leather" name="White Leather" category="material" price="7" weight="1.5" stock-per-capita="0.032"/>
   <resource id="furs" name="Furs" category="material" price="12" weight="2" stock-per-capita="0.02932" life-days="1500" want="0.15"/>
@@ -168,7 +168,7 @@
   <resource id="ale" name="Ale" category="goods" price="1" weight="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14" cask="0.048"/>
   <resource id="beer" name="Beer" category="goods" price="1.25" weight="1.2" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17" cask="0.06"/>
   <resource id="wine" name="Wine" category="goods" price="6" weight="1.2" stock-per-capita="0.1364" life-days="55" want="0.2" mug="0.04" strength="20"/>
-  <resource id="garments" name="Clothes" material="Wool" category="goods" price="25" weight="2.5" stock-per-capita="0.035" life-days="180" want="1" rags="0.4" second="old_clothes" scrap="wool_rags:0.5"/>
+  <resource id="garments" washes="true" name="Clothes" material="Wool" category="goods" price="25" weight="2.5" stock-per-capita="0.035" life-days="180" want="1" rags="0.4" second="old_clothes" scrap="wool_rags:0.5"/>
   <resource id="dyed_garments" kind-of="garments" material="Dyed Wool" price="29" weight="2.5" stock-per-capita="0.028" scrap="wool_rags:0.5"/>
   <resource id="linen_garments" kind-of="garments" material="Linen" price="23" weight="1.8" stock-per-capita="0.025"/>
   <resource id="fur_garments" kind-of="garments" material="Fur" price="28" weight="3.5" stock-per-capita="0.0213"/>
@@ -176,9 +176,9 @@
   <resource id="old_clothes" name="Second-hand Clothes" category="goods" price="6" weight="2.2" stock-per-capita="0.05" life-days="100" rags="0.4" scrap="wool_rags:0.5"/>
   <resource id="hats" name="Hats and Hoods" material="Felt" category="goods" price="7" weight="0.2" stock-per-capita="0.022" life-days="400" want="1" scrap="wool_rags:0.2"/>
   <resource id="wool_hats" kind-of="hats" material="Wool" price="6.5" weight="0.2" stock-per-capita="0.0276" scrap="wool_rags:0.2"/>
-  <resource id="veils" name="Veils and Hairnets" material="Linen" category="goods" price="5" weight="0.1" stock-per-capita="0.0115" life-days="400" want="0.4" rags="0.3"/>
+  <resource id="veils" washes="true" name="Veils and Hairnets" material="Linen" category="goods" price="5" weight="0.1" stock-per-capita="0.0115" life-days="400" want="0.4" rags="0.3"/>
   <resource id="silk_veils" kind-of="veils" material="Silk" price="7" weight="0.05" stock-per-capita="0.0083"/>
-  <resource id="hose" name="Hose" material="Wool" category="goods" price="7" weight="0.4" stock-per-capita="0.09852" life-days="200" want="1" scrap="wool_rags:0.2"/>
+  <resource id="hose" washes="true" name="Hose" material="Wool" category="goods" price="7" weight="0.4" stock-per-capita="0.09852" life-days="200" want="1" scrap="wool_rags:0.2"/>
   <resource id="gloves" name="Gloves" material="Leather" category="goods" price="6" weight="0.15" stock-per-capita="0.02481" life-days="400" want="0.5" scrap="scrap_leather:0.1"/>
   <resource id="shoes" name="Shoes" material="Leather" category="goods" price="12" weight="0.9" stock-per-capita="0.1093" life-days="180" want="1" scrap="scrap_leather:0.25"/>
   <resource id="pattens" name="Clogs and Pattens" material="Wood" category="goods" price="5" weight="1.1" stock-per-capita="0.01985" life-days="400" want="0.4"/>
@@ -255,6 +255,8 @@
   <resource id="presses" name="Printing Presses" category="goods" price="45" weight="150" stock-per-capita="0.0003" tool-days="2000"/>
   <resource id="nets" name="Fishing Nets" material="Hemp" category="goods" price="8" weight="6" stock-per-capita="0.007717" tool-days="160"/>
   <resource id="needles" name="Needles" material="Copper" category="goods" price="1" weight="0.01" stock-per-capita="0.03483" life-days="300" want="0.4" tool-days="60"/>
+  <!-- baited on the long lines of the fishers, and lost there: assets/jobs/15_fishmongers.xml -->
+  <resource id="fish_hooks" name="Fish Hooks" category="goods" price="1" weight="0.01" stock-per-capita="0.02"/>
   <resource id="knives" name="Knives and Shears" material="Iron" category="goods" price="5" weight="0.3" stock-per-capita="0.03065" life-days="700" want="0.9" tool-days="220" scrap="scrap_iron:0.2"/>
   <resource id="quills" name="Quills and Ink" category="goods" price="1" weight="0.1" stock-per-capita="0.002659" tool-days="30"/>
   <resource id="cauldron" name="Pot" material="Copper" category="goods" price="14" weight="7" stock-per-capita="0.0065" life-days="1200" want="0.8" tool-days="900" trip-days="400" scrap="scrap_copper:0.35"/>

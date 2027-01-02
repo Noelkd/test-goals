@@ -115,6 +115,8 @@ class Nobility {
 
   bool give(Sim& sim, int seat, float coin);       // a gift to the house; false if the player cannot pay
 
+  struct FeastTally { int feasts = 0; double food = 0, coin = 0, full = 0; } feastTally;  // full: the sum of how much of it was on the table
+
  private:
   friend class Feuds;
   void gather(const Sim& sim);
@@ -124,7 +126,7 @@ class Nobility {
   void fillPosts(Sim& sim);
   void riot(Sim& sim, int seat);
   void feast(Sim& sim, int seat);
-  double feastPrice(const Sim& sim, int seat) const;
+  double feastPrice(const Sim& sim, int seat) const;  // the most they spend on one
   void tell(const Sim& sim, int seat, int level, const std::string& text);
   bool inHousehold(const Sim& sim, const Agent& a, int seat) const;
 

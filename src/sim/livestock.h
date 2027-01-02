@@ -2,7 +2,8 @@
 // The cattle, sheep, goats and mares of the farms, every one of them, and the way they go to the butcher.
 //
 // Each herd has a keeper (an occupation with herd="..." in assets/jobs/05_farm.xml) and stands where the keeper works that
-// day. A herd that nobody has looked after for some nights goes wild. Young are born in spring and grown by the next. A keeper keeps the best females for breeding and sells the rest over
+// day. A herd that nobody has looked after for some nights goes wild. Young are born in spring and grown by the next,
+// if there is a male in the herd or at a farm near by; a keeper without one gets one from another herd. A keeper keeps the best females for breeding and sells the rest over
 // the year, evenly, as the corn is threshed. Cows and goats give milk every day, which dairymaids come for (sim/dairy.h);
 // sheep are shorn in June and July.
 //
@@ -99,11 +100,14 @@ class Livestock {
   std::vector<Herd> wild;             // nobody's any more: no farm, no keeper, nothing for the market. They have young, and wander
   std::vector<Drive> drives;
   int died = 0;                       // on the farms, since the world began; their hides went to the keepers
+  int siresFetched = 0;               // males that a herd without one got from another
+  bool sired(const Sim& sim, const Herd& h) const;  // there is a grown male in it, or at a farm near by
 
  private:
   Beast add(int32_t born, bool male, bool keep);
   void assign(Sim& sim);
   void goWild(Sim& sim);
+  void fetchSire(Sim& sim, Herd& h);
   uint32_t last_ = 0, lastHerd_ = 0;
 };
 

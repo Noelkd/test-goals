@@ -58,6 +58,7 @@ struct ResourceDef {
   float lampNight = 0;      // of lamp oil: how much a street lantern burns in a night (Sim::lampRound)
   bool shopOnly = false;    // sold="shop": over the counter of the adventurers' shop, which has it made to order; no maker brings it to the market
   int second = -1;          // of clothes: what those buy instead who cannot pay for new ones; it lasts lifeDays of its own
+  bool washes = false;      // clothes that go to the launderers, and last longer for it (sim/comforts.h)
   float rags = 0;           // linen rags left of one that is past mending
   struct Left { int res = -1; float qty = 0; };
   std::vector<Left> scrap;  // and what else is left of one that is worn out: old iron, copper, leather, wool, or wood for the fire (sim/clothes.h)
@@ -129,6 +130,7 @@ class Economy {
   int potions = -1, elixirs = -1, care = -1;  // what makes people well again (Sim::treat)
   int maps = -1, trinkets = -1;  // who has a chart walks faster in open country, and a trinket brings luck (Sim::pace, Sim::luck)
   int seals = -1;    // wax for papers and letters (sim/contracts.h)
+  int linen = -1;    // for bandages
   int coinage = -1;  // new coin: what a moneyer strikes is money at once, and never a ware
   std::vector<int> imports;
   ShipDef ship;

@@ -139,6 +139,12 @@ int Planning::remedyAsks(Sim& sim, int town, int guild, const std::string& struc
   return k.id;
 }
 
+// Builders on a lot use what the site has bought, and the client pays them. When it has run out they do small jobs for others.
+bool Planning::busyAt(int building) const {
+  const Works* k = siteAt(building);
+  return k && k->stage == Building_ && k->purse > 0 && k->done < k->need * k->stocked() - 1e-3f;
+}
+
 bool Planning::mayTurnOver(int building) const {
   for (const Works& k : works) {
     if (k.building != building) continue;
@@ -513,6 +519,16 @@ void Planning::open(Sim& sim, Works& k, const Vec2& at, float rot) {
   buy(sim, k);
 }
 
+// Stone or tiles have become dearer than was agreed, and the purse cannot pay for them. Whoever asked for the building puts in
+// what is missing, as far as they can. When nothing has come for a while the town does, so that no lot stands half built for good.
+void Planning::topUp(Sim& sim, Works& k, double need) {
+  constexpr int kPatience = 6;  // days
+  const double lack = need - k.purse, own = std::min(lack, std::max(0.0, available(sim, k)));
+  if (own > 0) charge(sim, k, own), k.purse += own, tally.toppedUp += own;
+  double& chest = sim.world.settlements[(size_t)k.town].treasury;
+  if (const double rest = std::min(need - k.purse, std::max(0.0, chest) * 0.1); k.idle > kPatience && rest > 0) chest -= rest, k.purse += rest, tally.toppedUp += rest;
+}
+
 // Materials are bought at the market as the work goes on, always a fifth ahead of it, and tiles and glass earlier.
 void Planning::buy(Sim& sim, Works& k) {
   for (auto& m : k.materials) {
@@ -528,8 +544,11 @@ void Planning::buy(Sim& sim, Works& k) {
     } else {
       from->demandToday[(size_t)m.res] += want;
     }
-    const float got = std::min(want, std::max(0.f, from->marketStock[(size_t)m.res]));
-    const double cost = std::min(k.purse, (double)got * sim.priceOf(from->id, m.res));
+    float got = std::min(want, std::max(0.f, from->marketStock[(size_t)m.res]));
+    const double each = sim.priceOf(from->id, m.res);
+    if (got * each > k.purse) topUp(sim, k, got * each);
+    got = (float)std::min((double)got, k.purse / std::max(1e-6, each));  // nothing leaves the stall unpaid
+    const double cost = std::min(k.purse, (double)got * each);
     from->marketStock[(size_t)m.res] -= got;
     from->marketCoin += cost, k.purse -= cost;
     m.bought += got;

@@ -28,6 +28,7 @@ constexpr int kLate = 240;          // minutes after which a drive is taken as a
 constexpr uint32_t kVealOneIn = 3;  // bull calves that are sold young
 constexpr int kVealFrom = 20, kVealDays = 85;  // at an age of so many days, some sooner and some later: vellum all through the year
 constexpr float kVealUnits = 3.f;   // of livestock in a calf
+constexpr float kNextDoor = 1500.f; // metres between two farms, for a bull to be led over
 
 uint64_t mix(uint32_t id, int a, int b) { return hash64((uint64_t)id * 2654435761u + (uint64_t)a * 7919u + (uint64_t)b * 104729u); }
 float roll(uint32_t id, int a, int b) { return (float)(mix(id, a, b) >> 40) / 16777216.f; }
@@ -108,7 +109,7 @@ Beast Livestock::add(int32_t born, bool male, bool keep) {
 
 void Livestock::found(Sim& sim) {
   herds.clear(), wild.clear(), drives.clear();
-  last_ = lastHerd_ = 0, died = 0;
+  last_ = lastHerd_ = 0, died = siresFetched = 0;
   if (sim.econ.livestock < 0) return;
   const int doy = sim.dayOfYear(), year0 = sim.day() - doy, Y = Sim::kDaysPerYear;
   for (Agent& a : sim.agents) {
@@ -172,6 +173,55 @@ void Livestock::assign(Sim& sim) {
     if (a.alive && sim.jobs.occ(a.occ).herd != SK_none && !has[a.id] && farmer >= 0) sim.changeTrade(a, farmer);
 }
 
+// Without a grown male, their own or one from a farm near by, there are no young.
+bool Livestock::sired(const Sim& sim, const Herd& h) const {
+  const int day = sim.day();
+  const bool tame = h.farm >= 0;
+  auto has = [&](const Herd& o) { return std::any_of(o.beasts.begin(), o.beasts.end(), [&](const Beast& b) { return b.male && (b.keep || !tame) && grown(b, day); }); };
+  if (has(h)) return true;
+  if (!tame) return false;
+  const Building& at = sim.world.buildings[(size_t)h.farm];
+  return std::any_of(herds.begin(), herds.end(), [&](const Herd& o) {
+    if (o.id == h.id || o.kind != h.kind || o.farm < 0 || o.keeper < 0 || !has(o)) return false;
+    const Building& b = sim.world.buildings[(size_t)o.farm];
+    return dist2({at.x, at.y}, {b.x, b.y}) < kNextDoor * kNextDoor;
+  });
+}
+
+// The nearest herd that has a male to spare sells it, or takes a grown female for it when the keeper has not the coin.
+void Livestock::fetchSire(Sim& sim, Herd& h) {
+  if (h.farm < 0 || h.keeper < 0) return;
+  const int day = sim.day();
+  const Building& at = sim.world.buildings[(size_t)h.farm];
+  auto spare = [&](const Beast& b, bool male) { return b.male == male && !b.keep && grown(b, day) && ageOf(b, day) <= kOld; };
+  Herd* from = nullptr;
+  float best = 1e30f;
+  for (Herd& o : herds) {
+    if (o.id == h.id || o.kind != h.kind || o.farm < 0 || o.keeper < 0) continue;
+    if (std::none_of(o.beasts.begin(), o.beasts.end(), [&](const Beast& b) { return spare(b, true); })) continue;
+    const Building& b = sim.world.buildings[(size_t)o.farm];
+    if (const float d = dist2({at.x, at.y}, {b.x, b.y}); d < best) best = d, from = &o;
+  }
+  if (!from) return;
+  const auto male = std::find_if(from->beasts.begin(), from->beasts.end(), [&](const Beast& b) { return spare(b, true); });
+  const auto female = std::find_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return spare(b, false); });
+  Agent &buyer = sim.agents[(size_t)h.keeper], &seller = sim.agents[(size_t)from->keeper];
+  const bool horse = h.kind == SK_horses && sim.econ.horses >= 0;
+  const float price = kPaid * (horse ? sim.priceOf(h.town, sim.econ.horses) : stock(h.kind).units * sim.priceOf(h.town, sim.econ.livestock));
+  Beast b = *male;
+  if (buyer.coin >= price + kFoodCoin) {
+    buyer.coin -= price, buyer.earned -= price, seller.coin += price, seller.earned += price;
+    sim.sales.sold(sim, (int)seller.id, from->farm, horse ? sim.econ.horses : sim.econ.livestock, horse ? 1.f : stock(h.kind).units, price, Sales::Someone, buyer.person);
+    from->beasts.erase(male);
+  } else if (female != h.beasts.end()) {
+    std::swap(*male, *female);
+    h.beasts.erase(female);
+  } else {
+    return;
+  }
+  b.keep = true, h.beasts.push_back(b), ++siresFetched;
+}
+
 // Open country, out of the way of people.
 static bool lonely(const World& w, Vec2 p) {
   const float size = w.worldSizeMeters();
@@ -190,7 +240,7 @@ void Livestock::goWild(Sim& sim) {
   for (Herd& h : wild) {
     const StockDef& def = stock(h.kind);
     std::vector<Beast> born;
-    if (doy < kBirthDays && (float)h.beasts.size() < 1.5f * (float)def.breeders)
+    if (doy < kBirthDays && (float)h.beasts.size() < 1.5f * (float)def.breeders && sired(sim, h))
       for (const Beast& b : h.beasts)
         if (!b.male && grown(b, day) && (int)(mix(b.id, year, 3) % kBirthDays) == doy && roll(b.id, year, 4) < 0.5f * def.young_) born.push_back(add(day, mix(b.id, year, 5) & 1, false));
     h.beasts.erase(std::remove_if(h.beasts.begin(), h.beasts.end(), [&](const Beast& b) { return roll(b.id, day, 6) < 0.002f; }), h.beasts.end());
@@ -257,7 +307,7 @@ void Livestock::night(Sim& sim) {
     // ---- births in spring, and now and then a loss
     const int most = (int)((float)def.breeders * (1.f + 2.2f * def.young_));
     std::vector<Beast> born;
-    if (doy < kBirthDays)
+    if (doy < kBirthDays && sired(sim, h))
       for (const Beast& b : h.beasts) {
         if (b.male || !b.keep || !grown(b, day) || (int)(mix(b.id, year, 3) % kBirthDays) != doy) continue;
         const float expect = (int)h.beasts.size() > most ? 0.f : def.young_ * (0.5f + 0.5f * std::min(1.f, h.care / 0.85f));
@@ -283,6 +333,7 @@ void Livestock::night(Sim& sim) {
       int& have = b.male ? sires : breeders;
       if (!b.keep && grown(b, day) && ageOf(b, day) <= kOld && have < (b.male ? 1 : def.breeders)) b.keep = true, ++have;
     }
+    if (sires == 0) fetchSire(sim, h);
     // ---- how many may go: the rest have to last until the next are grown
     const int sale = forSale(h, day);
     const float price = town.priceMul[(size_t)(h.kind == SK_horses && sim.econ.horses >= 0 ? sim.econ.horses : sim.econ.livestock)];

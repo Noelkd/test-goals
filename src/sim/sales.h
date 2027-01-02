@@ -17,6 +17,7 @@ struct Agent;
 struct SalesRules {
   int keep = 14;                   // days a line stays in the book
   float lines = 400;               // that go on a sheet, of paper or else of parchment
+  float margin = 1.25f;            // as many sheets' worth when they write small and between the lines. Then no more goes on it
   bool load(const std::string& assetsDir, std::string& err);
 };
 
@@ -36,11 +37,13 @@ class Sales {
     std::vector<Line> lines;        // oldest day first
     float written = 0;              // on the sheet that is begun, in lines
     double total = 0;               // coins, ever
+    PersonId last = kNoPerson;      // who sold something last, and has to see to the next sheet
   };
   struct Tally {
     long sales = 0, lines = 0;
     double coin = 0, sheets = 0;
     int noSheet = 0;
+    long unwritten = 0;             // lines for which there was no room left
   };
 
   SalesRules rules;

@@ -22,7 +22,7 @@ struct StructureDef;
 // First guesses, all of them, for purses of about 20 coins and a day's living of about 4. Coins and days.
 struct PlanningRules {
   float dues = 0.005f, duesFree = 15, purseKept = 200, firstDues = 10, loanDues = 4;   // a guild short of money takes this part of what each member has above duesFree, nightly; firstDues times as much for a building the town has none of, loanDues times while it owes the bank
-  float dayPay = 5;                                      // on top of a builder's wage, for each day's work on a lot
+  float dayPay = 8;                                      // a builder's wage for each day's work on a lot, where they have no small jobs to live on
   float workPerArea = 0.5f, yardWork = 0.15f;            // days of work per square metre of a building, and of an open yard
   float lotFee = 0.05f;                                  // of the price, to the town; a greedy lord doubles it
   float ownPart = 0.25f, interest = 0.10f;               // the least a client pays themselves; the interest on a loan, in all
@@ -105,6 +105,7 @@ class Planning {
     std::vector<double> bought;            // by resource: what went into buildings
     std::vector<int> lacking;              // by resource: nights on which a lot got less of it than it asked for
     int days = 0, done = 0, idle = 0;      // from the lot to the last day's work, over so many that were finished; nights on which a lot had come no further
+    double toppedUp = 0;                   // coin put in later, as materials had become dearer
   } tally;
 
   void found(Sim& sim);                    // when a world has been made and peopled
@@ -131,6 +132,7 @@ class Planning {
   double playerSavings(const Sim& sim, int town) const;
 
   const Works* siteAt(int building) const; // the works going on there, or nullptr
+  bool busyAt(int building) const;         // a lot with materials for somebody to work with, and pay
   const Works* ownerOf(int building) const;  // of a building that pays rent, or nullptr
   std::string clientName(const Sim& sim, const Works& k) const;  // "the Bakers' Company", "Anna Reed", "you"
   // What is painted on the board by a building site.
@@ -159,6 +161,7 @@ class Planning {
   void clearOut(Sim& sim, int building);   // nobody is left inside
   void finish(Sim& sim, Works& k);
   void buy(Sim& sim, Works& k);
+  void topUp(Sim& sim, Works& k, double need);
   void collect(Sim& sim);                  // dues, rent, savings and what is owed
   void wishes(Sim& sim, int town);         // who asks for something tonight
   void hire(Sim& sim, int town);

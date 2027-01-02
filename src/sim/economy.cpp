@@ -69,6 +69,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
       number("trip-days", d.tripDays), number("trip-finds", d.tripFinds), number("burn-hours", d.burnHours), number("lamp-night", d.lampNight);
       d.bundle = std::clamp(std::atoi(r->attr("bundle", "1").c_str()), 1, 250);
       d.shopOnly = r->attr("sold") == "shop";
+      d.washes = r->attr("washes", "false") == "true";
     }
     number("rags", d.rags);
     d.grows = r->attr("grows");
@@ -167,7 +168,7 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
     if (const ResourceDef& d = res_[(size_t)i]; !d.food && !d.service && !d.shopOnly && d.plants.empty() && d.larder >= 0.6f) dishes_.push_back(i);
   for (int f : foods_)
     if (res_[(size_t)f].raw) dishes_.push_back(f);
-  haulage = index("haulage"), coinage = index("coinage");
+  haulage = index("haulage"), coinage = index("coinage"), linen = index("linen");
   candles = index("candles");
   if (candles >= 0 && res_[(size_t)candles].burnHours <= 0) candles = -1;
   for (int i = (int)res_.size() - 1; i >= 0; --i)

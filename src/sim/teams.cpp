@@ -22,6 +22,8 @@ constexpr float kSwap = 0.25f;         // of the price of a steer, for a young o
 constexpr float kPaid = 0.95f;         // of the market's price, as between other makers
 constexpr float kFoodCoin = 4.f;       // that everybody keeps
 constexpr float kDies = 0.0002f;       // any night
+constexpr float kStarves = 0.02f;      // and when it has had next to nothing to eat for weeks
+constexpr float kWeak = 0.4f;          // of the pace of a team that is well fed, for one that has had nothing for a long time
 constexpr float kLoad[SK_COUNT] = {1.f, 0.2f, 0.2f, 1.f};  // cartloads of dung a day from each grown beast in the yard,
 constexpr float kPasture = 0.4f;       // and the part of it that can be had when they are out on the grass
 constexpr float kRots = 0.01f;         // of a heap, every night
@@ -42,7 +44,7 @@ void Sim::startTeams() {
   for (size_t i = 0; i < farmland.farms.size(); ++i) {
     Farm& f = farmland.farms[i];
     f.oxen.clear(), f.ploughs.clear();
-    f.ploughman = -1, f.dung = 0;
+    f.ploughman = -1, f.dung = 0, f.oxCare = 1;
     if (econ.ploughs < 0 || econ.livestock < 0 || f.hands == 0) continue;
     for (size_t k = 0; k < teamsFor(f.hands); ++k) {
       f.ploughs.push_back(0.1f + 0.9f * hashFloat((int)i, (int)k, 9301));
@@ -104,10 +106,19 @@ float Sim::heart(const Farm& f, const Field& fd, uint8_t use) const {
   return 1.f + kDungYield * fd.dunged * (use == LU_winter_corn ? 1.f : 0.5f) + (use == LU_winter_corn ? kDitchYield * f.ditches : 0.f);
 }
 
+// In the stall from December to the middle of March.
+float Sim::oxHayUntilGrass(const Farm& f, int doy) const {
+  const int days = doy >= kWinter ? kDaysPerYear - doy + kGrass : doy < kGrass ? kGrass - doy : kDaysPerYear - kWinter + kGrass;
+  return kOxHay * (float)days * (float)f.oxen.size();
+}
+
+// Hungry oxen pull less, and a team keeps fewer hands busy.
+float Farm::pull() const { return kWeak + (1.f - kWeak) * std::min(1.f, oxCare / 0.85f); }
+
 float Sim::plough(Farm& f, float work) {
   if (econ.ploughs < 0) return work;
   const size_t teams = f.teams();
-  const float led = std::min(work, kBehind * (float)teams), rest = work - led;
+  const float led = std::min(work, kBehind * (float)teams * f.pull()), rest = work - led;
   farmland.tally.ploughed += led, farmland.tally.hoed += rest;
   for (size_t k = 0; k < teams; ++k) f.ploughs[k] -= led / kBehind / (float)teams / econ.def(econ.ploughs).toolDays;
   return led + kByHoe * rest;
@@ -130,7 +141,14 @@ void Sim::keepTeams(Farm& f, const std::vector<Agent*>& hands, int doy) {
   Settlement& s = world.settlements[(size_t)f.settlement];
   Farmland::Tally& tally = farmland.tally;
   const int today = day();
-  if (doy >= kWinter || doy < kGrass) f.stack = std::max(0.f, f.stack - kOxHay * (float)f.oxen.size());
+  float fed = 1.f;
+  if (const float need = kOxHay * (float)f.oxen.size(); need > 0 && (doy >= kWinter || doy < kGrass)) {  // of the farm's own hay, and when that is gone from the market
+    const float own = std::min(need, f.stack);
+    f.stack -= own;
+    const float all = own + (own < need ? feedFor(f, **std::max_element(hands.begin(), hands.end(), [](const Agent* x, const Agent* y) { return x->coin != y->coin ? x->coin < y->coin : x->id > y->id; }), need - own, econ.hay, 1.f) : 0.f);
+    fed = all / need, tally.oxHay += all, tally.oxHungry += (1.f - fed) * (float)f.oxen.size();
+  }
+  f.oxCare += (fed - f.oxCare) * 0.1f;
   // ---- ploughs
   const size_t wanted = teamsFor((int)hands.size());
   for (size_t k = f.ploughs.size(); k-- > 0;)
@@ -143,7 +161,7 @@ void Sim::keepTeams(Farm& f, const std::vector<Agent*>& hands, int doy) {
   }
   // ---- oxen: one that dies leaves its hide
   for (size_t k = f.oxen.size(); k-- > 0;) {
-    if (roll(f.oxen[k].id, today, 6) >= kDies) continue;
+    if (roll(f.oxen[k].id, today, 6) >= (f.oxCare < 0.2f ? kStarves : kDies)) continue;
     f.oxen.erase(f.oxen.begin() + (std::ptrdiff_t)k), ++tally.oxenDied;
     const Livestock::Skin skin = Livestock::skinOf(econ, SK_cattle, true);
     if (skin.res < 0) continue;

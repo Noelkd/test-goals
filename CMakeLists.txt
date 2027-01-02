@@ -33,6 +33,7 @@ add_library(goalsim STATIC
   src/sim/clothes.cpp
   src/sim/candles.cpp
   src/sim/hearths.cpp
+  src/sim/comforts.cpp
   src/sim/contracts.cpp
   src/sim/leases.cpp
   src/sim/apprentices.cpp

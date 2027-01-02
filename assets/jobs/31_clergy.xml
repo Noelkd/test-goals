@@ -24,9 +24,9 @@
     <occupation id="deacon" name="Deacon" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
     <occupation id="dean" name="Dean" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
     <occupation id="friar" name="Friar" at="street" headcount="0.474" outputs="prayers:9"/>
-    <occupation id="monk" name="Monk" at="temple" site="clergy_workshop" headcount="0.947" tool="books" outputs="prayers:4.5,writing:1.12"/>
-    <occupation id="nun" name="Nun" at="temple" site="clergy_workshop" headcount="1.703" tool="books" outputs="prayers:4.5,care:0.75"/>
-    <occupation id="parish_clerk" name="Parish Clerk" at="temple" headcount="0.947" tool="quills" outputs="prayers:4.5,writing:1.12"/>
+    <occupation id="monk" name="Monk" at="temple" site="clergy_workshop" headcount="0.947" tool="books" inputs="paper:0.45|parchment:0.45" outputs="prayers:4.5,writing:1.12"/>
+    <occupation id="nun" name="Nun" at="temple" site="clergy_workshop" headcount="1.703" tool="books" inputs="linen:0.05|rags:0.1,wild_flowers:0.08|honey:0.06|salt:0.06" outputs="prayers:4.5,care:0.75"/>
+    <occupation id="parish_clerk" name="Parish Clerk" at="temple" headcount="0.947" tool="quills" inputs="paper:0.45|parchment:0.45" outputs="prayers:4.5,writing:1.12"/>
     <occupation id="parson" name="Parson" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
     <occupation id="prebendary" name="Prebendary" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>
     <occupation id="rector" name="Rector" at="temple" headcount="0.291" tool="books" inputs="candles:6" outputs="prayers:15"/>

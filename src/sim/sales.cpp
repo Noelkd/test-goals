@@ -30,10 +30,15 @@ void Sales::found() { shops_.clear(), guilds_.clear(), tally = {}; }
 // Today's lines are at the end.
 void Sales::add(Book& b, const Line& l, bool names) {
   b.total += l.coin;
+  if (l.seller) b.last = l.seller;
   for (size_t i = b.lines.size(); i-- > 0 && b.lines[i].day == l.day;) {
     Line& x = b.lines[i];
     if (x.res != l.res || (names && (x.to != l.to || x.buyer != l.buyer || (l.to == Someone && x.seller != l.seller)))) continue;  // what goes to the market goes there together
     x.times += l.times, x.qty += l.qty, x.coin += l.coin;
+    return;
+  }
+  if (b.written >= rules.margin * rules.lines) {  // there is no room left on the sheet, and nobody has found a new one
+    ++tally.unwritten;
     return;
   }
   b.lines.push_back(l);
@@ -99,42 +104,43 @@ void Sales::night(Sim& sim) {
     for (auto it = books->begin(); it != books->end();) {
       Book& b = it->second;
       b.lines.erase(b.lines.begin(), std::find_if(b.lines.begin(), b.lines.end(), [&](const Line& l) { return l.day >= first; }));
-      if (b.lines.empty()) {
+      if (b.lines.empty() && b.written < rules.lines) {
         it = books->erase(it);
         continue;
       }
       ++it;
-      if (b.written < rules.lines) continue;
-      // the sheet is full: whoever sold the last thing buys the next one, or the guild, or the stallkeepers
-      Settlement& s = sim.world.settlements[(size_t)sim.world.buildings[(size_t)b.building].settlement];
-      const int on = paper >= 0 && s.marketStock[(size_t)paper] >= 1.f ? paper : parchment;
-      s.demandToday[(size_t)(paper >= 0 ? paper : parchment)] += 1.f;
-      const float cost = on >= 0 ? sim.priceOf(s.id, on) : 0.f;
-      if (on < 0 || s.marketStock[(size_t)on] < 1.f) {
-        ++tally.noSheet;  // they write between the lines
-        continue;
+      while (b.written >= rules.lines) {  // a big guild fills several in a day
+        // the sheet is full: whoever sold the last thing buys the next one, or the guild, or the stallkeepers
+        Settlement& s = sim.world.settlements[(size_t)sim.world.buildings[(size_t)b.building].settlement];
+        const int on = paper >= 0 && s.marketStock[(size_t)paper] >= 1.f ? paper : parchment;
+        s.demandToday[(size_t)(paper >= 0 ? paper : parchment)] += 1.f;
+        const float cost = on >= 0 ? sim.priceOf(s.id, on) : 0.f;
+        if (on < 0 || s.marketStock[(size_t)on] < 1.f) {
+          ++tally.noSheet;  // they write between the lines, as long as there is room
+          break;
+        }
+        if (b.guild >= 0) {
+          double& purse = sim.planning.purses[(size_t)s.id * (size_t)sim.jobs.count() + (size_t)b.guild];
+          if (purse < cost) break;
+          purse -= cost, s.marketCoin += cost;
+        } else if (const PersonId who = b.last) {
+          const int i = sim.families.person(who).agent;
+          if (i < 0 || sim.agents[(size_t)i].coin < cost + 3.f) break;
+          sim.agents[(size_t)i].coin -= cost, s.marketCoin += cost;
+        }
+        s.marketStock[(size_t)on] -= 1.f, b.written -= rules.lines, tally.sheets += 1;
       }
-      if (b.guild >= 0) {
-        double& purse = sim.planning.purses[(size_t)s.id * (size_t)sim.jobs.count() + (size_t)b.guild];
-        if (purse < cost) continue;
-        purse -= cost, s.marketCoin += cost;
-      } else if (const PersonId who = b.lines.back().seller) {
-        const int i = sim.families.person(who).agent;
-        if (i < 0 || sim.agents[(size_t)i].coin < cost + 3.f) continue;
-        sim.agents[(size_t)i].coin -= cost, s.marketCoin += cost;
-      }
-      s.marketStock[(size_t)on] -= 1.f, b.written -= rules.lines, tally.sheets += 1;
     }
 }
 
 const Sales::Book* Sales::of(int building) const {
   const auto it = shops_.find(building);
-  return it == shops_.end() ? nullptr : &it->second;
+  return it == shops_.end() || it->second.lines.empty() ? nullptr : &it->second;
 }
 
 const Sales::Book* Sales::ofGuild(int building) const {
   const auto it = guilds_.find(building);
-  return it == guilds_.end() ? nullptr : &it->second;
+  return it == guilds_.end() || it->second.lines.empty() ? nullptr : &it->second;
 }
 
 size_t Sales::linesKept() const {
