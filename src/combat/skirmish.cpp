@@ -604,7 +604,7 @@ void Skirmish::mauled(Sim& sim, int agent, const std::string& by, bool killed) {
 
 void Skirmish::layLow(Sim& sim, Combatant& v, bool blunt) {
   Agent& a = sim.agents[(size_t)v.agent];
-  sim.thefts.struckDown(sim, v.agent);
+  sim.thefts.struckDown(sim, v.agent), sim.rustlers.struckDown(sim, v.agent), sim.gold.struckDown(sim, v.agent);
   v.downFor = 0;
   v.f.vel = {0, 0};
   a.health = 0;

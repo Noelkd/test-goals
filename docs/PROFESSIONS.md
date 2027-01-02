@@ -73,6 +73,8 @@ More ways to write down what a trade uses and makes:
 * **What comes from abroad**: a resource with `import="true"` is brought by the spice ship (`<ship>` in `economy.xml`). A trade can only sell it as a dealer, with the ware in both `inputs` and `outputs`; the loader says so if not.
   They buy at the dock when the ship is in, at `dock-price` of the market price. Use it only for what cannot grow or be dug on the island.
 * **What is smuggled**: an import with `untaxed="true"` is not declared. Whoever deals in it fetches it off the ship after nine in the evening, at `run-price`, and pays no harbour dues.
+  It is of no use until somebody makes the honest ware of it: a trade with it among its `inputs` may put out an import without dealing in it (the black marketeers).
+* `loot="7"`: about how many coins one robbery brings. They come from somebody's purse or chest (`src/sim/theft.cpp`), so this is no wage: who finds nobody to rob earns nothing.
 * `steals="stalls"`, `"homes"` or `"cargo"` (off the carts that bring up what the ship has landed): takes real things from others (`src/sim/theft.cpp`), which go to
   somebody of their town with `fences="true"`. A thief needs no `outputs`.
 * `clips="true"`: the silver they make is pared off the coin in the town's tills, as many coins for each as a moneyer strikes from it. The mint makes up for them.

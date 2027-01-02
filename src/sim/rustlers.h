@@ -89,6 +89,8 @@ class Rustlers {
   void minute(Sim& sim);
   void settle(Sim& sim);               // midnight, after the drives have come in: rustlers go home, guards stay
 
+  void struckDown(Sim& sim, int agent);  // whoever drove stolen beasts: they go home
+
   const Raid* raidOf(const Agent& a) const;
   const Guard* guardOf(const Agent& a) const;
   const Request* requestOf(uint32_t herd) const;
@@ -112,6 +114,7 @@ class Rustlers {
   void fight(Sim& sim, Raid& r, bool& over);
   bool driveOff(Sim& sim, Raid& r);
   bool seen(Sim& sim, Raid& r);
+  int handBack(Sim& sim, Raid& r);
   void share(Sim& sim, Raid& r);
   void disband(Sim& sim, Raid& r);
   void farmers(Sim& sim);

@@ -490,10 +490,15 @@ void Realm::plunder(Sim& sim, Band& b, int32_t m) {
     const float greed = (p.kind == Party::Raid ? 0.12f : 0.05f) * (float)here;
     for (int f : sim.econ.foods()) {
       const float n = std::min(greed * 0.25f, s.marketStock[(size_t)f] * 0.0005f);
-      s.marketStock[(size_t)f] -= n, p.food += n * sim.econ.def(f).nutrition;
+      if (n <= 0.f) continue;
+      s.marketStock[(size_t)f] -= n;
+      const auto has = std::find_if(p.wares.begin(), p.wares.end(), [&](const Ware& x) { return x.res == f; });
+      if (has != p.wares.end()) has->qty += n;
+      else p.wares.push_back({f, n});
     }
     const float coin = (float)std::min((double)greed * 1.5, std::max(0.0, s.marketCoin * 0.001));
     s.marketCoin -= coin, p.coin += coin;
+    if (p.tags.ownedBy.empty()) p.tags.fence("the market of " + s.name, kNoPerson), p.tags.soldBy = std::string("the ") + breed(b.race).plural + " of " + b.name;
     if (seen || p.kind != Party::Raid) return;
     if (rng_.chance(b.race == RC_orc ? 0.014f : 0.007f)) {
       std::string who;
@@ -526,6 +531,27 @@ void Realm::plunder(Sim& sim, Band& b, int32_t m) {
   o.food -= n, p.food += n;
 }
 
+void Realm::giveBack(Sim& sim, Band& b) {
+  Party& p = b.party;
+  if (p.town < 0 || (p.wares.empty() && p.coin <= 0.f)) return;
+  Settlement& s = sim.world.settlements[(size_t)p.town];
+  for (const Ware& x : p.wares) s.marketStock[(size_t)x.res] += x.qty, tally_.returned += x.qty * sim.econ.def(x.res).nutrition;
+  s.marketCoin += p.coin;
+  news(sim, util::fmt("What the %s of %s had stolen was found, and is back with %s.", breed(b.race).plural, b.name.c_str(), p.tags.ownedBy.c_str()));
+}
+
+std::string Realm::booty(const Sim& sim, const Being& b) const {
+  const Party& p = bands_[(size_t)b.band].party;
+  if (!b.inParty || !p.tags.stolen()) return {};
+  float food = 0;
+  for (const Ware& x : p.wares) food += x.qty;
+  std::string what;
+  if (const Ware* most = p.wares.empty() ? nullptr : &*std::max_element(p.wares.begin(), p.wares.end(), [](const Ware& x, const Ware& y) { return x.qty < y.qty; }); most && food >= 0.5f)
+    what = util::lower(sim.econ.def(most->res).name) + (p.wares.size() > 1 ? " and other food" : "");
+  if (p.coin >= 1.f) what += (what.empty() ? "" : ", and ") + util::fmt("%d coins", (int)p.coin);
+  return what.empty() ? what : what + " that belong to " + p.tags.ownedBy;
+}
+
 void Realm::runParty(Sim& sim, int bi, int32_t m) {
   Band& b = bands_[(size_t)bi];
   Party& p = b.party;
@@ -537,6 +563,7 @@ void Realm::runParty(Sim& sim, int bi, int32_t m) {
     if (x.inParty) ++n, there += dist(x.f.pos, p.goal) < 14.f;
   }
   if (!n) {
+    giveBack(sim, b);
     b.party = {};
     return;
   }
@@ -579,7 +606,7 @@ void Realm::runParty(Sim& sim, int bi, int32_t m) {
       }
       plunder(sim, b, m);
       if (m < p.until) return;
-      if (p.kind == Party::Theft && p.food + p.coin > 0.5f) {
+      if (p.kind == Party::Theft && (!p.wares.empty() || p.coin > 0.5f)) {
         ++tally_.thefts;
         const std::string text = util::fmt("Something was stolen from a farm near %s in the night. There were %s tracks.", where.c_str(), breed(b.race).name);
         sim.diplomacy.wrong({m, me, FK_human, p.town, 0, text}, 8.f);
@@ -591,6 +618,7 @@ void Realm::runParty(Sim& sim, int bi, int32_t m) {
       for (int i = b.first; i < b.first + b.count; ++i)
         back += beings_[(size_t)i].inParty && dist(beings_[(size_t)i].f.pos, b.home) < 30.f;
       if (back < n) return;
+      for (const Ware& x : p.wares) p.food += x.qty * sim.econ.def(x.res).nutrition;  // into the pot, and nobody asks any more whose it was
       b.food += p.food, b.coin += p.coin;
       if (p.town >= 0) tally_.foodStolen += p.food, tally_.coinStolen += p.coin;
       for (int i = b.first; i < b.first + b.count; ++i)

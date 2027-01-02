@@ -1094,7 +1094,7 @@ void Sim::act(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isShift) {
       a.activity = ACT_social;
     } else {
       if (a.activity == ACT_social) a.activity = ACT_walk;
-      advanceMovement(a, m);
+      advanceMovement(a, td, m);
     }
   }
 
@@ -1676,12 +1676,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     for (auto& find : oc.finds)
       if (!toOrder && stored(a, find.res) < 5.f && a.rng.f() < find.qty * flow) stow(a, find.res, 1.f), td.supply[base + (size_t)find.res] += 1.f;
   }
-  if (oc.loot > 0 && ok && town.marketCoin > town.population * 1.0) {
-    // A thief's living comes out of the market's tills, and a well-kept town leaves less to take.
-    const float take = oc.loot * flow * std::max(0.2f, 1.3f - town.safety / 100.f);
-    a.coin += take, a.earned += take;
-    td.marketCoin[sid] -= take;
-  }
+  if (oc.forges() && ok) a.forged = std::min(2.f, a.forged + flow);  // whom they sell it to: Thefts::stalk
   if (job.underworld && oc.shift != SHIFT_late) td.order[sid] -= 3.f;
   if (post) {
     const float wage = pay * postWage(a);
@@ -2215,7 +2210,7 @@ float Sim::pace(const Agent& a) const {
   return dist2({a.x, a.y}, s.center) > s.radius * s.radius && hasChart(a) ? kChartPace : 1.f;
 }
 
-void Sim::advanceMovement(Agent& a, int32_t m) {
+void Sim::advanceMovement(Agent& a, ThreadDelta& td, int32_t m) {
   float remaining = 1.45f * 60.f * pace(a);  // 1.45 m/s -> metres per sim minute
   while (remaining > 0.f && a.pathIdx < (int)a.path.size()) {
     Vec2 target = a.path[(size_t)a.pathIdx];
@@ -2243,6 +2238,7 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
   if (a.moveTo == LOC_travel) {
     if (a.travelPhase == 0) {
       // reached the far town: look around for a while
+      if (a.travelDest >= 0) td.guests.push_back({(int)a.id, a.travelDest});
       a.travelPhase = 1;
       a.activity = ACT_explore;
       a.busyUntil = m + 40;
@@ -2259,7 +2255,6 @@ void Sim::advanceMovement(Agent& a, int32_t m) {
       a.standing += 3.5f;
       a.skill = std::min(100.f, a.skill + 0.6f);
       a.purpose = std::min(100.f, a.purpose + 8.f);
-      a.coin += 2.0f;
     }
     return;
   }
@@ -2721,6 +2716,11 @@ void Sim::tick() {
   for (auto& td : chunkDeltas_) {
     daySold_ += td.sold, harbour.tally.minted += td.minted, harbour.tally.clipped += td.clipped;
     mended_ += td.mended;
+    for (auto& [who, town] : td.guests) {  // the town hall gives something for the news and letters they bring
+      const double gift = std::clamp(world.settlements[(size_t)town].treasury, 0.0, kTidings);
+      world.settlements[(size_t)town].treasury -= gift, agents[(size_t)who].coin += (float)gift;
+    }
+    td.guests.clear();
     for (int s = td.sid0; s < td.sid0 + td.sidN; ++s) {
       Settlement& S = world.settlements[(size_t)s];
       S.marketCoin += td.marketCoin[(size_t)s];
@@ -2990,14 +2990,17 @@ int Sim::playerHas(int res) const {
 }
 
 // The cheapest first.
-void Sim::playerGives(int res, int qty) {
+std::vector<Ware> Sim::playerGives(int res, int qty) {
+  std::vector<Ware> given;
   std::vector<int> kinds = econ.kindsOf(res);
   std::sort(kinds.begin(), kinds.end(), [&](int x, int y) { return econ.def(x).price < econ.def(y).price; });
   for (int k : kinds)
     if ((size_t)k < player.goods.size()) {
       const int n = std::min(qty, player.goods[(size_t)k]);
       player.goods[(size_t)k] -= n, qty -= n;
+      if (n > 0) given.push_back({k, (float)n});
     }
+  return given;
 }
 
 float Sim::outputPrice(int settlement, const Occupation& o) const {
@@ -3194,7 +3197,10 @@ void Sim::changeTrades() {
     if (n == 0) continue;
     // coin a day's work brings in after materials, at today's prices, relative to list prices
     auto prospects = [&](const Occupation& o) -> float {
-      if (o.loot > 0 || (o.steals && o.outputs.empty())) return s.marketCoin > s.population * 1.0 ? 1.35f - s.safety / 100.f : 0.1f;
+      if (o.robs() && o.outputs.empty()) {  // less where those who do it go hungry
+        const size_t trade = (size_t)(&o - jobs.occs.data());
+        return (1.35f - s.safety / 100.f) * (hands[trade] > 0.f ? std::clamp(takes[trade], 0.1f, 1.f) : 1.f);
+      }
       if (o.begs) return 0.1f;
       if (o.outputs.empty()) return 1.f;
       float now = 0, list = 0;
@@ -3724,6 +3730,35 @@ int Sim::playerStructureRank(int job, const std::string& structureId) const {
   return sd ? sd->minRank : 0;
 }
 
+double Sim::guildHas(int town, int job) const {
+  return std::max(0.0, jobs.at(job).appointed ? world.settlements[(size_t)town].treasury : planning.purses[(size_t)town * (size_t)jobs.count() + (size_t)job]);
+}
+
+void Sim::toGuild(int town, int job, double coin) {
+  (jobs.at(job).appointed ? world.settlements[(size_t)town].treasury : planning.purses[(size_t)town * (size_t)jobs.count() + (size_t)job]) += coin;
+}
+
+double Sim::fromGuild(int town, int job, double coin) {
+  const double own = std::clamp(coin, 0.0, guildHas(town, job)), pays = std::clamp(coin, 0.0, guildCanPay(town, job));
+  toGuild(town, job, -own);
+  world.settlements[(size_t)town].treasury -= pays - own;
+  return pays;
+}
+
+double Sim::guildCanPay(int town, int job) const {
+  const JobDef& jd = jobs.at(job);
+  return guildHas(town, job) + (jd.appointed || jd.underworld ? 0.0 : 0.1 * std::max(0.0, world.settlements[(size_t)town].treasury));
+}
+
+double Sim::guildSells(int town, int job, int res, float qty) {
+  Settlement& s = world.settlements[(size_t)town];
+  const double coin = std::min((double)qty * priceOf(town, res) * kGuildPrice, std::max(0.0, s.marketCoin));
+  s.marketStock[(size_t)res] += qty, s.supplyToday[(size_t)res] += qty;
+  s.marketCoin -= coin;
+  toGuild(town, job, coin);
+  return coin;
+}
+
 bool Sim::playerJoinGuild(int job, std::string* msg) {
   auto say = [&](const std::string& s) {
     if (msg) *msg = s;
@@ -3735,7 +3770,7 @@ bool Sim::playerJoinGuild(int job, std::string* msg) {
   if (player.job >= 0) return say("Leave the " + jobs.at(player.job).guild.name + " at its hall first"), false;
   const JobDef& jd = jobs.at(job);
   if (player.coin + 1e-6 < jd.guild.joinFee) return say(util::fmt("The joining fee is %.0f coins", jd.guild.joinFee)), false;
-  player.coin -= jd.guild.joinFee;
+  player.coin -= jd.guild.joinFee, toGuild(player.settlement, job, jd.guild.joinFee);
   player.joined[(size_t)job] = 1;
   player.job = job;
   player.rank = 0;
@@ -3774,10 +3809,56 @@ bool Sim::playerPromote(int job, std::string* msg) {
   if (!blocker.empty()) return say(blocker), false;
   const JobDef& jd = jobs.at(job);
   const RankDef& rd = jd.guild.ranks[(size_t)(player.rank + 1)];
-  player.coin -= rd.fee;
+  player.coin -= rd.fee, toGuild(player.settlement, job, rd.fee);
   player.rank++;
   logEvent(0, util::fmt("You were promoted to %s in the %s", rd.name.c_str(), jd.guild.name.c_str()));
   return say(util::fmt("Promoted! You are now %s of the %s.", rd.name.c_str(), jd.guild.name.c_str())), true;
+}
+
+// A day at the bench for the guild: of what its members make, whatever the town is shortest of and has the materials for. The guild
+// buys those on the market and sells what comes of it there. Empty for guilds that make nothing one can put on a stall.
+std::string Sim::shiftMakes(int job) {
+  const JobDef& jd = jobs.at(job);
+  const int town = player.settlement;
+  Settlement& s = world.settlements[(size_t)town];
+  const float days = 0.5f + 0.5f * player.skill / 100.f;
+  const Occupation* best = nullptr;
+  float most = 0, part = 0;
+  for (int o = jd.occFirst; o < jd.occFirst + jd.occCount; ++o) {
+    const Occupation& oc = jobs.occ(o);
+    // not what needs land, a boat, a herd, a pit or a long time; nor what is taken from others
+    if (oc.outputs.empty() || oc.worksLand() || oc.sails() || oc.herd != SK_none || oc.dairy || oc.hunts || oc.digs || oc.fells > 0 || oc.unearths >= 0 || oc.clips > 0 || oc.rustles || oc.imports || oc.steals || oc.soakDays > 0 || mints(oc)) continue;
+    if (std::any_of(oc.inputs.begin(), oc.inputs.end(), [&](const Recipe::Item& i) { return i.res == econ.livestock || econ.def(i.res).untaxed; })) continue;
+    float comes = 0, costs = 0, can = 1;
+    for (auto& out : oc.outputs)
+      if (!out.resold && !out.side && !out.given && !econ.def(out.res).service) comes += out.qty * priceOf(town, out.res) * (float)kGuildPrice;
+    for (auto& in : oc.inputs)
+      if (!in.resold && !in.side) costs += in.qty * priceOf(town, in.res), can = std::min(can, s.marketStock[(size_t)in.res] * 0.5f / (in.qty * days));
+    if (const float gain = (comes - costs) * can; comes > 0 && gain > most) most = gain, best = &oc, part = can;
+  }
+  if (!best) {  // who serves others has served them: there is so much more of it to be had today
+    for (int o = jd.occFirst; o < jd.occFirst + jd.occCount && !best; ++o)
+      if (const Occupation& oc = jobs.occ(o); s.occCounts[(size_t)o] > 0 && !oc.outputs.empty() && !oc.outputs[0].resold && econ.def(oc.outputs[0].res).service && !mints(oc)) best = &oc;
+    if (best) s.marketStock[(size_t)best->outputs[0].res] += best->outputs[0].qty * days, s.supplyToday[(size_t)best->outputs[0].res] += best->outputs[0].qty * days;
+    return {};
+  }
+  const float n = days * part;
+  double costs = 0;
+  for (auto& in : best->inputs) {
+    if (in.resold || in.side) continue;
+    const float q = in.qty * n;
+    const double coin = (double)q * priceOf(town, in.res);
+    s.marketStock[(size_t)in.res] -= q, s.demandToday[(size_t)in.res] += q, s.marketCoin += coin;
+    costs += coin;
+  }
+  toGuild(town, job, -costs);  // lent until the wares are sold, below
+  std::string made;
+  for (auto& out : best->outputs) {
+    if (out.resold || out.side || out.given || econ.def(out.res).service) continue;
+    guildSells(town, job, out.res, out.qty * n);
+    if (made.empty()) made = util::fmt("%.1f %s", out.qty * n, util::lower(econ.def(out.res).name).c_str());
+  }
+  return made;
 }
 
 bool Sim::playerWorkShift(int job, std::string* msg) {
@@ -3794,15 +3875,14 @@ bool Sim::playerWorkShift(int job, std::string* msg) {
   const JobDef& jd = jobs.at(job);
   advance(480);  // eight hours really pass in the world
   double wage = 8.0 * jd.baseWage * (0.7 + 0.3 * player.skill / 100.0) * (1.0 + 0.12 * player.rank);
-  player.coin += wage;
+  const std::string made = shiftMakes(job);
+  const double paid = fromGuild(player.settlement, job, wage);
+  player.coin += paid;
   player.skill = std::min(100.f, player.skill + 2.0f);
   player.standing += 3.0f;
   player.lastShiftMinute = minute_;
-  int32_t shiftStart = minute_;
-  int minutesPast = 0;
-  (void)shiftStart;
-  (void)minutesPast;
-  return say(util::fmt("You worked an 8-hour shift: +%.0f coins, +2 skill, +3 standing.", wage)), true;
+  return say("You worked an 8-hour shift" + (made.empty() ? "" : " and made " + made) + util::fmt(": +%.0f coins, +2 skill, +3 standing.", paid) +
+             (paid + 0.5 < wage ? " There is no more in the guild's purse." : "")), true;
 }
 
 bool Sim::playerDoCommission(int job, std::string* msg) {
@@ -3826,6 +3906,7 @@ bool Sim::playerDoCommission(int job, std::string* msg) {
   s.marketStock[(size_t)ri] -= qty;
   sales.sold(*this, -1, Sales::stallFor(*this, s.id, ri), ri, qty, cost, Sales::Someone, player.person);
   s.marketCoin += cost;
+  guildSells(s.id, job, ri, qty);  // the guild puts them out for sale, and keeps the coin
   player.standing += jd.commissionStanding;
   return say(util::fmt("Commission delivered: +%.0f guild standing.", jd.commissionStanding)), true;
 }
@@ -3900,6 +3981,8 @@ bool Sim::playerAcceptJob(int job, const std::string& postingId, std::string* ms
   if (!p) return say("That notice is no longer on the board"), false;
   if (player.rank < p->minRank) return say(util::fmt("Requires guild rank %d to take this posting", p->minRank + 1)), false;
   if (!player.activePosting.empty()) return say("Finish or abandon your current job first"), false;
+  const double due = (double)p->qty * priceOf(player.settlement, p->res) * kGuildPrice;  // what the goods will bring in
+  if (guildCanPay(player.settlement, job) + due + 1e-6 < p->rewardCoin) return say("The guild's purse is too empty to pay for that. Come back in a few days"), false;
   player.activeJob = job;
   player.activePosting = p->id;
   return say(util::fmt("Accepted: %s. Bring %d %s to the hall.", p->title.c_str(), p->qty, econ.def(p->res).item.c_str())), true;
@@ -3922,14 +4005,15 @@ bool Sim::playerFinishJob(int job, std::string* msg) {
   const int have = playerHas(p->res);
   if (have < p->qty)
     return say(util::fmt("You need %d %s in your pack (you carry %d)", p->qty, econ.def(p->res).item.c_str(), have)), false;
-  playerGives(p->res, p->qty);
-  player.coin += p->rewardCoin;
+  for (const Ware& w : playerGives(p->res, p->qty)) guildSells(player.settlement, job, w.res, w.qty);  // onto the stalls
+  const double paid = fromGuild(player.settlement, job, p->rewardCoin);
+  player.coin += paid;
   player.standing += p->rewardStanding;
   player.skill = std::min(100.f, player.skill + 0.5f);
-  logEvent(0, util::fmt("Job done for the %s: %s (+%.0f coins)", jd.guild.name.c_str(), p->title.c_str(), p->rewardCoin));
+  logEvent(0, util::fmt("Job done for the %s: %s (+%.0f coins)", jd.guild.name.c_str(), p->title.c_str(), paid));
   player.activeJob = -1;
   player.activePosting.clear();
-  return say(util::fmt("Job done: +%.0f coins, +%.0f standing.", p->rewardCoin, p->rewardStanding)), true;
+  return say(util::fmt("Job done: +%.0f coins, +%.0f standing.", paid, p->rewardStanding) + (paid + 0.5 < p->rewardCoin ? " There is no more in the guild's purse." : "")), true;
 }
 
 bool Sim::playerAbandonJob(std::string* msg) {

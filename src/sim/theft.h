@@ -14,6 +14,10 @@
 // Every thing has two tags, who owns it and who it is sold by (belongings::Tags). The theft puts the thief's name on the second,
 // the fence puts theirs on both. In a town without a fence the thief sells it on the market, where it lies with both names on it
 // until it is gone or its theft is forgotten (`hawked`).
+// Coin is taken from somebody, never out of thin air (Occupation::loot, about as many coins as one robbery brings). By day and in
+// the tavern a hand goes into the purse of somebody who stands there; robbers in the woods, by the road and by the water lie in wait for
+// whoever passes, and late at night they look for the purse in a lonely house; swindlers talk people out of it, and forgers sell them
+// what they have written. Those who are robbed are witnesses like any other. What a watchman finds on the thief goes back to them.
 // Wreckers (steals="cargo") wait for the carts that bring up what the spice ship has landed, and help themselves.
 //
 // Near the player a fight is fought for real: combat::Skirmish takes it over from `attacks`. Elsewhere it is reckoned.
@@ -50,6 +54,11 @@ struct TheftRules {
   float fence = 0.5f;                  // of the price, for what they get away with
   float waylays = 0.5f;                // chance an hour that a wrecker goes for a cart from the ship, when there is one
   float armful = 12;                   // coins' worth that they carry off
+  float purses = 5;                    // times `tries`: chance an hour that one who robs people goes for a purse, in a town without any order
+  float purse = 0.5f;                  // of what is in it, that they get at most
+  float passes = 45;                   // metres from a robber in hiding at which somebody who passes is stopped
+  float feels = 0.35f;                 // chance that somebody notices a clumsy hand in their purse
+  float wiser = 0.6f;                  // and that they find out they were swindled
   float trail = 0.55f;                 // chance that somebody can tell the watchman which way a thief went who is out of sight
   int chase = 25;                      // minutes a watchman looks for them
 };
@@ -74,6 +83,7 @@ class Thefts {
     belongings::Tags tags;             // of what villagers took; what the player has keeps its own (belongings::Taken)
     bool hawked = false;               // lies among the wares of the market of `town`, with these tags
     uint32_t lot = 0;                  // it was hawked there before: the id of that theft
+    PersonId from = kNoPerson;         // coin: whose it was (Thing::owner); the thief has it in their purse
   };
   struct Attack {                      // a witness who goes for the thief
     int who = -1, thief = kPlayer;
@@ -88,6 +98,10 @@ class Thefts {
     int32_t until = 0;
   };
   struct Job {                         // a thief at it
+    enum How : uint8_t { Thing = 0, Purse, Ambush, Con };
+    uint8_t how = Thing;
+    int victim = -1;                   // Purse and Con: agent
+    PersonId victimWas = kNoPerson;
     int agent = -1;
     PersonId was = kNoPerson;
     int building = -1;
@@ -104,6 +118,8 @@ class Thefts {
   };
   struct Tally {
     int tries = 0, thefts = 0, seen = 0, witnesses = 0, calls = 0, caught = 0, attacks = 0, beaten = 0, killed = 0, gaveUp = 0;
+    int robbed = 0, waylaid = 0, swindled = 0, purses = 0;  // people: by a hand in their purse or in their chest, on the way, and by a lie; purses: all of them
+    double coin = 0;                   // that was taken from them
     int fenced = 0, hawked = 0, cargo = 0;  // things sold to a fence, and by the thief on the market for want of one; of all thefts, those from carts
     double worth = 0;
   };
@@ -158,6 +174,9 @@ class Thefts {
   bool callWatch(Sim& sim, const Theft& t);
   void plan(Sim& sim);
   bool step(Sim& sim, Job& j);         // false when it is over
+  bool stalk(Sim& sim, Agent& a);      // a robber picks somebody, or a place to wait; false if there is nobody
+  bool rob(Sim& sim, Job& j);          // step(), for purses
+  bool worthRobbing(const Sim& sim, const Agent& a, const Agent& v) const;
   bool chase(Sim& sim, Call& c);
   void arrest(Sim& sim, Theft& t, int guard);
   void giveBack(Sim& sim, Theft& t);
