@@ -87,6 +87,10 @@ More ways to write down what a trade uses and makes:
 * **Scrap**: `scrap="scrap_iron:0.4"` on a resource says what else is left of one that is worn out, of a villager's own or a tool of the trade (`Clothes::leave`). A kind (`kind-of`)
   has its own, or none. It goes to the same dealers. A trade takes it with `iron:1.5|scrap_iron:2.5`, which loses some on the way; the test `worn_out_things_are_used_again` fails if
   more could be left of a thing than went into it. `wood` goes on the fire of whoever owned the furniture.
+* **Tools**: with a worn-out tool the work goes on by hand, at a third of the pace. `needed="true"` on a resource with `tool-days` (loom, boat, press) stops it altogether until they
+  have another: a used one from the dealers, or a new one, for which the stallkeepers advance what is missing. Nobody takes up such a trade in a town where there is none to be had
+  (`Heirlooms::toolToHand`). Who gives up a trade sells the tool, and the master of an apprentice pays for their first one.
+* `shared="true"` on a resource: a household has several or a store of it, and whoever grows up there takes half along (`src/sim/heirlooms.h`).
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
 * `fells="20"`: what they make first comes from trees, so much from each (`src/sim/woodland.{h,cpp}`). They fell at their place in the woods; when
   it is bare the place moves to the nearest forest with trees on it. A felled tree is a stump, then a young tree, and can be felled again after

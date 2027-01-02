@@ -12,6 +12,7 @@ constexpr int kLeaveFrom = 7, kLeaveUntil = 11;  // o'clock, when somebody sets 
 constexpr int kWorkFrom = 7, kWorkUntil = 17, kUpFrom = 6, kBedAt = 21;
 constexpr int kMealEvery = 6 * 60;
 constexpr float kMasterSkill = 35.f;
+constexpr float kMasterKeeps = 6.f;              // coins that no master spends on a gift
 constexpr int kPatience = 12;                    // days before somebody who never got away is let off
 
 int living(const Sim& sim, int town, int village, int occ) {
@@ -206,6 +207,25 @@ void Apprentices::board(Sim& sim, Training& t, Agent& a) {
   sim.eatOutside(a);
 }
 
+// The master buys it at the market of the town, as a parting gift. What their purse does not allow is paid by the town that sent them.
+void Apprentices::firstTool(Sim& sim, Training& t) {
+  const int tool = sim.jobs.occ(t.occ).tool, m = sim.families.person(t.master).agent;
+  if (tool < 0 || tool == sim.econ.horses) return;
+  Settlement& s = sim.world.settlements[(size_t)t.at];
+  int got = -1;
+  for (int k : sim.econ.kindsOf(tool))
+    if (s.marketStock[(size_t)k] >= 1.f && (got < 0 || sim.priceOf(s.id, k) < sim.priceOf(s.id, got))) got = k;
+  Agent* master = m >= 0 && sim.agents[(size_t)m].alive ? &sim.agents[(size_t)m] : nullptr;
+  double& chest = sim.world.settlements[(size_t)t.town].treasury;
+  const float price = got >= 0 ? sim.priceOf(s.id, got) : 0.f, own = master ? std::clamp(master->coin - kMasterKeeps, 0.f, price) : 0.f, rest = price - own;
+  if (got < 0 || (rest > 0.f && chest < rest)) return void(++tally.without);
+  if (master) master->coin -= own;
+  chest -= rest, s.marketCoin += price, s.marketStock[(size_t)got] -= 1.f;
+  sim.daySold_ += price, sim.retail_[(size_t)s.id * (size_t)sim.econ.count() + (size_t)got] += 1.f;
+  s.demandToday[(size_t)got] += 1.f;
+  t.tool = true, ++tally.tools, tally.byMaster += own, tally.byTown += rest;
+}
+
 void Apprentices::arriveHome(Sim& sim, Training& t, Agent& a) {
   a.fetching = false, a.lodgesB = -1, a.lying = false, a.room = -1;
   a.loc = LOC_none, a.activity = ACT_idle, a.busyUntil = sim.minute();
@@ -213,7 +233,10 @@ void Apprentices::arriveHome(Sim& sim, Training& t, Agent& a) {
   if (!t.taught) return void(++tally.failed);
   sim.changeTrade(a, t.occ);
   a.skill = std::max(a.skill, rules.learned);
-  a.toolWear = 0, a.toolAsked = false;  // the first one is a gift of the master's
+  if (t.tool) {
+    sim.heirlooms.sellTool(sim, a);  // an old one they had already
+    a.toolWear = 0, a.toolAsked = a.toolMended = false;
+  }
   bound_[t.who] = sim.day() + rules.bound;
   ++tally.home;
   const std::string where = sim.world.place(t.town, t.village).name;
@@ -257,6 +280,7 @@ void Apprentices::minute(Sim& sim) {
     if (!master) {  // another one takes over, or there is nothing to do but go home
       if (const int next = masterFor(sim, t.at, t.occ, t.who); next >= 0 && sim.agents[(size_t)next].settlement == t.at) t.master = sim.agents[(size_t)next].person;
       else t.stage = Training::Returning, t.taught = t.learnt * 2 >= t.days, a.lodgesB = -1;
+      if (t.stage == Training::Returning && t.taught) firstTool(sim, t);
       continue;
     }
     if (t.stage == Training::Going) {
@@ -285,6 +309,7 @@ void Apprentices::night(Sim& sim) {
       if (const int m = sim.families.person(t.master).agent; m >= 0)
         if (Settlement& s = sim.world.settlements[(size_t)t.town]; s.treasury >= t.fee) s.treasury -= t.fee, sim.agents[(size_t)m].coin += (float)t.fee, tally.fees += t.fee;
       t.stage = Training::Returning, t.taught = true, a.lodgesB = -1;
+      firstTool(sim, t);
     }
     if (t.stage == Training::Signing && day - t.since > kPatience) {
       if (t.paper) sim.contracts.end(t.paper, day);

@@ -24,7 +24,7 @@
     <occupation id="basketmaker" name="Basketmaker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
     <occupation id="pannier_maker" name="Pannier-Maker" at="home" headcount="0.291" tool="knives" inputs="osiers:6" outputs="baskets:5"/>
     <occupation id="roper" name="Roper" at="street" site="ropewalk" headcount="0.291" tool="tools" inputs="hemp:3|tow:4" outputs="rope:3.75"/>
-    <occupation id="corder" name="Corder" at="market" site="ropewalk" headcount="0.291" inputs="hemp:3|tow:4" outputs="rope:3.75"/>
+    <occupation id="corder" name="Corder" at="market" site="ropewalk" headcount="0.291" tool="tools" inputs="hemp:3|tow:4" outputs="rope:3.75"/>
   </occupations>
   <board>
     <posting id="chandlers_supplies" title="Tallow wanted" item="tallow" qty="6" reward-coin="20" reward-standing="5"

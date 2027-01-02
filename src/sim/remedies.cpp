@@ -167,6 +167,7 @@ void Remedies::staff(Sim& sim, Shop& shop) {
   std::partial_sort(free.begin(), free.begin() + (std::ptrdiff_t)most, free.end(), [](const auto& l, const auto& r) { return l.first != r.first ? l.first < r.first : l.second->id < r.second->id; });
   for (size_t i = 0; i < most; ++i) {
     Agent& a = *free[i].second;
+    if (!sim.heirlooms.toolToHand(sim, shop.town, shop.occ)) break;  // the rest when there are more looms
     if (!sim.changeTrade(a, shop.occ)) continue;
     ++tally.found;
     const int tool = sim.jobs.occ(shop.occ).tool;

@@ -472,6 +472,22 @@ int main(int argc, char** argv) {
                   t.bundles, t.paid, waiting, t.mendable, t.rags, t.scrap, t.torn, t.thrown);
     }
     {
+      const Heirlooms::Tally& t = sim.heirlooms.tally;
+      size_t lie = 0, kept = 0;
+      int noTool = 0, stopped = 0, hopes = 0;
+      for (auto& d : sim.heirlooms.dealers) lie += d.size();
+      for (auto& [id, things] : sim.heirlooms.kept) kept += things.size();
+      for (auto& a : sim.agents)
+        if (const int tool = a.alive ? sim.jobs.occ(a.occ).tool : -1; tool >= 0 && a.toolWear >= 1.f) ++noTool, stopped += sim.econ.def(tool).needed;
+      for (auto& a : sim.agents) hopes += a.alive ? (int)a.hopes.size() : 0;
+      std::printf("Belongings: %d estates: %d things went to the family, %d put by for the young (%zu now), %d sold; the young had %d of those, %d shares of what was at home and %d things from over the sea, and hope for %d more\n", t.estates,
+                  t.inherited, t.putBy, kept, t.sold, t.given, t.shared, t.landed, hopes);
+      std::printf("  used things: %d tools given up, %d things bought for %.0f coins (the dealers paid %.0f), %d taken apart, %zu lie there now; %d people without a tool, %d of them cannot work; %d big tools on the slate\n", t.tools, t.bought, t.taken,
+                  t.paid, t.apart, lie, noTool, stopped, t.onSlate);
+      const Apprentices::Tally& ap = sim.apprentices.tally;
+      std::printf("  first tools for apprentices: %d, for %.0f coins of the masters and %.0f of the towns; %d had none\n", ap.tools, ap.byMaster, ap.byTown, ap.without);
+    }
+    {
       const Grudges& g = sim.grudges;
       std::map<PersonId, int> who, against;
       for (auto& [id, x] : g.all()) ++who[x.who], ++against[x.against];

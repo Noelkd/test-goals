@@ -378,6 +378,7 @@ void Sim::buyBoats() {
     }
     if (b.have && b.hull >= 1.f) {
       b.have = b.laidUp = false, b.since = day(), ++fishery.tally.broken;
+      clothes.leave(*this, agents[(size_t)b.crew[0]], econ.boats);  // the timbers and the nails
     }
     if (b.have && b.hull < kOld) continue;
     if (b.crew.size() < 3) continue;  // too few for a boat of their own
