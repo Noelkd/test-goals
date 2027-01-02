@@ -197,8 +197,10 @@ void Sim::choosePitch(Agent& a, uint32_t salt) {
 }
 
 void Sim::movePitches() {
-  for (Agent& a : agents) {
-    if (!a.moveOn) continue;
+  static std::vector<int> some;
+  sift(some, [](const Agent& a) { return a.moveOn; });
+  for (const int i : some) {
+    Agent& a = agents[(size_t)i];
     a.moveOn = false;
     if (!a.alive || a.workB >= 0 || a.loc != LOC_work || a.moving || a.inCombat || a.spell) continue;
     choosePitch(a, (uint32_t)minute_);

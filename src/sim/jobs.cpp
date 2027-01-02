@@ -296,6 +296,7 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
     j.populationShare = std::strtof(root.attr("share", "0").c_str(), nullptr);
     j.civic = root.attr("civic", "false") == "true";
     j.appointed = root.attr("appointed", "false") == "true";
+    j.roams = j.id == "explorer" || j.id == "adventurer";
     j.closed = root.attr("closed", "false") == "true";
     j.underworld = root.attr("underworld", "false") == "true";
     j.steady = root.attr("steady", "false") == "true";

@@ -1,5 +1,8 @@
 #include "sim/sim.h"
 #include "sim/prof.h"
+#include "core/tune.h"
+
+#include <memory_resource>
 
 #include "gpu/thinker.h"
 #include "world/town.h"
@@ -886,7 +889,8 @@ void Sim::fillPercepts(const Agent& a, int hour, bool isNight, bool isShift, int
   set(PA_cold_home, cold);
   // time to see what the market has: the tool of the trade is worn out, there is no fire, or it has been a couple of days
   set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || cold || day - a.lastShopDay >= 2));
-  minds.notice(a.id, bits, p.num, a.program | (canEarnRank(a) ? Minds::kCanEarn : 0u) | (canAdvanceNPC(a) ? Minds::kCanRise : 0u));
+  const bool remembers = tune::memo && !card_;  // and has decided then
+  (minds.*(remembers ? &Minds::consider : &Minds::notice))(a.id, bits, p.num, a.program | (canEarnRank(a) ? Minds::kCanEarn : 0u) | (canAdvanceNPC(a) ? Minds::kCanRise : 0u));
 }
 
 // Nothing left to burn, in winter.
@@ -943,8 +947,7 @@ bool Sim::inShift(const Agent& a, int hour) const {
     default: break;
   }
   if (hour >= 17 && hour < outfitters.rules.lanternUntil && outfitters.staysLate(*this, a)) return true;
-  const std::string& id = jobs.at(a.job).id;
-  if (id == "explorer" || id == "adventurer") return hour >= 9 && hour < 17;
+  if (jobs.at(a.job).roams) return hour >= 9 && hour < 17;
   return hour >= 8 && hour < 16;
 }
 
@@ -988,8 +991,7 @@ bool Sim::buildMinds(std::string& err) {
 
 // ============================================================ per-agent tick
 
-void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
-  const float dm = 1.0f;
+void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day, float dm) {
   a.minuteOf = MI_none, a.runOut = -1;
   minds.rest(a.id);
   const bool lodging = a.lodgesB >= 0 && a.fetching && a.loc == LOC_errand && a.locBuilding == a.lodgesB;  // an apprentice at the master's
@@ -1934,26 +1936,36 @@ void Sim::visit(Agent& a, uint8_t venue) {
 // Agents think in parallel, so they cannot count each other on the way in. They ask, and are answered here one after
 // the other; those who are let in set off a minute later. Whoever works or lives in a building goes in without asking.
 void Sim::admitVisitors(int32_t m) {
-  bool asked = false;
-  for (Agent& a : agents) {
+  static thread_local std::vector<int> askers;
+  sift(askers, [](Agent& a) {
     a.welcomeAt = VN_COUNT;  // did not go after all
-    asked = asked || a.askFor != VN_COUNT;
-  }
-  if (!asked) return;
+    return a.askFor != VN_COUNT;
+  });
+  if (askers.empty()) return;
   crowdIn_.assign(world.buildings.size(), 0);
   crowdOn_.assign(world.settlements.size() + world.villages.size(), 0);
   auto squareOf = [&](const Agent& a) {
     const int v = villageOf(a);
     return v >= 0 ? world.settlements.size() + (size_t)v : (size_t)a.settlement;
   };
-  for (const Agent& a : agents) {
-    const int b = whereabouts(a);
+  static thread_local std::vector<int> inside, onSquare;
+  inside.resize(agents.size()), onSquare.resize(agents.size());
+  int *in1 = inside.data(), *on1 = onSquare.data();
+  pool.run(agents.size(), 192, [&](size_t from, size_t to, int) {
+    for (size_t i = from; i < to; ++i) {
+      const Agent& a = agents[i];
+      in1[i] = whereabouts(a);
+      on1[i] = a.alive && (a.moving ? a.moveTo : a.loc) == LOC_plaza ? (int)squareOf(a) : -1;
+    }
+  });
+  for (const int b : inside)
     if (b >= 0 && b < (int)crowdIn_.size()) ++crowdIn_[(size_t)b];
-    if (a.alive && (a.moving ? a.moveTo : a.loc) == LOC_plaza) ++crowdOn_[squareOf(a)];
-  }
+  for (const int q : onSquare)
+    if (q >= 0) ++crowdOn_[(size_t)q];
   const size_t n = agents.size(), first = (size_t)(hash64((uint64_t)m) % (uint64_t)n);  // no one is always last in line
-  for (size_t i = 0; i < n; ++i) {
-    Agent& a = agents[(first + i) % n];
+  const size_t k0 = (size_t)(std::lower_bound(askers.begin(), askers.end(), (int)first) - askers.begin());
+  for (size_t i = 0; i < askers.size(); ++i) {
+    Agent& a = agents[(size_t)askers[(k0 + i) % askers.size()]];
     const uint8_t venue = a.askFor;
     if (venue == VN_COUNT) continue;
     a.askFor = VN_COUNT;
@@ -2503,10 +2515,19 @@ void Sim::streetChats(int32_t m) {
   struct CellHash {
     size_t operator()(int64_t k) const { return (size_t)((uint64_t)k * 0x9E3779B97F4A7C15ull >> 17); }
   };
-  std::unordered_map<int64_t, std::vector<int>, CellHash> grid;
+  // Who talks to whom depends on the order the cells come in, and that on the map: so it stays one, with its nodes in one piece of memory.
+  static std::vector<std::byte> room(4 << 20);
+  std::pmr::monotonic_buffer_resource pieces(room.data(), room.size());
+  std::pmr::unordered_map<int64_t, std::pmr::vector<int>, CellHash> grid(&pieces);
   auto key = [&](int sx, int sz) { return ((int64_t)sx << 32) ^ (int64_t)(uint32_t)sz; };
-  for (size_t i = 0; i < agents.size(); ++i) {
-    Agent& a = agents[i];
+  auto about = [&](const Agent& a) {
+    if (!a.alive || a.inCombat || a.spell || a.travelPhase != 0 || a.listening >= 0 || a.onStage || a.onRock()) return false;
+    return (a.moving && (a.activity == ACT_walk || a.activity == ACT_social)) || (!a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && a.activity != ACT_sleep);
+  };
+  static std::vector<int> some;
+  sift(some, [&](const Agent& a) { return (a.chatUntil > m && a.chatWith != 0) || about(a); });
+  for (const int i : some) {
+    Agent& a = agents[(size_t)i];
     if (a.chatUntil > m && a.chatWith != 0 && a.chatWith < agents.size()) {
       const Agent& b = agents[a.chatWith];  // the other one has left (see startMove): no talking to the air
       if (!b.alive || b.chatWith != a.id || b.chatUntil <= m) a.chatUntil = 0, a.chatWith = 0;
@@ -2519,7 +2540,20 @@ void Sim::streetChats(int32_t m) {
   }
   if (grid.empty()) return;
   int chats = 0;
-  for (auto& kv : grid) {
+  // Who is near enough to an acquaintance: nothing that a chat changes, so all threads look for it.
+  using Cell = std::pair<const int64_t, std::pmr::vector<int>>;
+  static std::vector<const Cell*> cells;
+  static std::vector<std::vector<std::pair<int, int>>> meets;
+  cells.clear();
+  for (auto& kv : grid) cells.push_back(&kv);
+  constexpr size_t kPart = 32;
+  const size_t parts = (cells.size() + kPart - 1) / kPart;
+  if (meets.size() < parts) meets.resize(parts);
+  pool.parallelFor(parts, 1, [&](size_t c, int) {
+   auto& mine = meets[c];
+   mine.clear();
+   for (size_t q = c * kPart; q < std::min(cells.size(), (c + 1) * kPart); ++q) {
+    const Cell& kv = *cells[q];
     const int sx = (int)(kv.first >> 32), sz = (int)(int32_t)(kv.first & 0xFFFFFFFF);
     const std::vector<int>& here = kv.second;
     for (int dx = -1; dx <= 1; ++dx)
@@ -2533,10 +2567,21 @@ void Sim::streetChats(int32_t m) {
           for (size_t ib = same ? ia + 1 : 0; ib < other.size(); ++ib) {
             Agent& A = agents[(size_t)here[ia]];
             Agent& B = agents[(size_t)other[ib]];
-            if (A.chatUntil > m || B.chatUntil > m) continue;
             const float ddx = B.x - A.x, ddy = B.y - A.y;
             if (ddx * ddx + ddy * ddy > kR * kR) continue;
             if (!knows(A, B)) continue;
+            mine.push_back({here[ia], other[ib]});
+          }
+        }
+      }
+   }
+  });
+  for (size_t c = 0; c < parts; ++c)
+    for (const auto& [ia, ib] : meets[c]) {
+            Agent& A = agents[(size_t)ia];
+            Agent& B = agents[(size_t)ib];
+            if (A.chatUntil > m || B.chatUntil > m) continue;
+            const float ddx = B.x - A.x, ddy = B.y - A.y;
             if (grudges.between(A.person, B.person)) {
               grudges.passBy(A.person, B.person, m);
               continue;
@@ -2554,10 +2599,7 @@ void Sim::streetChats(int32_t m) {
             A.purpose = std::min(100.f, A.purpose + 0.3f);
             B.purpose = std::min(100.f, B.purpose + 0.3f);
             if (chats > 4000) return;
-          }
-        }
-      }
-  }
+    }
 }
 
 void Sim::tick() {
@@ -2627,9 +2669,14 @@ void Sim::tick() {
   } else {
     everybody([&](Agent& a, ThreadDelta& td) {
       if (!present(a)) return;
+      float dm = 1.f;
+      if (tune::drowsy && a.activity == ACT_sleep && a.loc == LOC_home && !a.moving && a.busyUntil > m && a.health > 30.f && a.hunger < 90.f && !inShift(a, hour)) {
+        if ((m + (int32_t)a.id) % 4) return;
+        dm = 4.f;
+      }
       const bool shift = onDuty(a, hour);
-      notice(a, td, m, hour, night, shift, day);
-      if (a.minuteOf == MI_acts) minds.think(a.id);
+      notice(a, td, m, hour, night, shift, day, dm);
+      if (a.minuteOf == MI_acts && !tune::memo) minds.think(a.id);
       act(a, td, m, hour, shift);
     });
   });
@@ -2700,7 +2747,7 @@ void Sim::tick() {
   PROF("apprentices.minute", apprentices.minute(*this));
   PROF("elders.minute", elders.minute(*this));
   PROF("grudges.minute", grudges.minute(m));
-  PROF("streetChats", streetChats(m));
+  if (!tune::sparse || m % 2 == 0) PROF("streetChats", streetChats(m));
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
   player.bounty = std::max(0.f, player.bounty - 1.f / 60.f);                          // and crimes are forgotten, slowly

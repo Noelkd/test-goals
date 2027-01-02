@@ -150,8 +150,12 @@ std::vector<Thefts::Eye> Thefts::watching(const Sim& sim, int thief, PersonId wh
     for (const Body& b : crowd->bodies())
       if (!b.lying) look(b.agent, b.pos, b.yaw, b.floor);
   } else {
-    for (const Agent& a : sim.agents)
-      if (a.travelPhase == 0 || a.moving) look((int)a.id, {a.x, a.y}, a.yaw, sim.floorOf(a));
+    std::vector<int> near;  // looked for by all threads
+    const_cast<Sim&>(sim).sift(near, [&](const Agent& a) { return (a.travelPhase == 0 || a.moving) && a.alive && a.activity != ACT_sleep && !(dist2({a.x, a.y}, at) > rules.sees * rules.sees); });
+    for (const int i : near) {
+      const Agent& a = sim.agents[(size_t)i];
+      look((int)a.id, {a.x, a.y}, a.yaw, sim.floorOf(a));
+    }
   }
   return out;
 }

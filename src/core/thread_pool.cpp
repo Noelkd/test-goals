@@ -1,15 +1,43 @@
 #include "core/thread_pool.h"
 
 #include <algorithm>
+#include <chrono>
+
+#include "core/tune.h"
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
 
 namespace {
 thread_local int tlsWorkerId = 0;
 thread_local int tlsNest = 0;  // >0 while this thread is already inside a parallel job
+
+inline void breathe() {
+#if defined(__x86_64__) || defined(_M_X64)
+  _mm_pause();
+#else
+  std::this_thread::yield();
+#endif
+}
+// Waits awake until done() or the time is up. True if done.
+template <class F>
+bool spinUntil(F&& done) {
+  static const auto kLong = std::chrono::microseconds(tune::number("PAGEANT_SPIN_US", 200));
+  const auto t = std::chrono::steady_clock::now();
+  for (;;) {
+    for (int i = 0; i < 32; ++i) {
+      if (done()) return true;
+      breathe();
+    }
+    if (std::chrono::steady_clock::now() - t > kLong) return done();
+  }
+}
 }
 
 ThreadPool::ThreadPool(int threads) {
   if (threads <= 0) threads = (int)std::thread::hardware_concurrency();
   if (threads < 1) threads = 1;
+  own_ = std::make_unique<Cursor[]>((size_t)threads);
   for (int i = 1; i < threads; ++i) workers_.emplace_back([this, i] { workerLoop(i); });
 }
 
@@ -27,29 +55,36 @@ int ThreadPool::workerId() { return tlsWorkerId; }
 
 void ThreadPool::drain(int id) {
   const Fn& fn = *fn_;
-  for (;;) {
-    size_t b = next_.fetch_add(grain_);
-    if (b >= total_) break;
-    size_t e = std::min(total_, b + grain_);
-    fn(b, e, id);
-  }
+  auto from = [&](Cursor& c) {
+    while (c.at.load(std::memory_order_relaxed) < c.end) {
+      const size_t b = c.at.fetch_add(grain_);
+      if (b >= c.end) break;
+      fn(b, std::min(c.end, b + grain_), id);
+    }
+  };
+  if (!tune::sticky) return from(next_);
+  const int n = size();
+  for (int k = 0; k < n; ++k) from(own_[(size_t)((id + k) % n)]);
 }
 
 void ThreadPool::workerLoop(int id) {
   tlsWorkerId = id;
   uint64_t seen = 0;
-  std::unique_lock<std::mutex> lk(mu_);
   for (;;) {
-    cv_.wait(lk, [&] { return gen_ != seen || stop_; });
+    auto called = [&] { return gen_.load() != seen || stop_.load(); };
+    if (!tune::spin || !spinUntil(called)) {
+      std::unique_lock<std::mutex> lk(mu_);
+      ++asleep_;
+      cv_.wait(lk, called);
+      --asleep_;
+    }
     if (stop_) return;
-    seen = gen_;
-    lk.unlock();
+    seen = gen_.load();
     drain(id);
-    if (remaining_.fetch_sub(1) == 1) {
+    if (remaining_.fetch_sub(1) == 1 && !tune::spin) {
       std::lock_guard<std::mutex> dlk(doneMu_);
       doneCv_.notify_one();
     }
-    lk.lock();
   }
 }
 
@@ -67,19 +102,35 @@ void ThreadPool::run(size_t count, size_t grain, const Fn& fn) {
     return;
   }
   std::lock_guard<std::mutex> runLk(runMu_);
+  bool wake = true;
   {
-    std::lock_guard<std::mutex> lk(mu_);
+    // Everybody has checked out of the last job (remaining_ was 0), so nobody reads these now.
     fn_ = &fn;
     total_ = count;
     grain_ = grain;
-    next_.store(0);
+    if (tune::sticky) {
+      const size_t n = (size_t)size(), chunks = (count + grain - 1) / grain;
+      for (size_t i = 0; i < n; ++i) own_[i].end = std::min(count, chunks * (i + 1) / n * grain), own_[i].at.store(chunks * i / n * grain);
+    } else {
+      next_.end = count, next_.at.store(0);
+    }
     remaining_.store((int)workers_.size());
-    ++gen_;
+    if (tune::spin) {
+      ++gen_;
+      // Whoever goes to sleep counts themselves before looking at gen_ once more, under mu_: either they see it, or they are seen here.
+      wake = asleep_.load() > 0;
+      if (wake) std::lock_guard<std::mutex> lk(mu_);
+    } else {
+      std::lock_guard<std::mutex> lk(mu_);
+      ++gen_;
+    }
   }
-  cv_.notify_all();
+  if (wake) cv_.notify_all();
   ++tlsNest;
   drain(0);
-  {
+  if (tune::spin) {
+    while (!spinUntil([&] { return remaining_.load() == 0; })) std::this_thread::yield();
+  } else {
     std::unique_lock<std::mutex> dlk(doneMu_);
     doneCv_.wait(dlk, [&] { return remaining_.load() == 0; });
   }

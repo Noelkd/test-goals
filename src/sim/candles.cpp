@@ -119,20 +119,29 @@ void Candles::burn(Sim& sim, float hours) {
   up_.assign(houses.size(), 0);
   if (dark) {
     auto up = [&](int b, int room) { if (b >= 0 && b < (int)up_.size() && room >= 0) up_[(size_t)b] |= 1u << (room & 31); };
-    for (const Agent& a : sim.agents) {
-      if (!a.alive || a.activity == ACT_sleep) continue;
-      if (!a.moving) up(a.locBuilding, a.room);
-      if (!evening || a.homeB < 0) continue;
-      up(a.homeB, 0);
-      if (hash2(a.homeB, 0, 7304) % 5 < 2 && a.homeB < (int)up_.size()) {  // and in some houses in the bedroom
-        const Building& b = sim.world.buildings[(size_t)a.homeB];
-        for (size_t r = 0; r < b.rooms.size(); ++r)
-          if (b.rooms[r].type == RM_chamber) {
-            up(a.homeB, (int)r);
-            break;
-          }
+    struct Lit { int b, room, home, chamber; };
+    static std::vector<Lit> lit;
+    lit.resize(sim.agents.size());
+    Lit* to = lit.data();
+    sim.pool.run(sim.agents.size(), 192, [&](size_t from, size_t end, int) {
+      for (size_t i = from; i < end; ++i) {
+        const Agent& a = sim.agents[i];
+        Lit& l = to[i] = {-1, -1, -1, -1};
+        if (!a.alive || a.activity == ACT_sleep) continue;
+        if (!a.moving) l.b = a.locBuilding, l.room = a.room;
+        if (!evening || a.homeB < 0) continue;
+        l.home = a.homeB;
+        if (hash2(a.homeB, 0, 7304) % 5 < 2 && a.homeB < (int)up_.size()) {  // and in some houses in the bedroom
+          const Building& b = sim.world.buildings[(size_t)a.homeB];
+          for (size_t r = 0; r < b.rooms.size(); ++r)
+            if (b.rooms[r].type == RM_chamber) {
+              l.chamber = (int)r;
+              break;
+            }
+        }
       }
-    }
+    });
+    for (const Lit& l : lit) up(l.b, l.room), up(l.home, 0), up(l.home, l.chamber);
     if (sim.player.person != kNoPerson && sim.player.cave < 0) {  // the player at home
       int room = -1;
       const int in = sim.world.insideOf(sim.player.pos.x, sim.player.pos.y, &room, sim.player.floor);
@@ -164,8 +173,14 @@ void Candles::send(Sim& sim) {
   const int k = bundleWant(sim), one = each(sim), pack = bundle(sim);
   have_.assign(houses.size(), 0);
   for (size_t b = 0; b < houses.size(); ++b) have_[b] = houses[b].spare;
-  for (Agent& a : sim.agents) {
-    if (!a.alive) continue;
+  static std::vector<int> some;
+  sim.sift(some, [&](const Agent& a) {
+    if (!a.alive) return false;
+    if (k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] > 0 && a.wear[(size_t)k] != Agent::kNoUse) return true;
+    return a.storeB >= 0 && Sim::stored(a, sim.econ.candles) > 0.f;
+  });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     if (k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] > 0 && a.wear[(size_t)k] < one)  // the stubs of an old one
       a.wear[(size_t)k] = 0, sim.world.settlements[a.settlement].demandToday[(size_t)sim.econ.candles] += 1.f;
     if (k >= 0 && a.homeB >= 0 && a.homeB < (int)have_.size() && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.bought != sim.econ.candles) have_[(size_t)a.homeB] += a.wear[(size_t)k] / one;
@@ -173,7 +188,15 @@ void Candles::send(Sim& sim) {
   }
   std::vector<char> seen(houses.size(), 0);
   for (const Tending& t : tending_) seen[(size_t)t.building] = 1;
-  for (Agent& a : sim.agents) {
+  sim.sift(some, [&](const Agent& a) {
+    const int bi = a.locBuilding;
+    if (bi < 0 || bi >= (int)houses.size() || seen[(size_t)bi] || have_[(size_t)bi] <= 0 || !free(a, m)) return false;
+    if (!(a.loc == LOC_home && bi == a.homeB) && !(a.loc == LOC_work && bi == a.workB)) return false;
+    const std::vector<Stick>& all_ = houses[(size_t)bi].sticks;
+    return std::any_of(all_.begin(), all_.end(), [](const Stick& s) { return s.left <= 0.f; });
+  });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     const int bi = a.locBuilding;
     if (bi < 0 || bi >= (int)houses.size() || seen[(size_t)bi] || have_[(size_t)bi] <= 0 || !free(a, m)) continue;
     if (!(a.loc == LOC_home && bi == a.homeB) && !(a.loc == LOC_work && bi == a.workB)) continue;

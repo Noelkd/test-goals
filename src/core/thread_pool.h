@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -49,9 +50,15 @@ class ThreadPool {
   std::condition_variable cv_, doneCv_;
   const Fn* fn_ = nullptr;
   size_t total_ = 0, grain_ = 1;
-  std::atomic<size_t> next_{0};
-  std::atomic<int> remaining_{0};
-  uint64_t gen_ = 0;
-  bool stop_ = false;
+  struct alignas(64) Cursor {
+    std::atomic<size_t> at{0};
+    size_t end = 0;
+  };
+  Cursor next_;                       // chunks for whoever comes first
+  std::unique_ptr<Cursor[]> own_;     // or, sticky, a share of them for each thread, who help each other afterwards
+  alignas(64) std::atomic<int> remaining_{0};
+  alignas(64) std::atomic<uint64_t> gen_{0};
+  std::atomic<int> asleep_{0};        // workers that wait on cv_
+  std::atomic<bool> stop_{false};
   std::atomic<uint64_t> tasksRun_{0};
 };

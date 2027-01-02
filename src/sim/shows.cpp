@@ -1,5 +1,7 @@
 #include "sim/shows.h"
 
+#include "core/tune.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -137,13 +139,15 @@ void Shows::minute(Sim& sim) {
     ++k;
   }
   begin(sim);
-  if (!now.empty()) gather(sim);
+  if (!now.empty() && (!tune::sparse || m % 2 == 0)) gather(sim);
 }
 
 void Shows::begin(Sim& sim) {
   const int32_t m = sim.minute();
-  for (size_t i = 0; i < sim.agents.size(); ++i) {
-    Agent& a = sim.agents[i];
+  static std::vector<int> some;
+  sim.sift(some, [&](const Agent& a) { return a.nextShow > m + 60 || (a.alive && a.loc == LOC_work && !a.moving && !a.onStage && sim.jobs.occ(a.occ).performs != PF_none); });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     const uint8_t act = sim.jobs.occ(a.occ).performs;
     if (act == PF_none || !a.alive || a.onStage || a.loc != LOC_work || a.moving || a.fetching || a.moveOn || a.hallDay || a.inCombat || a.spell || a.nextShow > m + 60) {
       if (a.nextShow > m + 60) a.nextShow = m;  // the clock was set back
@@ -181,12 +185,16 @@ void Shows::gather(Sim& sim) {
   std::vector<std::vector<Show*>> of(sim.world.settlements.size());
   for (Show& s : now)
     if (m >= s.from - 2 && m < s.until - 10) of[(size_t)s.town].push_back(&s);
-  for (size_t i = 0; i < sim.agents.size(); ++i) {
-    Agent& a = sim.agents[i];
-    if (of[a.settlement].empty() || !a.alive || a.fetching || a.listening >= 0 || a.onStage || a.listenAgain > m || a.chatUntil > m || a.travelPhase != 0) continue;
+  static std::vector<int> some;
+  sim.sift(some, [&](const Agent& a) {
+    if (of[a.settlement].empty() || !a.alive || a.fetching || a.listening >= 0 || a.onStage || a.listenAgain > m || a.chatUntil > m || a.travelPhase != 0) return false;
     const bool walking = a.moving && (a.moveTo == LOC_home || a.moveTo == LOC_tavern || a.moveTo == LOC_temple || (a.moveTo == LOC_plaza && a.moveBuilding < 0));
     const bool about = !a.moving && (a.loc == LOC_plaza || a.loc == LOC_tavern) && (a.activity == ACT_idle || a.activity == ACT_social);
-    if ((!walking && !about) || a.inCombat || a.spell || a.aboard || sim.feuds.prisoner(a) || !atEase(a, 66.f) || sim.busySoon(a)) continue;
+    if ((!walking && !about) || a.inCombat || a.spell || a.aboard || sim.feuds.prisoner(a) || !atEase(a, 66.f) || sim.busySoon(a)) return false;
+    return true;
+  });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     for (Show* s : of[a.settlement]) {
       const bool inside = s->building >= 0;
       if (inside ? a.moving || a.loc != LOC_tavern || a.locBuilding != s->building

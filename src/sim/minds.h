@@ -40,6 +40,10 @@ struct ThinkTables {
   std::vector<uint32_t> need;         // 4 each
   std::vector<uint32_t> masks;        // words each: the goals that needs give and take, then per need those that show it is being seen to
   std::vector<uint32_t> needGoal;     // need * programs
+  // At which values of a number some comparison of a program changes its answer: firstEdge[program * MN_Count + number] on, in order.
+  std::vector<float> edges;
+  std::vector<uint32_t> firstEdge;
+  std::vector<uint8_t> touchy;        // the same index: nothing but the very same number will do
   // False when there is more than the tables can number. trades: number of trades; programs beyond that are the same trades again, for alcoholics
   bool build(const std::vector<const goal::Program*>& all, const std::vector<Need>& maslow, size_t trades);
 };
@@ -69,6 +73,10 @@ class Minds {
   void notice(uint32_t id, const uint32_t* percepts, const float* nums, uint32_t who);
   void rest(uint32_t id) { *whoOf(id) = 0; }  // does not think this minute
   void think(uint32_t id);                    // on the CPU
+  // notice() and think() in one. Who notices the same as the last time, with the same in mind, and whose numbers are still
+  // on the same side of everything they are compared with, comes to the same decision, which is still there.
+  void consider(uint32_t id, const uint32_t* percepts, const float* nums, uint32_t who);
+  static constexpr uint32_t kMemoWords = 6;   // sets of atoms longer than that are thought through every time
   size_t actCount(uint32_t id) const { return mindAt(id)[kLanes * 2 * tables.words]; }
   uint16_t act(uint32_t id, size_t k) const { return (uint16_t)mindAt(id)[kLanes * (2 * tables.words + 1 + k)]; }
 
@@ -95,6 +103,14 @@ class Minds {
   void put(uint32_t id, uint32_t field, const goal::Bits& b);
 
   struct Line { alignas(64) uint32_t w[kLanes]; };
+  struct alignas(64) Memo {
+    float lo[24], hi[24];                     // the numbers may move between these, without touching them
+    uint32_t who = 0;                         // 0: nothing remembered
+    uint32_t percepts[kMemoWords];
+    uint32_t before[2 * kMemoWords], after[2 * kMemoWords];  // beliefs and goals
+  };
+  static_assert(MN_Count <= 24);
+  std::vector<Memo> memo_;
   std::vector<Line> ownIn_, ownMind_;
   uint32_t *in_ = nullptr, *mind_ = nullptr;
   size_t count_ = 0;

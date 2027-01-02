@@ -200,7 +200,10 @@ void FoldTables::minute(Sim& sim) {
     return !stays;
   });
   if (all_.size() != stood) index();
-  for (Agent& a : sim.agents) {
+  static std::vector<int> some;
+  sim.sift(some, [&](const Agent& a) { return packed_[a.id] || sells(a); });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     if (!sells(a)) {
       if (packed_[a.id] && (!a.alive || a.loc == LOC_home || !sim.jobs.occ(a.occ).table)) packed_[a.id] = 0;
       continue;

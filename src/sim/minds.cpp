@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 
 namespace {
@@ -72,6 +73,34 @@ bool ThinkTables::build(const std::vector<const goal::Program*>& all, const std:
     }
     refs.push_back(it->second);
   };
+  std::vector<std::vector<float>> at(all.size() * MN_Count);
+  touchy.assign(at.size(), 0);
+  auto edgesOf = [&](const goal::Rule& r, size_t p) {
+    goal::CondCode code;
+    code.compile(r.cond);
+    for (auto& s : code.steps()) {
+      if (s.test != goal::CondCode::T_cmp) continue;
+      const bool one = s.lhsNum != s.rhsNum;  // a number of theirs against a fixed one
+      if (one && s.cmp < 4) at[p * MN_Count + (s.lhsNum ? s.rhsSlot : s.lhsSlot)].push_back(s.lhsNum ? s.lhs : s.rhs);
+      else {
+        if (!s.lhsNum) touchy[p * MN_Count + s.lhsSlot] = 1;
+        if (!s.rhsNum) touchy[p * MN_Count + s.rhsSlot] = 1;
+      }
+    }
+  };
+  for (size_t p = 0; p < all.size(); ++p) {
+    for (auto* v : {&all[p]->perceptRules, &all[p]->rules, &all[p]->program})
+      for (auto& r : *v) edgesOf(r, p);
+    for (auto& d : maslow) at[p * MN_Count + d.num].push_back(d.threshold), at[p * MN_Count + d.num].push_back(d.satisfied);
+  }
+  firstEdge.push_back(0);
+  for (auto& v : at) {
+    std::sort(v.begin(), v.end());
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    edges.insert(edges.end(), v.begin(), v.end());
+    firstEdge.push_back((uint32_t)edges.size());
+  }
+
   for (auto* p : all) {
     uint32_t most = 0, last = 0;
     program.push_back((uint32_t)refs.size());
@@ -122,6 +151,7 @@ void Minds::fit(size_t villagers) {
     tables.words = words, tables.maxActs = acts;
   }
   count_ = villagers, laidWords_ = words, laidActs_ = acts;
+  memo_.assign(villagers, Memo{});
   ownIn_.assign(inWords() / kLanes, Line{});
   ownMind_.assign(mindWords() / kLanes, Line{});
   in_ = ownIn_.empty() ? nullptr : ownIn_[0].w, mind_ = ownMind_.empty() ? nullptr : ownMind_[0].w;
@@ -179,4 +209,45 @@ void Minds::think(uint32_t id) {
   const ThinkTables& t = tables;
   thinkOne(inAt(id), mindAt(id), t.words, MN_Count, t.needs, t.programs, t.program.data(), t.refs.data(), t.rules.data(), t.steps.data(), t.acts.data(), t.know.data(),
            t.need.data(), t.masks.data(), t.needGoal.data());
+}
+
+void Minds::consider(uint32_t id, const uint32_t* percepts, const float* nums, uint32_t who) {
+  const uint32_t words = tables.words;
+  if (words > kMemoWords) {
+    notice(id, percepts, nums, who);
+    return think(id);
+  }
+  Memo& k = memo_[id];
+  uint32_t* mind = mindAt(id);
+  if (k.who == (who | kThinks)) {
+    uint32_t other = 0;
+    for (uint32_t n = 0; n < MN_Count; ++n) other |= (uint32_t)!(nums[n] > k.lo[n]) | (uint32_t)!(nums[n] < k.hi[n]);
+    for (uint32_t w = 0; w < words; ++w) other |= percepts[w] ^ k.percepts[w];
+    for (uint32_t w = 0; w < 2 * words; ++w) other |= mind[kLanes * w] ^ k.before[w];
+    if (!other) {
+      for (uint32_t w = 0; w < 2 * words; ++w)
+        if (k.after[w] != k.before[w]) mind[kLanes * w] = k.after[w];
+      return;  // what they decided to do still stands behind it
+    }
+  }
+  k.who = who | kThinks;
+  const size_t first = (size_t)(who & 0xFFFFu) * MN_Count;
+  for (uint32_t n = 0; n < MN_Count; ++n) {
+    const float v = nums[n];
+    float lo = -std::numeric_limits<float>::infinity(), hi = -lo;
+    bool same = tables.touchy[first + n] != 0;
+    for (uint32_t e = tables.firstEdge[first + n]; e < tables.firstEdge[first + n + 1]; ++e) {
+      const float c = tables.edges[e];
+      if (c < v) lo = c;
+      else if (c > v) { hi = c; break; }
+      else same = true;
+    }
+    if (same) lo = std::nextafter(v, -std::numeric_limits<float>::infinity()), hi = std::nextafter(v, std::numeric_limits<float>::infinity());
+    k.lo[n] = lo, k.hi[n] = hi;
+  }
+  for (uint32_t w = 0; w < words; ++w) k.percepts[w] = percepts[w];
+  for (uint32_t w = 0; w < 2 * words; ++w) k.before[w] = mind[kLanes * w];
+  notice(id, percepts, nums, who);
+  think(id);
+  for (uint32_t w = 0; w < 2 * words; ++w) k.after[w] = mind[kLanes * w];
 }
