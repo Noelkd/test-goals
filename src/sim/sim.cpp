@@ -1,4 +1,5 @@
 #include "sim/sim.h"
+#include "sim/prof.h"
 
 #include "world/town.h"
 
@@ -2639,7 +2640,7 @@ void Sim::tick() {
   }
 
   const size_t nChunks = chunkDeltas_.size();
-  pool.parallelFor(nChunks, 1, [&](size_t c, int) {
+  PROF("agents", pool.parallelFor(nChunks, 1, [&](size_t c, int) {
     ThreadDelta& td = chunkDeltas_[c];
     size_t b = c * (size_t)chunkSize_;
     size_t e = std::min(agents.size(), b + (size_t)chunkSize_);
@@ -2648,7 +2649,7 @@ void Sim::tick() {
       if (!a.alive || a.inCombat || a.spell) continue;
       agentTick(a, td, m, hour, night, onDuty(a, hour), day);
     }
-  });
+  }));
 
   // deterministic aggregation (chunk order, then settlement order)
   for (auto& td : chunkDeltas_) {
@@ -2686,37 +2687,37 @@ void Sim::tick() {
     promotionsTotal_ += td.promotions;
   }
 
-  admitVisitors(m);
-  shows.minute(*this);
-  taverns.minute(*this);
-  movePitches();
-  tables.minute(*this);
-  sailBoats();
-  if (m % 60 == 0) changePlaces();
-  if (m % 60 == 0) placeOrders(m), placeDrives(m);
-  harbour.minute(*this);
-  runOrders(m);
-  stables.minute(*this);
-  runDrives(m);
-  dairy.minute(*this);
-  clothes.minute(*this);
-  candles.minute(*this);
-  hearths.minute(*this);
-  foraging.minute(*this);
-  hunting.minute(*this);
-  outfitters.minute(*this);
-  rustlers.minute(*this);
-  thefts.minute(*this);
-  expeditions.minute(*this);
-  gold.minute(*this);
-  nobility.minute(*this);
-  planning.minute(*this);
-  debts.minute(*this);
-  contracts.minute(*this);
-  apprentices.minute(*this);
-  elders.minute(*this);
-  grudges.minute(m);
-  streetChats(m);
+  PROF("admitVisitors", admitVisitors(m));
+  PROF("shows.minute", shows.minute(*this));
+  PROF("taverns.minute", taverns.minute(*this));
+  PROF("movePitches", movePitches());
+  PROF("tables.minute", tables.minute(*this));
+  PROF("sailBoats", sailBoats());
+  if (m % 60 == 0) PROF("hourly", changePlaces());
+  if (m % 60 == 0) PROF("hourly", placeOrders(m), placeDrives(m));
+  PROF("harbour.minute", harbour.minute(*this));
+  PROF("runOrders", runOrders(m));
+  PROF("stables.minute", stables.minute(*this));
+  PROF("runDrives", runDrives(m));
+  PROF("dairy.minute", dairy.minute(*this));
+  PROF("clothes.minute", clothes.minute(*this));
+  PROF("candles.minute", candles.minute(*this));
+  PROF("hearths.minute", hearths.minute(*this));
+  PROF("foraging.minute", foraging.minute(*this));
+  PROF("hunting.minute", hunting.minute(*this));
+  PROF("outfitters.minute", outfitters.minute(*this));
+  PROF("rustlers.minute", rustlers.minute(*this));
+  PROF("thefts.minute", thefts.minute(*this));
+  PROF("expeditions.minute", expeditions.minute(*this));
+  PROF("gold.minute", gold.minute(*this));
+  PROF("nobility.minute", nobility.minute(*this));
+  PROF("planning.minute", planning.minute(*this));
+  PROF("debts.minute", debts.minute(*this));
+  PROF("contracts.minute", contracts.minute(*this));
+  PROF("apprentices.minute", apprentices.minute(*this));
+  PROF("elders.minute", elders.minute(*this));
+  PROF("grudges.minute", grudges.minute(m));
+  PROF("streetChats", streetChats(m));
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
   player.bounty = std::max(0.f, player.bounty - 1.f / 60.f);                          // and crimes are forgotten, slowly
@@ -2724,7 +2725,7 @@ void Sim::tick() {
   minute_++;
   ticksRun_++;
   simMsTotal_ += (util::nowSeconds() - t0) * 1000.0;
-  if (minute_ % kMinutesPerDay == 0) finishDay();
+  if (minute_ % kMinutesPerDay == 0) PROF("finishDay", finishDay());
 }
 
 void Sim::finishDay() {
