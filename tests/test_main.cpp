@@ -9163,7 +9163,7 @@ TEST(worn_out_things_are_used_again) {
   CHECK(makeTestWorld(sim));
   const Economy& e = sim.econ;
   const int iron = e.index("scrap_iron"), copper = e.index("scrap_copper"), leather = e.index("scrap_leather"), wool = e.index("wool_rags"), wood = e.index("wood");
-  CHECK_EQ(e.scraps.size(), (size_t)4);
+  CHECK_EQ(e.scraps.size(), (size_t)10);  // and silver, gold, tin, lead, tow and rags
   for (int r : {iron, copper, leather, wool}) {
     CHECK(std::find(e.scraps.begin(), e.scraps.end(), r) != e.scraps.end());
     int users = 0;
@@ -11676,10 +11676,16 @@ TEST(metal_is_smelted_from_ore) {
   for (const char* id : {"iron", "copper", "tin", "lead", "silver"}) {
     const std::string ore = std::string(id) + "_ore", miner = std::string(id) + "_miner";
     CHECK(trade(miner.c_str()).digs && trade(miner.c_str()).outputs.size() == 1 && trade(miner.c_str()).outputs[0].res == res(ore.c_str()));
-    // nobody else makes the metal, but for those who clip coins
-    for (int o = 0; o < sim.jobs.occCount(); ++o)
-      if (o != smelter && o != clipper)
-        for (int w : sim.jobs.occ(o).wares) CHECK(w != res(id));
+    // nobody else makes the metal, but for those who clip coins; dealers in old things sell what is left of broken cups and plates
+    for (int o = 0; o < sim.jobs.occCount(); ++o) {
+      const Occupation& oc = sim.jobs.occ(o);
+      if (o == smelter || o == clipper) continue;
+      if (!oc.oldClothes)
+        for (int w : oc.wares) CHECK(w != res(id));
+      for (auto& i : oc.outputs) CHECK(i.res != res(id));
+      for (auto& t : oc.tasks)
+        for (auto& i : t.outputs) CHECK(i.res != res(id));
+    }
     // the trade as a whole is the average of its tasks, or the plans of the island are wrong
     float in = 0, out = 0;
     for (auto& t : sm.tasks) {
@@ -12337,7 +12343,166 @@ TEST(apprentices_go_and_come_back) {
   CHECK(a.loc != LOC_errand && ap.bound(t.who, sim.day()) && !ap.away(a));
   CHECK(!sim.contracts.of(Contracts::Indenture, t.who));
   CHECK(ap.tally.home == 1 && ap.tally.fees > 0);
+  CHECK(ap.tally.tools == 1 && ap.tally.byMaster + ap.tally.byTown > 0);  // somebody has paid for the needles
   CHECK(a.hunger < 90.f && a.health > 80.f);
+}
+
+// ============================================================ belongings that pass from hand to hand
+
+namespace {
+float leftOf(const Agent& a, int want) { return Sim::owns(a, want) ? (float)a.wear[(size_t)want] / 250.f : 0.f; }
+
+// Somebody with a grown child who lives as a villager, and nobody else to inherit.
+Agent* parentOfOne(Sim& sim, Agent** child) {
+  for (Agent& a : sim.agents) {
+    if (!a.alive || sim.families.spouseOf(a.person) || sim.jobs.at(a.job).appointed || sim.jobs.at(a.job).closed || a.horse) continue;
+    const auto kids = sim.families.childrenOf(a.person);
+    if (kids.size() != 1 || kids[0] == sim.player.person || !sim.families.childrenOf(kids[0]).empty()) continue;
+    const int i = sim.families.person(kids[0]).agent;
+    if (i < 0 || !sim.agents[(size_t)i].alive || sim.jobs.at(sim.agents[(size_t)i].job).appointed) continue;
+    *child = &sim.agents[(size_t)i];
+    return &a;
+  }
+  return nullptr;
+}
+}  // namespace
+
+TEST(the_dead_leave_their_things) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Heirlooms& h = sim.heirlooms;
+  const Economy& e = sim.econ;
+  Agent* child = nullptr;
+  Agent* a = parentOfOne(sim, &child);
+  CHECK(a && child);
+  if (!a || !child) return;
+  const int shoes = e.wantIndex(e.index("shoes")), chests = e.wantIndex(e.index("chests")), garments = e.wantIndex(e.index("garments")), pies = e.wantIndex(e.index("pies")), prayers = e.wantIndex(e.index("prayers"));
+  auto reset = [&](Agent& x) { std::fill(x.wear.begin(), x.wear.end(), Agent::kNoUse), x.kit.clear(), x.bundle.clear(), x.hopes.clear(); };
+  reset(*a), reset(*child);
+  // the child lacks shoes and clothes, has a chest, and needs no tool
+  child->wear[(size_t)shoes] = child->wear[(size_t)garments] = 0, child->wear[(size_t)chests] = 100, child->toolWear = 0;
+  a->wear[(size_t)shoes] = 200, a->wear[(size_t)garments] = 150, a->wear[(size_t)chests] = 125, a->wear[(size_t)pies] = a->wear[(size_t)prayers] = 90;
+  a->occ = (uint16_t)sim.jobs.occIndex("wool weaver"), a->toolWear = 0.25f, a->coin = 0;
+  const double coin = sim.coinOnIsland();
+  h.leave(sim, *a);
+  CHECK_EQ((int)child->wear[(size_t)shoes], 200);
+  CHECK(child->wear[(size_t)garments] == 150 && child->secondHand);
+  CHECK_EQ((int)child->wear[(size_t)chests], 100);
+  CHECK_EQ(h.tally.inherited, 2);
+  // the rest lies with the dealers, as worn as it was, and is paid for
+  std::vector<Heirlooms::Used>& here = h.dealers[a->settlement];
+  CHECK_EQ(here.size(), (size_t)2);
+  float loom = 0, chest = 0;
+  for (auto& u : here) (e.def(u.thing.res).id == "loom" ? loom : chest) = u.thing.left;
+  CHECK(std::fabs(loom - 0.75f) < 1e-4f && std::fabs(chest - 0.5f) < 1e-4f);
+  CHECK(a->coin > 0.f && std::fabs(sim.coinOnIsland() - coin) < 0.01);
+  CHECK(!Sim::owns(*a, shoes) && !Sim::owns(*a, garments) && !Sim::owns(*a, chests) && a->toolWear >= 1.f);
+  // a second time there is nothing left to inherit
+  const size_t lie = here.size();
+  h.leave(sim, *a);
+  CHECK(here.size() == lie && h.tally.inherited == 2);
+
+  // somebody who has lost the loom buys that one, on the slate for want of coin, and the coin still adds up
+  Agent* weaver = nullptr;
+  for (Agent& w : sim.agents)
+    if (w.alive && w.settlement == a->settlement && &w != a && &w != child && !sim.jobs.at(w.job).appointed && !w.horse) weaver = &w;
+  CHECK(weaver != nullptr);
+  if (!weaver) return;
+  for (Agent& w : sim.agents)
+    if (&w != weaver && w.toolWear >= 1.f) w.toolWear = 0.5f;
+  reset(*weaver);
+  weaver->occ = (uint16_t)sim.jobs.occIndex("wool weaver"), weaver->toolWear = 1.f, weaver->coin = 2, weaver->slate = 0;
+  const double before = sim.coinOnIsland();
+  h.night(sim);
+  CHECK(std::fabs(weaver->toolWear - 0.25f) < 1e-4f);
+  CHECK(weaver->slate > 0.f && weaver->coin >= 0.f && std::fabs(sim.coinOnIsland() - before) < 0.01);
+  CHECK(std::none_of(here.begin(), here.end(), [&](const Heirlooms::Used& u) { return e.def(u.thing.res).id == "loom"; }));
+
+  // what nobody wants for a month is taken apart
+  here.assign(1, {{e.index("iron_cauldron"), 0.5f, false}, sim.day() - h.rules.keeps});
+  float& iron = sim.world.settlements[a->settlement].marketStock[(size_t)e.index("scrap_iron")];
+  const float was = iron;
+  h.night(sim);
+  CHECK(here.empty() && std::fabs(iron - was - e.def(e.index("iron_cauldron")).scrap[0].qty) < 1e-3f);
+}
+
+TEST(who_grows_up_starts_with_what_there_is) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Heirlooms& h = sim.heirlooms;
+  const Economy& e = sim.econ;
+  Agent* a = nullptr;
+  Agent* other = nullptr;  // who lives in the same house
+  for (Agent& x : sim.agents) {
+    if (!x.alive || sim.jobs.occ(x.occ).id != "farmer" || a) continue;
+    int grown = 0;
+    for (PersonId p : sim.families.atHome(x.homeB))
+      if (const int i = sim.families.person(p).agent; i >= 0 && sim.agents[(size_t)i].alive && p != x.person) ++grown, other = &sim.agents[(size_t)i];
+    if (grown == 1) a = &x;
+  }
+  CHECK(a && other);
+  if (!a || !other) return;
+  const int furniture = e.wantIndex(e.index("furniture")), shoes = e.wantIndex(e.index("shoes")), garments = e.wantIndex(e.index("garments"));
+  CHECK(e.def(e.index("furniture")).shared && !e.def(e.index("shoes")).shared);
+  other->wear[(size_t)furniture] = 200, other->wear[(size_t)shoes] = 180;
+  h.kept[a->person] = {{e.index("garments"), 0.4f, true}};
+  h.settle(sim, *a);
+  CHECK_EQ((int)a->wear[(size_t)garments], 100);
+  CHECK_EQ((int)a->wear[(size_t)furniture], 100);
+  CHECK_EQ((int)other->wear[(size_t)furniture], 100);  // and there is less at home
+  CHECK_EQ((int)a->wear[(size_t)shoes], 0);            // nobody gives away the shoes on their feet
+  CHECK_EQ((int)other->wear[(size_t)shoes], 180);
+  CHECK(a->toolWear >= 1.f && !a->hopes.empty() && !h.kept.count(a->person));
+  // who moves takes everything along, and finds it again
+  other->toolWear = 0.3f;
+  const float chairs = leftOf(*other, furniture);
+  h.pack(sim, *other);
+  CHECK(!Sim::owns(*other, furniture) && other->toolWear >= 1.f);
+  h.settle(sim, *other);
+  CHECK(std::fabs(leftOf(*other, furniture) - chairs) < 0.01f && (sim.jobs.occ(other->occ).tool < 0 || std::fabs(other->toolWear - 0.3f) < 1e-4f || sim.jobs.occ(other->occ).tool == e.horses));
+  // a stranger brings no furniture
+  h.landed(sim, a->person);
+  for (auto& t : h.kept[a->person]) CHECK(e.def(t.res).weight <= h.rules.carries && !e.def(t.res).service);
+}
+
+TEST(no_weaving_without_a_loom) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const Economy& e = sim.econ;
+  for (const char* id : {"loom", "boats", "presses"}) CHECK(e.def(e.index(id)).needed);
+  CHECK(!e.def(e.index("tools")).needed);
+  for (const char* id : {"ironmonger", "corder", "haberdasher", "opener"}) CHECK(sim.jobs.occ(sim.jobs.occIndex(id)).tool >= 0);
+  // things of silver, iron, wood and hemp leave something, and never as much as they weigh
+  for (const char* id : {"silver_cups", "jewellery", "tableware", "clocks", "carts", "ploughs", "boats", "loom", "presses", "rope", "nets", "sacks"}) {
+    const ResourceDef& d = e.def(e.index(id));
+    float kg = 0;
+    for (auto& l : d.scrap) kg += l.qty * e.def(l.res).weight;
+    CHECK(!d.scrap.empty() && kg < d.weight);
+  }
+  const int loom = e.index("loom"), yarn = e.index("linen_yarn"), cloth = e.index("linen"), occ = sim.jobs.occIndex("linen weaver");
+  Agent* with = nullptr;
+  Agent* without = nullptr;
+  for (Agent& a : sim.agents)
+    if (a.alive && a.occ == occ && !a.hallDay) (with ? without : with) = &a;
+  CHECK(with && without);
+  if (!with || !without) return;
+  with->toolWear = 0.1f, without->toolWear = 1.f;
+  for (Agent* a : {with, without}) a->store.clear(), sim.stow(*a, yarn, 20.f), a->hunger = a->fatigue = a->thirst = 0;
+  sim.setHour(8), sim.advance(3 * 60);
+  CHECK(Sim::stored(*with, cloth) > 0.1f);
+  CHECK(Sim::stored(*without, cloth) == 0.f && without->shortOf);
+  // and nobody takes up the trade where there is none to be had
+  const int town = without->settlement;
+  sim.heirlooms.dealers[(size_t)town].clear();
+  sim.world.settlements[(size_t)town].marketStock[(size_t)loom] = 0;
+  CHECK(!sim.heirlooms.toolToHand(sim, town, occ) && sim.heirlooms.toolToHand(sim, town, sim.jobs.occIndex("tailor")));
+  // whoever gives it up sells the loom to a dealer
+  const float coin = with->coin;
+  const int there = with->settlement;
+  const size_t lie = sim.heirlooms.dealers[(size_t)there].size();
+  with->store.clear();
+  CHECK(sim.changeTrade(*with, sim.jobs.occIndex("laborer")));
+  CHECK(with->coin > coin && sim.heirlooms.dealers[(size_t)there].size() == lie + 1 && sim.heirlooms.toolToHand(sim, there, occ));
 }
 
 int main(int argc, char** argv) {
