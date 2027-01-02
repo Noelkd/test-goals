@@ -11676,10 +11676,16 @@ TEST(metal_is_smelted_from_ore) {
   for (const char* id : {"iron", "copper", "tin", "lead", "silver"}) {
     const std::string ore = std::string(id) + "_ore", miner = std::string(id) + "_miner";
     CHECK(trade(miner.c_str()).digs && trade(miner.c_str()).outputs.size() == 1 && trade(miner.c_str()).outputs[0].res == res(ore.c_str()));
-    // nobody else makes the metal, but for those who clip coins
-    for (int o = 0; o < sim.jobs.occCount(); ++o)
-      if (o != smelter && o != clipper)
-        for (int w : sim.jobs.occ(o).wares) CHECK(w != res(id));
+    // nobody else makes the metal, but for those who clip coins; dealers in old things sell what is left of broken cups and plates
+    for (int o = 0; o < sim.jobs.occCount(); ++o) {
+      const Occupation& oc = sim.jobs.occ(o);
+      if (o == smelter || o == clipper) continue;
+      if (!oc.oldClothes)
+        for (int w : oc.wares) CHECK(w != res(id));
+      for (auto& i : oc.outputs) CHECK(i.res != res(id));
+      for (auto& t : oc.tasks)
+        for (auto& i : t.outputs) CHECK(i.res != res(id));
+    }
     // the trade as a whole is the average of its tasks, or the plans of the island are wrong
     float in = 0, out = 0;
     for (auto& t : sm.tasks) {
