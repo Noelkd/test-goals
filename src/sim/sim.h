@@ -234,6 +234,7 @@ struct alignas(64) Agent {
   uint8_t deskSeat = 0;     // 0 the writer, then those who sign, and the witnesses
   bool shortOf = false;     // no work for want of materials
   float offered = 0;        // days of service offered today
+  float forged = 0;         // forgers: days of writing that nobody has been sold yet
   float earned = 0;         // coin from sales today, less what was paid for materials
   float income = 6;         // the same per day, over the last week or so
   float slate = 0;                // coins the stallkeepers advanced them for materials
@@ -395,7 +396,7 @@ class Sim {
   void giveKind(Agent& a, size_t want, int res) const;       // and have from now on
   int madeOf(const Agent& a) const;                          // which choice of material they are working with: see Recipe::Item::picks
   int playerHas(int res) const;                              // in the pack, of whatever material
-  void playerGives(int res, int qty);
+  std::vector<Ware> playerGives(int res, int qty);           // what it was made of
   float outputPrice(int settlement, const Occupation& o) const;  // today's price of its wares relative to the list price
   // goods (goods.cpp)
   std::vector<Order> orders;                      // on their way
@@ -509,6 +510,14 @@ class Sim {
   bool playerPromote(int job, std::string* msg);
   bool playerCommission(int job, const std::string& structureId, std::string* msg, bool loan = false);
   bool playerWorkShift(int job, std::string* msg);
+  double guildHas(int town, int job) const;               // in its chest; for the town's own people what is in the town's
+  void toGuild(int town, int job, double coin);           // fees, and what its goods fetch
+  double fromGuild(int town, int job, double coin);       // as much of it as there is. The town makes up what is missing, but not for the underworld
+  double guildCanPay(int town, int job) const;
+  std::string shiftMakes(int job);                        // what the player's day of work for the guild comes to, "4.0 tools"
+  static constexpr double kGuildPrice = 0.88;             // of the price in the market, as for any maker
+  double guildSells(int town, int job, int res, float qty);  // puts goods on the stalls, for the guild's purse: what came in
+  static constexpr double kTidings = 2.0;                 // coins a town gives somebody who comes with news from another
   bool playerDoCommission(int job, std::string* msg);
   bool playerBuyResource(int res, float qty, std::string* msg);  // bulk purchase at the town market
   std::string promotionBlocker(int job) const;
@@ -665,6 +674,7 @@ class Sim {
     double sold = 0;
     double minted = 0, clipped = 0;
     int mended = 0;
+    std::vector<std::pair<int, int>> guests;  // who has reached another town, and which
   };
 
   struct MbNeed {
@@ -830,7 +840,7 @@ class Sim {
   float squareRadius(const Settlement& s) const;   // of the open space inside the ring of stalls
   bool roadTo(int from, int destSettlement, std::vector<Vec2>& out) const;
   bool startTravel(Agent& a, int destSettlement);
-  void advanceMovement(Agent& a, int32_t m);
+  void advanceMovement(Agent& a, ThreadDelta& td, int32_t m);
   void policePatrolTick(Agent& a, ThreadDelta& td, int32_t m);
   void streetWage(Agent& a, ThreadDelta& td);
   void lampRound(Agent& a, ThreadDelta& td, int32_t m);

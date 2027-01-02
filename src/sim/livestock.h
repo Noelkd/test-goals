@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "sim/belongings.h"
 #include "sim/family.h"
 #include "world/world.h"
 
@@ -69,6 +70,7 @@ struct Drive {
   int from = -1, to = -1;          // buildings
   bool picked = false;
   bool stolen = false;             // by rustlers (sim/rustlers.h): no coin for the keeper, and the fee is what the butcher pays them
+  belongings::Tags tags;           // of stolen ones: the keeper owns them, and the rustler has them to sell
   int32_t placed = 0, waitUntil = 0;
 };
 

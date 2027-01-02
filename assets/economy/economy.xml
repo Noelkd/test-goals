@@ -295,8 +295,9 @@
   <resource id="coinage" name="New Coin" category="material" price="1" weight="0.5" stock-per-capita="0"/>
   <resource id="company" name="Brothel Visits" category="service" price="4" stock-per-capita="0.002791" life-days="40" want="0.12"/>
   <resource id="gambling" name="Games of Chance" category="service" price="1" stock-per-capita="0.006522" life-days="20" want="0.15"/>
-  <!-- what the spice ship has aboard and does not tell the harbour master: smugglers fetch it at night, and nobody pays dues on it -->
-  <resource id="contraband" name="Contraband" material="Spice" category="goods" price="7" weight="0.2" stock-per-capita="0.0085" life-days="120" want="0.12" import="true" untaxed="true"/>
+  <!-- what the spice ship has aboard and does not tell the harbour master: smugglers fetch it at night, and nobody pays dues on it.
+       Nobody asks for it by this name: black marketeers sell it on as honest spices, silk and wine -->
+  <resource id="contraband" name="Contraband" material="Spice" category="goods" price="7" weight="0.2" stock-per-capita="0.0085" import="true" untaxed="true"/>
   <resource id="silk_contraband" kind-of="contraband" material="Silk" price="13" weight="0.5" stock-per-capita="0.003"/>
   <resource id="wine_contraband" kind-of="contraband" material="Wine" price="5" weight="1.2" stock-per-capita="0.008"/>
   <resource id="quiet_work" name="Quiet Work" category="service" price="60" stock-per-capita="5.554e-06" life-days="9000" want="0.05"/>

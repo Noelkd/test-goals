@@ -286,7 +286,7 @@ std::string Sim::fetchText(const Agent& a) const {
   if (const Drive* d = livestock.driveOf(a)) {
     const std::string beasts = describe(d->kind, d->beasts, d->placed / kMinutesPerDay);
     if (d->kind == SK_horses) return (d->picked ? "leading " + beasts + " to the stables" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name);
-    return d->stolen ? "driving off " + beasts + " that are not theirs" : d->picked ? "driving " + beasts + " to the butcher" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name;
+    return d->stolen ? "driving off " + beasts + " that are not theirs" + (d->tags.ownedBy.empty() ? "" : ", but of " + d->tags.ownedBy) : d->picked ? "driving " + beasts + " to the butcher" : "fetching " + beasts + " from " + agents[(size_t)d->keeper].name;
   }
   if (const std::string s = dairy.workText(*this, a); !s.empty()) return s;
   if (const std::string s = rustlers.text(*this, a); !s.empty()) return s;

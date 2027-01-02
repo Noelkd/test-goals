@@ -14,6 +14,7 @@
 
 #include "combat/skirmish.h"
 #include "core/rng.h"
+#include "sim/belongings.h"
 #include "sim/diplomacy.h"
 
 namespace myth {
@@ -78,7 +79,9 @@ struct Party {
   int town = -1, band = -1;      // whom they visit: a settlement or another band
   Vec2 goal;
   int32_t since = 0, until = 0;
-  float food = 0, coin = 0;      // booty
+  float food = 0, coin = 0;      // booty; food only from another camp
+  std::vector<Ware> wares;       // and from a town
+  belongings::Tags tags;         // whose that is, and who has it now
 };
 
 struct Band {
@@ -100,7 +103,7 @@ struct Band {
 struct Tally {  // since reset, for the long view
   int caravans = 0, stoneLoads = 0, campTrades = 0, raids = 0, thefts = 0, villagersHurt = 0, villagersKilled = 0, fallen = 0, healed = 0;
   int woodcuttersMoved = 0;
-  double foodBought = 0, foodStolen = 0, coinStolen = 0, waresSold = 0, stoneSold = 0;
+  double foodBought = 0, foodStolen = 0, coinStolen = 0, returned = 0, waresSold = 0, stoneSold = 0;
 };
 
 enum class Say : uint8_t { Who, News, Plea, Toll, Threaten, Fight, Gift, Trade, Buy, SellMeal, Accuse, Blood, Back, Farewell };
@@ -130,6 +133,7 @@ class Realm : public combat::Beasts {
   bool inTent(Vec2 p, float body) const;
   int nearestBand(Vec2 p, float maxDist, int race = -1, bool knownOnly = false) const;
   bool hostile(const Sim& sim, const Being& b) const;     // would they go for the player?
+  std::string booty(const Sim& sim, const Being& b) const;  // "5 bread and 2 coins that belong to the market of Ashford"; empty without any
   void discover(int band) { bands_[(size_t)band].known = true; }
 
   // talking (parley.cpp)
@@ -168,6 +172,7 @@ class Realm : public combat::Beasts {
   void barter(Sim& sim, Band& b, Settlement& s);
   void barter(Sim& sim, Band& a, Band& b);
   void plunder(Sim& sim, Band& b, int32_t m);
+  void giveBack(Sim& sim, Band& b);  // what a party had when the last of them fell
   bool hurtSomebody(Sim& sim, int settlement, Vec2 at, float reach, float deadly, uint8_t race, std::string* who);
   void slain();           // a villager killed by one of these
   void fell(Being& b, int32_t m);

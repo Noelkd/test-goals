@@ -1322,6 +1322,51 @@ TEST(jobs_board) {
   CHECK(!sim.playerAbandonJob(&msg));
 }
 
+static double allCoin(const Sim& sim);
+
+// Wages and rewards come out of the guild's purse, and what is handed in or made goes on the stalls.
+TEST(a_guild_pays_from_its_purse) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const int smith = sim.jobs.index("blacksmith"), town = sim.player.settlement;
+  for (auto& b : sim.world.buildings)
+    if (b.job == smith && b.kind == BK_guildhall && b.settlement == town) sim.player.pos = {b.doorX, b.doorY};
+  Settlement& s = sim.world.settlements[(size_t)town];
+  const JobDef& jd = sim.jobs.at(smith);
+  std::string msg;
+  sim.player.coin = 500;
+  double purse = sim.guildHas(town, smith);
+  const double all = allCoin(sim);
+  CHECK(sim.playerJoinGuild(smith, &msg));
+  purse = sim.guildHas(town, smith) - purse;
+  CHECK(purse > 0 && purse <= jd.guild.joinFee);  // less the ink for the papers
+  // a job from the board: the goods are for sale, and no coin is new
+  const BoardPosting* iron = jd.posting("iron_for_forge");
+  CHECK(iron && sim.playerAcceptJob(smith, iron->id, &msg));
+  if (!iron) return;
+  sim.player.goods[(size_t)iron->res] = iron->qty;
+  const float stall = s.marketStock[(size_t)iron->res];
+  CHECK(sim.playerFinishJob(smith, &msg));
+  CHECK(std::fabs(s.marketStock[(size_t)iron->res] - stall - (float)iron->qty) < 1e-3f);
+  CHECK(std::fabs(allCoin(sim) - all) < 1e-3);
+  // a day at the bench makes something out of something
+  for (const char* w : {"iron", "charcoal", "steel", "firewood", "wood"})
+    if (const int r = sim.econ.index(w); r >= 0) s.marketStock[(size_t)r] += 50.f;
+  const std::vector<float> had = s.marketStock;
+  const std::string made = sim.shiftMakes(smith);
+  CHECK(!made.empty());
+  int more = 0, less = 0;
+  for (size_t r = 0; r < had.size(); ++r) more += s.marketStock[r] > had[r] + 1e-4f, less += s.marketStock[r] < had[r] - 1e-4f;
+  CHECK(more > 0 && less > 0);
+  CHECK(std::fabs(allCoin(sim) - all) < 1e-3);
+  // and it pays no more than there is
+  purse = sim.guildHas(town, smith);
+  const double can = sim.guildCanPay(town, smith);
+  CHECK(std::fabs(sim.fromGuild(town, smith, 1e6) - can) < 1e-6);
+  CHECK(sim.guildHas(town, smith) < 1e-6 && can + 1e-9 >= purse);
+  std::printf("    a shift made %s; the guild had %.1f coins\n", made.c_str(), purse);
+}
+
 // ------------------------------------------------------------------ talking to villagers
 static int optionOf(const Conversation& c, TalkAct act) {
   for (size_t i = 0; i < c.options.size(); ++i)
@@ -6610,6 +6655,47 @@ TEST(fences_sell_what_was_stolen) {
   CHECK(taken > 0 && taken <= 10.0 && std::fabs(left + taken - 30.0) < 0.01);
 }
 
+// Coin is taken from somebody who had it, and is theirs again when the thief is struck down.
+TEST(robbers_take_from_somebody) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  Thefts& th = sim.thefts;
+  th.rules.tries = 0.3f;
+  const int robber = sim.jobs.occIndex("highwayman");
+  CHECK(robber >= 0 && sim.jobs.occ(robber).loot > 0.f);
+  int made = 0;
+  for (Agent& a : sim.agents)
+    if (made < 12 && sim.jobs.occ(a.occ).id == "laborer") made += sim.changeTrade(a, robber);
+  for (Agent& a : sim.agents)
+    if (!sim.jobs.occ(a.occ).loot) a.coin += 30.f;
+  int checked = 0, returned = 0;
+  for (int m = 0; m < 3 * 1440 && returned < 5; ++m) {
+    const int had = th.tally.purses;
+    sim.tick();
+    if (th.tally.purses == had) continue;
+    for (size_t i = 0; i < th.thefts.size(); ++i) {
+      const Thefts::Theft t = th.thefts[i];
+      if (!t.from || t.over || t.when < sim.minute() - 1) continue;
+      ++checked;
+      CHECK(t.from != t.who && t.ware.qty > 0.f);
+      CHECK(t.ware.res < 0);
+      const int v = t.from ? sim.families.person(t.from).agent : -1;
+      if (v < 0 || returned >= 5) continue;
+      const double all = allCoin(sim);
+      const float purse = sim.agents[(size_t)v].coin;
+      const float thief = sim.agents[(size_t)t.thief].coin;
+      th.struckDown(sim, t.thief);
+      if (!th.thefts[i].over) continue;
+      CHECK(sim.agents[(size_t)v].coin > purse && sim.agents[(size_t)t.thief].coin < thief);
+      CHECK(std::fabs(allCoin(sim) - all) < 0.1);
+      ++returned;
+    }
+  }
+  const Thefts::Tally& t = th.tally;
+  std::printf("    %d purses for %.0f coins: %d in town, %d on the way, %d by a lie; %d given back\n", t.purses, t.coin, t.robbed, t.waylaid, t.swindled, returned);
+  CHECK(checked > 0 && returned > 0);
+}
+
 TEST(thieves_go_about_their_work) {
   Sim sim(4);
   CHECK(makeTestWorld(sim));
@@ -7441,6 +7527,66 @@ TEST(myth_the_moon_and_the_dark) {
   CHECK(!wolves.empty() && !vampires.empty());
   CHECK(!wolfByDay && !wolfOffMoon && !vampireByDay && away);
   CHECK_EQ(s.sim.agents.size(), total);
+}
+
+// What raiders carry home belongs to the town until they are there, and is back on the market if they fall on the way.
+TEST(myth_booty_remembers_its_owner) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  const auto loaded = [&]() -> const Band* {
+    for (const Band& b : s.realm.bands())
+      if (b.party.kind != Party::None && !b.party.wares.empty()) return &b;
+    return nullptr;
+  };
+  for (int m = 0; m < 20 * 1440 && !loaded(); ++m) s.sim.tick(), s.realm.live(s.sim);
+  const Band* b = loaded();
+  CHECK(b != nullptr);
+  if (!b) return;
+  CHECK(b->party.tags.stolen() && b->party.tags.ownedBy.find(s.sim.world.settlements[(size_t)b->party.town].name) != std::string::npos);
+  CHECK_EQ(s.realm.tally().returned, 0.0);
+  int carriers = 0;
+  for (int i = b->first; i < b->first + b->count; ++i) {
+    Being& x = const_cast<Being&>(s.realm.beings()[(size_t)i]);
+    if (!x.inParty) continue;
+    ++carriers;
+    x.f.health = 0.f, x.deed = DD_dead, x.inParty = false;
+  }
+  CHECK(carriers > 0);
+  s.sim.tick(), s.realm.live(s.sim);
+  CHECK(s.realm.tally().returned > 0.0);
+  CHECK(b->party.wares.empty());
+}
+
+// A vampire pays for blood with what it has.
+TEST(myth_a_vampire_pays_from_its_purse) {
+  using namespace myth;
+  MythScene s;
+  CHECK(s.start());
+  int who = -1;
+  for (int m = 0; m < 3 * 1440 && who < 0; ++m) {
+    s.sim.tick(), s.realm.live(s.sim);
+    for (size_t i = 0; i < s.realm.beings().size() && who < 0; ++i)
+      if (const Being& b = s.realm.beings()[i]; b.race == RC_vampire && b.present && b.alive() && s.realm.hostile(s.sim, b)) who = (int)i;
+  }
+  CHECK(who >= 0);
+  if (who < 0) return;
+  const Being& b = s.realm.beings()[(size_t)who];
+  Agent& a = s.sim.agents[(size_t)b.agent];
+  for (const float purse : {10.f, 100.f, 0.f}) {
+    a.coin = purse, s.sim.player.health = 100.f;
+    const_cast<Band&>(s.realm.bands()[(size_t)b.band]).passage = 0;  // thirsty again
+    s.sim.player.pos = {b.f.pos.x + 1.5f, b.f.pos.y};
+    s.look(b);
+    Parley p;
+    CHECK(s.realm.startParley(s.sim, who, p));
+    const double had = s.sim.player.coin;
+    s.pick(p, Say::Blood);
+    const double paid = s.sim.player.coin - had;
+    CHECK(std::fabs(paid - std::min(25.f, purse)) < 1e-3);
+    CHECK(std::fabs(a.coin - (purse - paid)) < 1e-3);
+    s.realm.endParley(p);
+  }
 }
 
 // The curse belongs to a person, not to their place in the town.
@@ -9819,6 +9965,7 @@ TEST(rustlers_drive_off_real_beasts_and_farmers_hire_guards) {
   CHECK_EQ(s.beasts(), all);
   CHECK(std::fabs(allCoin(sim) - coin) < 0.1);
   CHECK(Rustlers::crooked(sim, sim.agents[(size_t)d->shares[0].buyer]));
+  CHECK(d->tags.stolen() && !d->tags.ownedBy.empty() && !d->tags.soldBy.empty());
   CHECK(d->fee > 0.f && d->fee < 0.8f * d->shares[0].units * sim.priceOf(d->town, sim.econ.livestock));
   CHECK(sim.workText(sim.agents[(size_t)d->driver]).find("not theirs") != std::string::npos);
   const int gone = (int)d->beasts.size(), town = d->town;
@@ -10784,8 +10931,9 @@ TEST(only_the_ship_brings_imports) {
     for (auto& o : sim.jobs.occs)
       for (auto& i : o.outputs)
         if (i.res == r) {
-          CHECK(i.resold && o.imports);
-          ++dealers;
+          if (sim.econ.def(r).untaxed || !std::any_of(o.inputs.begin(), o.inputs.end(), [&](auto& in) { return sim.econ.def(in.res).untaxed; })) CHECK(i.resold && o.imports);
+          else CHECK_EQ(o.id, std::string("black_marketeer"));  // it came off the ship as contraband
+          dealers += o.imports;
         }
     CHECK(dealers > 0);
   }
@@ -10840,6 +10988,36 @@ static double contraband(const Sim& sim) {  // all there is of it on the island,
 }
 
 // Smugglers have what the ship brings them, at night, and nothing else.
+TEST(the_black_market_sells_contraband_on) {
+  Sim sim(4);
+  CHECK(smallPort(sim));
+  const Occupation& trade = sim.jobs.occ(sim.jobs.occIndex("black_marketeer"));
+  const char* pairs[][2] = {{"contraband", "spices"}, {"silk_contraband", "silk"}, {"wine_contraband", "wine"}};
+  for (auto& [from, to] : pairs) CHECK(trade.uses(sim.econ.index(from)));
+  // the same things cost the same whichever way they came, and nobody else has a use for them
+  Agent* a = nullptr;
+  const auto& occs = sim.jobs.occs;
+  const int id = sim.jobs.occIndex("black_marketeer");
+  for (Agent& x : sim.agents)
+    if (x.occ == id || (!a && occs[(size_t)x.occ].id == "laborer" && sim.changeTrade(x, id))) a = &x;
+  CHECK(a != nullptr);
+  if (!a) return;
+  const PersonId who = a->person;
+  const auto held = [&](const char* ware) { return (double)Sim::stored(*a, sim.econ.index(ware)); };
+  double came = 0, went = 0, before[3][2];
+  a->store.clear(), a->coin = 100;
+  for (auto& s : sim.world.settlements)
+    for (auto& [from, to] : pairs) s.marketStock[(size_t)sim.econ.index(from)] = 60.f;
+  for (int m = 0; m < 3 * 1440 && a->person == who && a->alive; ++m) {
+    for (int k = 0; k < 3; ++k) before[k][0] = held(pairs[k][0]), before[k][1] = held(pairs[k][1]);
+    sim.tick();
+    if (a->person != who || sim.minute() % Sim::kMinutesPerDay == 0) continue;  // another has the place now, or they sell it in the night
+    for (int k = 0; k < 3; ++k) came += std::max(0.0, held(pairs[k][1]) - before[k][1]), went += std::max(0.0, before[k][0] - held(pairs[k][0]));
+  }
+  std::printf("    %.2f of contraband became %.2f of honest wares\n", went, came);
+  CHECK(came > 0.1 && std::fabs(came - went) < 0.02 * went);
+}
+
 TEST(contraband_comes_off_the_ship_at_night) {
   Sim sim(4);
   CHECK(smallPort(sim));
@@ -11347,15 +11525,11 @@ TEST(gold_makes_only_the_coin_that_is_struck) {
   // without what the ship takes and brings, and the silver mint
   const auto coin = [&] { return allCoin(sim) - g.tally.coin + sim.harbour.tally.takings - sim.harbour.tally.spent - sim.harbour.tally.minted; };
   double before = coin();
-  std::vector<int32_t> trips(sim.agents.size());  // whoever comes back from exploring has 2 coins more, which are new
-  for (size_t i = 0; i < trips.size(); ++i) trips[i] = sim.agents[i].exploreCooldownUntil;
   for (int m = 0; m < 7 * 1440; ++m) {
     const int all = g.tally.parties + g.tally.caravans + g.tally.pickups + (int)g.companies.size();
     const double paid = g.tally.paid;
     sim.tick();
     const double after = coin();
-    for (size_t i = 0; i < trips.size(); ++i)
-      if (sim.agents[i].exploreCooldownUntil != trips[i]) before += 2.0, trips[i] = sim.agents[i].exploreCooldownUntil;
     if (sim.minute() % 1440 && (all != g.tally.parties + g.tally.caravans + g.tally.pickups + (int)g.companies.size() || paid != g.tally.paid)) ++changes, worst = std::max(worst, std::fabs(after - before));
     before = after;
   }
@@ -11971,6 +12145,10 @@ TEST(bandits_come_for_the_gold) {
   std::set<int> stages;
   for (int m = 0; m < 12 * 1440 && !(t.beaten && t.robbed && t.loot > 0); ++m) {
     sim.tick();
+    for (auto& l : g.loot) {  // the ore is the town's until a smelter who keeps quiet has it, and then it is paid for
+      CHECK(l.ore > 0 && l.tags.stolen() != l.bought);
+      if (l.bought) CHECK(Goldfields::crooked(sim, sim.agents[(size_t)l.who.agent]));
+    }
     for (auto& r : g.raids) {
       stages.insert(r.stage);
       for (auto& k : r.gang) {

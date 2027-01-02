@@ -91,7 +91,7 @@ const char* roleName(uint8_t r) {
 void Goldfields::found(Sim& sim) {
   claims.assign(sim.world.lodes.size(), {});
   for (size_t i = 0; i < claims.size(); ++i) claims[i].left = sim.world.lodes[i].gold;
-  companies.clear(), jobs.clear(), raids.clear(), mintings.clear();
+  companies.clear(), jobs.clear(), raids.clear(), mintings.clear(), loot.clear();
   houses.assign(sim.world.settlements.size(), {});
   for (size_t t = 0; t < houses.size(); ++t) houses[t].scoutOn = 1 + (int)(hash2((int)t, 1, 9921) % (uint32_t)std::max(1, rules.every));
   trails_.clear(), lowUntil_.clear();
@@ -121,6 +121,13 @@ const Goldfields::Raid* Goldfields::raidOf(const Agent& a) const {
     for (auto& r : raids)
       for (auto& m : r.gang)
         if (m.agent == (int)a.id && m.was == a.person) return &r;
+  return nullptr;
+}
+
+const Goldfields::Loot* Goldfields::lootOf(const Agent& a) const {
+  if (a.fetching)
+    for (auto& l : loot)
+      if (l.to.agent >= 0 && !l.bought && l.who.agent == (int)a.id && l.who.was == a.person) return &l;
   return nullptr;
 }
 
@@ -177,9 +184,10 @@ std::string Goldfields::text(const Sim& sim, const Agent& a) const {
       case Raid::Creeping: return r->camp ? "creeping up on a gold camp" : "off to waylay a cart of gold ore";
       case Raid::Hiding: return r->camp ? "watching a gold camp from the dark" : "lying in wait for a cart of gold ore";
       case Raid::Fighting: return "fighting for the gold";
-      default: return r->ore > 0 ? "making off with stolen ore" : "running from the guards of the gold";
+      default: return r->ore > 0 ? "making off with the gold ore of " + r->tags.ownedBy : "running from the guards of the gold";
     }
   }
+  if (const Loot* l = lootOf(a)) return "taking gold ore that belongs to " + l->tags.ownedBy + " to a smelter who asks no questions";
   const Company* c = of(a);
   if (!c) return {};
   const Member& m = *memberOf(a);
@@ -1119,6 +1127,8 @@ void Goldfields::fight(Sim& sim, Raid& r, Company& c) {
     float& from = r.camp ? claims[(size_t)r.lode].heap : c.ore;
     r.ore = std::min(from, rules.grabs * (float)r.gang.size());
     from -= r.ore, tally.stolen += r.ore;
+    r.tags.fence("the town of " + town, kNoPerson);
+    if (const Agent& lead = sim.agents[(size_t)r.gang[0].agent]; true) r.tags.steal(lead.name, lead.person);
     ++tally.robbed;
     tell(sim, "Bandits robbed " + what + town + ".");
   }
@@ -1203,16 +1213,118 @@ void Goldfields::step(Sim& sim, Raid& r, bool& over) {
       }
       gone |= std::all_of(r.gang.begin(), r.gang.end(), [&](const Member& k) { const Agent& a = sim.agents[(size_t)k.agent]; return !a.moving && dist2({a.x, a.y}, r.trail[0]) <= 25.f; });
       if (!gone) return;
-      const int gold = sim.econ.index("gold");
-      for (auto& k : r.gang) {
+      for (auto& k : r.gang) {  // each has a part of it, and somebody has to smelt it before it is gold
         Agent& a = sim.agents[(size_t)k.agent];
-        if (const float q = r.ore * rules.worth / (float)r.gang.size(); gold >= 0 && q > 0) Sim::stow(a, gold, q), tally.loot += q;
+        if (const float q = r.ore / (float)r.gang.size(); q > 0) {
+          Loot l;
+          l.who.agent = k.agent, l.who.was = k.was, l.town = r.town, l.ore = q, l.tags = r.tags;
+          l.tags.steal(a.name, a.person);
+          loot.push_back(std::move(l));
+        }
         release(a);
       }
       r.ore = 0, over = true;
       return;
     }
   }
+}
+
+namespace {
+// Who can make gold of it: smelters, and in a town that has none the goldsmiths and moneyers.
+bool smelts(const Sim& sim, const Agent& a) {
+  const int smelter = sim.jobs.occIndex("smelter");
+  if (smelter >= 0 && sim.world.settlements[a.settlement].occCounts[(size_t)smelter] > 0) return a.occ == smelter;
+  return sim.jobs.at(a.job).id == "goldsmiths";
+}
+}  // namespace
+
+bool Goldfields::crooked(const Sim& sim, const Agent& s) {
+  if (!smelts(sim, s)) return false;
+  const float h = hashFloat((int)s.person, 1, 9930);
+  if (h < sim.gold.rules.crooked) return true;
+  for (const Agent& a : sim.agents)  // where all of them are honest, one is less so than the others
+    if (a.alive && a.settlement == s.settlement && a.person != s.person && smelts(sim, a) && hashFloat((int)a.person, 1, 9930) <= h) return false;
+  return true;
+}
+
+void Goldfields::struckDown(Sim& sim, int agent) {
+  for (size_t i = 0; i < loot.size();) {
+    Loot& l = loot[i];
+    if (l.bought || l.who.agent != agent || l.who.was != sim.agents[(size_t)agent].person || l.to.agent < 0) { ++i; continue; }
+    houses[(size_t)l.town].ore += l.ore, tally.home += l.ore;
+    tell(sim, "Stolen gold ore was found on " + sim.agents[(size_t)agent].name + ", and is back with " + l.tags.ownedBy + ".");
+    loot.erase(loot.begin() + (std::ptrdiff_t)i);
+  }
+}
+
+// From the bandit's home to the smelter's back door, and through the furnace.
+void Goldfields::step(Sim& sim, Loot& l, bool& over) {
+  const int32_t m = sim.minute();
+  const int gold = sim.econ.index("gold"), coal = sim.econ.index("coal");
+  Agent& a = sim.agents[(size_t)l.who.agent];
+  Settlement& town = sim.world.settlements[(size_t)l.town];
+  if (!a.alive || a.person != l.who.was || gold < 0) {  // whoever clears out the house brings it to the town hall
+    houses[(size_t)l.town].ore += l.ore, tally.home += l.ore;
+    over = true;
+    return;
+  }
+  if (l.bought) {  // an hour at the furnace, between other work
+    if (m % 60 != 50 || a.loc != LOC_work || a.moving || !sim.onShift(a)) return;
+    float bars = std::min(l.ore / rules.perBar, 60.f / (float)rules.smelting);
+    if (coal >= 0) {
+      const float need = bars * rules.coal, own = std::min(need, Sim::stored(a, coal));
+      float& shelf = town.marketStock[(size_t)coal];
+      const float price = sim.priceOf(l.town, coal), more = std::min({need - own, std::max(0.f, shelf), std::max(0.f, a.coin) / price});
+      if (own > 0) Sim::stow(a, coal, -own);
+      shelf -= more, a.coin -= more * price, a.earned -= more * price, town.marketCoin += more * price;
+      town.demandToday[(size_t)coal] += need - own;
+      bars *= need > 0 ? (own + more) / need : 1.f;
+    }
+    if (bars <= 1e-4f) return;
+    l.ore -= bars * rules.perBar;
+    const float coin = (float)std::min((double)(bars * sim.priceOf(l.town, gold) * 0.88f), std::max(0.0, town.marketCoin));  // as any maker
+    town.marketStock[(size_t)gold] += bars, town.supplyToday[(size_t)gold] += bars;
+    town.marketCoin -= coin, a.coin += coin, a.earned += coin;
+    sim.paySlate(a, coin);
+    tally.loot += bars;
+    over = l.ore < 0.01f;
+    return;
+  }
+  if (l.to.agent < 0) {  // at home, until they find a time to go
+    if (m % 30 != 10 || sim.hour() < 8 || sim.hour() >= 21 || !free(sim, a)) return;
+    const Agent* best = nullptr;
+    for (const Agent& s : sim.agents)
+      if (s.alive && s.settlement == a.settlement && s.storeB >= 0 && s.id != a.id && smelts(sim, s) && (!best || s.coin > best->coin) && crooked(sim, s)) best = &s;
+    if (!best) return;
+    l.to.agent = (int)best->id, l.to.was = best->person, l.since = m, l.until = 0;
+    a.fetching = true;
+    errand(sim, a, {}, best->storeB);
+    return;
+  }
+  Agent& s = sim.agents[(size_t)l.to.agent];
+  if (!a.fetching || a.inCombat || a.spell || !s.alive || s.person != l.to.was || s.storeB < 0 || m - l.since > 300 || m < l.since) {
+    if (a.fetching && !a.inCombat) release(a);
+    l.to = {};
+    return;
+  }
+  if (a.moving) return;
+  if (!isIn(a, s.storeB)) return errand(sim, a, {}, s.storeB);
+  if (!l.until) l.until = m + 8;
+  if (m < l.until) return;
+  // what he has, and what the stallkeepers advance him for something that they do not ask about
+  const float asks = l.ore / rules.perBar * sim.priceOf(l.town, gold) * rules.quiet, own = std::clamp(s.coin - 3.f, 0.f, asks);
+  const float lent = (float)std::clamp((double)(asks - own), 0.0, std::max(0.0, town.marketCoin) * 0.05), part = asks > 0 ? (own + lent) / asks : 0.f;
+  release(a);
+  l.to = {};
+  if (part < 0.05f) return;
+  s.coin -= own, s.slate += lent, s.earned -= own + lent, town.marketCoin -= lent;
+  a.coin += own + lent, a.earned += own + lent;
+  tally.fenced += own + lent;
+  const float rest = l.ore * (1.f - part);
+  Loot left = l;
+  l.ore -= rest, l.bought = true, l.who.agent = (int)s.id, l.who.was = s.person;
+  l.tags.fence(s.name, s.person);
+  if (rest > 0.05f) left.ore = rest, loot.push_back(std::move(left));  // l is not good after this
 }
 
 // ============================================================ the mint and the vault
@@ -1335,6 +1447,11 @@ void Goldfields::minute(Sim& sim) {
       sim.planning.banks[(size_t)k.town].bars += k.bars, sim.world.settlements[(size_t)k.town].treasury += k.coin;
       if (Agent& a = sim.agents[(size_t)k.agent]; a.person == k.was && a.alive && a.fetching) release(a);
     }
+    for (auto& l : loot)
+      if (l.to.agent >= 0) {
+        if (isStill(sim, l.who)) release(sim.agents[(size_t)l.who.agent]);
+        l.to = {};
+      }
     companies.clear(), raids.clear(), mintings.clear();
   }
   last_ = m;
@@ -1354,7 +1471,7 @@ void Goldfields::minute(Sim& sim) {
       else ++i;
     }
   };
-  each(raids), each(companies), each(mintings);
+  each(raids), each(companies), each(mintings), each(loot);
 }
 
 void Goldfields::night(Sim& sim) {

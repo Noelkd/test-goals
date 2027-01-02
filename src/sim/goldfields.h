@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "sim/belongings.h"
 #include "sim/family.h"
 #include "world/world.h"
 
@@ -51,7 +52,8 @@ struct GoldRules {
   float raid = 0.16f, ambush = 0.16f;  // chance a night in camp, and on the way of a cart
   size_t gang = 4;
   float grabs = 12;                    // ore that one of them carries off
-  float worth = 0.05f;                 // of a bar of gold from a goldsmith's back door, for a piece of ore
+  float quiet = 0.5f;                  // of the price of the gold in it, that a smelter who asks no questions pays for stolen ore
+  float crooked = 0.3f;                // the part of the smelters who do; every town that has any has one
   float keeps = 2;                     // bars that stay in a vault; of the others the goldsmiths may buy
   float smithDays = 10;                // of gold for all goldsmiths, up to which the towns sell them bars
   int layLow = 8;                      // days after they were beaten
@@ -119,6 +121,17 @@ class Goldfields {
     std::vector<Vec2> trail;           // from the gate to where they hide
     int32_t since = 0;
     float ore = 0;
+    belongings::Tags tags;             // of the ore: the town owns it, and the one who leads them has it to sell
+  };
+  // Stolen ore on its way to becoming gold. A bandit has it at home, and takes it to a smelter who keeps quiet; then it is his.
+  struct Loot {
+    Member who;                        // who has it
+    int town = 0;
+    float ore = 0;
+    belongings::Tags tags;
+    bool bought = false;               // by the smelter, who has it in the furnace
+    Member to;                         // whom the bandit goes to; agent -1 while it lies at home
+    int32_t since = 0, until = 0;      // when they set out, and the talk there
   };
   // Somebody at work in the mint.
   struct Minting {
@@ -146,7 +159,7 @@ class Goldfields {
     int picks = 0, tents = 0, carts = 0, ownCarts = 0, waited = 0;  // bought by the towns; carters who brought theirs; days on which something could not be had
     double kit = 0;                    // coin for it
     int parties = 0, barren = 0, found = 0, recruits = 0, caravans = 0, people = 0, nights = 0, pickups = 0, raids = 0, beaten = 0, robbed = 0, killed = 0;
-    double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0, sold = 0;  // loot: gold that bandits got for stolen ore; struck: bars; coin: made of them; sold: bars, to the goldsmiths
+    double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0, sold = 0, fenced = 0;  // loot: gold that came of stolen ore, fenced: coins that bandits got for it; struck: bars; coin: made of them; sold: bars, to the goldsmiths
   };
 
   void found(Sim& sim);
@@ -157,7 +170,10 @@ class Goldfields {
   const Member* memberOf(const Agent& a) const;
   const Raid* raidOf(const Agent& a) const;
   const Minting* mintingOf(const Agent& a) const;
-  bool out(const Agent& a) const { return of(a) || raidOf(a); }  // away from the town, so nobody may change their trade
+  const Loot* lootOf(const Agent& a) const;  // stolen ore that they are out to sell
+  void struckDown(Sim& sim, int agent);      // what they had of it goes back to the town
+  static bool crooked(const Sim& sim, const Agent& smelter);
+  bool out(const Agent& a) const { return of(a) || raidOf(a) || lootOf(a); }  // away from the town, so nobody may change their trade
   bool fighting(const Agent& a) const;
   bool inPlace(const Agent& a) const;  // does something in the camp, and looks that way (Agent::yaw)
   bool sociable(const Agent& a) const; // sits by the fire
@@ -176,6 +192,7 @@ class Goldfields {
   std::vector<Company> companies;
   std::vector<Job> jobs;
   std::vector<Raid> raids;
+  std::vector<Loot> loot;
   std::vector<Minting> mintings;
   std::vector<House> houses;           // like World::settlements
   Tally tally;
@@ -204,6 +221,7 @@ class Goldfields {
   void planRaids(Sim& sim);
   void lieInWait(Sim& sim, const Company& c, bool camp);
   void step(Sim& sim, Raid& r, bool& over);
+  void step(Sim& sim, Loot& l, bool& over);
   void fight(Sim& sim, Raid& r, Company& c);
   void mint(Sim& sim, int hour);
   void sellBars(Sim& sim);

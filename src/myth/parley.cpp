@@ -23,6 +23,11 @@ std::string oneLine(const std::string& s) {
   return util::trim(o);
 }
 
+// What a vampire gives for it, if it has as much.
+int bloodMoney(const Sim& sim, const Being& b) {
+  if (b.agent < 0 || sim.agents[(size_t)b.agent].person != b.person) return 0;
+  return std::clamp((int)sim.agents[(size_t)b.agent].coin, 0, 25);
+}
 int tollOf(const Band& b, const Player& p) { return std::max(b.race == RC_orc ? 15 : 8, (int)(p.coin * 0.2)); }
 }  // namespace
 
@@ -81,7 +86,10 @@ void Realm::topics(const Sim& sim, Parley& p) const {
   const bool foe = hostile(sim, b);
   if (b.race == RC_vampire) {
     add(Say::Who, "Who walks the streets at this hour?");
-    if (foe) add(Say::Blood, "Offer your wrist  (it pays 25 coins)", sim.player.health > 45.f);
+    if (foe) {
+      const int pays = bloodMoney(sim, b);
+      add(Say::Blood, pays > 0 ? util::fmt("Offer your wrist  (it pays %d coin%s)", pays, pays == 1 ? "" : "s") : std::string("Offer your wrist  (it has no coin on it)"), sim.player.health > 45.f);
+    }
     add(Say::Accuse, "\"I know what you are.\"");
     add(Say::Farewell, foe ? "Back away slowly" : "Good night");
     return;
@@ -207,7 +215,8 @@ void Realm::choose(Sim& sim, Parley& p, size_t choice) {
       anger(sim, b);
       return endParley(p);
     case Say::Blood:
-      pl.health -= 30.f, pl.coin += 25;
+      pl.health -= 30.f;
+      if (const int pays = bloodMoney(sim, b); pays > 0) pl.coin += pays, sim.agents[(size_t)b.agent].coin -= (float)pays;  // out of the purse they have by day
       band.passage = sim.minute() + kPassage;
       band.halt = -1;
       b.f.health = 100.f;

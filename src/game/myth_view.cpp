@@ -196,7 +196,8 @@ bool App::drawBeingCard(ScreenSize screen) {
     how = k.evil ? "Hunts at night" : (best->race == RC_unicorn ? "Heals the gentle, and shuns drawn steel" : "Guards the forest");
     if (k.evil) c = ui::th.bad;
   }
-  if (band.passage > sim_.minute() && k.evil) how += util::fmt("  ·  leaves you alone for %d h", std::max(1, (band.passage - sim_.minute()) / 60));
+  if (const std::string booty = realm_.booty(sim_, *best); !booty.empty()) how = "Carries " + booty, c = ui::th.bad;
+  else if (band.passage > sim_.minute() && k.evil) how += util::fmt("  ·  leaves you alone for %d h", std::max(1, (band.passage - sim_.minute()) / 60));
   ui::label(how.c_str(), r.x + 14, r.y + 62, 16, c);
   return true;
 }

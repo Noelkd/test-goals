@@ -507,9 +507,9 @@ int main(int argc, char** argv) {
       for (auto& l : sim.world.lodes) rich += l.gold > 0, ground += l.gold;
       for (auto& b : sim.planning.banks) vault += b.bars;
       for (auto& h : sim.gold.houses) mints += h.mint >= 0;
-      std::printf("Gold: %zu outcrops, %zu with gold (%.0f ore); %d parties of scouts found %d and were wrong about %d (%d hired for it); %d caravans of %.1f people, %d nights in camp, %d carts sent for ore; %.0f dug, %.0f brought home, %.0f stolen for %.1f gold; "
+      std::printf("Gold: %zu outcrops, %zu with gold (%.0f ore); %d parties of scouts found %d and were wrong about %d (%d hired for it); %d caravans of %.1f people, %d nights in camp, %d carts sent for ore; %.0f dug, %.0f brought home, %.0f stolen, of which a smelter made %.1f gold and for which bandits got %.0f coins; "
                   "%d raids, %d beaten off, %d not, %d dead; %d mints, %.0f bars smelted, %.0f in the vaults, %.0f struck into %.0f coins, %.0f sold to goldsmiths; %.0f paid in wages\n",
-                  sim.world.lodes.size(), rich, ground, y.parties, y.found, y.barren, y.recruits, y.caravans, (double)y.people / std::max(1, y.caravans), y.nights, y.pickups, y.dug, y.home, y.stolen, y.loot, y.raids, y.beaten, y.robbed, y.killed, mints, y.bars,
+                  sim.world.lodes.size(), rich, ground, y.parties, y.found, y.barren, y.recruits, y.caravans, (double)y.people / std::max(1, y.caravans), y.nights, y.pickups, y.dug, y.home, y.stolen, y.loot, y.fenced, y.raids, y.beaten, y.robbed, y.killed, mints, y.bars,
                   vault, y.struck, y.coin, y.sold, y.paid);
       int kitPicks = 0, kitTents = 0, kitCarts = 0;
       for (auto& h : sim.gold.houses) kitPicks += h.kit.picks, kitTents += h.kit.tents, kitCarts += h.kit.carts;
@@ -582,7 +582,8 @@ int main(int argc, char** argv) {
       std::printf("Thieves: %d tries, %d given up, %d things taken worth %.0f; %d thefts seen by %d people, the watch called %d times, %d caught; %d witnesses attacked, %d thieves beaten, %d killed\n", f.tries, f.gaveUp, f.thefts, f.worth, f.seen, f.witnesses,
                   f.calls, f.caught, f.attacks, f.beaten, f.killed);
       std::printf("  %d things sold to fences, %d hawked for want of one; %d taken off the carts from the ship\n", f.fenced, f.hawked, f.cargo);
-      for (const char* id : {"burglar", "thief", "fence", "wrecker", "smuggler", "moonraker", "coin_clipper"}) {
+      std::printf("  %d purses for %.0f coins: %d in town or out of a chest, %d on the way, %d by a lie\n", f.purses, f.coin, f.robbed, f.waylaid, f.swindled);
+      for (const char* id : {"burglar", "thief", "pickpocket", "cutpurse", "rogue", "bandit", "highwayman", "brigand", "outlaw", "pirate", "corsair", "wrecker", "swindler", "forger", "fence", "smuggler", "moonraker", "black_marketeer", "coin_clipper"}) {
         int n = 0, poor = 0;
         double in = 0;
         for (auto& a : sim.agents)
@@ -632,8 +633,8 @@ int main(int argc, char** argv) {
         for (auto& b : realm.bands()) bands += b.race == r;
         std::printf(" %s %d/%d in %d;", myth::breed((uint8_t)r).plural, alive, all, bands);
       }
-      std::printf("\n  %d caravans to towns, %d between camps, wares and food for %.0f coins; %d raids, %d thefts, %.0f food and %.0f coins taken\n", t.caravans, t.campTrades,
-                  t.waresSold, t.raids, t.thefts, t.foodStolen, t.coinStolen);
+      std::printf("\n  %d caravans to towns, %d between camps, wares and food for %.0f coins; %d raids, %d thefts, %.0f food and %.0f coins taken, %.0f food won back\n", t.caravans, t.campTrades,
+                  t.waresSold, t.raids, t.thefts, t.foodStolen, t.coinStolen, t.returned);
       std::printf("  villagers: %d hurt, %d killed, %d healed; %d of the others fell; %d foresters sent out of groves\n", t.villagersHurt, t.villagersKilled,
                   t.healed, t.fallen, t.woodcuttersMoved);
       for (uint8_t a = 0; a < FK_COUNT; ++a)

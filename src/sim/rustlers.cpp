@@ -301,6 +301,7 @@ bool Rustlers::driveOff(Sim& sim, Raid& r) {
   if (d.beasts.empty()) return false;
   h->due = std::max(0.f, h->due - (float)d.beasts.size());
   d.stolen = true, d.picked = true;
+  if (const Agent &lead = sim.agents[(size_t)r.gang[0].agent]; h->keeper >= 0) d.tags.fence(sim.agents[(size_t)h->keeper].name, h->keeperWas), d.tags.steal(lead.name, lead.person);
   d.town = r.town, d.driver = r.gang[0].agent, d.kind = h->kind, d.keeper = h->keeper, d.keeperWas = h->keeperWas;
   d.shares.push_back({r.butcher, r.butcherWas, units});
   d.fee = units * price;
@@ -323,6 +324,47 @@ bool Rustlers::driveOff(Sim& sim, Raid& r) {
   return true;
 }
 
+// The beasts go back to whoever owns them, and the coin to the butcher. How many they were.
+int Rustlers::handBack(Sim& sim, Raid& r) {
+  Settlement& town = sim.world.settlements[(size_t)r.town];
+  Herd* h = herdWith(sim, r.herd);
+  int back = 0;
+  for (size_t i = 0; i < sim.livestock.drives.size(); ++i) {
+    Drive& d = sim.livestock.drives[i];
+    if (!d.stolen || d.beasts.empty() || d.beasts[0].id != r.beast) continue;
+    back = (int)d.beasts.size();
+    if (h) h->beasts.insert(h->beasts.end(), d.beasts.begin(), d.beasts.end());
+    if (Agent& b = sim.agents[(size_t)r.butcher]; b.alive && b.person == r.butcherWas) b.coin += d.fee, b.earned += d.fee;  // he never saw them, and keeps his coin
+    else town.treasury += d.fee;
+    town.supplyToday[(size_t)sim.econ.livestock] = std::max(0.f, town.supplyToday[(size_t)sim.econ.livestock] - d.shares[0].units);
+    sim.livestock.drives.erase(sim.livestock.drives.begin() + (std::ptrdiff_t)i);
+    break;
+  }
+  tally.saved += back;
+  for (size_t i = 0; i < requests.size(); ++i)  // all is well again, unless they had been there before
+    if (requests[i].herd == r.herd && !requests[i].posted && !requests[i].set) {
+      requests.erase(requests.begin() + (std::ptrdiff_t)i);
+      break;
+    }
+  return back;
+}
+
+void Rustlers::struckDown(Sim& sim, int agent) {
+  for (size_t i = 0; i < raids.size(); ++i) {
+    Raid& r = raids[i];
+    if (r.stage != Raid::Driving || r.gang.empty() || r.gang[0].agent != agent || !isStill(sim, r.gang[0])) continue;
+    std::string whose;
+    for (const Drive& d : sim.livestock.drives)
+      if (d.stolen && !d.beasts.empty() && d.beasts[0].id == r.beast) whose = d.tags.ownedBy;
+    for (auto& m : r.gang) lowUntil_[m.was] = sim.day() + rules.layLow;
+    const int back = handBack(sim, r);
+    if (back) tell(sim, sim.agents[(size_t)agent].name + " was stopped with " + util::fmt("%d", back) + " stolen beasts, and they are home with " + whose + " again.");
+    disband(sim, r);
+    raids.erase(raids.begin() + (std::ptrdiff_t)i);
+    return;
+  }
+}
+
 // Whether a watchman comes upon them with the beasts. That is the only thing the watch does about rustlers.
 bool Rustlers::seen(Sim& sim, Raid& r) {
   const Agent& lead = sim.agents[(size_t)r.gang[0].agent];
@@ -338,18 +380,7 @@ bool Rustlers::seen(Sim& sim, Raid& r) {
   if (!watch) return false;
   Settlement& town = sim.world.settlements[(size_t)r.town];
   Herd* h = herdWith(sim, r.herd);
-  int back = 0;
-  for (size_t i = 0; i < sim.livestock.drives.size(); ++i) {
-    Drive& d = sim.livestock.drives[i];
-    if (!d.stolen || d.beasts.empty() || d.beasts[0].id != r.beast) continue;
-    back = (int)d.beasts.size();
-    if (h) h->beasts.insert(h->beasts.end(), d.beasts.begin(), d.beasts.end());
-    if (Agent& b = sim.agents[(size_t)r.butcher]; b.alive && b.person == r.butcherWas) b.coin += d.fee, b.earned += d.fee;  // he never saw them, and keeps his coin
-    else town.treasury += d.fee;
-    town.supplyToday[(size_t)sim.econ.livestock] = std::max(0.f, town.supplyToday[(size_t)sim.econ.livestock] - d.shares[0].units);
-    sim.livestock.drives.erase(sim.livestock.drives.begin() + (std::ptrdiff_t)i);
-    break;
-  }
+  const int back = handBack(sim, r);
   for (auto& m : r.gang) {
     Agent& a = sim.agents[(size_t)m.agent];
     if (a.person != m.was) continue;
@@ -359,12 +390,7 @@ bool Rustlers::seen(Sim& sim, Raid& r) {
   }
   watch->standing += 3.f;
   town.safety = std::min(100.f, town.safety + 0.5f);
-  ++tally.caught, tally.saved += back;
-  for (size_t i = 0; i < requests.size(); ++i)  // all is well again, unless they had been there before
-    if (requests[i].herd == r.herd && !requests[i].posted && !requests[i].set) {
-      requests.erase(requests.begin() + (std::ptrdiff_t)i);
-      break;
-    }
+  ++tally.caught;
   tell(sim, watch->name + " of the watch caught rustlers in " + town.name + (h ? " with " + countBeasts(h->kind, back) + (h->keeper >= 0 ? " of " + sim.agents[(size_t)h->keeper].name : "") : "") + ".");
   return true;
 }

@@ -542,11 +542,18 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         }
         markResold(o.inputs, o.outputs);
         for (auto& i : o.outputs) {
-          if (!econ.def(i.res).import) continue;
-          o.imports = true;
-          if (i.resold) continue;
-          err = path + ": occupation " + o.id + " makes " + econ.def(i.res).id + ", which only comes by ship; put it into the inputs as well";
-          return false;
+          // what was smuggled in may be sold on under its honest name
+          auto launders = [&](int k) {
+            return std::any_of(o.inputs.begin(), o.inputs.end(), [&](const Recipe::Item& in) { return in.picks == i.picks && econ.def(in.choice(in.picks ? k : 0).first).untaxed; });
+          };
+          for (int k = 0; k < (i.picks ? o.choices : 1); ++k) {
+            const ResourceDef& made = econ.def(i.choice(i.picks ? k : 0).first);
+            if (!made.import || (!i.resold && launders(k))) continue;
+            o.imports = true;
+            if (i.resold) continue;
+            err = path + ": occupation " + o.id + " makes " + made.id + ", which only comes by ship; put it into the inputs as well";
+            return false;
+          }
         }
         auto mean = [&](const std::vector<Recipe::Item>& from, std::vector<Recipe::Item>& to) {
           for (auto& i : from)

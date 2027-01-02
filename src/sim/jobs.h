@@ -195,7 +195,7 @@ struct Occupation {
   };
   std::vector<Worn> wears;     // on duty, such as armour: whoever holds the post needs it (sim/arms.h)
   int onCall = 0;              // hours of duty in a shift; the rest of it they are free, and paid, until they are wanted. 0: works all shift
-  float loot = 0;              // coin taken from the market's tills per day (thieves, bandits...)
+  float loot = 0;              // coins that they take from somebody at a time, more or less (thieves, bandits...; sim/theft.h)
   float share = 0;             // starting share of the population
   int8_t sex = -1;             // 1 only women do it, 0 only men, -1 anybody (from its name)
   bool celibate = false;       // monks, nuns and priests do not marry
@@ -210,6 +210,7 @@ struct Occupation {
     return false;
   }
   bool robs() const { return loot > 0 || steals; }
+  bool forges() const { return loot > 0 && at == AT_home; }  // writes what the coin is taken with
   bool sails() const {         // goes out in a boat, where there is a sea
     for (auto& t : tasks)
       if (t.on == LU_sea) return true;
