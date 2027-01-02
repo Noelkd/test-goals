@@ -370,7 +370,7 @@ void Sim::foundFamilies() {
       s.occCounts[a.occ]--, s.occCounts[(size_t)o]++;
       s.jobCounts[a.job]--, s.jobCounts[(size_t)jobs.occ(o).guild]++;
       a.occ = (uint16_t)o, a.job = (uint16_t)jobs.occ(o).guild, a.rank = 0;
-      a.prog = programs_[a.job], a.B = a.prog->beliefs, a.G = a.prog->goals;
+      a.program = a.job, minds.begin(a.id, programs_[a.job]->beliefs, programs_[a.job]->goals);
     }
     for (int i : slots) {
       if (agents[(size_t)i].person != kNoPerson) continue;

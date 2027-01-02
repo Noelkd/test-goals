@@ -28,6 +28,7 @@
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
 #include "sim/hoards.h"
+#include "sim/minds.h"
 #include "sim/mines.h"
 #include "sim/woodland.h"
 #include "sim/hunting.h"
@@ -237,10 +238,12 @@ struct Agent {
   float skill = 15, standing = 0;
   int32_t mealsToday = 0;
 
-  // GOAL mental state
-  goal::Bits B, G;
-  std::shared_ptr<const goal::Program> prog;
-  std::vector<uint16_t> ext;
+  // GOAL mental state: beliefs and goals are in Sim::minds, under `id`
+  static constexpr uint16_t kNoProgram = 0xFFFF;
+  uint16_t program = kNoProgram;  // index into Sim::minds.tables: the trade, and for alcoholics as many further on as there are trades
+  // from one half of their minute to the other, see Sim::notice and Sim::act
+  uint8_t minuteOf = 0;           // Sim::Minute
+  int16_t runOut = -1;            // what they used the last of (resource), and want anew
   Rng rng;
 };
 
@@ -304,6 +307,9 @@ struct Player {
   int nobleOf = -1;          // the seat whose house raised them to the nobility, or -1
 };
 
+namespace gpu {
+class Thinker;
+}
 struct RuleSet;
 struct Body;
 class Crowd;
@@ -322,6 +328,10 @@ class Sim {
   int reloadCount() const { return reloadCount_; }
   bool pollReload();  // applies a pending hot reload on the caller thread
   void stopWatcher();
+  // The villagers think on the graphics card from now on, or again on the CPU. The island goes the same way on both.
+  // False, and why, when there is no card to use. Also on when the environment says TEST_GOALS_GPU=1.
+  bool thinkOnCard(bool on, std::string* why = nullptr);
+  bool onCard() const { return card_ != nullptr; }
 
   // ---- world
   bool createWorld(const WorldParams& p, std::string* err = nullptr, std::atomic<int>* progress = nullptr, const WorldGenHooks* hooks = nullptr);
@@ -579,6 +589,7 @@ class Sim {
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
   std::vector<Agent> agents;
+  Minds minds;                       // what they believe, want and decide
   util::Log log;
 
   void sendOff(Agent& a, int building) { startMove(a, LOC_errand, building); }  // on an errand; building -1: to Agent::errandAt
@@ -657,10 +668,12 @@ class Sim {
   void watcherLoop();
   void rebuildWatched(bool record);
 
-  void agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
-  void fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight, bool isShift, int day) const;
-  void deriveNeedsGoals(Agent& a) const;
-  void runGoalProgram(Agent& a, const goal::Percept& p) const;
+  // A villager's minute. They notice how they are and what is round them; they think (Minds::think); and they act.
+  // notice() and think() touch nobody else, so all may notice before the first one thinks, as a graphics card needs it.
+  enum Minute : uint8_t { MI_none, MI_listens, MI_acts };  // what is left to do after notice()
+  void notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
+  void act(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isShift);
+  void fillPercepts(const Agent& a, int hour, bool isNight, bool isShift, int day);
   bool inShift(const Agent& a, int hour) const;
   bool lingers(Agent& a, int32_t m) const;  // would like to leave the tavern, but not yet
   bool onDuty(const Agent& a, int hour) const { return inShift(a, hour) && !onCall(a, hour); }
@@ -798,6 +811,7 @@ class Sim {
   void lampRound(Agent& a, ThreadDelta& td, int32_t m);
   bool fillLantern(int sid, ThreadDelta& td) const;
   void treat(Agent& a, ThreadDelta& td, int32_t m) const;
+  bool buildMinds(std::string& err);  // after the programs or the needs have changed
   void shareLanterns();   // among the living lamplighters of each town
   void settleLanterns();  // as they would be at this hour, after a jump in time
 
@@ -866,6 +880,8 @@ class Sim {
 
   // snapshot of market stock at the start of a tick (read-only inside the parallel phase)
   std::vector<float> snapshot_;
+  std::unique_ptr<gpu::Thinker> card_;  // null: they think on the CPU
+  std::vector<float> townFood_, breadPrice_;  // per settlement, as everybody sees them this minute
   std::vector<int> crowdIn_, crowdOn_;  // admitVisitors: people per building, and per market square or village green
   std::vector<ThreadDelta> chunkDeltas_;
   int chunkSize_ = 48;

@@ -1,11 +1,13 @@
 #include "sim/sim.h"
 
+#include "gpu/thinker.h"
 #include "world/town.h"
 
 #include <unordered_map>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <set>
@@ -107,6 +109,16 @@ Sim::Sim(int threads) : pool(threads) {
 }
 
 Sim::~Sim() { stopWatcher(); }
+
+bool Sim::thinkOnCard(bool on, std::string* why) {
+  if (card_) card_->release(minds), card_.reset();
+  if (!on) return true;
+  std::string e;
+  card_ = gpu::Thinker::open(e);
+  if (card_) log.info("The villagers think on " + card_->device());
+  else if (why) *why = e;
+  return card_ != nullptr;
+}
 
 void Sim::stopWatcher() {
   {
@@ -276,6 +288,9 @@ bool Sim::loadAssets(const std::string& assetsDir, std::string& err) {
   player.goods.resize((size_t)econ.count(), 0);
   player.joined.resize((size_t)jobs.count(), 0);
   buildVariantLookup();
+  if (!buildMinds(err)) return false;
+  if (const char* gpu = std::getenv("TEST_GOALS_GPU"); gpu && gpu[0] == '1' && !card_)
+    if (std::string why; !thinkOnCard(true, &why)) log.warn("TEST_GOALS_GPU: " + why);
   rebuildWatched(true);
   stopWatcher_ = false;
   watcher_ = std::thread([this] { watcherLoop(); });
@@ -320,6 +335,7 @@ bool Sim::applyReload(std::string* err) {
   contracts.rules = rs->contracts, sales.rules = rs->sales, apprentices.rules = rs->villages;
   player.goods.resize((size_t)econ.count(), 0);
   buildVariantLookup();
+  if (std::string why; !buildMinds(why)) log.error(why);  // goes on with the old ones
   refreshStructures();
   for (auto& a : agents) {
     giveProgram(a, false);
@@ -598,13 +614,13 @@ void Sim::spawnAgents() {
         // most police walk a beat; the rest man the watch house
         a.patrolDuty = (job.id == "police") && (a.rng.f() < 0.68f);
         if (jobs.occ(o).shift == SHIFT_lamps) a.patrolDuty = true;
-        a.prog = programs_[(size_t)j];
-        a.B = a.prog->beliefs;
-        a.G = a.prog->goals;
+        a.program = (uint16_t)j;
         agents.push_back(std::move(a));
       }
     }
   }
+  minds.fit(agents.size());
+  for (Agent& a : agents) minds.begin(a.id, programs_[a.job]->beliefs, programs_[a.job]->goals);
   foundFamilies();
   for (Agent& a : agents) giveProgram(a, false);  // now that they are somebody
   aliveCount_ = (int)agents.size();
@@ -810,71 +826,10 @@ void Sim::refreshStructures() {
     }
 }
 
-void Sim::deriveNeedsGoals(Agent& a) const {
-  // A need is in deficit above `threshold` (deficit type) or below it (growth type). While a goal
-  // derived from the need is already held, the need must reach its `satisfied` level to release it
-  // (hysteresis: prevents goals flapping on and off around the threshold every tick).
-  auto inDeficit = [&](const MbNeed& m, const NeedDef& d) -> bool {
-    float v = needValue(a, m.needId);
-    bool held = goal::holds(a.G, m.goal) || goal::holds(a.G, m.altGoal);
-    for (auto& jg : m.jobGoals)
-      if (goal::holds(a.G, jg.second)) held = true;
-    float edge = (held && d.deficit) ? d.satisfied : d.threshold;  // hysteresis only for deficit (physiological) needs
-    bool def = d.deficit ? (v >= edge) : (v <= edge);
-    if (m.needId == NEED_esteem && !canEarnRank(a)) def = false;  // nothing left to train for: ready for the next rank, or there is none
-    if (!def && !d.deficit && m.altGoal != goal::kNoAtom && canAdvanceNPC(a)) def = true;  // a promotion waiting at the guild hall is an unmet status need
-    return def;
-  };
-  const MbNeed* desired[8];
-  int nd = 0;
-  for (auto& li : mbLevels_) {
-    bool anyDeficit = false;
-    for (int mi : li.mbIdx) {
-      const MbNeed& m = mbNeeds_[(size_t)mi];
-      const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
-      if (inDeficit(m, d)) {
-        anyDeficit = true;
-        break;
-      }
-    }
-    if (!anyDeficit) continue;
-    // The lowest level with a deficit drives behaviour (Maslow preemption).
-    for (int mi : li.mbIdx) {
-      const MbNeed& m = mbNeeds_[(size_t)mi];
-      const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
-      if (!inDeficit(m, d)) continue;
-      if (m.goal != goal::kNoAtom && nd < 8) desired[nd++] = &m;
-    }
-    break;
-  }
-  for (auto& m : mbNeeds_) {
-    uint16_t atoms[8] = {m.goal, m.altGoal, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom, goal::kNoAtom};
-    int na = 2;
-    for (auto& jg : m.jobGoals)
-      if (na < 8) atoms[na++] = jg.second;
-    for (int k = 0; k < na; ++k) {
-      uint16_t g = atoms[k];
-      if (g == goal::kNoAtom) continue;
-      bool want = false;
-      for (int i = 0; i < nd; ++i) {
-        const MbNeed* d = desired[i];
-        uint16_t dg = d->goal;
-        for (auto& jg : d->jobGoals)
-          if (jg.first == a.job) {
-            dg = jg.second;
-            break;
-          }
-        if (dg == g || (d->altGoal == g && canAdvanceNPC(a))) want = true;
-      }
-      if (want) goal::assign(a.G, g, true);
-      else goal::assign(a.G, g, false);
-    }
-  }
-}
-
-void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight, bool isShift, int day) const {
-  p.bits.reset();
-  for (int i = 0; i < goal::N_Count; ++i) p.num[i] = 0;
+void Sim::fillPercepts(const Agent& a, int hour, bool isNight, bool isShift, int day) {
+  uint32_t bits[goal::MAX_ATOMS / 32];
+  std::fill(bits, bits + minds.tables.words, 0u);
+  struct { float num[MN_Count]; } p;
   p.num[goal::N_hunger] = a.hunger;
   p.num[goal::N_thirst] = a.thirst;
   p.num[goal::N_fatigue] = a.fatigue;
@@ -888,12 +843,17 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   p.num[goal::N_maxrank] = (float)(jobs.at(a.job).guild.ranks.size() - 1);
   p.num[goal::N_hour] = (float)hour + (float)(minute_ % 60) / 60.f;
   p.num[goal::N_day] = (float)day;
-  p.num[goal::N_townfood] = foodDays(a.settlement);
-  p.num[goal::N_foodprice] = priceOf(a.settlement, econ.foods()[0]);
+  p.num[goal::N_townfood] = townFood_[a.settlement];
+  p.num[goal::N_foodprice] = breadPrice_[a.settlement];
   p.num[goal::N_drunk] = a.drunk;
   p.num[goal::N_flask] = (float)a.flask;
+  p.num[MN_sickness] = needValue(a, NEED_health);
+  p.num[MN_security] = needValue(a, NEED_security);
+  p.num[MN_belonging] = a.belonging;
+  p.num[MN_esteem] = needValue(a, NEED_esteem);
+  p.num[MN_purpose] = a.purpose;
   auto set = [&](PAtom pa, bool on) {
-    if (on) p.bits.set(pa_[pa]);
+    if (on) bits[pa_[pa] / 32] |= 1u << (pa_[pa] % 32);
   };
   set(PA_at_home, a.loc == LOC_home);
   set(PA_at_work, a.loc == LOC_work);
@@ -906,7 +866,8 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   set(PA_at_temple, a.loc == LOC_temple);
   set(PA_at_well, a.loc == LOC_well);
   set(PA_is_night, isNight);
-  set(PA_is_shift, isShift);
+  // Commuters set off a little before the shift starts so they arrive on time (and fill the streets).
+  set(PA_is_shift, isShift || onDuty(a, ((minute_ + 35) / 60) % 24));
   set(PA_is_winter, season() == 3);
   set(PA_is_weekend, day % 7 >= 5);
   set(PA_has_work, true);
@@ -923,6 +884,7 @@ void Sim::fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight,
   set(PA_cold_home, cold);
   // time to see what the market has: the tool of the trade is worn out, there is no fire, or it has been a couple of days
   set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || cold || day - a.lastShopDay >= 2));
+  minds.notice(a.id, bits, p.num, a.program | (canEarnRank(a) ? Minds::kCanEarn : 0u) | (canAdvanceNPC(a) ? Minds::kCanRise : 0u));
 }
 
 // Nothing left to burn, in winter.
@@ -935,7 +897,7 @@ void Sim::treat(Agent& a, ThreadDelta& td, int32_t m) const {
   constexpr uint8_t kDose = 62;              // of Agent::wear
   if (a.health >= kIll || a.loc != LOC_home || a.moving || m - a.dosedAt < kBetween) return;
   auto have = [&](int k) { return owns(a, k); };
-  auto wantsNew = [&](int res) { td.demand[(size_t)a.settlement * (size_t)econ.count() + (size_t)res] += 1.f; };
+  auto wantsNew = [&](int res) { a.runOut = (int16_t)res; };  // counted in act()
   if (const int k = econ.wantIndex(econ.elixirs); a.health < kDying && have(k)) {
     a.wear[(size_t)k] = 0, a.health = std::min(100.f, a.health + 60.f), a.dosedAt = m;
     wantsNew(econ.elixirs), ++td.used.elixirs;
@@ -989,48 +951,45 @@ void Sim::giveProgram(Agent& a, bool afresh) {
   const Person& p = families.person(a.person);
   const bool was = a.alcoholic;
   a.alcoholic = drunks.has(p, p.id == kNoPerson ? 0.f : families.age(p.id), world.params.seed);
-  a.prog = (a.alcoholic ? drunkPrograms_ : programs_)[a.job];
-  if (afresh) a.B = a.prog->beliefs, a.G = a.prog->goals;
-  else if (was != a.alcoholic) a.G = a.alcoholic ? a.G | drunks.extra.goals : a.G & ~drunks.extra.goals;
+  a.program = (uint16_t)(a.job + (a.alcoholic ? programs_.size() : 0));
+  const goal::Program& own = *(a.alcoholic ? drunkPrograms_ : programs_)[a.job];
+  if (afresh) minds.begin(a.id, own.beliefs, own.goals);
+  else if (was != a.alcoholic) minds.adopt(a.id, drunks.extra.goals, a.alcoholic);
 }
 
-void Sim::runGoalProgram(Agent& a, const goal::Percept& p) const {
-  a.ext.clear();
-  const goal::Program& pr = *a.prog;
-  auto apply = [&](const std::vector<goal::Action>& acts) {
-    for (auto& ac : acts) {
-      switch (ac.kind) {
-        case goal::ActKind::Insert: goal::assign(a.B, ac.atom, true); break;
-        case goal::ActKind::Delete: goal::assign(a.B, ac.atom, false); break;
-        case goal::ActKind::Adopt: goal::assign(a.G, ac.atom, true); break;
-        case goal::ActKind::Drop: goal::assign(a.G, ac.atom, false); break;
-        case goal::ActKind::External: a.ext.push_back(ac.atom); break;
-      }
+// All programs and the needs as the tables that minds work with.
+bool Sim::buildMinds(std::string& err) {
+  std::vector<const goal::Program*> all;
+  for (auto* v : {&programs_, &drunkPrograms_})
+    for (auto& p : *v) all.push_back(p.get());
+  static const uint8_t measure[NEED_COUNT] = {goal::N_hunger, goal::N_thirst, goal::N_fatigue, goal::N_warmth, MN_sickness, MN_security, MN_belonging, MN_esteem, MN_purpose};
+  std::vector<ThinkTables::Need> needs;
+  for (size_t l = 0; l < mbLevels_.size(); ++l)
+    for (int mi : mbLevels_[l].mbIdx) {
+      const MbNeed& m = mbNeeds_[(size_t)mi];
+      const NeedDef& d = maslow.flat[(size_t)m.flatIdx];
+      ThinkTables::Need n;
+      n.level = (int)l, n.deficit = d.deficit, n.num = measure[m.needId];
+      n.needsRank = m.needId == NEED_esteem;  // nothing left to train for: ready for the next rank, or there is none
+      n.goal = m.goal, n.alt = m.altGoal, n.threshold = d.threshold, n.satisfied = d.satisfied, n.jobGoals = m.jobGoals;
+      needs.push_back(std::move(n));
     }
-  };
-  for (auto& r : pr.perceptRules)
-    if (r.holds(a.B, a.G, pr.knowledge, p)) apply(r.thenA);
-  for (auto& r : pr.rules) {
-    if (r.holds(a.B, a.G, pr.knowledge, p)) apply(r.thenA);
-    else if (!r.elseA.empty()) apply(r.elseA);
+  ThinkTables made;
+  if (!made.build(all, needs, programs_.size())) {
+    err = "the agent programs have too many conditions";
+    return false;
   }
-  for (auto& r : pr.program) {  // GOAL action selection: first applicable line wins
-    if (r.holds(a.B, a.G, pr.knowledge, p)) {
-      apply(r.thenA);
-      break;
-    }
-    if (!r.elseA.empty()) {
-      apply(r.elseA);
-      break;
-    }
-  }
+  minds.tables = std::move(made);
+  minds.fit(agents.size());
+  return true;
 }
 
 // ============================================================ per-agent tick
 
-void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
+void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
   const float dm = 1.0f;
-  const JobDef& job = jobs.at(a.job);
+  a.minuteOf = MI_none, a.runOut = -1;
+  minds.rest(a.id);
   const bool lodging = a.lodgesB >= 0 && a.fetching && a.loc == LOC_errand && a.locBuilding == a.lodgesB;  // an apprentice at the master's
   const bool asleep = a.activity == ACT_sleep && (a.loc == LOC_home || lodging);
   if (a.bought >= 0 && a.loc == LOC_home && !a.moving) a.bought = -1;  // put away
@@ -1078,7 +1037,7 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
     a.activity = ACT_listen;
     a.belonging = std::min(100.f, a.belonging + 0.8f);
     a.purpose = std::min(100.f, a.purpose + 0.05f);
-    if (onCall(a, hour)) onCallWage(a, td);
+    a.minuteOf = MI_listens;
     return;
   }
 
@@ -1087,19 +1046,21 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
     a.noRoomUntil[VN_guild] = (m / kMinutesPerDay + 1) * kMinutesPerDay + 5 * 60;
 
   // ---------- 2. percepts
-  goal::Percept pc;
-  fillPercepts(a, pc, hour, isNight, isShift, day);
-  // Commuters set off a little before the shift starts so they arrive on time (and fill the streets).
-  if (!goal::holds(pc.bits, pa_[PA_is_shift]) && onDuty(a, ((m + 35) / 60) % 24)) pc.bits.set(pa_[PA_is_shift]);
+  fillPercepts(a, hour, isNight, isShift, day);
+  a.minuteOf = MI_acts;
+}
 
-  // ---------- 3. goals derived from Maslow's hierarchy
-  deriveNeedsGoals(a);
+// Between the two comes Minds::think: goals derived from Maslow's hierarchy, then percept rules -> rules -> program.
 
-  // ---------- 4. GOAL interpreter: percept rules -> rules -> program
-  runGoalProgram(a, pc);
+// Sums over many villagers depend on the order they are added in, and it must not matter whether all notice before
+// the first one acts. So whatever goes into `td` as a fraction goes there from here.
+void Sim::act(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isShift) {
+  if (a.runOut >= 0) td.demand[(size_t)a.settlement * (size_t)econ.count() + (size_t)a.runOut] += 1.f;
+  if (a.minuteOf == MI_listens && onCall(a, hour)) onCallWage(a, td);
+  if (a.minuteOf != MI_acts) return;
 
   // ---------- 5. timed activity bookkeeping
-  if (a.activity == ACT_sleep && !goal::holds(a.G, gSleep_)) {  // goal dropped (woken): stop sleeping
+  if (a.activity == ACT_sleep && !minds.wants(a.id, gSleep_)) {  // goal dropped (woken): stop sleeping
     a.activity = ACT_idle;
     a.busyUntil = 0;
   }
@@ -1111,14 +1072,13 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
   if (!busy) {
     if (a.activity != ACT_idle && a.activity != ACT_walk) a.activity = ACT_idle;
     if (a.travelPhase == 0 && !a.fetching) {
-      for (uint16_t act : a.ext) {
-        auto it = verbMap_.find(act);
+      for (size_t k = 0, n = minds.actCount(a.id); k < n; ++k) {
+        auto it = verbMap_.find(minds.act(a.id, k));
         if (it == verbMap_.end()) continue;
         execVerb(a, it->second, td, m, isShift);
       }
     }
   }
-  a.ext.clear();
 
   if (onCall(a, hour)) onCallWage(a, td);
 
@@ -1142,7 +1102,6 @@ void Sim::agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight
       if (!a.moving && a.chatUntil <= m && a.travelPhase == 0) startPatrolLeg(a);
     }
   }
-  (void)job;
 
   if (a.listening >= 0 && a.activity == ACT_social) a.activity = ACT_listen;  // a guest of the tavern where somebody plays
 
@@ -1317,7 +1276,7 @@ void Sim::entomb(Agent& a) {
 bool Sim::tryPromoteNPC(Agent& a, ThreadDelta& td) {
   if (!canAdvanceNPC(a)) return false;
   a.rank++;
-  goal::assign(a.G, gAdvance_, false);
+  minds.setGoal(a.id, gAdvance_, false);
   td.promotions++;
   return true;
 }
@@ -1578,7 +1537,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   const JobDef& job = jobs.at(a.job);
   const Occupation& oc = jobs.occ(a.occ);
   const bool post = salaried(oc);  // paid for being there; makers only for what they sell
-  const bool overtime = goal::holds(a.G, atomEarn_);
+  const bool overtime = minds.wants(a.id, atomEarn_);
   if (!inShift(a, (m / 60) % 24) && !overtime) return;
   const int sid = a.settlement;
   const Settlement& town = world.settlements[(size_t)sid];
@@ -1846,7 +1805,7 @@ void Sim::execVerb(Agent& a, uint8_t verb, ThreadDelta& td, int32_t m, bool isSh
       }
       break;
     case V_work:
-      if (a.patrolDuty && isShift) break;  // handled by the patrol pass in agentTick
+      if (a.patrolDuty && isShift) break;  // handled by the patrol pass in act()
       doWork(a, td, m);
       break;
     case V_socialize:
@@ -2637,17 +2596,41 @@ void Sim::tick() {
     td.promotions = 0;
   }
 
+  townFood_.resize((size_t)sidN), breadPrice_.resize((size_t)sidN);
+  for (int s = 0; s < sidN; ++s) townFood_[(size_t)s] = foodDays(s), breadPrice_[(size_t)s] = priceOf(s, econ.foods()[0]);
+
   const size_t nChunks = chunkDeltas_.size();
-  pool.parallelFor(nChunks, 1, [&](size_t c, int) {
-    ThreadDelta& td = chunkDeltas_[c];
-    size_t b = c * (size_t)chunkSize_;
-    size_t e = std::min(agents.size(), b + (size_t)chunkSize_);
-    for (size_t i = b; i < e; ++i) {
-      Agent& a = agents[i];
-      if (!a.alive || a.inCombat || a.spell) continue;
-      agentTick(a, td, m, hour, night, onDuty(a, hour), day);
+  // With a card all notice, then all think, then all act. Otherwise each does the three in one go, which spares the CPU
+  // fetching everybody twice. act() sees to it that both come to the same.
+  auto everybody = [&](auto&& each) {
+    pool.parallelFor(nChunks, 1, [&](size_t c, int) {
+      const size_t b = c * (size_t)chunkSize_, e = std::min(agents.size(), b + (size_t)chunkSize_);
+      for (size_t i = b; i < e; ++i) each(agents[i], chunkDeltas_[c]);
+    });
+  };
+  auto present = [](const Agent& a) { return a.alive && !a.inCombat && !a.spell; };
+  if (card_) {
+    everybody([&](Agent& a, ThreadDelta& td) {
+      if (present(a)) notice(a, td, m, hour, night, onDuty(a, hour), day);
+      else a.minuteOf = MI_none, a.runOut = -1, minds.rest(a.id);
+    });
+    if (std::string why; !card_->think(minds, why)) {
+      log.error("Thinking on the CPU from now on: " + why);
+      card_.reset();
+      everybody([&](Agent& a, ThreadDelta&) {
+        if (a.minuteOf == MI_acts) minds.think(a.id);
+      });
     }
-  });
+    everybody([&](Agent& a, ThreadDelta& td) { act(a, td, m, hour, onDuty(a, hour)); });
+  } else {
+    everybody([&](Agent& a, ThreadDelta& td) {
+      if (!present(a)) return;
+      const bool shift = onDuty(a, hour);
+      notice(a, td, m, hour, night, shift, day);
+      if (a.minuteOf == MI_acts) minds.think(a.id);
+      act(a, td, m, hour, shift);
+    });
+  }
 
   // deterministic aggregation (chunk order, then settlement order)
   for (auto& td : chunkDeltas_) {

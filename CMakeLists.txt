@@ -43,6 +43,7 @@ add_library(goalsim STATIC
   src/sim/grudges.cpp
   src/sim/harbour.cpp
   src/sim/goldfields.cpp
+  src/sim/minds.cpp
   src/sim/mines.cpp
   src/sim/hoards.cpp
   src/sim/woodland.cpp
@@ -60,6 +61,7 @@ add_library(goalsim STATIC
   src/sim/habit.cpp
   src/sim/dialogue.cpp
   src/sim/diplomacy.cpp
+  src/gpu/thinker.cpp
   src/world/world.cpp
   src/world/worldgen.cpp
   src/world/town.cpp
@@ -95,7 +97,7 @@ add_library(goalsim STATIC
   src/audio/recordings.cpp
 )
 target_include_directories(goalsim PUBLIC src)
-target_link_libraries(goalsim PUBLIC Threads::Threads)
+target_link_libraries(goalsim PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 if(WIN32)
   target_compile_definitions(goalsim PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()

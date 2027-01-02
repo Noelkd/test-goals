@@ -72,7 +72,6 @@ class CondCode {
   bool empty() const { return steps_.empty(); }
   bool eval(const Bits& B, const Bits& G, const Bits& K, const Percept& P) const;
 
- private:
   enum Test : uint8_t { T_belief, T_goal, T_know, T_percept, T_cmp };
   static constexpr uint16_t kTrue = 0xFFFE, kFalse = 0xFFFF;  // jump targets that end the evaluation
   struct Step {
@@ -83,6 +82,10 @@ class CondCode {
     uint16_t onTrue = kTrue, onFalse = kFalse;
     float lhs = 0, rhs = 0;
   };
+  const std::vector<Step>& steps() const { return steps_; }
+  uint16_t start() const { return start_; }
+
+ private:
   // Appends the steps of c and returns where to start; steps are laid out back to front.
   uint16_t emit(const Cond& c, bool useP, uint16_t onTrue, uint16_t onFalse);
   std::vector<Step> steps_;
