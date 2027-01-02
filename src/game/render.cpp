@@ -1116,6 +1116,19 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
       m.quad(P(-hu + 0.15f, y0 + 0.86f, hv - 0.1f), P(hu - 0.15f, y0 + 0.86f, hv - 0.1f), P(hu - 0.15f, y0 + 1.62f, -hv + 0.1f), P(-hu + 0.15f, y0 + 1.62f, -hv + 0.1f), tFlat, Color{228, 218, 196, 255});
       box(0, 0, hu, 0.05f, y0 + 1.2f, y0 + 1.34f, tFlat, dark);
       return true;
+    case FU_press: {  // two posts with a beam across, a screw with its bar, and the bed with a sheet on it
+      const float bu = f.w > f.d ? hu : hv;
+      auto at = [&](float along, float aside, float ha, float hs, float lo, float hi, Color c) { f.w > f.d ? box(along, aside, ha, hs, lo, hi, tFlat, c) : box(aside, along, hs, ha, lo, hi, tFlat, c); };
+      for (float s : {-1.f, 1.f}) at(s * (bu - 0.08f), 0, 0.08f, 0.1f, y0, y0 + 1.9f, oak);
+      at(0, 0, bu, 0.12f, y0 + 1.72f, y0 + 1.94f, oak);
+      at(0, 0, bu - 0.16f, 0.1f, y0 + 1.3f, y0 + 1.42f, oak);
+      at(0, 0, 0.05f, 0.05f, y0 + 1.f, y0 + 1.72f, dark);
+      at(0.16f, 0.1f, 0.24f, 0.02f, y0 + 1.17f, y0 + 1.21f, dark);
+      at(0, 0, bu - 0.24f, 0.24f, y0 + 0.92f, y0 + 1.f, pale);
+      at(0, 0, bu - 0.16f, (f.w > f.d ? hv : hu) - 0.04f, y0 + 0.72f, y0 + 0.82f, oak);
+      at(0, 0, bu - 0.28f, 0.2f, y0 + 0.82f, y0 + 0.83f, Color{236, 228, 206, 255});
+      for (float s : {-1.f, 1.f}) at(0, s * ((f.w > f.d ? hv : hu) - 0.12f), 0.07f, 0.06f, y0, y0 + 0.72f, oak);
+    } return true;
     case FU_manger:
       for (int s = -1; s <= 1; s += 2) box((float)s * (hu - 0.1f), 0, 0.06f, hv * 0.8f, y0, y0 + 0.8f, tFlat, oak);
       block(0, 0, hu, hv * 0.5f, hu, hv * 0.95f, y0 + 0.35f, y0 + 0.8f, tWood, oak);

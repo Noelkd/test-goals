@@ -1341,7 +1341,7 @@ int FigureRenderer::toolIndex(const std::string& name) {
 FigureAct FigureRenderer::toolUse(const std::string& tool) {
   if (tool == "nets" || tool == "boats" || tool == "hoe" || tool == "axe" || tool == "pick") return FigureAct::Chop;
   if (tool == "barrels" || tool == "sacks") return FigureAct::Stand;
-  if (tool == "cauldron" || tool == "dyestuff" || tool == "loom" || tool.empty()) return FigureAct::Stir;
+  if (tool == "cauldron" || tool == "dyestuff" || tool == "loom" || tool == "presses" || tool.empty()) return FigureAct::Stir;
   if (tool == "tools" || tool == "knives") return FigureAct::Hammer;
   if (tool == "weapons") return FigureAct::Drill;
   if (tool == "bows") return FigureAct::Shoot;

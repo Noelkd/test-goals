@@ -19,10 +19,13 @@
   </structures>
   <occupations>
     <occupation id="carpenter" name="Carpenter" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="building:0.6"/>
-    <occupation id="woodcutter" name="Woodcutter" at="forest" headcount="24.2" tool="tools" outputs="wood:4.2" leaves="bark:0.35" fells="20"/>
+    <occupation id="woodcutter" name="Woodcutter" at="forest" headcount="24.2" tool="tools" outputs="wood:4.2" leaves="bark:0.35,oak_galls:0.02" fells="20"/>
     <occupation id="sawyer" name="Sawyer" at="home" site="sawmill,workshop" headcount="1.443" tool="tools" inputs="wood:2" outputs="planks:2.5"/>
     <occupation id="woodmonger" name="Woodmonger" at="market" headcount="1.239" tool="carts" outputs="retail:4.5" deals="wood,planks,bark"/>
-    <occupation id="joiner" name="Joiner" at="home" site="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="furniture:0.682"/>
+    <occupation id="joiner" name="Joiner" at="home" site="workshop" headcount="0.386" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="furniture:0.682">
+      <!-- of heavy oak with an iron screw, for the printers -->
+      <side inputs="wood:1.5,iron:0.4" outputs="presses:0.35" share="0.01"/>
+    </occupation>
     <occupation id="coffrer" name="Coffrer" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,hardware:0.75" outputs="chests:1"/>
     <occupation id="casketmaker" name="Casketmaker" at="home" headcount="0.291" tool="tools" inputs="planks:0.5,leather:0.429" outputs="chests:1" aka="forcer"/>
     <occupation id="turner" name="Turner" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.35,spindle:1.07"/>

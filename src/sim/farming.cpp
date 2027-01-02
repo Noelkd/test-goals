@@ -264,6 +264,7 @@ void Sim::planWork() {
 
   giveFarmSpots();
   callToHalls();
+  hoards.plan(*this);
 }
 
 namespace {
@@ -461,6 +462,7 @@ std::string Sim::workText(const Agent& a) const {
   if (a.bespoke > 0.f && !taskOf(a))
     if (const std::string s = outfitters.makingText(*this, a); !s.empty()) return "making " + s;
   if (const Task* t = taskOf(a)) {
+    if (t->trip && jobs.occ(a.occ).unearths >= 0 && a.loc == LOC_work && hoards.share(a) <= 0.f) return "looking round an old grave that has nothing left in it";
     std::string s = t->name;
     if (const size_t at = s.find("{plant}"); at != std::string::npos && !t->outputs.empty()) s.replace(at, 7, plantPicked(a, t->outputs[0].res));
     return s;

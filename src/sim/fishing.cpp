@@ -145,6 +145,7 @@ bool Sim::roughSea(int day) const {
 
 bool Sim::takes(const Agent& a, const Task& t) const {
   if ((t.step != LS_none && t.step != LS_stack) || !(t.months >> month() & 1) || t.on == LU_sea) return false;
+  if (const int find = jobs.occ(a.occ).unearths; find >= 0 && !t.outputs.empty() && t.outputs[0].res == find && !hoards.wilds(a.settlement)) return false;  // nobody goes out to look for what is not there
   if (t.by != WA_any && t.by != (fishery.bySea(a.settlement) ? WA_sea : WA_river)) return false;
   return t.on != LU_weir || !fishery.weirsOf(a.settlement).empty();
 }
