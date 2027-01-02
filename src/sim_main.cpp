@@ -439,8 +439,8 @@ int main(int argc, char** argv) {
       int ragged = 0, second = 0, waiting = 0, all = 0;
       for (auto& a : sim.agents)
         if (a.alive) ++all, ragged += sim.clothes.inRags(sim, a), second += a.secondHand, waiting += !a.bundle.empty();
-      std::printf("Clothes: %d of %d people in rags, %d in second-hand clothes; %d bundles of old ones sold for %.0f coins (%d waiting): %.0f to be mended, %.0f rags; %.0f torn up unmended, %.0f thrown away\n", ragged, all, second,
-                  t.bundles, t.paid, waiting, t.mendable, t.rags, t.torn, t.thrown);
+      std::printf("Clothes: %d of %d people in rags, %d in second-hand clothes; %d bundles of old ones sold for %.0f coins (%d waiting): %.0f to be mended, %.0f rags, %.0f scrap; %.0f torn up unmended, %.0f thrown away\n", ragged, all, second,
+                  t.bundles, t.paid, waiting, t.mendable, t.rags, t.scrap, t.torn, t.thrown);
     }
     {
       const Grudges& g = sim.grudges;

@@ -163,6 +163,7 @@
     <line if="in_rags" priority="1">I am {a_trade}, and you can see daylight through my coat. As soon as I have the coin I will get another, second-hand if need be.</line>
     <line if="second_hand !in_rags">I am {a_trade}. This coat was somebody else's before it was mine, but the mending is good.</line>
     <line if="mends_clothes !no_materials" priority="1">I am {a_trade}. Bring me the coat you are tired of. I mend it, or it goes for rags, and the mill turns those into paper.</line>
+    <line if="mends_clothes !no_materials" priority="1">I am {a_trade}. Old shoes, a pot with a hole in it, a broken knife: I take them all. The smith and the cobbler ask me for them.</line>
     <line if="papermaker !no_materials" priority="1">I am {a_trade}. Old shirts go into the vat and come out as sheets. Nobody writes to me on one, though.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>

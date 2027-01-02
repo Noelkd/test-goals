@@ -59,6 +59,8 @@ struct ResourceDef {
   bool shopOnly = false;    // sold="shop": over the counter of the adventurers' shop, which has it made to order; no maker brings it to the market
   int second = -1;          // of clothes: what those buy instead who cannot pay for new ones; it lasts lifeDays of its own
   float rags = 0;           // linen rags left of one that is past mending
+  struct Left { int res = -1; float qty = 0; };
+  std::vector<Left> scrap;  // and what else is left of one that is worn out: old iron, copper, leather, wool, or wood for the fire (sim/clothes.h)
   bool import = false;      // comes from over the sea, and from nowhere else
   bool untaxed = false;     // and is run ashore at night, past the harbour master (sim/harbour.h)
   float mend = 0;           // part of a new one's life that mending gives back to a worn one; 0: cannot be mended (Sim::toMend)
@@ -119,9 +121,10 @@ class Economy {
   int armour = -1, bows = -1;  // what soldiers wear, and archers shoot with (sim/arms.h)
   int boats = -1;    // what a crew of fishers goes out in (sim/fishing.h)
   int hay = -1, hens = -1;  // what farms bring in beside their corn (sim/farming.h)
+  std::vector<int> scraps;  // all there is in ResourceDef::scrap for the trades to use again; not wood, which is burnt
   int rags = -1, castOffs = -1;  // clothes past mending, and those that may be mended (sim/clothes.h)
   int candles = -1;  // what has burn-hours
-  int lampOil = -1;  // what has lamp-night
+  int lampOil = -1;  // what has lamp-night; the lanterns burn any kind of it
   int potions = -1, elixirs = -1, care = -1;  // what makes people well again (Sim::treat)
   int maps = -1, trinkets = -1;  // who has a chart walks faster in open country, and a trinket brings luck (Sim::pace, Sim::luck)
   int seals = -1;    // wax for papers and letters (sim/contracts.h)

@@ -1588,7 +1588,10 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   float pay = 1.f;
   // Tools wear with use. Without a sound one the work goes on by hand, slowly, until it is replaced.
   if (oc.tool >= 0) {
-    if (a.toolWear < 1.f && oc.tool != econ.horses) a.toolWear += 1.f / (econ.def(oc.tool).toolDays * 480.f);  // a horse grows old by itself
+    if (a.toolWear < 1.f && oc.tool != econ.horses) {  // a horse grows old by itself
+      a.toolWear += 1.f / (econ.def(oc.tool).toolDays * 480.f);
+      if (a.toolWear >= 1.f) clothes.leave(*this, a, oc.tool);
+    }
     if (a.toolWear >= 1.f) {
       if (!a.toolAsked) td.demand[base + (size_t)kindFor(a, oc.tool, a.coin)] += 1.f;
       a.toolAsked = true;
@@ -2463,12 +2466,16 @@ void Sim::lampRound(Agent& a, ThreadDelta& td, int32_t m) {
 
 // Oil for one night, from the market and at the town's expense.
 bool Sim::fillLantern(int sid, ThreadDelta& td) const {
-  const int oil = econ.lampOil;
-  if (oil < 0) return true;
-  const size_t i = (size_t)sid * (size_t)econ.count() + (size_t)oil;
-  const float need = econ.def(oil).lampNight;
+  if (econ.lampOil < 0) return true;
+  const float need = econ.def(econ.lampOil).lampNight;
+  const size_t base = (size_t)sid * (size_t)econ.count();
+  auto there = [&](int k) { return snapshot_[base + (size_t)k] + td.stock[base + (size_t)k] >= need; };
+  int oil = econ.lampOil;
+  for (int k : econ.kindsOf(oil))  // the cheapest that is to be had, of fish or of linseed
+    if (there(k) && (!there(oil) || priceOf(sid, k) < priceOf(sid, oil))) oil = k;
+  const size_t i = base + (size_t)oil;
   td.demand[i] += need;
-  if (snapshot_[i] + td.stock[i] < need) return ++td.used.dry, false;
+  if (!there(oil)) return ++td.used.dry, false;
   const double cost = (double)need * priceOf(sid, oil);
   td.stock[i] -= need, td.retail[i] += need;
   td.marketCoin[(size_t)sid] += cost, td.treasury[(size_t)sid] -= cost;

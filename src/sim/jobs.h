@@ -180,7 +180,7 @@ struct Occupation {
   float fells = 0;             // takes trees for it: how much of what it makes first is in one (sim/woodland.h)
   bool hunts = false;          // lives on the wild animals: they give the outputs (sim/hunting.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
-  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
+  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags and scrap of who buys old clothes, and what the farm has beside its corn
   std::vector<int> deals;     // sold for others, out of the stock of the market: what a shopkeeper has on the table
   bool table = false;         // brings a fold-out table to the market, there being something to lay on it (sim/tables.h)
   bool uses(int res) const;    // as a material, some day or other

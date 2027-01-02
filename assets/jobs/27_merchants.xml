@@ -17,7 +17,7 @@
   </structures>
   <occupations>
     <occupation id="merchant" name="Merchant" at="market" headcount="0.825" tool="carts" outputs="haulage:4.5" deals="cloth,spices,wine"/>
-    <occupation id="merchant_adventurer" name="Merchant Adventurer" at="market" site="dock" headcount="0.9" tool="horses" inputs="dyestuff:2,silk:0.5" outputs="dyestuff:2,silk:0.5,haulage:2.5"/>
+    <occupation id="merchant_adventurer" name="Merchant Adventurer" at="market" site="dock" headcount="0.9" tool="horses" inputs="dyestuff:2,silk:0.5,alum:0.5" outputs="dyestuff:2,silk:0.5,alum:0.5,haulage:2.5"/>
     <occupation id="stapler" name="Stapler" at="market" site="merchants_workshop" headcount="0.935" tool="carts" inputs="wool:4" outputs="wool:4,retail:1.5"/>
     <occupation id="mercer" name="Mercer" at="market" headcount="0.291" inputs="silk:1" outputs="silk:1,retail:2.5" deals="silk_thread,embroidery"/>
     <occupation id="draper" name="Draper" at="market" headcount="1.239" outputs="retail:4.5" deals="cloth,garments,hose"/>

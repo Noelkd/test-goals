@@ -30,8 +30,8 @@
     <occupation id="casketmaker" name="Casketmaker" at="home" headcount="0.291" tool="tools" inputs="planks:0.5,leather:0.429" outputs="chests:1" aka="forcer"/>
     <occupation id="turner" name="Turner" at="home" headcount="0.291" tool="tools" inputs="wood:2" outputs="wood_frames:3.35,spindle:1.07"/>
     <occupation id="loom_maker" name="Loom Maker" at="home" site="workshop" headcount="0.291" tool="tools" inputs="planks:0.5,wood_frames:0.75" outputs="loom:0.429"/>
-    <occupation id="cooper" name="Cooper" at="home" site="cooperage" headcount="0.7" tool="tools" inputs="planks:0.5,iron:0.75" outputs="barrels:3"/>
-    <occupation id="wheelwright" name="Wheelwright" at="home" site="workshop" headcount="0.291" tool="tools" inputs="wood_frames:0.75,iron:0.75" outputs="wheels:1.67"/>
+    <occupation id="cooper" name="Cooper" at="home" site="cooperage" headcount="0.7" tool="tools" inputs="planks:0.5,iron:0.75|scrap_iron:1.25" outputs="barrels:3"/>
+    <occupation id="wheelwright" name="Wheelwright" at="home" site="workshop" headcount="0.291" tool="tools" inputs="wood_frames:0.75,iron:0.75|scrap_iron:1.25" outputs="wheels:1.67"/>
     <occupation id="cartwright" name="Cartwright" at="home" site="workshop" headcount="0.291" tool="tools" inputs="wheels:0.467,planks:0.7,hardware:0.35" outputs="carts:0.435"/>
     <occupation id="platemaker" name="Platemaker" at="home" headcount="0.291" tool="tools" inputs="wood_frames:1.5" outputs="cups:3.2,wood_tableware:1.3"/>
     <occupation id="mazerer" name="Mazerer" at="home" headcount="0.291" tool="tools" inputs="wood_frames:0.75,silver:0.12" outputs="cups:5"/>

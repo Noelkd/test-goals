@@ -65,6 +65,16 @@
       <task id="string" name="stringing peppers up to dry" months="aug-nov" tool="baskets" outputs="vegetables:1.4,peppers:0.4"/>
       <task id="dig"   name="digging over the vegetable beds" on="garden" months="nov-feb" tool="hoe" outputs="vegetables:2"/>
     </occupation>
+    <!-- Woad gives blue: the leaves are cut again and again until autumn, crushed, and rolled into balls that keep. Madder gives red, from its
+         roots. Both are for the dyers and for those who weave and paint hangings. Vegetables fill the other months. -->
+    <occupation id="woad_grower" name="Woad Grower" at="workshop" headcount="0.5" tool="tools" outputs="vegetables:1.6,dye_plants:1.6">
+      <task id="sow"   name="sowing woad" on="garden" months="mar-apr" tool="seed basket" outputs="vegetables:2"/>
+      <task id="weed"  name="weeding the woad and the madder" on="garden" months="may-jun" tool="hoe" outputs="vegetables:2"/>
+      <task id="cut"   name="cutting woad leaves" on="garden" months="jul-oct" often="3" tool="sickle" outputs="dye_plants:5"/>
+      <task id="ball"  name="rolling woad into balls to dry" months="aug-nov" tool="baskets" outputs="vegetables:1.4,dye_plants:0.8"/>
+      <task id="lift"  name="lifting madder roots" on="garden" months="oct-nov" tool="hoe" outputs="dye_plants:4"/>
+      <task id="dig"   name="digging over the vegetable beds" on="garden" months="nov-feb" tool="hoe" outputs="vegetables:2"/>
+    </occupation>
     <!-- Keepers of a herd: src/sim/livestock.cpp says what a herd gives. The outputs here are only what a day of it is worth;
          of the milk that is the fee the dairymaids pay (src/sim/dairy.h). -->
     <occupation id="livestock_farmer" name="Cowherd" herd="cattle" at="workshop" headcount="9" tool="tools" inputs="hay:3" outputs="livestock:0.55,milk:1.5">
@@ -90,11 +100,12 @@
       <task id="break" name="breaking young horses to the harness" on="meadow" months="sep-nov" tool="rope"/>
       <task id="shed"  name="feeding hay to the horses in the yard" months="dec-feb" tool="rake"/>
     </occupation>
-    <occupation id="flax_grower" name="Flax Grower" at="workshop" headcount="2.522" tool="tools" outputs="flax:2.25,hemp:2.25">
+    <occupation id="flax_grower" name="Flax Grower" at="workshop" headcount="2.522" tool="tools" outputs="flax:2.25,hemp:2.25" leaves="linseed_oil:0.3,tow:0.5">
       <task id="sow"   name="sowing flax and hemp" on="garden" months="mar-may" tool="seed basket"/>
       <task id="weed"  name="weeding the flax" on="garden" months="may-jul" tool="hoe"/>
       <task id="pull"  name="pulling the flax" on="garden" months="jul-sep" tool="sickle"/>
       <task id="break" name="breaking and combing flax" months="sep-mar" tool="flail"/>
+      <task id="press" name="pressing oil out of the linseed" months="oct-feb" tool="sacks"/>
     </occupation>
     <!-- They milk the cows and goats at dawn, pay the keeper a fee and own the milk (src/sim/dairy.h). The output is a day's milk less the fee. -->
     <occupation id="dairymaid" name="Dairymaid" aka="milkmaid" dairy="milks" at="workshop" site="farmhouse" shift="early" headcount="8.138" tool="cauldron" outputs="milk:7">

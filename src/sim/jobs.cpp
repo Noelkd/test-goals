@@ -637,7 +637,10 @@ bool Jobs::load(const std::string& assetsDir, const Economy& econ, std::string& 
         if (o.hens > 0) sells(econ.hens);
         if (o.herd != SK_none)  // of the beasts that die
           for (const bool grown : {true, false}) sells(Livestock::skinOf(econ, o.herd, grown).res);
-        if (o.oldClothes) sells(econ.rags);
+        if (o.oldClothes) {
+          sells(econ.rags);
+          for (int r : econ.scraps) sells(r);
+        }
         for (auto& id : util::split(od->attr("deals"), ',')) {
           const std::string item = util::trim(id);
           if (item.empty()) continue;
