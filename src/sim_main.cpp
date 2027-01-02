@@ -32,6 +32,7 @@ static void usage() {
       "  --day-by-day     print one row per simulated day\n"
       "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
       "  --no-grudges     no talk ever goes badly\n"
+      "  --without LIST   leave out some of what answers dear goods: reuse, build, stone, tools\n"
       "  --market         after the run, print prices, stocks, demand and workers per trade\n"
       "  --farms          every ten days, print what the farmers do and how their corn stands\n"
       "  --work TRADE     every ten days, print what the people of a trade do (fisher), and price and stock of what they make\n"
@@ -139,6 +140,7 @@ int main(int argc, char** argv) {
   bool seedSet = false;
   int size = 0, days = 0, threads = 0;
   std::string outDir, soundDir, workOf, assets, paramsFile, paramsOut;
+  std::string without;
   bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false, noGrudges = false, places = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -161,6 +163,7 @@ int main(int argc, char** argv) {
     else if (a == "--quiet") quiet = true;
     else if (a == "--day-by-day") dayByDay = true;
     else if (a == "--no-myth") noMyth = true;
+    else if (a == "--without") without += next() + ",";
     else if (a == "--no-grudges") noGrudges = true;
     else if (a == "--help" || a == "-h") { usage(); return 0; }
     else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); usage(); return 1; }
@@ -172,6 +175,11 @@ int main(int argc, char** argv) {
   }
   Sim sim(threads);
   if (noGrudges) sim.grudges.rules.falling = 0;
+  auto left = [&](const char* what) { return ("," + without).find("," + std::string(what) + ",") != std::string::npos; };
+  if (left("reuse")) sim.remedies.rules.reuse = false;
+  if (left("build")) sim.remedies.rules.build = false;
+  if (left("stone")) sim.remedies.rules.dwarfStone = 0;
+  if (left("tools")) sim.remedies.rules.toolPart = 0;
   std::string err;
   if (!sim.loadAssets(assets, err)) {
     std::fprintf(stderr, "failed to load assets: %s\n", err.c_str());
@@ -336,6 +344,16 @@ int main(int argc, char** argv) {
     }
     {
       const Planning& pl = sim.planning;
+      const Remedies& rm = sim.remedies;
+      std::printf("\nAgainst dear goods: %d workshops filled, %d turned over, %d new ones, %d requests came to nothing; %d people found, %d given a tool; dwarves sold %.0f stone on %d visits\n", rm.tally.filled, rm.tally.reused, rm.tally.built, rm.tally.refused, rm.tally.found,
+                  rm.tally.tools, realm.tally().stoneSold, realm.tally().stoneLoads);
+      for (auto& t : sim.world.settlements) {
+        int spare = 0;
+        const int empty = rm.standEmpty(sim, t.id, &spare);
+        std::printf("  %-18s %d workshops stand mostly empty, %d of them to spare\n", t.name.c_str(), empty, spare);
+      }
+      for (auto& x : rm.shops)
+        std::printf("  %-18s %-14s for %-14s %s, day %d to %d, %d hands\n", sim.world.settlements[(size_t)x.town].name.c_str(), sim.jobs.occ(x.occ).id.c_str(), sim.econ.def(x.res).id.c_str(), x.filled ? "filled" : x.reused ? "reused" : "new   ", x.since, x.opened, x.hands);
       std::printf("\nBuildings: %d finished, %d loans of %.0f coins in all, %d taken over by the bank\n", pl.raised, pl.loansMade, pl.lentInAll, pl.seized);
       std::printf("  %.1f days from the lot to the finished building; lots stood still on %d nights; went into them:", (double)pl.tally.days / std::max(1, pl.tally.done), pl.tally.idle);
       for (size_t r = 0; r < pl.tally.bought.size(); ++r)

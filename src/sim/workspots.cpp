@@ -262,6 +262,11 @@ void Sim::setWorkplace(Agent& a) {
     if (others.empty()) break;
     others.clear();  // no such farm: share one
   }
+  if (!elsewhere && oc.sites.empty() && !remedies.shops.empty()) {  // a workshop the town has opened for a trade that usually works at home
+    std::vector<int> opened;
+    remedies.placesOf(a.settlement, a.occ, &opened);
+    if (join(opened, AT_workshop, false)) return;
+  }
   // All full. Who can work out of doors or in some other house does that; the watch and the like squeeze in.
   const uint8_t at = a.workAt;
   if (at == AT_workshop)

@@ -466,6 +466,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   nobility.found(*this);
   feuds.found(*this);
   planning.found(*this);
+  remedies.found(*this);
   debts.found(*this);
   contracts.found(*this);
   sales.found();
@@ -2807,6 +2808,7 @@ void Sim::finishDay() {
   harbour.night(*this);
   settlePrices();
   tradeBetweenTowns();
+  remedies.night(*this);
   changeTrades();
   taverns.night(*this);
   for (Agent& a : agents)
@@ -2953,7 +2955,18 @@ float Sim::foodTarget(const Settlement& s, int food) const {
 
 // Each night the market looks at what was asked for and what is left on the shelves, and moves its prices.
 void Sim::settlePrices() {
+  std::vector<float> made((size_t)econ.count()), worn(made.size());
   for (auto& s : world.settlements) {
+    // what the makers of a ware all over the island work with, at today's price here: it goes into what they ask
+    std::fill(made.begin(), made.end(), 0.f), std::fill(worn.begin(), worn.end(), 0.f);
+    for (int o = 0; remedies.rules.toolPart > 0 && o < jobs.occCount(); ++o) {
+      int hands = 0;
+      for (auto& t : world.settlements) hands += t.occCounts[(size_t)o];
+      const Occupation& oc = jobs.occ(o);
+      const float dearer = oc.tool < 0 ? 0.f : std::max(0.f, s.priceMul[(size_t)oc.tool] - 1.f);
+      for (auto& i : oc.meanOut)
+        if (!i.resold && hands) made[(size_t)i.res] += (float)hands * i.qty, worn[(size_t)i.res] += (float)hands * i.qty * dearer;
+    }
     for (int r = 0; r < econ.count(); ++r) {
       const size_t i = (size_t)r;
       const ResourceDef& rd = econ.def(r);
@@ -2978,6 +2991,7 @@ void Sim::settlePrices() {
         s.priceMul[i] += (want - s.priceMul[i]) * 0.5f;
         continue;
       }
+      if (!rd.service && made[i] > 0) want *= 1.f + remedies.rules.toolPart * worn[i] / made[i];
       s.priceMul[i] += (want - s.priceMul[i]) * 0.12f;
       if (rd.service) s.marketStock[i] *= 0.4f;  // yesterday's shave cannot be sold today
     }
