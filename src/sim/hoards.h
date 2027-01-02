@@ -43,7 +43,7 @@ class Hoards {
   void found(Sim& sim);                   // after Sim::findPitches
   void plan(Sim& sim);                    // the end of Sim::planWork: who searches where tomorrow
   void night(Sim& sim);
-  void bury(Sim& sim, const Agent& a);    // the dead, with what they had on them
+  void bury(Sim& sim, Agent& a);    // the dead, with what they had on them
 
   float share(const Agent& a) const;      // what they may still find today
   float takeRock(int climb, float most);  // for a party; what there was of it

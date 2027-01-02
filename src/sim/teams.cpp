@@ -152,7 +152,10 @@ void Sim::keepTeams(Farm& f, const std::vector<Agent*>& hands, int doy) {
   // ---- ploughs
   const size_t wanted = teamsFor((int)hands.size());
   for (size_t k = f.ploughs.size(); k-- > 0;)
-    if (f.ploughs[k] <= 0.f) f.ploughs.erase(f.ploughs.begin() + (std::ptrdiff_t)k), ++tally.ploughsWorn, s.demandToday[(size_t)econ.ploughs] += 0.9f;
+    if (f.ploughs[k] <= 0.f) {
+      f.ploughs.erase(f.ploughs.begin() + (std::ptrdiff_t)k), ++tally.ploughsWorn, s.demandToday[(size_t)econ.ploughs] += 0.9f;
+      if (!hands.empty()) clothes.leave(*this, *hands[k % hands.size()], econ.ploughs);  // the iron of it is worth something
+    }
   if (f.ploughs.size() < wanted) {
     s.demandToday[(size_t)econ.ploughs] += 0.1f;
     float& shelf = s.marketStock[(size_t)econ.ploughs];

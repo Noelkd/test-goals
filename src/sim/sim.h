@@ -16,6 +16,7 @@
 #include "core/util.h"
 #include "sim/belongings.h"
 #include "sim/clothes.h"
+#include "sim/heirlooms.h"
 #include "sim/contracts.h"
 #include "sim/sales.h"
 #include "sim/candles.h"
@@ -211,6 +212,7 @@ struct alignas(64) Agent {
   std::vector<uint8_t> mended;  // likewise, 1 for what has been mended since it was new
   std::vector<uint8_t> made;  // likewise, what it is made of: index into Economy::kindsOf() that want
   static constexpr uint8_t kNoUse = 255;
+  std::vector<int16_t> hopes;  // of those who have set up for themselves: what they lack and the market has not heard of yet (index as in wear)
   std::vector<uint8_t> kit;   // per Economy::gear(): what they own for days out in the wilds, 0 none .. 250 new (sim/outfitters.h)
   float bespoke = 0;          // days of work left on something they make to order; it comes before their usual wares
   bool looksForSecond = false;  // and when they wore out, second-hand ones were all they could pay for
@@ -450,7 +452,7 @@ class Sim {
   float rowYaw(const Agent& a) const;             // the way the rows run where they stand
   Vec2 placeOfHerd(const Herd& h, bool* yard = nullptr) const;  // the middle of it: round its keeper on the pasture, or behind the farmhouse
   std::string fetchText(const Agent& a) const;    // "fetching flour from Tom Reed"; empty unless they are
-  bool changeTrade(Agent& a, int occ);           // take up another occupation (needs a new tool)
+  bool changeTrade(Agent& a, int occ);           // take up another occupation (sells the old tool, and needs another)
   int structuresIn(int settlement, const std::string& structureId) const;
   int structuresFor(int settlement, const std::string& structureId) const;  // as a guild counts them: with those like it
   float foodDays(int settlement) const;
@@ -572,6 +574,7 @@ class Sim {
   Stables stables;                   // every horse that is not on a farm: who owns it, where it stands, who sells it
   Arms arms;                         // the armour of soldiers, the watch and knights
   Clothes clothes;                   // what becomes of worn-out clothes
+  Heirlooms heirlooms;               // what the dead leave, and used things
   Candles candles;                   // in every room, and who puts in new ones
   Hearths hearths;                   // which homes have something to burn
   Comforts comforts;                 // what laundry, housework, shaves and prayers do, and who mourns
@@ -627,6 +630,7 @@ class Sim {
   friend class Dairy;
   friend class Stables;
   friend class Arms;
+  friend class Heirlooms;
   friend class Debts;
   friend class Leases;
   friend class Apprentices;

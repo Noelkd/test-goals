@@ -48,6 +48,8 @@ struct ResourceDef {
   // demand: how long one lasts a villager (0 = nobody buys it for themselves) and what share of people use it
   float lifeDays = 0, want = 0;
   float toolDays = 0;       // working days before it wears out when used as a tool of a trade
+  bool needed = false;      // as a tool: without one the work stops. With any other tool it goes on by hand, slowly
+  bool shared = false;      // a household has several, or a store of it, and who grows up there gets a share (sim/heirlooms.h)
   float larder = 0;         // food units it adds to the pantry (bread, pies, cheese...)
   float mug = 0;            // a drink sold in taverns: units in a mug (0 = not poured there)
   float strength = 0;       // and what one does to the head, see Agent::drunk

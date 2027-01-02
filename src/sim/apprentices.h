@@ -50,11 +50,14 @@ class Apprentices {
     double fee = 0;                          // half of it
     uint32_t paper = 0;
     bool taught = false;                     // knows the trade
+    bool tool = false;                       // and has the first tool for it in the bag
     int32_t ate = 0;                         // the last meal
   };
   struct Tally {
     int chosen = 0, sent = 0, home = 0, failed = 0, noMaster = 0, noYouth = 0;
     double fees = 0, board = 0, walked = 0;  // walked: metres to the masters
+    int tools = 0, without = 0;              // first tools given, and those who came home with none
+    double byMaster = 0, byTown = 0;         // what they cost
   };
 
   VillageRules rules;
@@ -83,5 +86,6 @@ class Apprentices {
   bool walk(Sim& sim, Training& t, Agent& a, int building);
   void board(Sim& sim, Training& t, Agent& a);
   void arriveHome(Sim& sim, Training& t, Agent& a);
+  void firstTool(Sim& sim, Training& t);
   std::unordered_map<PersonId, int> bound_;  // until this day
 };

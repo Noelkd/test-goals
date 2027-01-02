@@ -634,6 +634,7 @@ void Sim::spawnAgents() {
   startTeams();
   stables.found(*this);
   arms.found(*this);
+  heirlooms.found(*this);
   dairy.found(*this);
   candles.found(*this);
   hearths.found(*this);
@@ -1483,7 +1484,7 @@ void Sim::doShop(Agent& a, ThreadDelta& td) {
     if (wants[k] == econ.repairs && broken == kNoMend) continue;  // nothing to bring to the cobbler or the tinker
     const float budget = cold && hearths.isFuel(wants[k]) ? std::max(toSpare(a), a.coin - 1.f) : toSpare(a);  // nothing is as urgent as a fire
     const bool isNew = buyKind(wants[k], budget, &got);
-    if (!isNew && (rd.second < 0 || !buy(rd.second, toSpare(a)))) continue;
+    if (!isNew && (rd.second < 0 || !buy(rd.second, std::max(toSpare(a), a.coin - 4.f)))) continue;  // nobody goes in rags as long as there is enough for an old coat and a meal
     if (rd.second >= 0 && a.looksForSecond == isNew) td.demand[base + (size_t)(isNew ? got : rd.second)] += 1.f;  // they had asked for the other kind
     clothes.renew(*this, a, k, !isNew);
     if (k < a.mended.size()) a.mended[k] = 0;
@@ -1550,7 +1551,7 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
   float eff = 0.72f + 0.28f * a.skill / 100.f;
   eff *= 1.f - 0.5f * std::clamp((a.drunk - 20.f) / 60.f, 0.f, 1.f);  // the hands are not what they were this morning
   float pay = 1.f;
-  // Tools wear with use. Without a sound one the work goes on by hand, slowly, until it is replaced.
+  // Tools wear with use. Without a sound one the work goes on by hand, slowly, until it is replaced; or it stops (ResourceDef::needed).
   if (oc.tool >= 0) {
     if (a.toolWear < 1.f && oc.tool != econ.horses) {  // a horse grows old by itself
       a.toolWear += 1.f / (econ.def(oc.tool).toolDays * 480.f);
@@ -1559,6 +1560,10 @@ void Sim::doWork(Agent& a, ThreadDelta& td, int32_t m) {
     if (a.toolWear >= 1.f) {
       if (!a.toolAsked) td.demand[base + (size_t)kindFor(a, oc.tool, a.coin)] += 1.f;
       a.toolAsked = true;
+      if (econ.def(oc.tool).needed) {  // nobody weaves without a loom
+        a.shortOf = true, a.activity = ACT_idle;
+        return;
+      }
       eff *= 0.35f;
       pay *= 0.6f;
     }
@@ -2831,6 +2836,7 @@ void Sim::finishDay() {
   livestock.night(*this);
   stables.night(*this);
   arms.night(*this);
+  heirlooms.night(*this);
   dairy.night(*this);
   outfitters.night(*this);
   clothes.night(*this);
@@ -3270,7 +3276,12 @@ void Sim::changeTrades() {
         float v = prospects(oc);
         if (oc.hunts) v *= std::min(1.f, 2.f * hunting.plenty(s.id));  // the woods are empty
         if (!oc.outputs.empty() && oc.loot <= 0 && hands[(size_t)o] > 7.f) v = 0.5f * v + 0.5f * takes[(size_t)o];  // people ask around first
-        if (v > bestV) bestV = v, best = o;
+        if (v <= bestV) continue;
+        if (!heirlooms.toolToHand(*this, s.id, o)) {  // nobody sits down to weave without a loom, but they ask for one
+          s.demandToday[(size_t)oc.tool] += 0.25f;
+          continue;
+        }
+        bestV = v, best = o;
       }
       if (best >= 0 && changeTrade(a, best)) {
         ++joined[best];
@@ -3289,6 +3300,7 @@ bool Sim::changeTrade(Agent& a, int occ) {
   s.occCounts[(size_t)occ]++;
   const int oldTool = jobs.occ(a.occ).tool;
   sellUp(a);
+  if (to.tool != oldTool) heirlooms.sellTool(*this, a);
   arms.handIn(*this, a);
   a.bespoke = 0;
   a.occ = (uint16_t)occ;

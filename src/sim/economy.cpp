@@ -70,6 +70,11 @@ bool Economy::load(const std::string& assetsDir, std::string& err) {
       d.bundle = std::clamp(std::atoi(r->attr("bundle", "1").c_str()), 1, 250);
       d.shopOnly = r->attr("sold") == "shop";
       d.washes = r->attr("washes", "false") == "true";
+      d.needed = r->attr("needed") == "true", d.shared = r->attr("shared") == "true";
+      if (d.needed && d.toolDays <= 0) {
+        err = path + ": resource " + d.id + " is needed, and so has to have tool-days";
+        return false;
+      }
     }
     number("rags", d.rags);
     d.grows = r->attr("grows");
