@@ -625,7 +625,7 @@ void Planning::finish(Sim& sim, Works& k) {
 }
 
 // The most crowded home of the town gives up a couple, with their children, to a new house.
-void Planning::moveIn(Sim& sim, int town, int village, int home) {
+void Planning::moveIn(Sim& sim, int town, int village, int home, const std::vector<PersonId>& notThese) {
   auto grown = [&](int at) {
     int n = 0;
     for (PersonId id : sim.families.atHome(at)) n += sim.families.grown(id);
@@ -642,6 +642,7 @@ void Planning::moveIn(Sim& sim, int town, int village, int home) {
         const Person& p = sim.families.person(id);
         const PersonId s = sim.families.spouseOf(id);
         if (p.house >= 0 || p.woman || !s || p.agent < 0 || sim.families.person(s).home != b.id || sim.families.person(s).agent < 0) continue;
+        if (std::find(notThese.begin(), notThese.end(), id) != notThese.end()) continue;
         goes = id, most = n;
         break;
       }

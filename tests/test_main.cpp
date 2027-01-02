@@ -12138,7 +12138,9 @@ TEST(things_come_in_kinds) {
     CHECK(names.insert(e.def(r).name).second);
     if (e.def(r).kinds.size() < 2) continue;
     for (int k : e.kindsOf(r)) {
-      CHECK(e.base(k) == r && e.def(k).name == e.def(k).material + " " + e.def(k).item);
+      // timber is a material itself, and is not named after another
+      const bool itself = k == r && e.def(k).material.empty() && e.def(k).category == "material";
+      CHECK(e.base(k) == r && e.def(k).name == (itself ? e.def(k).item : e.def(k).material + " " + e.def(k).item));
       if (!made.count(k)) std::printf("    nobody makes %s\n", e.def(k).name.c_str());
       CHECK(made.count(k));
     }

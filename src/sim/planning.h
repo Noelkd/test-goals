@@ -147,7 +147,7 @@ class Planning {
   int sitesIn(int town) const;
   static int mostSites(const Sim& sim, int town);    // that its council lets go on at a time
   double closeSavings(PersonId id);        // everything somebody had put by, when they die
-  void moveIn(Sim& sim, int town, int village, int home);  // a couple or two from the most crowded homes there, with their children
+  void moveIn(Sim& sim, int town, int village, int home, const std::vector<PersonId>& notThese = {});  // a couple or two from the most crowded homes there, with their children
   void placeBuilders(Sim& sim);            // sends them to the lots, a few to each
 
  private:
