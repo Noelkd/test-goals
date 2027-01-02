@@ -15,7 +15,7 @@
                  beggar fallen (begs since a debt cost them home and trade; they were {was} before) | at:workshop at:home at:water at:forest at:market at:street at:tavern
                  at:temple at:healer at:hall at:gate at:road at:wilds at:doors at:household at:churchyard at:patients at:stage |
                  hall_day (on duty in the guild hall today) | food:low food:high order:low order:high
-                 rough_sea calm_sea (crews of boats)
+                 rough_sea calm_sea (crews of boats) | no_boat (theirs is past mending, and the next not yet bought) poor_gear (lines without bait, nets without bark, a weir without new baskets)
                  task:plough task:sow task:weed task:reap task:thresh task:tar task:stack task:other  (what they do today, for trades with a
                  calendar; {doing} says it in words)
                  married widowed single vowed | parent one_child | mother father orphan (which parents live) | young old
@@ -163,6 +163,7 @@
     <line if="in_rags" priority="1">I am {a_trade}, and you can see daylight through my coat. As soon as I have the coin I will get another, second-hand if need be.</line>
     <line if="second_hand !in_rags">I am {a_trade}. This coat was somebody else's before it was mine, but the mending is good.</line>
     <line if="mends_clothes !no_materials" priority="1">I am {a_trade}. Bring me the coat you are tired of. I mend it, or it goes for rags, and the mill turns those into paper.</line>
+    <line if="mends_clothes !no_materials" priority="1">I am {a_trade}. Old shoes, a pot with a hole in it, a broken knife: I take them all. The smith and the cobbler ask me for them.</line>
     <line if="papermaker !no_materials" priority="1">I am {a_trade}. Old shirts go into the vat and come out as sheets. Nobody writes to me on one, though.</line>
     <line if="tool worn_tool" priority="1">I am {a_trade}, but look at the state of my {tool}. I can hardly work like this.</line>
     <line if="tool !worn_tool">I am {a_trade}. Give me good {tool} and I will not complain.</line>
@@ -185,6 +186,8 @@
     <line job="fishmongers" if="at:water on_shift task:other">You find me {doing}. The fish keep their own calendar, and we keep theirs.</line>
     <line job="fishmongers" if="at:water on_shift rough_sea" priority="2">Look at that sea. No boat goes out today, so I am {doing}.</line>
     <line job="fishmongers" if="at:water on_shift task:tar" priority="3">You find me {doing}. Leave her in the water too long and she drinks like a sailor.</line>
+    <line job="fishmongers" if="at:water no_boat" priority="4">Our boat went to pieces. We are putting our coin together for the next, and until the shipwright has one for us there is only the net to mend.</line>
+    <line job="fishmongers" if="at:water on_shift poor_gear" priority="3">You find me {doing}, and little enough comes of it. The gear wants seeing to, and there is nothing in town to do it with.</line>
     <line job="fishmongers" if="at:water calm_sea">We are six to a boat, and we share the catch and the blame.</line>
     <line job="fishmongers" if="at:market on_shift task:other">You find me {doing}. Do not mind the smell. I stopped years ago.</line>
     <line job="grocers" if="at:wilds on_shift task:other">You find me {doing}. Free for the taking, if you know where to look.</line>

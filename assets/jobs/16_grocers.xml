@@ -21,7 +21,7 @@
     <occupation id="pepperer" name="Pepperer" at="market" headcount="1.466" inputs="spices:4" outputs="spices:4,retail:2">
       <side inputs="peppers:3" outputs="red_pepper:2" share="0.1"/>
     </occupation>
-    <occupation id="spicer" name="Spicer" at="market" headcount="2" inputs="spices:3,dyestuff:1.5" outputs="spices:3,dyestuff:1.5,retail:2"/>
+    <occupation id="spicer" name="Spicer" at="market" headcount="2" inputs="spices:3,dyestuff:1.5,alum:0.3" outputs="spices:3,dyestuff:1.5,alum:0.3,retail:2"/>
     <occupation id="apothecary" name="Apothecary" at="home" gear="still" site="apothecary_shop" headcount="2.161" tool="cauldron" inputs="spices:0.75|wild_flowers:2.5|honey:2" outputs="potions:1.07"/>
     <!-- Fruiterers gather what is in season, and on other days sell the fruit of the orchards. The outputs of the trade are
          about what a year of it comes to; each task says what a day brings in. The plants are in economy.xml. -->

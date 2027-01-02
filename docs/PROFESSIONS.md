@@ -29,6 +29,7 @@ A trade without `<task>` elements goes on as before: the same work, in the same 
 | `yield` | for `sow`: what a field sown by one worker brings in |
 | `seed` | for `sow`: the corn that goes into it. It is kept back from the harvest (`Farm::seed`) |
 | `rush` | `true`: all hands until it is done |
+| `readies`, `lasts`, `without` | gear for other tasks: which ones, for how many days, and the part of their `outputs` that is left without it (see the fishers below) |
 
 Every month needs at least one task without a `step` that can be done whatever the weather, in a town by the sea and in one
 that is not, so that there is always something to do; the loader checks this.
@@ -38,7 +39,7 @@ On the `<job>`, or on a single `<occupation>`: `steady="true"` means they work o
 
 ## What a trade lives on
 
-`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, people on call (`on-call`, and the doctors with `later="patients"`), and trades with neither `outputs` nor `loot`,
+`Sim::salaried` tells two kinds of people apart. Those in an `appointed` guild, people on call (`on-call`, and the doctors with `later="patients"`), and trades with neither `outputs` nor `loot` nor `steals`,
 are paid by the hour from the town's chest: the guild's `wage` times `post-pay` in `assets/economy/economy.xml`. All others are
 makers and have only what they sell, so the `outputs` of a new trade must be worth more than its `inputs`, and somebody must
 want them: another trade (as an input), the villagers (`want`, `life-days`) or the town. A trade that makes a loss buys no materials.
@@ -71,14 +72,28 @@ More ways to write down what a trade uses and makes:
   wanted in the plan of the island, and an empty shelf of it does not stop them working. Hay dealers and gem merchants live like this, with `retail` for their time.
 * **What comes from abroad**: a resource with `import="true"` is brought by the spice ship (`<ship>` in `economy.xml`). A trade can only sell it as a dealer, with the ware in both `inputs` and `outputs`; the loader says so if not.
   They buy at the dock when the ship is in, at `dock-price` of the market price. Use it only for what cannot grow or be dug on the island.
+* **What is smuggled**: an import with `untaxed="true"` is not declared. Whoever deals in it fetches it off the ship after nine in the evening, at `run-price`, and pays no harbour dues.
+* `steals="stalls"`, `"homes"` or `"cargo"` (off the carts that bring up what the ship has landed): takes real things from others (`src/sim/theft.cpp`), which go to
+  somebody of their town with `fences="true"`. A thief needs no `outputs`.
+* `clips="true"`: the silver they make is pared off the coin in the town's tills, as many coins for each as a moneyer strikes from it. The mint makes up for them.
+* **Mending**: `mends="shoes:0.35"` on `repairs` in `economy.xml` lists what can be mended and the part of a new one's life that this gives back. Everything is mended once at most, and only when half worn.
 * **New coin** (`coinage`) is the one ware that is not sold: moneyers strike as much of it as is missing on the island (`src/sim/harbour.cpp`).
 * `finds="gems:0.0015"`: the chance per day of coming upon a whole piece. The miners' gems are the island's only source.
 * `old-clothes="true"`: buys the old clothes of everybody who gets new ones, mends the `cast_offs` and sells the `rags`
   (`src/sim/clothes.cpp`). `ClothesRules` has the numbers. In `economy.xml`, `second="old_clothes"` names what people buy who cannot
   pay for the thing itself, and `rags="0.4"` says how much linen is left of one that is past mending.
+* **Scrap**: `scrap="scrap_iron:0.4"` on a resource says what else is left of one that is worn out, of a villager's own or a tool of the trade (`Clothes::leave`). A kind (`kind-of`)
+  has its own, or none. It goes to the same dealers. A trade takes it with `iron:1.5|scrap_iron:2.5`, which loses some on the way; the test `worn_out_things_are_used_again` fails if
+  more could be left of a thing than went into it. `wood` goes on the fire of whoever owned the furniture.
 * `only-at-site="true"`: nobody takes the trade up in a town that has none of its `site` buildings (the papermaker needs the mill).
+* `fells="20"`: what they make first comes from trees, so much from each (`src/sim/woodland.{h,cpp}`). They fell at their place in the woods; when
+  it is bare the place moves to the nearest forest with trees on it. A felled tree is a stump, then a young tree, and can be felled again after
+  240 days. Look at it with `test_goals --at felling`.
 * `digs="true"`: what they make comes out of a pit, the first building of their `site`. That `<structure>` needs `lasts`, the days of work for
   one pair of hands in it (each pit gets 60 to 140 % of that). Without a pit they bring up nothing, and nobody new takes up the trade there. `src/sim/mines.h` has the rest.
+* `unearths="trinkets"`: this one of their `outputs` comes out of old graves and hidden places and from nowhere else (`src/sim/hoards.h`). At `wilds` they search the barrow at their
+  pitch, at `churchyard` the graves of the town, and a party of adventurers what lies behind the rock they climb. All of these run out, and nobody takes up the trade, or goes on a `trip`, where nothing is left.
+* **Own materials**: what somebody brings home and uses as well (wizards and their herbs) is only for sale beyond four days of work (`Sim::spare`).
 * `hunts="true"`: lives on the wild animals of `src/sim/hunting.h`. What they get is in `kGame` in `hunting.cpp`; the `outputs` only tell the planner what
   an average day brings. `leaves` and `finds` do not apply.
 * **One of several things a day**: `<task>`s without a calendar, each with its own `outputs`, as the smelters have for the five ores. When these `outputs` are raw materials
@@ -231,6 +246,13 @@ Beggars are not `salaried`.
   land and cannot be sent anywhere; `sailBoats` moves them along with the boat, and brings them back to the beach.
 * `Sim::roughSea` is the weather at sea: blows of two days, most of them in winter. No boat goes out then, and the crews
   mend nets or bait lines. After 24 days afloat a boat is due to be hauled up and tarred (`step="tar"`).
+* **Gear that has to be got ready**: a `<task>` with `readies="lines" lasts="10" without="0.4"` (bait on the lines, bark for the nets, willow for
+  the eel baskets). It is not picked at random but when it is due (`Sim::dueTask`), and only if the town has something to do it with.
+  The day until which it holds is in `Boat::ready`, for the whole crew, or in `Agent::ready` on the rivers; past that day the tasks it names
+  bring in only the part `without` of their catch (`Sim::tackle`).
+* **Every crew owns its boat** (`Sim::buyBoats`). She lasts for the `tool-days` of the ware `boats`, counted in days at sea. From nine tenths of
+  that on the crew puts coin by (`Boat::kitty`), and then buys the next from the shipwright, or from the market. After three days ashore the guild and
+  the stallkeepers advance what is missing. The boats of the first day are there as the first tools are, part-way through their life.
 * `Boat::where` gives place and heading for any minute of the day, so the game can draw a boat smoothly between minutes.
 * First guesses, to be tuned by playing: the catches, the odds of a gale, 24 days between tarrings, and the fishing grounds
   100 to 230 m from the beach, which are that near so that one can see the boats from the town.

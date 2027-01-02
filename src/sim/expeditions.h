@@ -96,7 +96,7 @@ class Expeditions {
   bool start(Sim& sim, int town, const std::vector<Agent*>& who);
   void step(Sim& sim, Party& p, bool& over);
   void outing(Sim& sim, Party& p);
-  void search(Sim& sim, Agent& a, float share);
+  void search(Sim& sim, Agent& a, int site, float share);  // site: what there is to find lies there (sim/hoards.h)
   void walkTo(Sim& sim, Party& p, size_t member, Vec2 to);
   void enter(Sim& sim, Party& p, uint8_t stage);
   const std::vector<Vec2>* trailTo(Sim& sim, int town, int site);

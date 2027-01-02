@@ -128,6 +128,11 @@ struct Task {
   WorkPlace place;
   std::string siteSpec;       // as written, until Jobs::load has read every guild
   bool trip = false;          // a day out in the wilds: what they carry in their pack counts, and wears (sim/outfitters.h)
+  // Work that gets the gear ready for other work: bait on the lines, nets steeped in bark. Without it the others bring in less.
+  std::vector<std::string> readies;  // ids of those tasks; empty for most
+  float lasts = 0;            // days a day of it holds for everybody who did it
+  float without = 1;          // part of a catch that is left when it has not been done
+  std::vector<int> needs;     // index of the tasks that ready this one
   bool picksByPrice(const Economy& econ) const;  // one of several wares they could bring in or make, and so whichever sells
   bool always() const { return fillsTheDay(step) && (on == LU_none || on < LU_sea); }  // never runs out, and needs no calm water
   bool gathers() const { return name.find("{plant}") != std::string::npos; }  // picks what grows wild
@@ -149,7 +154,9 @@ struct Occupation {
   uint8_t dairy = 0;           // DairyWork (sim/dairy.h): milks the herds, or takes milk round to the houses
   bool shop = false;           // keeps the adventurers' shop (sim/outfitters.h)
   bool rustles = false;        // drives off other people's beasts at night (sim/rustlers.h)
-  uint8_t steals = 0;          // Steals (sim/theft.h): takes things from the stalls of the market, or out of people's homes
+  uint8_t steals = 0;          // Steals (sim/theft.h): takes things from the stalls of the market, out of people's homes, or off the carts that bring up what the ship has landed
+  bool fences = false;         // buys from thieves what they have taken, and sells it on with the rest (sim/theft.h)
+  float clips = 0;             // coins that go for one of what they make: silver pared off the town's coin
   std::vector<int> kit;        // gear they pack for a day out, what matters most first: index into Economy::gear()
   // Something they make when it is ordered and not otherwise.
   struct Bespoke { int res = -1; float days = 0; std::vector<Recipe::Item> inputs; };  // for one of them
@@ -171,9 +178,11 @@ struct Occupation {
   float hens = 0;              // that each of them keeps at the farmstead (Sim::sellFromFarm)
   bool oldClothes = false;     // buys them at the door of whoever has new ones, and sorts them (sim/clothes.h)
   bool digs = false;           // takes what it makes out of the ground at the first of `sites` (sim/mines.h)
+  int unearths = -1;           // this ware they find in old graves and hidden places and nowhere else (sim/hoards.h)
+  float fells = 0;             // takes trees for it: how much of what it makes first is in one (sim/woodland.h)
   bool hunts = false;          // lives on the wild animals: they give the outputs (sim/hunting.h)
   bool onlyAtSite = false;     // cannot be done in a town without one of `sites`
-  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags of who buys old clothes, and what the farm has beside its corn
+  std::vector<int> wares;      // all they may have to sell: outputs, those of the tasks, finds, the rags and scrap of who buys old clothes, and what the farm has beside its corn
   std::vector<int> deals;     // sold for others, out of the stock of the market: what a shopkeeper has on the table
   bool table = false;         // brings a fold-out table to the market, there being something to lay on it (sim/tables.h)
   bool uses(int res) const;    // as a material, some day or other
@@ -200,6 +209,7 @@ struct Occupation {
       if (t.step >= LS_plough && t.step <= LS_thresh) return true;
     return false;
   }
+  bool robs() const { return loot > 0 || steals; }
   bool sails() const {         // goes out in a boat, where there is a sea
     for (auto& t : tasks)
       if (t.on == LU_sea) return true;

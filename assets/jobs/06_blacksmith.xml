@@ -20,7 +20,7 @@
     <structure id="charcoal_clamp" name="Charcoal Clamps" said="at the charcoal clamps" sprite="charcoal_clamp" width="14" depth="12" height="3" capacity="8" hands="2" ground="woods"/>
   </structures>
   <occupations>
-    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75,coal:2,wood:0.5" outputs="tools:1.5" aka="blackmith,smith,ferrour">
+    <occupation id="blacksmith" name="Blacksmith" at="home" site="forge" headcount="2.226" tool="tools" inputs="iron:0.75|scrap_iron:1.25,coal:2,wood:0.5" outputs="tools:1.5" aka="blackmith,smith,ferrour">
       <makes item="spade" days="0.4" inputs="iron:0.5,coal:1,wood:0.5"/>
       <makes item="climbing_hooks" days="0.4" inputs="iron:0.5,coal:1.5"/>
       <makes item="tinderbox" days="0.15" inputs="iron:0.1,coal:0.2,flint:0.5,rags:0.15"/>
@@ -40,12 +40,12 @@
       <task id="lead"   name="smelting lead ore"                 often="2"  inputs="lead_ore:13.5,coal:3"   outputs="lead:8.4"/>
       <task id="silver" name="parting silver from its ore"       often="6"  inputs="silver_ore:13.5,coal:5" outputs="silver:1.35"/>
     </occupation>
-    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="9.200" tool="tools" inputs="wood:1.5" outputs="coal:9" leaves="tar:0.08,ash:0.7"/>
-    <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5,coal:1.5" outputs="hardware:3.75"/>
+    <occupation id="collier" name="Collier" at="forest" site="charcoal_clamp" headcount="9.200" tool="tools" inputs="wood:1.5" outputs="coal:9" leaves="tar:0.08,ash:0.7,soot:0.03"/>
+    <occupation id="nailer" name="Nailer" at="home" headcount="0.358" tool="tools" inputs="iron:1.5|scrap_iron:2.5,coal:1.5" outputs="hardware:3.75"/>
     <occupation id="hardwareman" name="Hardwareman" at="market" headcount="1.239" outputs="retail:4.5" deals="hardware,tools,knives"/>
-    <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5,coal:1.5" outputs="hardware:3.75"/>
-    <occupation id="farrier" name="Farrier" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:1.5,coal:1.5" outputs="farriery:5"/>
-    <occupation id="marshal" name="Marshal" at="street" site="carters_workshop,forge" headcount="0.291" tool="tools" inputs="iron:0.75,coal:1.5" outputs="farriery:5"/>
+    <occupation id="ironmonger" name="Ironmonger" at="market" headcount="0.358" inputs="iron:1.5|scrap_iron:2.5,coal:1.5" outputs="hardware:3.75"/>
+    <occupation id="farrier" name="Farrier" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:1.5|scrap_iron:2.5,coal:1.5" outputs="farriery:5"/>
+    <occupation id="marshal" name="Marshal" at="street" site="carters_workshop,forge" headcount="0.291" tool="tools" inputs="iron:0.75|scrap_iron:1.25,coal:1.5" outputs="farriery:5"/>
     <occupation id="locksmith" name="Locksmith" at="home" site="forge" headcount="0.291" tool="tools" inputs="iron:0.75,brass:0.375,coal:1" outputs="locks:2.14" aka="lockier"/>
     <occupation id="needler" name="Needler" at="home" headcount="0.291" tool="tools" inputs="wire:1" outputs="needles:15"/>
     <occupation id="grinder" name="Grinder" at="doors" headcount="0.586" tool="tools" outputs="repairs:4.5"/>

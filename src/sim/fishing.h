@@ -24,6 +24,13 @@ struct Boat {
   float foul = 0;            // 0 freshly tarred .. 1 has to come out of the water
   float tarred = 0;          // how much of that work is done
   bool laidUp = false;       // keel up on the beach until it is
+  // A crew owns its boat. When the old one is past mending they put their coin together for the next (Sim::buyBoats).
+  bool have = true;          // there is one
+  float hull = 0;            // 0 new .. 1 broken up; the days afloat that she lasts are the tool-days of the ware "boats"
+  double kitty = 0;          // coin put by
+  bool asked = false;        // the shipwrights know that they want one
+  int since = -1;            // the day from which they have been without
+  std::vector<float> ready;  // of the gear aboard, by task: the day until which it is good (Task::readies)
   // today
   int16_t task = -1;         // of the whole crew
   bool sails = false;        // today's task is out at sea
@@ -46,10 +53,14 @@ class Fishery {
   // shores: places at the water's edge near each town, nearest first
   void build(const World& w, const std::vector<std::vector<Vec2>>& shores);
   bool bySea(int settlement) const { return settlement >= 0 && settlement < (int)landings_.size() && !landings_[(size_t)settlement].empty(); }
-  int addBoat(int settlement);  // index of a new boat on the beach of that town, or -1 if there is no more room
+  int addBoat(int settlement, bool have);  // index of a new place for a boat on the beach of that town, or -1 if there is no more room. have: with a boat in it
   bool groundFor(const World& w, const Boat& b, uint64_t key, Vec2& out) const;  // a place to fish within easy reach
   const std::vector<int>& weirsOf(int settlement) const { return weirsOf_[(size_t)settlement]; }
 
+  double held() const;       // coin in the kitties
+  struct Tally { int bought = 0, fromMaker = 0, broken = 0; double paid = 0; };
+
+  Tally tally;
   std::vector<Boat> boats;
   std::vector<Weir> weirs;
 

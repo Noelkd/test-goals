@@ -27,7 +27,9 @@
 #include "sim/economy.h"
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
+#include "sim/hoards.h"
 #include "sim/mines.h"
+#include "sim/woodland.h"
 #include "sim/hunting.h"
 #include "sim/family.h"
 #include "sim/farming.h"
@@ -185,12 +187,17 @@ struct Agent {
   int16_t boat = -1;        // fishers by the sea: index into Fishery::boats
   bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
   float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
+  int32_t hoard = -1;       // what they search today: index into Hoards::hoards
+  float unearthed = 0;      // and what they have found there
   float labour = 0;         // work done on the task today, in days of 8 hours
+  std::vector<float> ready; // of gear that has to be got ready, by task: the day until which it is good (Task::readies). A boat has its own
   float toolWear = 0;       // 0 new .. 1 worn out; a worn tool must be replaced at the market
+  bool toolMended = false;  // once, which is all it stands
   uint32_t horse = 0;       // the one they own (Stables::Horse::id), or 0
   float pull = 1;           // for those who need one: how well the work goes with the horse they have, or without
   bool toolAsked = false;   // the need for a new tool has been counted as demand
   std::vector<uint8_t> wear;  // per Economy::wants(): kNoUse, or 0 = worn out / used up .. 250 = as new
+  std::vector<uint8_t> mended;  // likewise, 1 for what has been mended since it was new
   std::vector<uint8_t> made;  // likewise, what it is made of: index into Economy::kindsOf() that want
   static constexpr uint8_t kNoUse = 255;
   std::vector<uint8_t> kit;   // per Economy::gear(): what they own for days out in the wilds, 0 none .. 250 new (sim/outfitters.h)
@@ -344,6 +351,7 @@ class Sim {
   int month() const { return dayOfYear() / 10; }    // 0 March .. 11 February
   int season() const { return dayOfYear() / 30; }   // 0 spring, 1 summer, 2 autumn, 3 winter
   bool coldAtHome(const Agent& a) const;            // it is winter, and there is nothing to burn
+  float tackle(const Agent& a, const Task& t) const;  // part of a catch that the state of their gear leaves them, 1 being all of it
   bool roughSea(int day) const;                     // no boat goes out
   const Task* taskOf(const Agent& a) const {
     const Occupation& o = jobs.occ(a.occ);
@@ -385,6 +393,15 @@ class Sim {
     const Task* t = taskOf(a);
     return t && t->ownOutputs ? t->outputs : jobs.occ(a.occ).outputs;
   }
+  static bool owns(const Agent& a, int want) { return want >= 0 && (size_t)want < a.wear.size() && a.wear[(size_t)want] != Agent::kNoUse && a.wear[(size_t)want] > 0; }  // want: index into Economy::wants()
+  // What charts and trinkets are good for. First guesses.
+  static constexpr float kChartPace = 1.15f;  // with a chart one finds the short ways, out in the country
+  static constexpr float kLuck = 0.1f;        // share of a blow or a fever that somebody with a trinket is spared
+  bool hasChart(const Agent& a) const;        // one of their own, or one they have drawn
+  float pace(const Agent& a) const;           // on foot, 1 being usual
+  float spared(const Agent& a) const { return owns(a, econ.wantIndex(econ.trinkets)) ? 1.f - kLuck : 1.f; }  // the part of a harm that reaches them
+  static int placeOfSpot(const Agent& a);     // of the kind of place where they work: which one; -1 when they hold none
+  float spare(const Agent& a, int res) const; // in their store, and not needed for their own work in the next days
   static float daysIn(const Agent& a, const Recipe::Item& i);  // of work for which they have this material, or what does as well
   std::string plantPicked(const Agent& a, int res) const;      // "blackberries": which of the plants in season they are after
   bool salaried(const Occupation& o) const;       // paid by the town or the house; everybody else lives from what they sell
@@ -402,6 +419,13 @@ class Sim {
   bool advances(const Occupation& o, int res) const { return o.assize && (econ.def(res).raw || econ.def(res).assize); }  // corn for the miller, flour for the baker: on the slate until the evening (Sim::advanceCorn)
   std::string lacks(const Agent& a) const;        // the material whose want keeps them from working, or ""
   bool dealsIn(const Agent& a, int res) const;    // buys this import on the dock and sells it on
+  std::vector<int> waresOf(const Agent& a) const;  // all they may have to sell now; for a fence also what thieves brought
+  // Mending (the service `repairs`) gives a worn thing part of its life back, once. What it is best spent on: an index into
+  // Economy::wants(), kTool, or kNoMend when nothing they have is both worn and worth it.
+  static constexpr int kTool = -1, kNoMend = -2;
+  int toMend(const Agent& a) const;
+  void mend(Agent& a, int what) const;
+  int mendedToDate() const { return mended_; }
   bool mints(const Occupation& o) const { return econ.coinage >= 0 && !o.outputs.empty() && o.outputs[0].res == econ.coinage; }
   double coinOnIsland() const;                    // in every purse, till, chest and bank of its people
   int townHall(int settlement) const;             // where the bank is, too; -1 if the town has none
@@ -545,7 +569,9 @@ class Sim {
   FoldTables tables;                 // of those who sell on the market
   Thefts thefts;                     // who takes what is not theirs, and what those do who see it
   Expeditions expeditions;           // adventurers who camp in the mountains, and climb
+  Woodland woodland;                 // what has been felled in the forests, and how far it has grown back
   Mines mines;                       // what is left in the mines, quarries and clay pits
+  Hoards hoards;                     // what is left in old graves and hidden places
   Hunting hunting;                   // the wild animals, and who shoots them
   Goldfields gold;                   // the gold in the hills, from the scouts to the coin
   Harbour harbour;                   // the spice ship, and the mint
@@ -572,10 +598,12 @@ class Sim {
   friend class Outfitters;
   friend class Rustlers;
   friend class Expeditions;
+  friend class Hoards;
   friend class Goldfields;
   friend class Foraging;
   friend class Harbour;
   friend class Hunting;
+  friend class Woodland;
   friend class Feuds;
   friend class Planning;
   friend class Taverns;
@@ -601,7 +629,8 @@ class Sim {
     int meals = 0, promotions = 0;
     Used used;
     double sold = 0;
-    double minted = 0;
+    double minted = 0, clipped = 0;
+    int mended = 0;
   };
 
   struct MbNeed {
@@ -677,6 +706,9 @@ class Sim {
   void farmPitch(Agent& a, int32_t m);  // where they stand in the field at this minute
   void startFishing();
   void planBoats();                     // books the day of every boat and gives its crew their work for the next
+  void buyBoats();                      // of the crews whose boat is past mending, and of new ones
+  int dueTask(const Agent& first, size_t hands, const std::vector<float>& ready, uint64_t key);  // gear that has to be got ready again, or -1
+  void readyGear(const Task& t, size_t index, size_t of, float work, std::vector<float>& ready) const;
   void sailBoats();                     // every minute: who goes aboard, and where the boats are
   void settleBoats();                   // as they would be at this hour, after a jump in time
   bool takes(const Agent& a, const Task& t) const;  // whether it is among what they can do this month in their town
@@ -788,6 +820,7 @@ class Sim {
   std::atomic<int> aliveCount_{0};
   uint64_t ticksRun_ = 0;
   double simMsTotal_ = 0;
+  int mended_ = 0;
   int promotionsTotal_ = 0;
 
   // rolled-over accumulators for the current day

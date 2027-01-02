@@ -231,6 +231,7 @@ Combatant* Skirmish::engage(Sim& sim, Crowd& crowd, int agent, int target) {
   const bool serves = !sim.jobs.occ(a.occ).wears.empty();
   c.f.armour = serves ? 0.1f : 0.f;  // a padded coat at least
   if (serves || c.side != SIDE_folk) c.f.armour = std::max(c.f.armour, sim.arms.protects(sim, a));  // townsfolk keep theirs in the chest
+  c.f.armour = 1.f - (1.f - c.f.armour) * sim.spared(a);  // a trinket brings luck
   c.fleeing = c.side == SIDE_folk;  // townsfolk are no fighters
   c.strafe = rng_.chance(0.5f) ? 1.f : -1.f;
   c.think = rng_.range(0.2f, 0.8f);
@@ -763,6 +764,7 @@ void Skirmish::update(Sim& sim, Crowd& crowd, const PlayerInput& in, float dt) {
   me_.health = pl.health;
   me_.skill = std::clamp(pl.skill, 0.f, 100.f);
   me_.armour = kPlayerToughness + (goodsOf(sim, "armour") > 0 ? 0.3f : 0.f);
+  if (goodsOf(sim, "trinkets") > 0) me_.armour = 1.f - (1.f - me_.armour) * (1.f - Sim::kLuck);
   if (!owns(sim, pl.weapon)) pl.weapon = WP_cudgel;
   me_.weapon = pl.weapon;
 

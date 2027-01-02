@@ -69,6 +69,7 @@ enum RoomType : uint8_t {
 enum FurnitureType : uint8_t {
   FU_bed = 0, FU_table, FU_bench, FU_chest, FU_hearth, FU_barrel, FU_shelf, FU_counter, FU_workbench, FU_sack, FU_desk, FU_altar,
   FU_still, FU_vat, FU_oven, FU_loom, FU_manger,  // tools of a trade too big to carry
+  FU_press,  // of a printer
   FU_vault,  // of the bank, in the town hall; what lies in it is drawn by game/gold_view.cpp
   // out of doors
   FU_adit, FU_rockface, FU_spoil, FU_cart, FU_blocks, FU_timber, FU_clamp, FU_kiln, FU_scaffold, FU_hull, FU_tenter, FU_dummy, FU_fence, FU_pans, FU_ropewalk, FU_claypit

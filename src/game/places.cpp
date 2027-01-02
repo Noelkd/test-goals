@@ -291,6 +291,30 @@ void App::startAtPlace(const std::string& what, bool skipTime) {
       }
       if (worth > best) best = worth, pl.yaw = a;
     }
+  } else if (what == "felling") {  // behind a stump, with a woodcutter at work near by
+    if (skipTime) sim_.setHour(5), sim_.advance(std::max(1, ((opt_.hour >= 0 ? opt_.hour : 10) - 5) * 60));
+    const Woodland& woods = sim_.woodland;
+    float best = -1;
+    for (const Agent& a : sim_.agents) {
+      if (!a.alive || sim_.jobs.occ(a.occ).fells <= 0 || a.loc != LOC_work || a.moving || a.workB >= 0) continue;
+      const Vec2 who{a.x, a.y};
+      const int cx = w.toCell(a.x), cy = w.toCell(a.y);
+      for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+          if (w.biomeAtCell(cx + dx, cy + dy) != B_Forest) continue;
+          for (int k = 0; k < Woodland::stems(cx + dx, cy + dy); ++k) {
+            const Vec2 p = Woodland::at(w, cx + dx, cy + dy, k);
+            const float d = dist(p, who);
+            if (woods.stage((cy + dy) * w.S + cx + dx, k) > 1 || d < 3.f || d > 30.f || w.biomeAt(p.x, p.y) != B_Forest || w.buildingAt(p.x, p.y, 12.f) >= 0) continue;
+            float worth = (woods.stage((cy + dy) * w.S + cx + dx, k) == 0 ? 50.f : 30.f) - d;
+            for (int q = 0; q < Woodland::stems(cx, cy); ++q) worth += woods.stage(cy * w.S + cx, q) < Woodland::kStages ? 6.f : 0.f;
+            if (worth <= best) continue;
+            const Vec2 back = (p - who) * (1.f / d);
+            best = worth, pl.pos = p + back * 4.f + Vec2{-back.y, back.x} * 2.2f, pl.yaw = facing(who), pl.pitch = -0.12f;
+          }
+        }
+    }
+    found = best >= 0;
   } else if (what == "boats" || what == "beach" || what == "weir") {
     // the fishers: beside a boat at sea, behind one on the beach, or on the bank at a weir with somebody at work
     if (skipTime && opt_.dayOfYear >= 0) sim_.skipToDay(opt_.dayOfYear);
@@ -1284,7 +1308,7 @@ void App::travelTo(Vec2 to) {
 // Beside the map: the towns and sights one can go to with a click. The clock stays as it is.
 void App::drawTravelList(Rectangle r) {
   static const char* const sights[][2] = {{"plain", "Fields"}, {"hills", "Hills"}, {"mountain", "Foot of a mountain"}, {"summit", "Highest summit"}, {"gorge", "Gorge"}, {"camp", "Adventurers' camp"}, {"climb", "Climbers in the rock"},
-                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"plough", "Plough and oxen"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"horses", "Mares and foals"}, {"stables", "Stables"}, {"horsecart", "Carter with a horse"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"show", "Street performers"}};
+                                          {"cave", "Cave mouth"}, {"chamber", "Inside a cave"}, {"farm", "Farmers at work"}, {"plough", "Plough and oxen"}, {"cattle", "Cattle"}, {"sheep", "Sheep"}, {"goats", "Goats"}, {"horses", "Mares and foals"}, {"stables", "Stables"}, {"horsecart", "Carter with a horse"}, {"drover", "Drovers on the road"}, {"milking", "Dairymaid at work"}, {"milkman", "Milkman on his round"}, {"boats", "Boats at sea"}, {"ship", "Spice ship"}, {"beach", "Fishing beach"}, {"weir", "Fish weir"}, {"felling", "Woodcutters in the forest"}, {"show", "Street performers"}};
   const World& w = sim_.world;
   ui::panel(r);
 #ifdef TEST_GOALS_MOBILE

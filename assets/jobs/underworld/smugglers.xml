@@ -16,9 +16,9 @@
     <structure id="smugglers_hall" name="Smugglers' Cellar" sprite="lodge" width="12" depth="9" height="9" capacity="6" cost-coin="100" cost-wood="20" guild-hall="true" min-rank="3"/>
   </structures>
   <occupations>
-    <occupation id="smuggler" name="Smuggler" at="water" headcount="0.451" tool="boats" outputs="contraband:1.29" shift="night"/>
-    <occupation id="black_marketeer" name="Black Marketeer" at="market" headcount="1.047" outputs="retail:4.5" deals="wine,spices,furs"/>
-    <occupation id="moonraker" name="Moonraker" at="water" headcount="0.901" tool="barrels" outputs="contraband:0.643,wine:0.75" shift="night"/>
+    <occupation id="smuggler" name="Smuggler" at="water" headcount="0.451" tool="boats" inputs="contraband:0.7,silk_contraband:0.3" outputs="contraband:0.7,silk_contraband:0.3" shift="night"/>
+    <occupation id="black_marketeer" name="Black Marketeer" at="market" headcount="1.047" outputs="retail:4.5" deals="contraband,wine,spices,furs"/>
+    <occupation id="moonraker" name="Moonraker" at="water" headcount="0.901" tool="barrels" inputs="wine_contraband:1.8" outputs="wine_contraband:1.8" shift="night"/>
   </occupations>
   <board>
     <posting id="smugglers_supplies" title="Boats wanted" item="boats" qty="1" reward-coin="129" reward-standing="5"

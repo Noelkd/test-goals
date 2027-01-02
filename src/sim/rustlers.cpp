@@ -248,7 +248,7 @@ void Rustlers::fight(Sim& sim, Raid& r, bool& over) {
   const bool held = !watch.empty() && hashFloat(r.gang[0].agent, salt, 9606) < theirs / std::max(0.01f, theirs + ours);
   auto wound = [&](int agent, float least, float more) {
     Agent& a = sim.agents[(size_t)agent];
-    a.health = std::max(4.f, a.health - least - more * hashFloat(agent, salt, 9607));
+    a.health = std::max(4.f, a.health - sim.spared(a) * (least + more * hashFloat(agent, salt, 9607)));
     if (hashFloat(agent, salt, 9608) < 0.04f) release(a), sim.killAgent(a), ++tally.killed;
   };
   const std::string whose = h && h->keeper >= 0 ? sim.agents[(size_t)h->keeper].name : "a farmer", town = sim.world.settlements[(size_t)r.town].name;

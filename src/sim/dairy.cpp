@@ -47,7 +47,10 @@ void work(Sim& sim, Agent& a) {
   a.skill = std::min(100.f, a.skill + (a.skill < 85.f ? 0.006f : 0.001f));
   const int tool = sim.jobs.occ(a.occ).tool;
   if (tool < 0) return;
-  if (a.toolWear < 1.f) a.toolWear += 1.f / (sim.econ.def(tool).toolDays * 480.f);
+  if (a.toolWear < 1.f) {
+    a.toolWear += 1.f / (sim.econ.def(tool).toolDays * 480.f);
+    if (a.toolWear >= 1.f) sim.clothes.leave(sim, a, tool);
+  }
   if (a.toolWear >= 1.f && !a.toolAsked) a.toolAsked = true, sim.world.settlements[a.settlement].demandToday[(size_t)sim.kindFor(a, tool, a.coin)] += 1.f;
 }
 

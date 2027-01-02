@@ -25,7 +25,7 @@
     <occupation id="clay_digger" name="Clay Digger" at="water" site="clay_pit" digs="true" headcount="0.364" tool="tools" outputs="clay:9" leaves="sand:2"/>
     <occupation id="marbler" name="Marbler" at="home" site="masons_workshop" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="stone_carvings:0.435"/>
     <occupation id="imager" name="Imager" at="home" headcount="0.291" tool="tools" inputs="stone:4.2" outputs="stone_carvings:0.435"/>
-    <occupation id="painter" name="Painter" at="street" site="building_site" headcount="0.291" tool="dyestuff" inputs="dyestuff:0.84,linen:0.467" outputs="paintings:0.435"/>
+    <occupation id="painter" name="Painter" at="street" site="building_site" headcount="0.291" tool="dyestuff" inputs="dyestuff:0.84,linen:0.467,linseed_oil:0.3" outputs="paintings:0.435"/>
     <occupation id="tiler" name="Tiler" at="street" site="building_site" headcount="0.291" tool="tools" inputs="tiles:1.2" outputs="building:0.6"/>
     <occupation id="tile_burner" name="Tile Burner" at="home" site="kiln_yard" headcount="0.291" tool="tools" inputs="clay:3,coal:2" outputs="tiles:3"/>
     <occupation id="plasterer" name="Plasterer" at="street" site="building_site" headcount="0.291" tool="tools" inputs="lime:3" outputs="building:0.6"/>

@@ -696,6 +696,42 @@ void WorldRenderer::refreshFarmland(const Farmland& land) {
   }
 }
 
+// The colour of a wood from above; alpha: how much of the ground its crowns hide.
+static void paintCanopy(const World& w, const Woodland* woods, int x, int y, uint8_t* out) {
+  const int i = y * w.S + x;
+  const float pine = pineShare(w, x, y), k = 0.92f + 0.16f * hashFloat(x, y, 2027);
+  static const float kPine[3] = {52, 68, 47}, kLeafy[3] = {74, 88, 43};
+  for (int c = 0; c < 3; ++c) out[c] = (uint8_t)((kLeafy[c] + (kPine[c] - kLeafy[c]) * pine) * k);
+  float shade = w.biome[(size_t)i] == B_Forest ? 1.f : 0.f;
+  if (shade > 0 && woods) {
+    const int n = Woodland::stems(x, y);
+    shade = 0;
+    for (int s = 0; s < n; ++s) shade += Woodland::height(woods->stage(i, s)) / (float)n;
+  }
+  out[3] = (uint8_t)(255.f * shade);
+}
+
+// Overnight trees have been felled and others have grown: the patches they stand in are planted anew.
+void WorldRenderer::refreshWoods(const Woodland& woods) {
+  if (!world_ || (woods_ == &woods && woodsSeen_ == woods.version())) return;
+  const World& w = *world_;
+  const int seen = woods_ == &woods ? woodsSeen_ : 0;
+  woods_ = &woods, woodsSeen_ = woods.version();
+  bool any = false;
+  for (const auto& [cell, c] : woods.cells()) {
+    if (c.changed <= seen) continue;
+    const int cx = cell % w.S, cy = cell / w.S;
+    trees_.erase(patchKey(cx / kTreePatch, cy / kTreePatch));
+    if (const auto it = groves_.find(patchKey(cx / (kTreePatch * kGrove), cy / (kTreePatch * kGrove))); it != groves_.end()) FoliageRenderer::clear(it->second), groves_.erase(it);
+    if (canopyTex_.id) {
+      uint8_t px[4];
+      paintCanopy(w, woods_, cx, cy, px);
+      UpdateTextureRec(canopyTex_, {(float)cx, (float)cy, 1, 1}, px), any = true;
+    }
+  }
+  if (any) GenTextureMipmaps(&canopyTex_);
+}
+
 void WorldRenderer::buildMapTexture() {
   if (!world_) return;
   const World& w = *world_;
@@ -749,14 +785,8 @@ void WorldRenderer::buildMapTexture() {
   SetTextureWrap(splatTex_, TEXTURE_WRAP_CLAMP);
   // the woods from above: the colours of their trees
   for (int y = 0; y < S; ++y)
-    for (int x = 0; x < S; ++x) {
-      const size_t i = (size_t)y * S + x;
-      const bool wood = w.biome[i] == B_Forest;
-      const float pine = pineShare(w, x, y), k = 0.92f + 0.16f * hashFloat(x, y, 2027);
-      static const float kPine[3] = {52, 68, 47}, kLeafy[3] = {74, 88, 43};
-      for (int c = 0; c < 3; ++c) mat[i * 4 + c] = (uint8_t)((kLeafy[c] + (kPine[c] - kLeafy[c]) * pine) * k);
-      mat[i * 4 + 3] = wood ? 255 : 0;
-    }
+    for (int x = 0; x < S; ++x) paintCanopy(w, nullptr, x, y, &mat[((size_t)y * S + x) * 4]);
+  woods_ = nullptr;  // refreshWoods() thins them
   if (canopyTex_.id) UnloadTexture(canopyTex_);
   canopyTex_ = LoadTextureFromImage(Image{mat.data(), S, S, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8});
   GenTextureMipmaps(&canopyTex_);
@@ -1086,6 +1116,19 @@ bool addGear(MB& m, const Building& b, const Furniture& f, const Level& level) {
       m.quad(P(-hu + 0.15f, y0 + 0.86f, hv - 0.1f), P(hu - 0.15f, y0 + 0.86f, hv - 0.1f), P(hu - 0.15f, y0 + 1.62f, -hv + 0.1f), P(-hu + 0.15f, y0 + 1.62f, -hv + 0.1f), tFlat, Color{228, 218, 196, 255});
       box(0, 0, hu, 0.05f, y0 + 1.2f, y0 + 1.34f, tFlat, dark);
       return true;
+    case FU_press: {  // two posts with a beam across, a screw with its bar, and the bed with a sheet on it
+      const float bu = f.w > f.d ? hu : hv;
+      auto at = [&](float along, float aside, float ha, float hs, float lo, float hi, Color c) { f.w > f.d ? box(along, aside, ha, hs, lo, hi, tFlat, c) : box(aside, along, hs, ha, lo, hi, tFlat, c); };
+      for (float s : {-1.f, 1.f}) at(s * (bu - 0.08f), 0, 0.08f, 0.1f, y0, y0 + 1.9f, oak);
+      at(0, 0, bu, 0.12f, y0 + 1.72f, y0 + 1.94f, oak);
+      at(0, 0, bu - 0.16f, 0.1f, y0 + 1.3f, y0 + 1.42f, oak);
+      at(0, 0, 0.05f, 0.05f, y0 + 1.f, y0 + 1.72f, dark);
+      at(0.16f, 0.1f, 0.24f, 0.02f, y0 + 1.17f, y0 + 1.21f, dark);
+      at(0, 0, bu - 0.24f, 0.24f, y0 + 0.92f, y0 + 1.f, pale);
+      at(0, 0, bu - 0.16f, (f.w > f.d ? hv : hu) - 0.04f, y0 + 0.72f, y0 + 0.82f, oak);
+      at(0, 0, bu - 0.28f, 0.2f, y0 + 0.82f, y0 + 0.83f, Color{236, 228, 206, 255});
+      for (float s : {-1.f, 1.f}) at(0, s * ((f.w > f.d ? hv : hu) - 0.12f), 0.07f, 0.06f, y0, y0 + 0.72f, oak);
+    } return true;
     case FU_manger:
       for (int s = -1; s <= 1; s += 2) box((float)s * (hu - 0.1f), 0, 0.06f, hv * 0.8f, y0, y0 + 0.8f, tFlat, oak);
       block(0, 0, hu, hv * 0.5f, hu, hv * 0.95f, y0 + 0.35f, y0 + 0.8f, tWood, oak);
@@ -2632,17 +2675,14 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
       uint8_t bio = w.biome[i];
       const bool stony = bio == B_Rock || bio == B_Mountain;
       if (bio != B_Forest && bio != B_Grass && bio != B_Farm && !stony) continue;
-      Vec2 cc = w.cellCenter(cx, cy);
       int n = 0;
-      if (bio == B_Forest) n = 5 + (int)(hash2(cx, cy, 5) & 1);
+      if (bio == B_Forest) n = Woodland::stems(cx, cy);
       else if (stony) n = 2;
       else if (bio == B_Grass && hashFloat(cx / 3, cy / 3, 91) > 0.80f) n = 1 + (int)(hash2(cx, cy, 6) & 1);
       else if (bio == B_Farm && hashFloat(cx, cy, 71) > 0.93f) n = 1;
       for (int k = 0; k < n; ++k) {
         uint64_t hs = hash2(cx * 3 + k, cy * 7 + k * 13, 1234);
-        float jx = ((hs & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
-        float jz = (((hs >> 16) & 0xFFFF) / 65535.f - 0.5f) * w.cell * 0.96f;
-        float x = cc.x + jx, z = cc.y + jz;
+        const auto [x, z] = Woodland::at(w, cx, cy, k);
         if (w.biomeAt(x, z) != bio || w.atCaveMouth(x, z, 9.f)) continue;
         if (std::any_of(camps.begin(), camps.end(), [&](Vec2 c) { return dist2(c, {x, z}) < kCampRoom * kCampRoom; })) continue;
         const float r = hashFloat(cx * 5 + k, cy * 11 + k, 4321);
@@ -2662,7 +2702,10 @@ void WorldRenderer::plantTrees(Patch& out, int px, int py) const {
         if (ground < 0.1f || w.buildingAt(x, z, kind == PL_bush || kind == PL_rock ? 1.f : 3.f) >= 0) continue;  // cleared around what people have built
         const float q = hashFloat(cx * 9 + k, cy * 5 + k, 4323);
         const float hgt = kind == PL_bush ? 1.3f + 1.5f * q : (kind == PL_rock ? 0.6f + 2.4f * q * q : (kind == PL_pine ? 11.f + 9.f * q : 8.5f + 6.f * q));
-        out.add({kind, x, ground, z, hgt, 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777), hash64(hs)});
+        const float tint = 0.86f + 0.26f * hashFloat(cx * 7 + k, cy * 3 + k, 777);
+        const int stage = bio == B_Forest && woods_ ? woods_->stage((int)i, k) : Woodland::kStages;
+        if (stage < Woodland::kStages / 2) out.add({PL_stump, x, ground, z, 0.38f + 0.2f * q, tint, hash64(hs)});
+        if (stage > 0) out.add({kind, x, ground, z, hgt * Woodland::height(stage), tint, hash64(hs)});
       }
     }
 }
@@ -2714,7 +2757,8 @@ std::vector<int64_t> WorldRenderer::growGroves(const Vector3& cam, float reach, 
           for (const Vec2& t : s->trees)
             if (t.x >= origin.x && t.x < origin.x + size && t.y >= origin.z && t.y < origin.z + size) p.add(gardenTree(w, t));
       cards[i].reserve(p.plants.size());
-      for (const Planted& t : p.plants) cards[i].push_back(FoliageRenderer::treeCard(t.kind, {t.x - origin.x, t.y, t.z - origin.z}, t.height, t.tint, (uint32_t)(t.key >> 16)));
+      for (const Planted& t : p.plants)
+        if (t.kind != PL_stump) cards[i].push_back(FoliageRenderer::treeCard(t.kind, {t.x - origin.x, t.y, t.z - origin.z}, t.height, t.tint, (uint32_t)(t.key >> 16)));
     });
     for (size_t i = 0; i < bare.size(); ++i) {
       const Vec2 mid = patchMiddle(bare[i], size);
@@ -3017,7 +3061,7 @@ void WorldRenderer::drawSailors(const Sim& sim, const Camera3D& cam, float timeS
 }
 
 void WorldRenderer::drawWorld(const Camera3D& cam, Sim& sim, const Crowd& crowd, float timeSec, float dayFactor, bool drawPlayer, Vec2 playerPos) {
-  refreshFarmland(sim.farmland);
+  refreshFarmland(sim.farmland), refreshWoods(sim.woodland);
   if (!ready_ || !world_) return;
   const World& w = *world_;
   spritesDrawn = chunksDrawn = woodsDrawn = treesDrawn = buildingsDrawn = npcsDrawn = 0;

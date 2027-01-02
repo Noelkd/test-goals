@@ -92,6 +92,7 @@ void Arms::night(Sim& sim) {
         wear = (uint8_t)std::max(0, (int)wear - less);
         if (wear > 0) continue;
         ++tally.wornOut;
+        sim.clothes.leave(sim, a, sim.ownKind(a, (size_t)w.want));
       }
       if (issue(sim, a, w.res, w.want)) continue;
       asked += had || recruit ? 1.f : 0.1f;  // and they go on asking

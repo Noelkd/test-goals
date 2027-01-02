@@ -102,7 +102,7 @@ int App::run(int argc, char** argv) {
           "  --manor         like --play, but start before the manor of the ruling house\n"
           "  --myth RACE     like --play, but start near a goblin, orc, dwarf, werewolf, vampire, unicorn or treant\n"
           "  --pet KIND      like --play, but start near a stray cat, dog or mouse\n"
-          "  --at PLACE      like --play, but start at hills, plain, farm, plough (behind two oxen), quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, vault (of a town; try --days 25 for gold in it), cave or chamber (in a cave), horses (on the farm), stables or horsecart,\n"
+          "  --at PLACE      like --play, but start at hills, plain, farm, plough (behind two oxen), quarrel (two people falling out), theft (you have just stolen from a stall) or theft:again (from people who know you for a thief), boats, ship (the spice ship at the dock), beach, weir, felling (woodcutters in the forest), mountain, summit, lookout, overlook (a town or village from afar; overlook:2 is the next), gorge, climb or climb:gorge (adventurers on a rock face), camp (their camp; try --hour 20), gold (a camp of gold diggers), goldcart (their cart on the way), mint, vault (of a town; try --days 25 for gold in it), cave or chamber (in a cave), horses (on the farm), stables or horsecart,\n"
           "                  at a place of work (building_site), at a building that was finished (built, after some --days),\n"
           "                  or at X,Z,YAW,PITCH; --hour N sets the time, --day N the day of the year\n"
           "                  (0-119, 0 is the first of March), --shot FILE takes a picture there and exits\n"
@@ -906,6 +906,11 @@ void App::updatePlayer(float dt) {
   float speed = sprint ? 9.2f : 4.8f;
   if (w.insideOf(pl.pos.x, pl.pos.y) >= 0) speed = std::min(speed * 0.62f, 3.6f);
   if (groundH < 0.35f) speed *= 0.55f;  // wading
+  if (pl.cave < 0 && sim_.playerHas(sim_.econ.maps) > 0) {  // as Sim::pace
+    bool town = false;
+    for (const Settlement& q : w.settlements) town |= dist2(pl.pos, q.center) < q.radius * q.radius;
+    if (!town) speed *= Sim::kChartPace;
+  }
   speed *= combat_.playerSpeed();
 #ifdef TEST_GOALS_MOBILE
   if (const float push = std::hypot(stick.x, stick.y); push > 0.f && !sprint) speed *= std::max(0.3f, push);

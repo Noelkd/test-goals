@@ -20,12 +20,12 @@
     <occupation id="wizard" name="Wizard" at="home" gear="still" headcount="3.492" tool="books" inputs="fruit:3|berries:2.5|wild_flowers:1.5,spices:0.375" outputs="potions:1.07">
       <task id="read" name="studying old books" site="library,academy" at="home" tool="books" often="3"/>
       <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="3"/>
-      <task id="herbs" name="gathering herbs" at="wilds" tool="baskets" months="apr-oct"/>
+      <task id="herbs" name="gathering {plant} for the still" at="wilds" tool="baskets" months="apr-oct" inputs="" outputs="wild_flowers:4"/>
     </occupation>
     <occupation id="enchanter" name="Enchanter" at="home" gear="still" headcount="3.492" tool="books" inputs="potions:0.429" outputs="elixirs:0.682">
       <task id="read" name="studying old books" site="library,academy" at="home" tool="books" often="3"/>
       <task id="mix" name="mixing at the still" at="home" tool="cauldron" often="3"/>
-      <task id="herbs" name="gathering herbs" at="wilds" tool="baskets" months="apr-oct"/>
+      <task id="herbs" name="gathering {plant} for the still" at="wilds" tool="baskets" months="apr-oct" inputs="" outputs="wild_flowers:4"/>
     </occupation>
   </occupations>
   <board>

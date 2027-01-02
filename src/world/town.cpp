@@ -612,6 +612,10 @@ struct Furnisher {
       wall(i, FU_loom, 1.7f, 1.1f), wall(i, FU_loom, 1.7f, 1.1f), wall(i, FU_workbench, 1.8f, 0.75f), wall(i, FU_shelf, 1.4f, 0.4f);
       return true;
     }
+    if (id == "scriveners_workshop" || id == "scriveners_workshop_great") {
+      wall(i, FU_press, 1.2f, 0.9f);
+      return false;  // and the benches of the others
+    }
     if (id == "cooperage" || id == "warehouse") {
       if (id == "cooperage") wall(i, FU_workbench, 2.f, 0.75f), wall(i, FU_workbench, 1.6f, 0.75f);
       else wall(i, FU_desk, 1.4f, 0.7f), wall(i, FU_chest, 0.9f, 0.5f), wall(i, FU_shelf, 1.6f, 0.4f);
@@ -876,7 +880,7 @@ bool isMasonry(const std::string& sprite) {
 }
 
 int gearType(const std::string& name) {
-  return name == "still" ? FU_still : (name == "oven" ? FU_oven : (name == "loom" ? FU_loom : (name == "vat" ? FU_vat : -1)));
+  return name == "still" ? FU_still : (name == "oven" ? FU_oven : (name == "loom" ? FU_loom : (name == "vat" ? FU_vat : (name == "press" ? FU_press : -1))));
 }
 
 void fitOut(Building& home, const std::string& gear) {
