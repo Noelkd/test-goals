@@ -250,7 +250,7 @@ bool Harbour::carting(int to) const {
   return std::any_of(loads.begin(), loads.end(), [&](const Load& l) { return l.town == to && l.qty > 0.1f; });
 }
 
-Ware Harbour::pilfer(const Sim& sim, int to, float worth) {
+Ware Harbour::pilfer(const Sim& sim, int to, float worth, int* owner) {
   Load* best = nullptr;  // the dearest load
   auto value = [&](const Load& l) { return l.qty * sim.priceOf(to, l.res); };
   for (Load& l : loads)
@@ -258,6 +258,7 @@ Ware Harbour::pilfer(const Sim& sim, int to, float worth) {
   if (!best) return {};
   const float q = std::min(best->qty / 3.f, worth / sim.priceOf(to, best->res));
   best->qty -= q;
+  if (owner) *owner = best->who >= 0 && sim.personOf(best->who) == best->was ? best->who : -1;
   return {best->res, q};
 }
 
