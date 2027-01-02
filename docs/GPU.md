@@ -22,7 +22,9 @@ Programs and needs are flat tables too (`ThinkTables`), and rules that several p
 2. `Minds::think`, or `gpu::Thinker::think` for everybody at once: goals from needs, then percept rules, rules and program.
 3. `Sim::act`: the actions, movement, and the room they are in.
 
-On the CPU each villager does the three in one go. With a card, all do the first before the thinking starts.
+On the CPU each villager does the three in one go. `Minds::consider` also skips the thinking for those who
+notice the same as the last time, with the same in mind: each `Memo` holds between which values their numbers may move
+before any comparison comes out differently. With a card, all do the first before the thinking starts.
 Therefore `notice` must not read what another villager writes in the same minute, and must not add fractions to
 `ThreadDelta`: sums of floats depend on their order. `Agent::runOut` carries such a case over to `act`.
 

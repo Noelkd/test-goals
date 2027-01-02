@@ -75,7 +75,7 @@ Environment: Windows, `terminal` runs git-bash/MSYS. Native tools need
 | `src/core/xml.{h,cpp}` | Small DOM XML parser (elements, attrs, text, includes resolved by callers). |
 | `src/core/util.{h,cpp}` | Paths, `fmt`, `listDir`, `fileMTime`, `findAssetsDir`, logging. |
 | `src/core/rng.h` | xoshiro256\*\* + splitmix64; `hash64`, `hashFloat`. |
-| `src/core/thread_pool.{h,cpp}` | Persistent pool; `parallelFor(count, grain, fn(item, workerId))`. Falls back to serial when called from inside a worker or nested (`thread_local tlsWorkerId`, `tlsNest`) — this was two deadlocks ago. |
+| `src/core/thread_pool.{h,cpp}` | Persistent pool; `parallelFor(count, grain, fn(item, workerId))`. Falls back to serial when called from inside a worker or nested (`thread_local tlsWorkerId`, `tlsNest`) — this was two deadlocks ago. Idle workers stay awake for 0.2 ms, and the caller waits only for workers that joined the job. |
 | `src/world/signposts.{h,cpp}` | `signposts::plant` fills `World::signposts` at the end of world generation, without random numbers: distances by road from every place over the cells with `roadFlag`, a post outside each place where a road leaves and one at each fork. `boardOf` is where the board of a building site stands; what it says is `Planning::board` |
 | `src/game/notices.{h,cpp}`, `lettering.{h,cpp}` | Draws both. The wood of a post is made within 420 m of the camera, the painted writing (one texture each) within 90 m; a board is painted anew when its client or builders change. `lettering` holds the strokes of the capitals |
 | `src/sim/goal.{h,cpp}` | GOAL interpreter: atom table (`goal::intern`, `MAX_ATOMS = 1536`, `kNoAtom`), `Bits` (std::bitset), conditions (`P(pred)`, `G(goal)`, `and/or/not`, `B(belief)`, `K(atom)`), actions (`insert/delete/adopt/drop` on beliefs/goals, `a(verb)` external), program lines, `Percept`. Safe guards `goal::holds` / `goal::assign` keep `kNoAtom` out of `bitset::test/set`; `goal::validateAtoms` checks a compiled program at load time. |
@@ -126,6 +126,7 @@ Minute-resolution clock: `minute_` counts from day 0 00:00, `kMinutesPerDay = 14
 2. Snapshot market stocks, then each villager's minute in parallel, in chunks of 48: `notice`, `Minds::think`, `act` (docs/GPU.md).
 3. Merge per-worker `ThreadDelta` (stock, production, consumption, coin, tax, treasury, order, promotions, deaths…).
 4. Day rollover at `minute_ % 1440 == 0`: `finishDay()` → `DayStats` (pop, hunger, health, prod/cons, coin, order, meals, promos, deaths), treasury/tax settlement, births/immigration hooks.
+   The steps after it that go over all villagers look for the few they concern with `Sim::sift` (all threads, nothing changed but that villager) and then change things one after the other, in the villagers' order, so the island is the same at every thread count. Scratch buffers there are `static thread_local`, never plain `static`: the tests run two islands in one program.
 5. `streetChats(m)` — pairs acquaintances within 3.2 m: walkers on the move **and** people standing on the plaza/tavern; sets `chatUntil = m + 4..8`, `chatWith`, `chatYaw`, +belonging/+purpose.
 6. `player.hunger += 100 / 1440`; `minute_++`.
 

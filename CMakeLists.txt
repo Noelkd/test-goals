@@ -113,8 +113,6 @@ endif()
 if(NOT ANDROID)
   add_executable(test_goals_sim src/sim_main.cpp)
   target_link_libraries(test_goals_sim PRIVATE goalsim)
-  add_executable(pageant src/pageant_main.cpp)
-  target_link_libraries(pageant PRIVATE goalsim winmm)
 endif()
 
 if(TEST_GOALS_BUILD_TESTS)

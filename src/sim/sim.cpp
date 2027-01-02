@@ -1,6 +1,4 @@
 #include "sim/sim.h"
-#include "sim/prof.h"
-#include "core/tune.h"
 
 #include <memory_resource>
 
@@ -889,7 +887,7 @@ void Sim::fillPercepts(const Agent& a, int hour, bool isNight, bool isShift, int
   set(PA_cold_home, cold);
   // time to see what the market has: the tool of the trade is worn out, there is no fire, or it has been a couple of days
   set(PA_errand, !isShift && !isNight && a.lastShopDay != day && ((a.toolWear >= 1.f && jobs.occ(a.occ).tool >= 0) || cold || day - a.lastShopDay >= 2));
-  const bool remembers = tune::memo && !card_;  // and has decided then
+  const bool remembers = !card_;  // and has decided then
   (minds.*(remembers ? &Minds::consider : &Minds::notice))(a.id, bits, p.num, a.program | (canEarnRank(a) ? Minds::kCanEarn : 0u) | (canAdvanceNPC(a) ? Minds::kCanRise : 0u));
 }
 
@@ -991,7 +989,7 @@ bool Sim::buildMinds(std::string& err) {
 
 // ============================================================ per-agent tick
 
-void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day, float dm) {
+void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
   a.minuteOf = MI_none, a.runOut = -1;
   minds.rest(a.id);
   const bool lodging = a.lodgesB >= 0 && a.fetching && a.loc == LOC_errand && a.locBuilding == a.lodgesB;  // an apprentice at the master's
@@ -999,31 +997,31 @@ void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, b
   if (a.bought >= 0 && a.loc == LOC_home && !a.moving) a.bought = -1;  // put away
 
   // ---------- 1. needs (physiological state)
-  a.hunger += dm * (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
-  a.thirst += dm * (100.f / (econ.thirstHours * 60.f)) * (asleep ? 0.6f : 1.f);
-  if (asleep) a.fatigue -= dm * (100.f / (econ.sleepHours * 60.f)) * 1.3f;
-  else if (a.activity == ACT_rest && a.loc == LOC_home) a.fatigue -= dm * 0.5f;
-  else a.fatigue += dm * (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
+  a.hunger += (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
+  a.thirst += (100.f / (econ.thirstHours * 60.f)) * (asleep ? 0.6f : 1.f);
+  if (asleep) a.fatigue -= (100.f / (econ.sleepHours * 60.f)) * 1.3f;
+  else if (a.activity == ACT_rest && a.loc == LOC_home) a.fatigue -= 0.5f;
+  else a.fatigue += (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
   bool indoors = a.loc == LOC_home || lodging || a.loc == LOC_tavern || (a.loc == LOC_work && a.activity == ACT_work);
   bool cold = isNight || season() == 3;
   const bool chilled = a.loc == LOC_home && coldAtHome(a);  // the blankets keep the worst of it off
-  if (chilled) a.warmth = std::max(a.warmth, std::min(85.f, a.warmth + dm * 0.12f));
-  else if (indoors) a.warmth -= dm * 0.6f;
-  else if (cold) a.warmth += dm * 0.14f * (season() == 3 ? 1.5f : 1.f);
-  else a.warmth -= dm * 0.2f;
-  if (a.hunger >= 96.f) a.health -= dm * 0.03f;
-  if (a.warmth >= 92.f) a.health -= dm * 0.015f;
-  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= dm * 0.05f * spared(a);  // a fever, but nobody dies of a cold bed alone
+  if (chilled) a.warmth = std::max(a.warmth, std::min(85.f, a.warmth + 0.12f));
+  else if (indoors) a.warmth -= 0.6f;
+  else if (cold) a.warmth += 0.14f * (season() == 3 ? 1.5f : 1.f);
+  else a.warmth -= 0.2f;
+  if (a.hunger >= 96.f) a.health -= 0.03f;
+  if (a.warmth >= 92.f) a.health -= 0.015f;
+  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= 0.05f * spared(a);  // a fever, but nobody dies of a cold bed alone
   if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f && a.health < 100.f) {
     const int k = econ.wantIndex(econ.care);  // with a doctor to look after them they mend sooner
     const bool cared = k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0;
-    a.health += dm * (cared ? 0.05f : 0.03f);
+    a.health += (cared ? 0.05f : 0.03f);
   }
   treat(a, td, m);
-  a.drunk = std::max(0.f, a.drunk - dm * taverns.rules.soberUp);
-  a.belonging -= dm * 0.016f;
-  a.belonging += dm * 0.004f;  // guild & family ties
-  a.purpose -= dm * 0.008f;
+  a.drunk = std::max(0.f, a.drunk - taverns.rules.soberUp);
+  a.belonging -= 0.016f;
+  a.belonging += 0.004f;  // guild & family ties
+  a.purpose -= 0.008f;
   a.hunger = std::clamp(a.hunger, 0.f, 100.f);
   a.thirst = std::clamp(a.thirst, 0.f, 100.f);
   a.fatigue = std::clamp(a.fatigue, 0.f, 100.f);
@@ -2658,7 +2656,7 @@ void Sim::tick() {
     });
   };
   auto present = [](const Agent& a) { return a.alive && !a.inCombat && !a.spell; };
-  PROF("agents", if (card_) {
+  if (card_) {
     everybody([&](Agent& a, ThreadDelta& td) {
       if (present(a)) notice(a, td, m, hour, night, onDuty(a, hour), day);
       else a.minuteOf = MI_none, a.runOut = -1, minds.rest(a.id);
@@ -2674,17 +2672,11 @@ void Sim::tick() {
   } else {
     everybody([&](Agent& a, ThreadDelta& td) {
       if (!present(a)) return;
-      float dm = 1.f;
-      if (tune::drowsy && a.activity == ACT_sleep && a.loc == LOC_home && !a.moving && a.busyUntil > m && a.health > 30.f && a.hunger < 90.f && !inShift(a, hour)) {
-        if ((m + (int32_t)a.id) % 4) return;
-        dm = 4.f;
-      }
       const bool shift = onDuty(a, hour);
-      notice(a, td, m, hour, night, shift, day, dm);
-      if (a.minuteOf == MI_acts && !tune::memo) minds.think(a.id);
+      notice(a, td, m, hour, night, shift, day);
       act(a, td, m, hour, shift);
     });
-  });
+  }
 
   // deterministic aggregation (chunk order, then settlement order)
   // ware by ware, each thread some of the wares: the chunks are still added up in order
@@ -2733,37 +2725,37 @@ void Sim::tick() {
     promotionsTotal_ += td.promotions;
   }
 
-  PROF("admitVisitors", admitVisitors(m));
-  PROF("shows.minute", shows.minute(*this));
-  PROF("taverns.minute", taverns.minute(*this));
-  PROF("movePitches", movePitches());
-  PROF("tables.minute", tables.minute(*this));
-  PROF("sailBoats", sailBoats());
-  if (m % 60 == 0) PROF("hourly", changePlaces());
-  if (m % 60 == 0) PROF("hourly", placeOrders(m), placeDrives(m));
-  PROF("harbour.minute", harbour.minute(*this));
-  PROF("runOrders", runOrders(m));
-  PROF("stables.minute", stables.minute(*this));
-  PROF("runDrives", runDrives(m));
-  PROF("dairy.minute", dairy.minute(*this));
-  PROF("clothes.minute", clothes.minute(*this));
-  PROF("candles.minute", candles.minute(*this));
-  PROF("hearths.minute", hearths.minute(*this));
-  PROF("foraging.minute", foraging.minute(*this));
-  PROF("hunting.minute", hunting.minute(*this));
-  PROF("outfitters.minute", outfitters.minute(*this));
-  PROF("rustlers.minute", rustlers.minute(*this));
-  PROF("thefts.minute", thefts.minute(*this));
-  PROF("expeditions.minute", expeditions.minute(*this));
-  PROF("gold.minute", gold.minute(*this));
-  PROF("nobility.minute", nobility.minute(*this));
-  PROF("planning.minute", planning.minute(*this));
-  PROF("debts.minute", debts.minute(*this));
-  PROF("contracts.minute", contracts.minute(*this));
-  PROF("apprentices.minute", apprentices.minute(*this));
-  PROF("elders.minute", elders.minute(*this));
-  PROF("grudges.minute", grudges.minute(m));
-  if (!tune::sparse || m % 2 == 0) PROF("streetChats", streetChats(m));
+  admitVisitors(m);
+  shows.minute(*this);
+  taverns.minute(*this);
+  movePitches();
+  tables.minute(*this);
+  sailBoats();
+  if (m % 60 == 0) changePlaces();
+  if (m % 60 == 0) placeOrders(m), placeDrives(m);
+  harbour.minute(*this);
+  runOrders(m);
+  stables.minute(*this);
+  runDrives(m);
+  dairy.minute(*this);
+  clothes.minute(*this);
+  candles.minute(*this);
+  hearths.minute(*this);
+  foraging.minute(*this);
+  hunting.minute(*this);
+  outfitters.minute(*this);
+  rustlers.minute(*this);
+  thefts.minute(*this);
+  expeditions.minute(*this);
+  gold.minute(*this);
+  nobility.minute(*this);
+  planning.minute(*this);
+  debts.minute(*this);
+  contracts.minute(*this);
+  apprentices.minute(*this);
+  elders.minute(*this);
+  grudges.minute(m);
+  streetChats(m);
   player.hunger = std::min(100.f, player.hunger + 100.f / (float)kMinutesPerDay);
   if (player.hunger < 90.f) player.health = std::min(100.f, player.health + 0.12f);  // wounds close in half a day
   player.bounty = std::max(0.f, player.bounty - 1.f / 60.f);                          // and crimes are forgotten, slowly
@@ -2771,7 +2763,7 @@ void Sim::tick() {
   minute_++;
   ticksRun_++;
   simMsTotal_ += (util::nowSeconds() - t0) * 1000.0;
-  if (minute_ % kMinutesPerDay == 0) PROF("finishDay", finishDay());
+  if (minute_ % kMinutesPerDay == 0) finishDay();
 }
 
 void Sim::finishDay() {

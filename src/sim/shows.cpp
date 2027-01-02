@@ -1,6 +1,5 @@
 #include "sim/shows.h"
 
-#include "core/tune.h"
 
 #include <algorithm>
 #include <cmath>
@@ -139,7 +138,7 @@ void Shows::minute(Sim& sim) {
     ++k;
   }
   begin(sim);
-  if (!now.empty() && (!tune::sparse || m % 2 == 0)) gather(sim);
+  if (!now.empty()) gather(sim);
 }
 
 void Shows::begin(Sim& sim) {

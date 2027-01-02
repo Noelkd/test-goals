@@ -694,7 +694,7 @@ class Sim {
   // A villager's minute. They notice how they are and what is round them; they think (Minds::think); and they act.
   // notice() and think() touch nobody else, so all may notice before the first one thinks, as a graphics card needs it.
   enum Minute : uint8_t { MI_none, MI_listens, MI_acts };  // what is left to do after notice()
-  void notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day, float dm = 1.0f);
+  void notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
   void act(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isShift);
   void fillPercepts(const Agent& a, int hour, bool isNight, bool isShift, int day);
   bool inShift(const Agent& a, int hour) const;
