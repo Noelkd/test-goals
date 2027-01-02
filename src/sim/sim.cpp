@@ -990,6 +990,7 @@ bool Sim::buildMinds(std::string& err) {
 // ============================================================ per-agent tick
 
 void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day) {
+  const float dm = 1.0f;
   a.minuteOf = MI_none, a.runOut = -1;
   minds.rest(a.id);
   const bool lodging = a.lodgesB >= 0 && a.fetching && a.loc == LOC_errand && a.locBuilding == a.lodgesB;  // an apprentice at the master's
@@ -997,31 +998,31 @@ void Sim::notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, b
   if (a.bought >= 0 && a.loc == LOC_home && !a.moving) a.bought = -1;  // put away
 
   // ---------- 1. needs (physiological state)
-  a.hunger += (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
-  a.thirst += (100.f / (econ.thirstHours * 60.f)) * (asleep ? 0.6f : 1.f);
-  if (asleep) a.fatigue -= (100.f / (econ.sleepHours * 60.f)) * 1.3f;
-  else if (a.activity == ACT_rest && a.loc == LOC_home) a.fatigue -= 0.5f;
-  else a.fatigue += (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
+  a.hunger += dm * (100.f / (econ.hungerHours * 60.f)) * (asleep ? 0.55f : 1.f);
+  a.thirst += dm * (100.f / (econ.thirstHours * 60.f)) * (asleep ? 0.6f : 1.f);
+  if (asleep) a.fatigue -= dm * (100.f / (econ.sleepHours * 60.f)) * 1.3f;
+  else if (a.activity == ACT_rest && a.loc == LOC_home) a.fatigue -= dm * 0.5f;
+  else a.fatigue += dm * (100.f / (econ.fatigueHours * 60.f)) * (isShift && a.loc == LOC_work ? 1.15f : 1.f);
   bool indoors = a.loc == LOC_home || lodging || a.loc == LOC_tavern || (a.loc == LOC_work && a.activity == ACT_work);
   bool cold = isNight || season() == 3;
   const bool chilled = a.loc == LOC_home && coldAtHome(a);  // the blankets keep the worst of it off
-  if (chilled) a.warmth = std::max(a.warmth, std::min(85.f, a.warmth + 0.12f));
-  else if (indoors) a.warmth -= 0.6f;
-  else if (cold) a.warmth += 0.14f * (season() == 3 ? 1.5f : 1.f);
-  else a.warmth -= 0.2f;
-  if (a.hunger >= 96.f) a.health -= 0.03f;
-  if (a.warmth >= 92.f) a.health -= 0.015f;
-  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= 0.05f * spared(a);  // a fever, but nobody dies of a cold bed alone
+  if (chilled) a.warmth = std::max(a.warmth, std::min(85.f, a.warmth + dm * 0.12f));
+  else if (indoors) a.warmth -= dm * 0.6f;
+  else if (cold) a.warmth += dm * 0.14f * (season() == 3 ? 1.5f : 1.f);
+  else a.warmth -= dm * 0.2f;
+  if (a.hunger >= 96.f) a.health -= dm * 0.03f;
+  if (a.warmth >= 92.f) a.health -= dm * 0.015f;
+  if (chilled && a.warmth >= 70.f && a.health > 25.f) a.health -= dm * 0.05f * spared(a);  // a fever, but nobody dies of a cold bed alone
   if (a.hunger < 70.f && a.fatigue < 80.f && a.warmth < 70.f && a.health < 100.f) {
     const int k = econ.wantIndex(econ.care);  // with a doctor to look after them they mend sooner
     const bool cared = k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] > 0;
-    a.health += (cared ? 0.05f : 0.03f);
+    a.health += dm * (cared ? 0.05f : 0.03f);
   }
   treat(a, td, m);
-  a.drunk = std::max(0.f, a.drunk - taverns.rules.soberUp);
-  a.belonging -= 0.016f;
-  a.belonging += 0.004f;  // guild & family ties
-  a.purpose -= 0.008f;
+  a.drunk = std::max(0.f, a.drunk - dm * taverns.rules.soberUp);
+  a.belonging -= dm * 0.016f;
+  a.belonging += dm * 0.004f;  // guild & family ties
+  a.purpose -= dm * 0.008f;
   a.hunger = std::clamp(a.hunger, 0.f, 100.f);
   a.thirst = std::clamp(a.thirst, 0.f, 100.f);
   a.fatigue = std::clamp(a.fatigue, 0.f, 100.f);
