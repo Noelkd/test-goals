@@ -28,6 +28,7 @@
 #include "sim/expeditions.h"
 #include "sim/goldfields.h"
 #include "sim/hoards.h"
+#include "sim/minds.h"
 #include "sim/mines.h"
 #include "sim/woodland.h"
 #include "sim/hunting.h"
@@ -96,84 +97,94 @@ enum ExecVerb : uint8_t {
 // Places that only hold so many people. Whoever wants to go to one asks first, see Sim::admitVisitors.
 enum Venue : uint8_t { VN_guild = 0, VN_tavern, VN_temple, VN_square, VN_COUNT };
 
-struct Agent {
+struct alignas(64) Agent {
+  enum Spell : uint8_t { Free = 0, Away, Entombed };
+  // What the steps of a minute look at in everybody, close together so that going over all of them reads little memory
   uint32_t id = 0;
-  std::string name;
+  int homeB = -1, workB = -1;
+  float x = 0, y = 0, yaw = 0;  // moves in jumps, once a minute; what one sees near the player is a Body (sim/crowd.h)
+  int locBuilding = -1;
+  int moveBuilding = -1;
+  int32_t busyUntil = 0;
+  int32_t chatUntil = 0;
+  uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
+  int32_t nextShow = 0;     // performers: not before this minute
+  int listening = -1;       // to this performer
+  int32_t listenUntil = 0, listenAgain = 0;
+  int32_t drinkUntil = 0, askedAt = 0, nextDrink = 0;
+  float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
+  int storeB = -1;          // the building it is kept in
+  float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
+  float belonging = 55, purpose = 15;
+  float coin = 8, larder = 3.0f;
   uint16_t job = 0;   // guild (index into Jobs::jobs)
   uint16_t occ = 0;   // occupation (index into Jobs::occs)
+  int16_t drink = -1;       // the drink in their hand (resource), or -1
+  int16_t asks = -1;        // the drink they have asked for
+  int16_t tavern = -1;      // on the staff of: index into Taverns::houses
   uint8_t rank = 0, settlement = 0, spriteSet = 0;
-  int homeB = -1, workB = -1;
   uint8_t workAt = 0;       // WorkAt: where they work now. AT_workshop in a building of the trade, whatever Occupation::at says
-  int postB = -1;           // the building that keeps a work spot for them, also on days when they work elsewhere (sim/workspots.cpp)
-  uint64_t spot = 0;        // the outdoor spot they hold, 0 for none
   bool moveOn = false;      // has been at this pitch long enough: Sim::movePitches finds them the next
-  bool atLeisure = false;   // on call, and nobody needs them (doctors; for the others the hour decides, Sim::onCall)
   bool hallDay = false;     // a senior member on duty in the guild hall today (Sim::callToHalls)
   bool alive = true;
+  uint8_t loc = LOC_home;
+  int8_t room = -1;         // room of locBuilding they are in; -1 = outdoors
+  bool moving = false;
+  uint8_t moveTo = LOC_none;
+  uint8_t travelPhase = 0;
+  uint8_t activity = ACT_idle;
+  uint8_t askFor = VN_COUNT;     // would like to go there; answered at the end of the minute
+  uint8_t welcomeAt = VN_COUNT;  // may set off for it, now
+  bool onStage = false;     // performing: Shows::of
+  bool seated = false;      // out of doors, in a place of the half circle: whatever they were about to do waits
+  bool served = false;      // and somebody is on the way with it
+  bool nips = false;        // what is in their hand comes from their own flask
+  bool wantsFlask = false;  // would like to have it filled; seen to at the end of the minute
+  bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
+  uint8_t spell = Free;     // set by src/myth, and the daily round waits: Away, nobody sees them (they are out as a beast); Entombed, lying in bed all day
+  bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
+  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers), or in the mountains for some days (Expeditions), or for gold (Goldfields); the daily round waits
+
+  // the rest
+  std::string name;
+  int postB = -1;           // the building that keeps a work spot for them, also on days when they work elsewhere (sim/workspots.cpp)
+  uint64_t spot = 0;        // the outdoor spot they hold, 0 for none
+  bool atLeisure = false;   // on call, and nobody needs them (doctors; for the others the hour decides, Sim::onCall)
   PersonId person = kNoPerson;  // who they are (Sim::families); a slot passes to somebody else after a death
   uint8_t fate = DC_none;     // what killed them
   int32_t vacantSince = -1;   // day the estate was settled, from when on the slot waits for a grown child
 
-  float x = 0, y = 0, yaw = 0;  // moves in jumps, once a minute; what one sees near the player is a Body (sim/crowd.h)
-  uint8_t loc = LOC_home;
-  int locBuilding = -1;
-  int8_t room = -1;         // room of locBuilding they are in; -1 = outdoors
   bool lying = false;       // in bed
   int8_t pries = -1;        // a burglar in somebody's house: the room where the thing is that they are after (sim/theft.h)
   uint8_t homeSlot = 0;     // nth resident of the home; decides the bed
   // movement
   std::vector<Vec2> path;
   int pathIdx = 0;
-  bool moving = false;
   int faceLeg = -1;         // the way to path[faceLeg] goes over a rock face, on hooks and rope (sim/expeditions.h), or -1
   float faceDrag = 1;       // and there they are so many times slower
   bool onRock() const { return moving && pathIdx == faceLeg; }
-  uint8_t moveTo = LOC_none;
-  int moveBuilding = -1;
   int8_t travelDest = -1;
-  uint8_t travelPhase = 0;
-  int32_t busyUntil = 0;
-  uint8_t activity = ACT_idle;
   int32_t exploreCooldownUntil = 0;
   // visits to a Venue
-  uint8_t askFor = VN_COUNT;     // would like to go there; answered at the end of the minute
-  uint8_t welcomeAt = VN_COUNT;  // may set off for it, now
   int welcomeB = -1;             // which building of that kind, -1 for the square
   int32_t noRoomUntil[VN_COUNT] = {};  // turned away, or had their turn: does something else before this minute
   int32_t arrivedAt = 0;
   // street life: two acquaintances who meet on the road stop for a chat
-  int32_t chatUntil = 0;
   float chatYaw = 0;
   int browses = -1;         // on the market: looks at what this seller (agent) has on the table, or -1
-  uint32_t chatWith = 0;    // partner's agent id while chatting (0 = not chatting)
   // performances (sim/shows.h)
-  bool onStage = false;     // performing: Shows::of
-  int32_t nextShow = 0;     // performers: not before this minute
-  int listening = -1;       // to this performer
-  bool seated = false;      // out of doors, in a place of the half circle: whatever they were about to do waits
-  int32_t listenUntil = 0, listenAgain = 0;
   // in a tavern (sim/taverns.h)
   int16_t bought = -1;      // the best of what they bought at the market today (resource), in their hands until they are home; or -1
-  int16_t drink = -1;       // the drink in their hand (resource), or -1
-  int16_t asks = -1;        // the drink they have asked for
-  bool served = false;      // and somebody is on the way with it
-  int32_t drinkUntil = 0, askedAt = 0, nextDrink = 0;
   int32_t leaveAt = 0;      // they want to go, and will at this minute; 0 = they do not
   float drunk = 0;          // 0 sober .. 100
   // alcoholics (sim/habit.h)
   bool alcoholic = false;   // follows assets/agents/drunk.xml as well, see Sim::giveProgram
-  bool nips = false;        // what is in their hand comes from their own flask
-  bool wantsFlask = false;  // would like to have it filled; seen to at the end of the minute
   int16_t flaskOf = -1;     // the drink in it
   uint8_t flask = 0;        // and how many mugs are left
-  int16_t tavern = -1;      // on the staff of: index into Taverns::houses
   int16_t trayOf = -1;      // staff: what is on the tray
   uint8_t tray = 0;         // and how many mugs
   int32_t serves = -1;      // the guest they stand before or go to
   int32_t serveAt = 0;      // when they get there
-  bool inCombat = false;    // in a fight: combat::Skirmish moves them, the daily round waits
-  enum Spell : uint8_t { Free = 0, Away, Entombed };
-  uint8_t spell = Free;     // set by src/myth, and the daily round waits: Away, nobody sees them (they are out as a beast); Entombed, lying in bed all day
   bool patrolDuty = false;  // walk the streets all shift: most of the watch, and the lamplighters
   int lampFirst = 0, lampEnd = 0;  // lamplighters: their part of Settlement::lanterns
   int lampAt = -1;          // the lantern they are seeing to, or -1
@@ -186,8 +197,6 @@ struct Agent {
   bool inYard = false;      // and that is a spot round the farmstead, not a piece of land
   uint8_t crewSlot = 0;     // their place in the row of those doing the same
   int16_t boat = -1;        // fishers by the sea: index into Fishery::boats
-  bool aboard = false;      // out at sea in it: moves with the boat, has no Body, and goes nowhere else before it lands
-  float stalked = 0;        // work a hunter did this minute, in days: Hunting::minute sees whether it hit something
   int32_t hoard = -1;       // what they search today: index into Hoards::hoards
   float unearthed = 0;      // and what they have found there
   float labour = 0;         // work done on the task today, in days of 8 hours
@@ -214,8 +223,6 @@ struct Agent {
   // what they have made and not yet sold, and the materials for more (sim/goods.h)
   std::vector<Ware> store;
   std::vector<Soaking> pits;  // trades with Occupation::soakDays: made, but not ready to be sold
-  int storeB = -1;          // the building it is kept in
-  bool fetching = false;    // out for an Order, which Sim::runOrders sees to, for a debt (Debts::Round), for milk (Dairy), for wild food (Foraging), to sign something (Contracts::Visit), to the shop (Outfitters), or by night with other people's beasts, or to guard them (Rustlers), or in the mountains for some days (Expeditions), or for gold (Goldfields); the daily round waits
   Vec2 errandAt;            // LOC_errand out of doors
   int32_t lodgesB = -1;     // an apprentice: the master's house
   int32_t calledOn = 0;     // until this minute they and a debt collector stand talking in the front room
@@ -232,16 +239,15 @@ struct Agent {
   float slate = 0;                // coins the stallkeepers advanced them for materials
 
   // needs
-  float hunger = 12, thirst = 10, fatigue = 12, warmth = 0, health = 100;
-  float belonging = 55, purpose = 15;
-  float coin = 8, larder = 3.0f;
   float skill = 15, standing = 0;
   int32_t mealsToday = 0;
 
-  // GOAL mental state
-  goal::Bits B, G;
-  std::shared_ptr<const goal::Program> prog;
-  std::vector<uint16_t> ext;
+  // GOAL mental state: beliefs and goals are in Sim::minds, under `id`
+  static constexpr uint16_t kNoProgram = 0xFFFF;
+  uint16_t program = kNoProgram;  // index into Sim::minds.tables: the trade, and for alcoholics as many further on as there are trades
+  // from one half of their minute to the other, see Sim::notice and Sim::act
+  uint8_t minuteOf = 0;           // Sim::Minute
+  int16_t runOut = -1;            // what they used the last of (resource), and want anew
   Rng rng;
 };
 
@@ -305,6 +311,9 @@ struct Player {
   int nobleOf = -1;          // the seat whose house raised them to the nobility, or -1
 };
 
+namespace gpu {
+class Thinker;
+}
 struct RuleSet;
 struct Body;
 class Crowd;
@@ -323,6 +332,10 @@ class Sim {
   int reloadCount() const { return reloadCount_; }
   bool pollReload();  // applies a pending hot reload on the caller thread
   void stopWatcher();
+  // The villagers think on the graphics card from now on, or again on the CPU. The island goes the same way on both.
+  // False, and why, when there is no card to use. Also on when the environment says TEST_GOALS_GPU=1.
+  bool thinkOnCard(bool on, std::string* why = nullptr);
+  bool onCard() const { return card_ != nullptr; }
 
   // ---- world
   bool createWorld(const WorldParams& p, std::string* err = nullptr, std::atomic<int>* progress = nullptr, const WorldGenHooks* hooks = nullptr);
@@ -581,8 +594,26 @@ class Sim {
   Diplomacy diplomacy;               // war, peace and grudges between humans, dwarves, goblins and orcs
   std::vector<std::string> tidings;  // what is told of beasts and other folks, the newest last; villagers pass it on
   std::vector<Agent> agents;
+  Minds minds;                       // what they believe, want and decide
   util::Log log;
 
+  // The villagers, in order, for whom test(agent) holds now. Looked for by all threads at once, so the test may change
+  // nothing but that villager. What a step of the minute does to them it does one after the other, as the order matters.
+  template <class Test>
+  void sift(std::vector<int>& out, Test&& test) {
+    constexpr size_t kPart = 192;
+    const size_t parts = (agents.size() + kPart - 1) / kPart;
+    if (sifted_.size() < parts) sifted_.resize(parts);
+    pool.parallelFor(parts, 1, [&](size_t c, int) {
+      std::vector<int>& mine = sifted_[c];
+      mine.clear();
+      for (size_t i = c * kPart, e = std::min(agents.size(), i + kPart); i < e; ++i)
+        if (test(agents[i])) mine.push_back((int)i);
+    });
+    out.clear();
+    for (size_t c = 0; c < parts; ++c) out.insert(out.end(), sifted_[c].begin(), sifted_[c].end());
+  }
+  std::vector<std::vector<int>> sifted_;
   void sendOff(Agent& a, int building) { startMove(a, LOC_errand, building); }  // on an errand; building -1: to Agent::errandAt
   void eatOutside(Agent& a);             // a meal from the larder or the food pack, wherever they are
   void feedChildren();                   // part of familyNight
@@ -660,10 +691,12 @@ class Sim {
   void watcherLoop();
   void rebuildWatched(bool record);
 
-  void agentTick(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
-  void fillPercepts(const Agent& a, goal::Percept& p, int hour, bool isNight, bool isShift, int day) const;
-  void deriveNeedsGoals(Agent& a) const;
-  void runGoalProgram(Agent& a, const goal::Percept& p) const;
+  // A villager's minute. They notice how they are and what is round them; they think (Minds::think); and they act.
+  // notice() and think() touch nobody else, so all may notice before the first one thinks, as a graphics card needs it.
+  enum Minute : uint8_t { MI_none, MI_listens, MI_acts };  // what is left to do after notice()
+  void notice(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isNight, bool isShift, int day);
+  void act(Agent& a, ThreadDelta& td, int32_t m, int hour, bool isShift);
+  void fillPercepts(const Agent& a, int hour, bool isNight, bool isShift, int day);
   bool inShift(const Agent& a, int hour) const;
   bool lingers(Agent& a, int32_t m) const;  // would like to leave the tavern, but not yet
   bool onDuty(const Agent& a, int hour) const { return inShift(a, hour) && !onCall(a, hour); }
@@ -803,6 +836,7 @@ class Sim {
   void lampRound(Agent& a, ThreadDelta& td, int32_t m);
   bool fillLantern(int sid, ThreadDelta& td) const;
   void treat(Agent& a, ThreadDelta& td, int32_t m) const;
+  bool buildMinds(std::string& err);  // after the programs or the needs have changed
   void shareLanterns();   // among the living lamplighters of each town
   void settleLanterns();  // as they would be at this hour, after a jump in time
 
@@ -871,6 +905,8 @@ class Sim {
 
   // snapshot of market stock at the start of a tick (read-only inside the parallel phase)
   std::vector<float> snapshot_;
+  std::unique_ptr<gpu::Thinker> card_;  // null: they think on the CPU
+  std::vector<float> townFood_, breadPrice_;  // per settlement, as everybody sees them this minute
   std::vector<int> crowdIn_, crowdOn_;  // admitVisitors: people per building, and per market square or village green
   std::vector<ThreadDelta> chunkDeltas_;
   int chunkSize_ = 48;

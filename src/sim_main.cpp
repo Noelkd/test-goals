@@ -28,6 +28,7 @@ static void usage() {
       "  --params FILE    load WorldParams from xml\n"
       "  --params-out F   write the effective WorldParams\n"
       "  --threads N      worker threads (default: hardware concurrency)\n"
+      "  --gpu            let the graphics card do the villagers' thinking (OpenCL); same results, see docs/GPU.md\n"
       "  --jobs           print the loaded job/guild/structure table and exit\n"
       "  --day-by-day     print one row per simulated day\n"
       "  --no-myth        leave the goblins, orcs, dwarves and beasts out\n"
@@ -141,7 +142,7 @@ int main(int argc, char** argv) {
   int size = 0, days = 0, threads = 0;
   std::string outDir, soundDir, workOf, assets, paramsFile, paramsOut;
   std::string without;
-  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false, noGrudges = false, places = false;
+  bool printJobs = false, market = false, strict = false, farms = false, quiet = false, dayByDay = false, noMyth = false, noGrudges = false, places = false, onCard = false;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -149,6 +150,7 @@ int main(int argc, char** argv) {
     else if (a == "--size") size = std::atoi(next().c_str());
     else if (a == "--days") days = std::atoi(next().c_str());
     else if (a == "--threads") threads = std::atoi(next().c_str());
+    else if (a == "--gpu") onCard = true;
     else if (a == "--out") outDir = next();
     else if (a == "--assets") assets = next();
     else if (a == "--sounds") soundDir = next();
@@ -185,6 +187,8 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "failed to load assets: %s\n", err.c_str());
     return 1;
   }
+  if (onCard && !sim.thinkOnCard(true, &err)) std::fprintf(stderr, "no graphics card (%s): thinking on the CPU\n", err.c_str());
+  if (sim.onCard()) std::printf("The villagers think on the graphics card\n");
   const int workOcc = workOf.empty() ? -1 : sim.jobs.occIndex(workOf);
   if (!workOf.empty() && workOcc < 0) {
     std::fprintf(stderr, "no trade called '%s'\n", workOf.c_str());

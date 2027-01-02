@@ -225,6 +225,7 @@ struct JobDef {
   float baseWage = 6;
   bool civic = false;
   bool appointed = false;   // office holders and the watch: nobody drifts in or out of these posts
+  bool roams = false;       // explorers and adventurers keep hours of their own (Sim::inShift)
   bool closed = false;      // the player cannot join at the hall
   bool underworld = false;  // unsavoury trades
   bool worksInHall = false; // the hall is the working building itself: the town hall, the watch house, the fire station

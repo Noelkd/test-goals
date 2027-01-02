@@ -119,20 +119,30 @@ void Candles::burn(Sim& sim, float hours) {
   up_.assign(houses.size(), 0);
   if (dark) {
     auto up = [&](int b, int room) { if (b >= 0 && b < (int)up_.size() && room >= 0) up_[(size_t)b] |= 1u << (room & 31); };
-    for (const Agent& a : sim.agents) {
-      if (!a.alive || a.activity == ACT_sleep) continue;
-      if (!a.moving) up(a.locBuilding, a.room);
-      if (!evening || a.homeB < 0) continue;
-      up(a.homeB, 0);
-      if (hash2(a.homeB, 0, 7304) % 5 < 2 && a.homeB < (int)up_.size()) {  // and in some houses in the bedroom
-        const Building& b = sim.world.buildings[(size_t)a.homeB];
-        for (size_t r = 0; r < b.rooms.size(); ++r)
-          if (b.rooms[r].type == RM_chamber) {
-            up(a.homeB, (int)r);
-            break;
-          }
+    struct Lit { int b, room, home, chamber; };
+    static thread_local std::vector<Lit> litKept;
+    auto& lit = litKept;
+    lit.resize(sim.agents.size());
+    Lit* to = lit.data();
+    sim.pool.run(sim.agents.size(), 192, [&](size_t from, size_t end, int) {
+      for (size_t i = from; i < end; ++i) {
+        const Agent& a = sim.agents[i];
+        Lit& l = to[i] = {-1, -1, -1, -1};
+        if (!a.alive || a.activity == ACT_sleep) continue;
+        if (!a.moving) l.b = a.locBuilding, l.room = a.room;
+        if (!evening || a.homeB < 0) continue;
+        l.home = a.homeB;
+        if (hash2(a.homeB, 0, 7304) % 5 < 2 && a.homeB < (int)up_.size()) {  // and in some houses in the bedroom
+          const Building& b = sim.world.buildings[(size_t)a.homeB];
+          for (size_t r = 0; r < b.rooms.size(); ++r)
+            if (b.rooms[r].type == RM_chamber) {
+              l.chamber = (int)r;
+              break;
+            }
+        }
       }
-    }
+    });
+    for (const Lit& l : lit) up(l.b, l.room), up(l.home, 0), up(l.home, l.chamber);
     if (sim.player.person != kNoPerson && sim.player.cave < 0) {  // the player at home
       int room = -1;
       const int in = sim.world.insideOf(sim.player.pos.x, sim.player.pos.y, &room, sim.player.floor);
@@ -140,7 +150,13 @@ void Candles::burn(Sim& sim, float hours) {
     }
   }
   const float use = hours / std::max(0.1f, sim.econ.def(sim.econ.candles).burnHours);
-  for (size_t b = 0; b < houses.size(); ++b) {
+  static thread_local std::vector<Tally> partsKept;
+  auto& parts = partsKept;
+  constexpr size_t kPart = 256;
+  parts.assign(houses.size() / kPart + 1, {});
+  sim.pool.run(houses.size(), kPart, [&](size_t from, size_t to, int) {
+   Tally& now = parts[from / kPart];
+   for (size_t b = from; b < to; ++b) {
     House& h = houses[b];
     uint32_t light = sim.hearths.lit((int)b) ? h.hearths : 0u;
     for (Stick& s : h.sticks) {
@@ -150,12 +166,15 @@ void Candles::burn(Sim& sim, float hours) {
       s.left -= use;
       if (s.left > 0.f) continue;
       s.left = 0.f, s.burning = false;
-      ++today.burnt, ++all.burnt, ++h.usedToday;
+      ++now.burnt, ++h.usedToday;
     }
     if (hours <= 0.f || !up_[b]) continue;
     for (uint32_t rooms = up_[b], r = 0; rooms; rooms >>= 1, ++r)
-      if (rooms & 1u) ++(light >> r & 1u ? today.lit : today.dark), ++(light >> r & 1u ? all.lit : all.dark);
-  }
+      if (rooms & 1u) ++(light >> r & 1u ? now.lit : now.dark);
+   }
+  });
+  for (const Tally& p : parts)
+    for (Tally* t : {&today, &all}) t->burnt += p.burnt, t->lit += p.lit, t->dark += p.dark;
 }
 
 // Whoever is in a house with an empty holder, and has nothing better to do, sees to it: the rooms in use first.
@@ -164,8 +183,24 @@ void Candles::send(Sim& sim) {
   const int k = bundleWant(sim), one = each(sim), pack = bundle(sim);
   have_.assign(houses.size(), 0);
   for (size_t b = 0; b < houses.size(); ++b) have_[b] = houses[b].spare;
-  for (Agent& a : sim.agents) {
-    if (!a.alive) continue;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
+  static thread_local std::vector<std::pair<int, int>> bundlesKept;  // where, and how many they have
+  auto& bundles = bundlesKept;
+  bundles.resize(sim.agents.size());
+  std::pair<int, int>* mine = bundles.data();
+  sim.sift(some, [&](const Agent& a) {
+    auto& [home, n] = mine[a.id] = {-1, 0};
+    if (!a.alive) return false;
+    if (k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] > 0 && a.wear[(size_t)k] < one) return true;
+    if (a.storeB >= 0 && Sim::stored(a, sim.econ.candles) > 0.f) return true;
+    if (k >= 0 && a.homeB >= 0 && a.homeB < (int)have_.size() && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.bought != sim.econ.candles) home = a.homeB, n = a.wear[(size_t)k] / one;
+    return false;
+  });
+  for (const auto& [home, n] : bundles)
+    if (home >= 0) have_[(size_t)home] += n;
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     if (k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] > 0 && a.wear[(size_t)k] < one)  // the stubs of an old one
       a.wear[(size_t)k] = 0, sim.world.settlements[a.settlement].demandToday[(size_t)sim.econ.candles] += 1.f;
     if (k >= 0 && a.homeB >= 0 && a.homeB < (int)have_.size() && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.bought != sim.econ.candles) have_[(size_t)a.homeB] += a.wear[(size_t)k] / one;
@@ -173,7 +208,15 @@ void Candles::send(Sim& sim) {
   }
   std::vector<char> seen(houses.size(), 0);
   for (const Tending& t : tending_) seen[(size_t)t.building] = 1;
-  for (Agent& a : sim.agents) {
+  sim.sift(some, [&](const Agent& a) {
+    const int bi = a.locBuilding;
+    if (bi < 0 || bi >= (int)houses.size() || seen[(size_t)bi] || have_[(size_t)bi] <= 0 || !free(a, m)) return false;
+    if (!(a.loc == LOC_home && bi == a.homeB) && !(a.loc == LOC_work && bi == a.workB)) return false;
+    const std::vector<Stick>& all_ = houses[(size_t)bi].sticks;
+    return std::any_of(all_.begin(), all_.end(), [](const Stick& s) { return s.left <= 0.f; });
+  });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     const int bi = a.locBuilding;
     if (bi < 0 || bi >= (int)houses.size() || seen[(size_t)bi] || have_[(size_t)bi] <= 0 || !free(a, m)) continue;
     if (!(a.loc == LOC_home && bi == a.homeB) && !(a.loc == LOC_work && bi == a.workB)) continue;
@@ -217,11 +260,26 @@ bool Candles::fetchOne(Sim& sim, int building) {
   House& h = houses[(size_t)building];
   Agent *bundleOf = nullptr, *maker = nullptr;
   const float part = 1.f / (float)bundle(sim);
-  for (Agent& a : sim.agents) {
+  if (listedAt_ != sim.minute() || nextHome_.size() != sim.agents.size() || firstHome_.size() != houses.size()) {
+    listedAt_ = sim.minute();
+    firstHome_.assign(houses.size(), -1), firstStore_.assign(houses.size(), -1);
+    nextHome_.assign(sim.agents.size(), -1), nextStore_.assign(sim.agents.size(), -1);
+    for (int i = (int)sim.agents.size() - 1; i >= 0; --i) {
+      const Agent& a = sim.agents[(size_t)i];
+      if (a.homeB >= 0 && a.homeB < (int)houses.size()) nextHome_[(size_t)i] = firstHome_[(size_t)a.homeB], firstHome_[(size_t)a.homeB] = i;
+      if (a.storeB >= 0 && a.storeB < (int)houses.size()) nextStore_[(size_t)i] = firstStore_[(size_t)a.storeB], firstStore_[(size_t)a.storeB] = i;
+    }
+  }
+  for (int i = firstHome_[(size_t)building]; i >= 0; i = nextHome_[(size_t)i]) {
+    Agent& a = sim.agents[(size_t)i];
     if (!a.alive) continue;
-    if (a.homeB == building && k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] >= one && a.bought != res &&
+    if (k >= 0 && (size_t)k < a.wear.size() && a.wear[(size_t)k] != Agent::kNoUse && a.wear[(size_t)k] >= one && a.bought != res &&
         (!bundleOf || a.wear[(size_t)k] < bundleOf->wear[(size_t)k])) bundleOf = &a;  // the one that is begun
-    if (a.storeB == building && Sim::stored(a, res) >= part && (!maker || Sim::stored(a, res) > Sim::stored(*maker, res))) maker = &a;
+  }
+  for (int i = firstStore_[(size_t)building]; i >= 0; i = nextStore_[(size_t)i]) {
+    Agent& a = sim.agents[(size_t)i];
+    if (!a.alive) continue;
+    if (Sim::stored(a, res) >= part && (!maker || Sim::stored(a, res) > Sim::stored(*maker, res))) maker = &a;
   }
   if (bundleOf) {
     uint8_t& w = bundleOf->wear[(size_t)k];

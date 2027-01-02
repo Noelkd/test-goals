@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -45,13 +46,19 @@ class ThreadPool {
   std::vector<std::thread> workers_;
   std::mutex runMu_;  // serialises callers of run() (one parallel job per pool at a time)
   std::mutex mu_;  // guards the task hand-off to workers
-  std::mutex doneMu_;
-  std::condition_variable cv_, doneCv_;
+  std::condition_variable cv_;
   const Fn* fn_ = nullptr;
   size_t total_ = 0, grain_ = 1;
-  std::atomic<size_t> next_{0};
-  std::atomic<int> remaining_{0};
-  uint64_t gen_ = 0;
-  bool stop_ = false;
+  struct alignas(64) Cursor {
+    std::atomic<size_t> at{0};
+    size_t end = 0;
+  };
+  std::unique_ptr<Cursor[]> own_;     // a share of the chunks for each thread, who help each other afterwards
+  // The job's number, whether it still takes helpers, and how many are at it. The caller works through the job itself and
+  // waits only for those who did join in, so a busy computer that lets a worker wait costs the others nothing.
+  static constexpr uint64_t kOpen = 1u << 16, kHelpers = kOpen - 1, kJob = kOpen << 1;
+  alignas(64) std::atomic<uint64_t> state_{0};
+  std::atomic<int> asleep_{0};        // workers that wait on cv_
+  std::atomic<bool> stop_{false};
   std::atomic<uint64_t> tasksRun_{0};
 };

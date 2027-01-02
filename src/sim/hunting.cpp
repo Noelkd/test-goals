@@ -160,8 +160,11 @@ bool Hunting::giveGround(Sim& sim, Agent& a, uint32_t salt) {
 
 void Hunting::minute(Sim& sim) {
   const int meat = sim.econ.index("meat"), furs = sim.econ.index("furs");
-  for (Agent& a : sim.agents) {
-    if (a.stalked <= 0.f) continue;
+  static thread_local std::vector<int> someKept;
+  auto& some = someKept;
+  sim.sift(some, [](const Agent& a) { return !(a.stalked <= 0.f); });
+  for (const int i : some) {
+    Agent& a = sim.agents[(size_t)i];
     const float work = a.stalked;  // done this minute, in days
     a.stalked = 0;
     const auto it = where_.find((int)a.id);
