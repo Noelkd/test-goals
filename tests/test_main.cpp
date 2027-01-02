@@ -509,7 +509,7 @@ static void checkWorldInvariants(const Sim& sim) {
   CHECK_EQ((int)sim.agents.size(), sim.worldStats.population);
   int noWork = 0;
   for (auto& a : sim.agents)
-    if (!a.alive || a.homeB < 0 || (a.workB < 0 && a.pitch.x == 0 && a.pitch.y == 0) || a.prog == nullptr) ++noWork;
+    if (!a.alive || a.homeB < 0 || (a.workB < 0 && a.pitch.x == 0 && a.pitch.y == 0) || a.program == Agent::kNoProgram) ++noWork;
   CHECK_EQ(noWork, 0);
   // deterministic hash
   CHECK(w.S == 640);
@@ -977,9 +977,7 @@ TEST(chat_freeze) {
   target->chatUntil = m + 8;
   target->chatWith = 999999;
   target->chatYaw = 0.7f;
-  target->G.reset();
-  target->B.reset();
-  target->ext.clear();
+  sim.minds.forget(target->id);
   target->busyUntil = 0;
   target->hunger = 10;
   target->thirst = 10;
@@ -1086,7 +1084,7 @@ TEST(training_ends_and_evenings_have_room_for_all) {
     std::vector<int> all(sim.world.buildings.size(), 0), guests(all.size(), 0), square(sim.world.settlements.size(), 0), green(sim.world.villages.size(), 0);
     for (const Agent& a : sim.agents) {
       if (!a.alive || a.travelPhase != 0) continue;
-      needless += goal::holds(a.G, train) && done[a.id];
+      needless += sim.minds.wants(a.id, train) && done[a.id];
       const uint8_t loc = a.moving ? a.moveTo : a.loc;
       const int b = a.moving ? a.moveBuilding : a.locBuilding;
       if (b >= 0 && loc != LOC_plaza) ++all[(size_t)b], guests[(size_t)b] += loc == LOC_guild || loc == LOC_tavern || loc == LOC_temple;
@@ -1117,6 +1115,63 @@ TEST(training_ends_and_evenings_have_room_for_all) {
   CHECK(idle < evening / 10);
   CHECK(training < evening / 6);  // the first evening: most still have something to learn
   for (int loc : {LOC_home, LOC_tavern, LOC_plaza, LOC_temple}) CHECK(venues.count(loc) == 1);
+}
+
+// The villagers' minds: the flat tables that the CPU and a graphics card think with.
+TEST(minds_keep_to_their_programs) {
+  Sim sim(4);
+  CHECK(makeTestWorld(sim));
+  const uint16_t eat = goal::find("eat"), larderOk = goal::find("larder_ok");
+  CHECK(sim.minds.size() == sim.agents.size() && sim.minds.tables.programs == 2u * (uint32_t)sim.jobs.count());
+  sim.advance(11 * 60);
+  size_t hungry = 0;
+  for (auto& a : sim.agents) {
+    if (!a.alive) continue;
+    CHECK(sim.minds.actCount(a.id) <= sim.minds.tables.maxActs);
+    hungry += sim.minds.wants(a.id, eat);
+  }
+  CHECK(hungry < sim.agents.size());
+  // a new layout keeps what everybody has in mind
+  std::vector<std::pair<goal::Bits, goal::Bits>> before;
+  for (auto& a : sim.agents) before.emplace_back(sim.minds.beliefs(a.id), sim.minds.goals(a.id));
+  sim.minds.tables.words += 1, sim.minds.tables.maxActs += 3;
+  sim.minds.fit(sim.agents.size());
+  size_t lost = 0;
+  for (auto& a : sim.agents) lost += before[a.id].first != sim.minds.beliefs(a.id) || before[a.id].second != sim.minds.goals(a.id);
+  CHECK_EQ(lost, (size_t)0);
+  // and one villager's mind is no other's
+  sim.minds.forget(5);
+  CHECK(!sim.minds.believes(5, larderOk) && sim.minds.goals(5).none());
+  CHECK(sim.minds.beliefs(4) == before[4].first && sim.minds.beliefs(6) == before[6].first && sim.minds.goals(21) == before[21].second);
+  sim.minds.setGoal(5, eat, true);
+  CHECK(sim.minds.wants(5, eat) && sim.minds.goals(5).count() == 1);
+}
+
+// Skipped where there is no graphics card, as on GitHub.
+TEST(a_graphics_card_thinks_the_same) {
+  Sim cpu(4), card(4);
+  CHECK(makeTestWorld(cpu) && makeTestWorld(card));
+  cpu.thinkOnCard(false);
+  std::string why;
+  if (!card.thinkOnCard(true, &why)) {
+    std::printf("    no card to try: %s\n", why.c_str());
+    return;
+  }
+  size_t different = 0;
+  for (int h = 0; h < 26; ++h) {
+    cpu.advance(60), card.advance(60);
+    for (size_t i = 0; i < cpu.agents.size(); ++i) {
+      const Agent &a = cpu.agents[i], &b = card.agents[i];
+      different += a.x != b.x || a.y != b.y || a.coin != b.coin || a.hunger != b.hunger || a.activity != b.activity || a.rng.s[0] != b.rng.s[0] ||
+                   cpu.minds.goals(a.id) != card.minds.goals(b.id) || cpu.minds.beliefs(a.id) != card.minds.beliefs(b.id);
+    }
+  }
+  CHECK(card.onCard());
+  CHECK_EQ(different, (size_t)0);
+  card.thinkOnCard(false);  // and it can be given back at any time
+  cpu.advance(30), card.advance(30);
+  for (size_t i = 0; i < cpu.agents.size(); ++i) different += cpu.agents[i].x != card.agents[i].x || cpu.agents[i].coin != card.agents[i].coin;
+  CHECK_EQ(different, (size_t)0);
 }
 
 TEST(dine_out) {
@@ -1163,9 +1218,7 @@ TEST(dine_out) {
   a->warmth = 0.f;
   a->larder = 4.0f;
   a->coin = 20.f;
-  a->G.reset();
-  a->B.reset();
-  a->ext.clear();
+  sim.minds.forget(a->id);
   a->chatUntil = 0;
   a->chatWith = 0;
   const float hunger0 = a->hunger;
@@ -1197,13 +1250,13 @@ TEST(dine_out) {
   a->coin = 0.f;
   a->larder = 2.7f;
   sim.tick();
-  CHECK(goal::holds(a->B, larderOk));
+  CHECK(sim.minds.believes(a->id, larderOk));
   a->larder = 2.3f;
   sim.tick();
-  CHECK(goal::holds(a->B, larderOk));
+  CHECK(sim.minds.believes(a->id, larderOk));
   a->larder = 1.9f;
   sim.tick();
-  CHECK(!goal::holds(a->B, larderOk));
+  CHECK(!sim.minds.believes(a->id, larderOk));
 }
 
 TEST(jobs_board) {
@@ -1774,7 +1827,7 @@ TEST(economy_sustainability) {
       uint16_t gWork = goal::intern("work");
       for (auto& a : sim.agents) {
         if (!a.alive) continue;
-        if (a.G.test(gWork)) ++midWorkGoals;
+        if (sim.minds.wants(a.id, gWork)) ++midWorkGoals;
         if (a.loc == LOC_work) ++midWork;
       }
       sim.advance(18 * 60);
@@ -3270,7 +3323,7 @@ TEST(hot_reload) {
   CHECK(sim.pollReload());
   CHECK_EQ(sim.reloadCount(), before + 1);
   for (auto& a : sim.agents)
-    if (a.alive) CHECK(a.prog != nullptr);
+    if (a.alive) CHECK(a.program != Agent::kNoProgram);
   sim.advance(5);  // keep running with the reloaded programs
   // broken program must be rejected and the old rules kept
   std::string broken = "<agent id='farmer' job='farm'><program><line>if G(x) then a(</line></program></agent>";
@@ -10485,7 +10538,7 @@ TEST(alcoholics_are_as_many_as_the_file_says) {
       const bool adult = sim.families.age(a.person) >= sim.drunks.from;
       grown += adult;
       wrong += a.alcoholic && !adult;
-      wrong += goal::holds(a.G, goalDrunk) != a.alcoholic;
+      wrong += sim.minds.wants(a.id, goalDrunk) != a.alcoholic;
       if (a.alcoholic) who->insert(a.id), men += !sim.families.person(a.person).woman;
     }
     CHECK_EQ(wrong, 0);

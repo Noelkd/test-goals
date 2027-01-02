@@ -52,6 +52,7 @@ int main(int argc, char** argv) {
   std::string err;
   if (!sim.loadAssets(util::findAssetsDir(assets), err)) return std::fprintf(stderr, "%s\n", err.c_str()), 1;
   sim.stopWatcher();
+  if (const char* g = std::getenv("TEST_GOALS_GPU"); g && g[0] == '1' && !sim.onCard()) return std::fprintf(stderr, "no card\n"), 1;
   WorldParams p;
   p.seed = seed;
   const double g0 = util::nowSeconds();

@@ -396,7 +396,7 @@ TalkTags Sim::talkTags(const Agent& a, bool indoors) const {
     if (seat.loyalty >= 66.f) t.insert("loyal");
     if (seat.loyalty < 42.f) t.insert("restless");
   }
-  // the worst need of the lowest level of the hierarchy that is not met, as in deriveNeedsGoals
+  // the worst need of the lowest level of the hierarchy that is not met, as in sim/think.inl
   std::string need;
   for (auto& level : maslow.levels) {
     float worst = -1.f;
@@ -658,7 +658,7 @@ bool Sim::startTalk(const Body& who, Conversation& c) {
   c.open = true;
   c.agent = agent;
   c.indoors = who.building >= 0;
-  // Stop and turn to the player: agentTick holds the agent until chatUntil, and Crowd its body.
+  // Stop and turn to the player: Sim::act holds the agent until chatUntil, and Crowd its body.
   a.chatUntil = minute_ + 2;
   a.chatWith = 0;
   a.chatYaw = a.yaw = std::atan2(player.pos.y - who.pos.y, player.pos.x - who.pos.x);

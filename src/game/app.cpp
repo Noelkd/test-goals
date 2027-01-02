@@ -20,12 +20,12 @@
 namespace {
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 
-std::string goalsText(const Agent& a) {
+std::string goalsText(const Sim& sim, const Agent& a) {
   static size_t n = 0;
   if (n == 0) n = goal::atomCount();
   std::string s;
   for (size_t id = 0; id < n; ++id)
-    if (goal::holds(a.G, (uint16_t)id)) {
+    if (sim.minds.wants(a.id, (uint16_t)id)) {
       if (!s.empty()) s += ", ";
       s += goal::name((uint16_t)id);
     }
@@ -1307,7 +1307,7 @@ void App::drawAgentCard(ScreenSize screen) {
   snprintf(buf, sizeof(buf), "coin %.0f  skill %.0f  standing %.0f  %s", a->coin, a->skill, a->standing, worn >= 1.f ? "in rags" : a->secondHand ? "second-hand clothes" : worn < 0.3f ? "new clothes" : "");
   ui::label(buf, bx, by + 20, 15, ui::th.dim);
   ui::label("goals:", bx, by + 44, 15, ui::th.accent2);
-  std::string g = wrapCsv(goalsText(*a), 34);
+  std::string g = wrapCsv(goalsText(sim_, *a), 34);
   ui::label(g.c_str(), bx + 52, by + 44, 15, ui::th.text);
 }
 
@@ -2178,8 +2178,8 @@ void App::drawDebug(ScreenSize screen) {
     ui::labelf(x + 12, y + 134, 15, ui::th.text, "needs: hunger %.0f thirst %.0f fatigue %.0f warmth %.0f health %.0f | security %.0f belonging %.0f esteem %.0f purpose %.0f",
                a->hunger, a->thirst, a->fatigue, a->warmth, a->health, sim_.needValue(*a, NEED_security), a->belonging, sim_.needValue(*a, NEED_esteem), a->purpose);
     ui::labelf(x + 12, y + 154, 15, ui::th.text, "larder %.1f  coin %.1f  skill %.0f  standing %.0f  beliefs %zu  goals %zu", a->larder, a->coin, a->skill,
-               a->standing, (size_t)a->B.count(), (size_t)a->G.count());
-    std::string g = wrapCsv(goalsText(*a), 52);
+               a->standing, sim_.minds.beliefs(a->id).count(), sim_.minds.goals(a->id).count());
+    std::string g = wrapCsv(goalsText(sim_, *a), 52);
     ui::label("G: ", x + 12, y + 174, 15, ui::th.accent2);
     ui::label(g.c_str(), x + 42, y + 174, 15, ui::th.text);
   } else {
