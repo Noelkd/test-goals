@@ -5393,6 +5393,76 @@ static void finishWorks(Sim& sim) {
   sim.player.pos = was;
 }
 
+// A ware that stays dear for want of hands: the town turns an empty workshop over to those who make it, or builds one.
+TEST(towns_find_room_for_what_is_dear) {
+  for (bool reuse : {true, false}) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    Remedies& r = sim.remedies;
+    const int seals = sim.econ.index("seals"), maker = sim.jobs.occIndex("seal_maker");
+    CHECK(seals >= 0 && maker >= 0);
+    if (seals < 0 || maker < 0) return;
+    r.rules.patience = 2, r.rules.rest = 0, r.rules.atOnce = 1, r.rules.reuse = reuse, r.rules.build = !reuse, r.rules.spend = 1.f;
+    Settlement& city = sim.world.settlements[(size_t)sim.world.cityIndex];
+    city.treasury = 1e5;
+    for (auto& s : sim.world.settlements) {
+      std::fill(s.priceMul.begin(), s.priceMul.end(), 1.f);
+      s.demandAvg[(size_t)seals] = 50.f, s.supplyAvg[(size_t)seals] = 1.f;
+      for (const char* id : {"wax", "brass", "coal"}) s.marketStock[(size_t)sim.econ.index(id)] = 500.f;
+    }
+    city.priceMul[(size_t)seals] = 2.f;
+    const double list = sim.econ.def(seals).price;
+    const int before = city.occCounts[(size_t)maker], stood = (int)sim.world.buildings.size();
+    r.night(sim);
+    CHECK(r.shops.empty());  // one dear day is not enough
+    r.night(sim);
+    CHECK_EQ(r.shops.size(), 1u);
+    if (r.shops.empty()) return;
+    CHECK_EQ(r.shops[0].occ, maker);
+    CHECK_EQ(r.shops[0].reused, reuse);
+    CHECK_EQ(r.shops[0].town, city.id);
+    city.priceMul[(size_t)seals] = 1.f;  // and that will do
+    for (int n = 0; n < 12 && r.shops[0].opened < 0; ++n) {
+      sim.advance(1440);
+      if (r.shops.empty()) break;
+      finishWorks(sim);
+      r.night(sim);
+    }
+    CHECK(!r.shops.empty() && r.shops[0].opened >= 0);
+    if (r.shops.empty() || r.shops[0].opened < 0) return;
+    const Building& b = sim.world.buildings[(size_t)r.shops[0].building];
+    CHECK_EQ(b.structureId, std::string("goldsmiths_workshop"));
+    CHECK_EQ(b.id < stood, reuse);
+    CHECK(!b.rooms.empty());
+    CHECK(city.occCounts[(size_t)maker] > before);
+    int there = 0;
+    for (const Agent& a : sim.agents) there += a.alive && a.occ == maker && a.workB == b.id;
+    std::printf("    %s: %d seal-makers were %d, %d of them work in the new place\n", reuse ? "reused" : "built", city.occCounts[(size_t)maker], before, there);
+    CHECK(there > 0);
+    CHECK(sim.econ.def(seals).price == list);  // nobody touches the list
+  }
+}
+
+// The same night twice, once with tools at three times the usual price counting for what is made with them.
+TEST(dear_tools_make_dear_wares) {
+  std::vector<float> price[2];
+  for (int k = 0; k < 2; ++k) {
+    Sim sim(4);
+    CHECK(makeTestWorld(sim));
+    sim.remedies.rules.toolPart = k ? 0.1f : 0.f;
+    const int tools = sim.econ.index("tools");
+    for (auto& s : sim.world.settlements) s.priceMul[(size_t)tools] = 3.f;
+    sim.advance(1440);
+    price[k] = sim.world.settlements[(size_t)sim.world.cityIndex].priceMul;
+    if (!k) continue;
+    const auto rises = [&](const char* id) { const size_t r = (size_t)sim.econ.index(id); return price[1][r] / price[0][r]; };
+    std::printf("    in one night planks x%.4f, hardware x%.4f, hides x%.4f\n", rises("planks"), rises("hardware"), rises("hides"));
+    CHECK(rises("hardware") > 1.001f);
+    CHECK(rises("hardware") < 1.1f);
+    CHECK(std::fabs(rises("silk") - 1.f) < 1e-4f);  // it comes by ship
+  }
+}
+
 static double allCoin(const Sim& sim) {
   double sum = sim.player.coin;
   for (auto& a : sim.agents) sum += a.coin;
@@ -7036,6 +7106,26 @@ TEST(myth_trade_only_in_peace) {
       CHECK(t.waresSold > 0);
       CHECK_EQ(robbers, 0);
     }
+  }
+}
+
+// Where stone is dear the nearest hall quarries some and brings it down; where it is cheap they keep to their iron.
+TEST(dwarves_bring_stone_when_it_is_dear) {
+  using namespace myth;
+  for (bool dear : {true, false}) {
+    MythScene s;
+    CHECK(s.start());
+    s.sim.diplomacy.humansDecide = true;
+    s.sim.nobility.rules.wars = false;
+    s.sim.diplomacy.makePeace(FK_human, FK_dwarf, 0);
+    const size_t stone = (size_t)s.sim.econ.index("stone");
+    for (int i = 0; i < 6 * 1440; ++i) {
+      for (auto& t : s.sim.world.settlements) t.priceMul[stone] = dear ? 2.f : 1.f;
+      s.sim.tick(), s.realm.live(s.sim);
+    }
+    std::printf("    stone x%d: %.0f sold on %d visits\n", dear ? 2 : 1, s.realm.tally().stoneSold, s.realm.tally().stoneLoads);
+    CHECK_EQ(s.realm.tally().stoneLoads > 0, dear);
+    CHECK_EQ(s.realm.tally().stoneSold > 0, dear);
   }
 }
 
