@@ -151,10 +151,10 @@ std::vector<Thefts::Eye> Thefts::watching(const Sim& sim, int thief, PersonId wh
       if (!b.lying) look(b.agent, b.pos, b.yaw, b.floor);
   } else {
     std::vector<int> near;  // looked for by all threads
-    const_cast<Sim&>(sim).sift(near, [&](const Agent& a) { return (a.travelPhase == 0 || a.moving) && a.alive && a.activity != ACT_sleep && !(dist2({a.x, a.y}, at) > rules.sees * rules.sees); });
+    const_cast<Sim&>(sim).sift(near, [&](const Agent& a) { return (a.travelPhase == 0 || a.moving) && a.alive && a.activity != ACT_sleep && !(dist2({a.x, a.y}, at) > rules.sees * rules.sees) && !looksAway(sim, a, thief, who) && sees(sim, {a.x, a.y}, a.yaw, sim.floorOf(a), at, floor); });
     for (const int i : near) {
       const Agent& a = sim.agents[(size_t)i];
-      look((int)a.id, {a.x, a.y}, a.yaw, sim.floorOf(a));
+      if (i != thief && !a.lying && !a.spell && !a.aboard) out.push_back({i, {a.x, a.y}, a.yaw, sim.floorOf(a)});
     }
   }
   return out;
