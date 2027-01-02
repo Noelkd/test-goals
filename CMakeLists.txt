@@ -76,6 +76,7 @@ add_library(goalsim STATIC
   src/sim/bloodlines.cpp
   src/sim/nobility.cpp
   src/sim/planning.cpp
+  src/sim/remedies.cpp
   src/sim/pets.cpp
   src/sim/feud.cpp
   src/combat/duel.cpp

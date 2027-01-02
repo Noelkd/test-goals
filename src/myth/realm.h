@@ -98,9 +98,9 @@ struct Band {
 };
 
 struct Tally {  // since reset, for the long view
-  int caravans = 0, campTrades = 0, raids = 0, thefts = 0, villagersHurt = 0, villagersKilled = 0, fallen = 0, healed = 0;
+  int caravans = 0, stoneLoads = 0, campTrades = 0, raids = 0, thefts = 0, villagersHurt = 0, villagersKilled = 0, fallen = 0, healed = 0;
   int woodcuttersMoved = 0;
-  double foodBought = 0, foodStolen = 0, coinStolen = 0, waresSold = 0;
+  double foodBought = 0, foodStolen = 0, coinStolen = 0, waresSold = 0, stoneSold = 0;
 };
 
 enum class Say : uint8_t { Who, News, Plea, Toll, Threaten, Fight, Gift, Trade, Buy, SellMeal, Accuse, Blood, Back, Farewell };
@@ -164,6 +164,7 @@ class Realm : public combat::Beasts {
   void planParty(Sim& sim, int band, int32_t m, int hour);
   void runParty(Sim& sim, int band, int32_t m);
   void sendParty(Band& b, Party p, int size, int32_t m);
+  int stoneTown(const Sim& sim, const Band& b) const;
   void barter(Sim& sim, Band& b, Settlement& s);
   void barter(Sim& sim, Band& a, Band& b);
   void plunder(Sim& sim, Band& b, int32_t m);

@@ -63,6 +63,8 @@ class Planning {
     std::vector<Item> materials;
     double price = 0, purse = 0;           // agreed, and what is left of it
     int hands = 0;                         // builders at work there just now
+    bool refit = false;                    // a building that stood there before, fitted out for another trade
+    bool remedy = false;                   // for a ware that is dear: the town digs deeper into its purse (sim/remedies.h)
     bool family = false;                   // a home in a village that the neighbours build, for the family that lives in it (sim/elders.h)
     float stocked() const {                // how far it can go with all of them
       float least = 1;
@@ -119,6 +121,10 @@ class Planning {
   const Works* raising(int village) const;  // what is built like that there now, or nullptr
   float lendAHand(int building, float days);  // some work on it, as far as the materials reach; how much it came to
   void townAsks(Sim& sim, int town, int guild, const std::string& structure);  // unless it has asked already
+  // Both return the id of the works, or 0. Turning a building over starts at once and is paid from the treasury.
+  int remedyAsks(Sim& sim, int town, int guild, const std::string& structure);
+  int turnOver(Sim& sim, int building, int guild, const std::string& structure);
+  bool mayTurnOver(int building) const;    // nobody else's, and no money owed on it
   const Loan* playerLoan(int town) const;
   bool playerRepays(Sim& sim, int town);   // all that is left
   bool playerSaves(Sim& sim, int town, double coin);  // puts coin in the bank; a negative sum takes it out
@@ -150,6 +156,7 @@ class Planning {
   void charge(Sim& sim, const Works& k, double coin);      // takes it from them, or gives it if negative
   Reply grant(Sim& sim, Works& k, bool wantsLoan);
   void open(Sim& sim, Works& k, const Vec2& at, float rot);
+  void clearOut(Sim& sim, int building);   // nobody is left inside
   void finish(Sim& sim, Works& k);
   void buy(Sim& sim, Works& k);
   void collect(Sim& sim);                  // dues, rent, savings and what is owed

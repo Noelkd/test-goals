@@ -51,6 +51,7 @@
 #include "sim/outfitters.h"
 #include "sim/pets.h"
 #include "sim/planning.h"
+#include "sim/remedies.h"
 #include "sim/rustlers.h"
 #include "sim/shows.h"
 #include "sim/arms.h"
@@ -540,6 +541,7 @@ class Sim {
   Dialogue dialogue;
   Nobility nobility;
   Feuds feuds;
+  Remedies remedies;                 // what the towns do about goods that stay dear
   Planning planning;                 // new buildings, and the banks that lend for them
   Families families;
   Debts debts;                       // small loans, collectors, and those who lost everything
@@ -606,6 +608,7 @@ class Sim {
   friend class Woodland;
   friend class Feuds;
   friend class Planning;
+  friend class Remedies;
   friend class Taverns;
   friend class Thefts;
   friend class FoldTables;
@@ -747,6 +750,8 @@ class Sim {
   void familyNight(DayStats& d);         // births, deaths, weddings, inheritance, and who comes of age
   void bequeath(PersonId id, float coin, float larder);
   bool suits(const Person& p, int occ) const;
+  int postsAt(int building) const { return (size_t)building < posts_.size() ? posts_[(size_t)building] : 0; }  // people who have their work spot there
+  float onOffer(int town, int res) const;  // on the stalls, and last night in the makers' own stores
   void takeSlot(int agent, PersonId id, int occ);
   void vacate(int agent, int32_t day);
   void fillPlaces(int32_t day);
