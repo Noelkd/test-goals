@@ -56,7 +56,7 @@ struct Acquaintance {
 };
 
 enum class TalkAct : uint8_t {
-  Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell,
+  Work, Needs, Family, Town, Rumour, Trade, Buy, Sell, Fence, AskErrand, Accept, Decline, Deliver, Abandon, Back, Farewell,
   Ruler, Petition, AskTax, AskAlms, AskWatch, AskFeast, AskNobility, Gift,  // the lord of the town, and speaking to one
   Propose, Supper  // come after Family: marriage, and eating with one's wife
 };
@@ -65,6 +65,7 @@ struct TalkOption {
   std::string text;
   int res = -1;         // Buy, Sell
   bool enabled = true;
+  int taken = -1;       // Fence: index into Player::taken
 };
 
 struct Conversation {

@@ -482,6 +482,7 @@ bool Sim::createWorld(const WorldParams& p, std::string* err, std::atomic<int>* 
   nobility.found(*this);
   feuds.found(*this);
   planning.found(*this);
+  remedies.found(*this);
   debts.found(*this);
   contracts.found(*this);
   sales.found();
@@ -2790,6 +2791,7 @@ void Sim::finishDay() {
   harbour.night(*this);
   settlePrices();
   tradeBetweenTowns();
+  remedies.night(*this);
   changeTrades();
   taverns.night(*this);
   for (Agent& a : agents)
@@ -2936,7 +2938,18 @@ float Sim::foodTarget(const Settlement& s, int food) const {
 
 // Each night the market looks at what was asked for and what is left on the shelves, and moves its prices.
 void Sim::settlePrices() {
+  std::vector<float> made((size_t)econ.count()), worn(made.size());
   for (auto& s : world.settlements) {
+    // what the makers of a ware all over the island work with, at today's price here: it goes into what they ask
+    std::fill(made.begin(), made.end(), 0.f), std::fill(worn.begin(), worn.end(), 0.f);
+    for (int o = 0; remedies.rules.toolPart > 0 && o < jobs.occCount(); ++o) {
+      int hands = 0;
+      for (auto& t : world.settlements) hands += t.occCounts[(size_t)o];
+      const Occupation& oc = jobs.occ(o);
+      const float dearer = oc.tool < 0 ? 0.f : std::max(0.f, s.priceMul[(size_t)oc.tool] - 1.f);
+      for (auto& i : oc.meanOut)
+        if (!i.resold && hands) made[(size_t)i.res] += (float)hands * i.qty, worn[(size_t)i.res] += (float)hands * i.qty * dearer;
+    }
     for (int r = 0; r < econ.count(); ++r) {
       const size_t i = (size_t)r;
       const ResourceDef& rd = econ.def(r);
@@ -2961,6 +2974,7 @@ void Sim::settlePrices() {
         s.priceMul[i] += (want - s.priceMul[i]) * 0.5f;
         continue;
       }
+      if (!rd.service && made[i] > 0) want *= 1.f + remedies.rules.toolPart * worn[i] / made[i];
       s.priceMul[i] += (want - s.priceMul[i]) * 0.12f;
       if (rd.service) s.marketStock[i] *= 0.4f;  // yesterday's shave cannot be sold today
     }
@@ -3451,9 +3465,12 @@ bool Sim::playerTake(int building, const belongings::Thing& t, std::string* msg)
   const float kg = weight(*this, {t.res, t.kind == Thing::Coin && t.owner >= 0 ? std::max(0.f, agents[(size_t)t.owner].coin) : 1.f}, t.kind);
   if (playerLoad() + kg > playerStrength()) return say(util::fmt("You carry %.0f kg already, and this is another %.1f.", playerLoad(), kg)), false;
   const bool mine = mayTake(*this, player.person, building, t);
+  got.tags = tagsOf(*this, building, t);
   got.ware = take(*this, building, t);
   if (got.ware.qty <= 0.f) return say("It is gone."), false;
   got.stolen = !mine;
+  if (!mine) got.tags.steal("you", player.person);
+  got.lot = thefts.unlist(*this, building, t);
   if (t.kind == Thing::Coin && mine) player.coin += got.ware.qty;
   else player.taken.push_back(got);
   return say((mine ? "You take the " : "You steal the ") + (t.kind == Thing::Paper ? got.name : util::lower(got.name)) + "."), true;
@@ -3467,6 +3484,7 @@ bool Sim::playerPutBack(size_t i, std::string* msg) {
     if (msg) *msg = "There is no place for the " + what + " here any more.";
     return false;
   }
+  thefts.relist(t.lot);
   player.taken.erase(player.taken.begin() + (std::ptrdiff_t)i);
   if (msg) *msg = "You put the " + what + " back.";
   return true;
@@ -3528,7 +3546,19 @@ bool Sim::playerBuyThing(int building, const belongings::Thing& t, std::string* 
   if (building < 0 || building >= (int)world.buildings.size() || t.res < 0) return false;
   const int town = world.buildings[(size_t)building].settlement;
   if (t.table >= 0 && (!tables.of(t.table) || agents[(size_t)t.table].loc != LOC_work || agents[(size_t)t.table].moving)) return say("Nobody is here to sell it."), false;
-  if (t.kind == belongings::Thing::OnSale) return player.settlement == town ? playerBuyWare(t.res, msg) : (say("That stall is in another town"), false);
+  if (t.kind == belongings::Thing::OnSale) {
+    if (player.settlement != town) return say("That stall is in another town"), false;
+    belongings::Taken got;
+    got.tags = belongings::tagsOf(*this, building, t);
+    if (!playerBuyWare(t.res, msg)) return false;
+    if (got.lot = thefts.unlist(*this, building, t); !got.lot) return true;
+    // somebody had stolen it: it stays what it is, and does not go among the honest wares
+    const bool meal = econ.def(t.res).food && !econ.def(t.res).raw;
+    (meal ? player.meals : player.goods[(size_t)t.res]) -= 1;
+    got.building = building, got.thing = t, got.ware = {t.res, 1.f}, got.name = belongings::nameOf(*this, t);
+    player.taken.push_back(got);
+    return say("You buy the " + util::lower(got.name) + ". It belongs to " + got.tags.ownedBy + ", and " + got.tags.soldBy + " sold it."), true;
+  }
   const int from = sellerOf(building, t);
   if (from < 0) return say("Nobody is here to sell it."), false;
   const ResourceDef& rd = econ.def(t.res);

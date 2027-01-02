@@ -15,6 +15,10 @@ constexpr float kPi = 3.14159265f;
 constexpr float kQuarrelWay = 5000.f;    // camps nearer than this get in each other's way
 constexpr int32_t kMourning = 12 * kDay; // until a band has replaced somebody it lost
 constexpr float kGrove = 100.f;          // no felling this near a grove
+constexpr float kStoneWay = 20000.f;     // metres that dwarves haul stone
+constexpr float kStoneDay = 1.5f;        // of it that each of them quarries a day, besides the iron
+constexpr float kStoneLoad = 10.f;       // the least worth the way
+constexpr float kStoneLeast = 1.1f;      // times the list price, below which they keep it
 constexpr float kFoodSafe = 18.f;        // days of food below which a town sells none to other folks
 constexpr float kFoodKeep = 8.f;         // days of food a band likes to have in store
 
@@ -316,13 +320,30 @@ bool Realm::hurtSomebody(Sim& sim, int settlement, Vec2 at, float reach, float d
 
 // ============================================================ trade
 
+// The town in reach of a hall that pays most for stone, if it pays enough to haul it down the mountain.
+int Realm::stoneTown(const Sim& sim, const Band& b) const {
+  const int stone = sim.econ.index("stone");
+  const float dear = sim.remedies.rules.dwarfStone;
+  if (b.race != RC_dwarf || stone < 0 || dear <= 0) return -1;
+  int best = -1;
+  float most = dear;
+  for (const Settlement& s : sim.world.settlements)
+    if (const float p = s.priceMul[(size_t)stone]; p >= most && dist(s.center, b.home) < kStoneWay && landWay(sim.world, b.home, s.plaza)) most = p, best = s.id;
+  return best;
+}
+
 // On the town's own market: the caravan sells what it has a little below the price of the day and buys food with it.
 void Realm::barter(Sim& sim, Band& b, Settlement& s) {
   double value = 0;
+  const int stone = sim.econ.index("stone");
   for (size_t r = 0; r < b.goods.size(); ++r) {
     const float price = 0.8f * sim.priceOf(s.id, (int)r);
     const float n = std::min(std::floor(b.goods[r]), price > 0.f ? (float)std::floor(std::max(0.0, s.marketCoin * 0.25) / price) : 0.f);
     if (n < 1.f) continue;
+    if (b.race == RC_dwarf && (int)r == stone) {
+      if (s.priceMul[r] < kStoneLeast) continue;  // they would rather take it home again
+      ++tally_.stoneLoads, tally_.stoneSold += n;
+    }
     b.goods[r] -= n;
     b.coin += n * price;
     s.marketStock[r] += n;
@@ -415,11 +436,14 @@ void Realm::planParty(Sim& sim, int bi, int32_t m, int hour) {
   };
 
   if (hour == 7) {  // to market
-    if (m < b.nextTrade) return;
+    const int stone = sim.econ.index("stone");
+    const int pays = stone >= 0 && b.goods[(size_t)stone] >= kStoneLoad && d.mayTrade(me, FK_human) ? stoneTown(sim, b) : -1;  // they do not wait with it
+    if (m < b.nextTrade && pays < 0) return;
     b.nextTrade = m + rng_.irange(2, 4) * kDay;
     Party p;
     p.kind = Party::Caravan;
-    if (d.mayTrade(me, FK_human) && !rng_.chance(0.3f)) p.town = nearestTown();
+    if (pays >= 0) p.town = pays;
+    else if (d.mayTrade(me, FK_human) && !rng_.chance(0.3f)) p.town = nearestTown();
     if (p.town < 0) p.band = nearestCamp(false);
     if (p.town < 0 && p.band < 0 && d.mayTrade(me, FK_human)) p.town = nearestTown();
     if (p.town < 0 && p.band < 0) return;
@@ -714,6 +738,8 @@ void Realm::daily(Sim& sim, int32_t m) {
       b.food += (float)n * (b.race == RC_goblin ? 0.72f : (b.race == RC_orc ? 0.80f : 0.45f));
       b.food = std::min(b.food, (float)b.count * 20.f);
       for (auto& [res, units] : makes_[b.race]) b.goods[(size_t)res] = std::min(b.goods[(size_t)res] + units * (float)n, units * 12.f * (float)b.count);
+      if (const int stone = sim.econ.index("stone"); stoneTown(sim, b) >= 0)  // they quarry it when somebody will pay for it
+        b.goods[(size_t)stone] = std::min(b.goods[(size_t)stone] + kStoneDay * (float)n, kStoneDay * 6.f * (float)b.count);
     }
     for (int i = b.first; i < b.first + b.count; ++i) {
       Being& x = beings_[(size_t)i];

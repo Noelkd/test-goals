@@ -257,6 +257,11 @@ std::vector<uint8_t> Sim::storeLevels() const {
   return level;
 }
 
+float Sim::onOffer(int town, int res) const {
+  const size_t at = (size_t)town * (size_t)econ.count() + (size_t)res;
+  return world.settlements[(size_t)town].marketStock[(size_t)res] + (at < shelves_.size() ? shelves_[at] : 0.f);
+}
+
 int Sim::townHall(int settlement) const {
   const int gov = jobs.index("government");
   const std::vector<int>& halls = world.settlements[(size_t)settlement].guildHall;

@@ -15,7 +15,7 @@ constexpr float kHouseHigh = 8.2f;
 constexpr float kAhead = 0.2f, kOrdered = 0.5f;  // of the work: how early materials are bought, and what is only needed later on, as it may have to be made first
 constexpr double kDayMinutes = 480;  // of work
 
-int stageOf(const Planning::Works& k) { return std::min(kStages - 1, (int)(k.progress() * kStages)); }
+int stageOf(const Planning::Works& k) { return k.refit ? kStages - 1 : std::min(kStages - 1, (int)(k.progress() * kStages)); }
 }  // namespace
 
 // ============================================================ what is asked for
@@ -132,6 +132,62 @@ void Planning::townAsks(Sim& sim, int town, int guild, const std::string& struct
   if (!wanted(town, guild, structure)) ask(sim, town, Town, guild, structure, kNoPerson);
 }
 
+int Planning::remedyAsks(Sim& sim, int town, int guild, const std::string& structure) {
+  if (wanted(town, guild, structure)) return 0;
+  Works& k = ask(sim, town, Town, guild, structure, kNoPerson);
+  k.remedy = true;
+  return k.id;
+}
+
+bool Planning::mayTurnOver(int building) const {
+  for (const Works& k : works) {
+    if (k.building != building) continue;
+    if (k.stage != Standing || (k.client != Town && k.client != Bank && k.client != Guild)) return false;
+    for (const Vault& v : banks)
+      for (const Loan& l : v.loans)
+        if (l.works == k.id) return false;
+  }
+  return true;
+}
+
+// The walls and the roof stay. New benches, hearths and shelves take some wood and ironware, and the builders a few days.
+int Planning::turnOver(Sim& sim, int building, int guild, const std::string& structure) {
+  World& w = sim.world;
+  const int town = w.buildings[(size_t)building].settlement;
+  if (wanted(town, guild, structure) || !mayTurnOver(building)) return 0;
+  const float part = sim.remedies.rules.refit;
+  Works k;
+  k.town = town, k.client = Town, k.guild = guild, k.structure = structure, k.refit = k.remedy = true;
+  if (!describe(sim, k)) return 0;
+  const int wood = sim.econ.index("wood"), planks = sim.econ.index("planks"), iron = sim.econ.index("hardware");
+  k.materials.erase(std::remove_if(k.materials.begin(), k.materials.end(), [&](const Works::Item& m) { return m.res != wood && m.res != planks && m.res != iron; }), k.materials.end());
+  for (auto& m : k.materials) m.qty = std::max(0.1f, m.qty * part);
+  k.need = std::max(2.f, k.need * part);
+  k.price = std::ceil(labour(k) + goods(sim, k));
+  if (available(sim, k) < k.price) return 0;
+  charge(sim, k, k.price);
+  works.erase(std::remove_if(works.begin(), works.end(), [&](const Works& o) { return o.building == building; }), works.end());
+  Building& b = w.buildings[(size_t)building];
+  const std::string was = b.name;
+  clearOut(sim, building);
+  --w.settlements[(size_t)town].structureCount[(size_t)b.job];
+  b.structureId = b.spriteName = "building_site";
+  b.name = k.name + " being fitted out";
+  b.job = sim.jobs.index("masons");
+  b.capacity = 10;
+  k.id = next_++, k.building = building, k.purse = k.price, k.stage = Building_;
+  k.asked = k.started = sim.day();
+  k.w = b.w, k.d = b.d;
+  b.progress = (float)stageOf(k) / kStages;
+  town::finishBuilding(w, b);
+  buy(sim, k);
+  works.push_back(std::move(k));
+  ++revision;
+  sim.buildingsChanged();
+  sim.logEvent(0, util::fmt("%s has its builders turn a %s into a %s", w.settlements[(size_t)town].name.c_str(), util::lower(was).c_str(), util::lower(works.back().name).c_str()));
+  return works.back().id;
+}
+
 const Planning::Works* Planning::siteAt(int building) const {
   for (auto& k : works)
     if (k.building == building && k.stage == Building_) return &k;
@@ -194,6 +250,7 @@ double Planning::available(const Sim& sim, const Works& k) const {
     case Guild: return purses[(size_t)k.town * (size_t)sim.jobs.count() + (size_t)k.guild];
     case Town: {
       const Settlement& s = sim.world.settlements[(size_t)k.town];
+      if (k.remedy) return std::max(0.0, sim.remedies.rules.spend * s.treasury);
       if (k.structure == "mint") return std::max(0.0, 0.6 * s.treasury);  // which makes more coin than it costs
       if (const StructureDef* d = k.guild >= 0 ? sim.jobs.at(k.guild).structure(k.structure) : nullptr; d && d->lasts > 0) return std::max(0.0, 0.6 * s.treasury);  // or nobody has iron, or stone
       return std::max(0.0, s.treasury - 2.0 * s.population);
@@ -480,14 +537,18 @@ void Planning::buy(Sim& sim, Works& k) {
   }
 }
 
+void Planning::clearOut(Sim& sim, int building) {
+  for (Agent& a : sim.agents) {
+    if (a.locBuilding == building) a.loc = LOC_none, a.locBuilding = -1, a.room = -1, a.lying = false;
+    if (a.moving && a.moveBuilding == building) a.moving = false, a.path.clear();
+  }
+}
+
 void Planning::finish(Sim& sim, Works& k) {
   World& w = sim.world;
   Building& b = w.buildings[(size_t)k.building];
   Settlement& s = w.settlements[(size_t)k.town];
-  for (Agent& a : sim.agents) {  // nobody is left inside the walls
-    if (a.locBuilding == b.id) a.loc = LOC_none, a.locBuilding = -1, a.room = -1, a.lying = false;
-    if (a.moving && a.moveBuilding == b.id) a.moving = false, a.path.clear();
-  }
+  clearOut(sim, b.id);
   b.progress = 1;
   b.name = k.name;
   if (k.guild < 0) {
