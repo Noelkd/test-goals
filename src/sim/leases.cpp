@@ -110,7 +110,7 @@ void Leases::putOut(Sim& sim, Lease& l) {
   }
   sim.logEvent(1, util::fmt("The %s household of %s had to leave their home: the rent was not paid", sim.families.person(l.tenant).surname.c_str(), sim.world.settlements[(size_t)l.town].name.c_str()));
   ++tally.putOut;
-  sim.planning.moveIn(sim, l.town, -1, l.building);
+  sim.planning.moveIn(sim, l.town, -1, l.building, all);  // others, even if the home they went to is the most crowded now
 }
 
 // For what was built in a town after the story began. The holder may be a guild or the town itself, which pay nothing.

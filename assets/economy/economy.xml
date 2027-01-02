@@ -28,13 +28,15 @@
   <resource id="meat"       name="Meat"         category="food"     price="5.0" weight="1"  nutrition="1.5" initial-share="0.08" keeps="5"/>
 
   <resource id="wood"       name="Timber"       category="material" price="3.0" weight="8"  stock-per-capita="2.2" life-days="12" want="0.5" shared="true"/>
+  <!-- what bowyers, turners and sawyers cut away, and the tanners' spent bark, dried: it goes on the fire like any other wood -->
+  <resource id="offcuts" kind-of="wood" name="Offcuts" material="Wood" price="2" stock-per-capita="0.1"/>
   <resource id="iron"       name="Iron"         category="material" price="4.0" weight="4"  stock-per-capita="0.6"/>
-  <resource id="planks"     name="Planks"       category="goods"    price="6.0" weight="9"  stock-per-capita="0.25" life-days="900" want="0.3" shared="true"/>
+  <resource id="planks"     name="Planks"       category="goods"    price="3.8" weight="5"  stock-per-capita="0.25" life-days="900" want="0.3" shared="true"/>
   <resource id="tools"      name="Tools" material="Iron"        category="goods"    price="10.0" weight="1.8" stock-per-capita="0.08" life-days="400" want="0.3" tool-days="200" scrap="scrap_iron:0.4"/>
   <resource id="weapons"    name="Weapons" material="Iron"      category="goods"    price="12.0" weight="1.4" stock-per-capita="0.06" life-days="2500" want="0.1" tool-days="400" scrap="scrap_iron:0.5"/>
   <resource id="potions"    name="Potions"      category="goods"    price="14.0" weight="0.3" stock-per-capita="0.03" life-days="90" want="0.3"/>
   <resource id="elixirs"    name="Elixirs"      category="goods"    price="22.0" weight="0.3" stock-per-capita="0.012" life-days="300" want="0.05"/>
-  <resource id="maps"       name="Charts"       category="goods"    price="9.5" weight="0.1"  stock-per-capita="0.02" life-days="600" want="0.06"/>
+  <resource id="maps"       name="Charts"       category="goods"    price="9.5" weight="0.035"  stock-per-capita="0.02" life-days="600" want="0.06"/>
   <resource id="trinkets"   name="Trinkets"     category="goods"    price="9.0" weight="0.1"  stock-per-capita="0.02" life-days="300" want="0.4"/>
   <!-- medieval goods and services.
     material  : what it is made of; it stands before the name: name="Bowl" material="Wood" is a Wood Bowl
@@ -44,6 +46,8 @@
     tool-days : working days before a tool of the trade wears out;       larder : food units added to the pantry
     needed    : nobody can do a trade without it that has it as its tool. Other tools only make the work go faster
     shared    : a household has several or a store of it, and whoever grows up and takes a trade gets a share (src/sim/heirlooms.h)
+    weight    : kg of one. Nothing that is made weighs more than what goes into it (the test nothing_is_made_of_nothing), but for
+                what takes up water, and what grows
     category="service" perishes: what is not used soon after it is offered is lost -->
   <resource id="wool" name="Wool" category="material" price="2" weight="2" stock-per-capita="0.1417"/>
   <resource id="flax" name="Flax" category="material" price="2" weight="2" stock-per-capita="0.07225"/>
@@ -54,13 +58,13 @@
   <resource id="skins" name="Skins" category="material" price="2" weight="3" stock-per-capita="0.1"/>
   <resource id="calfskins" name="Calfskins" category="material" price="5" weight="1.5" stock-per-capita="0.002"/>
   <resource id="pelts" name="Pelts" category="material" price="3" weight="0.6" stock-per-capita="0.04"/>
-  <resource id="tanned" name="Tanned Hides" category="material" price="4.2" weight="5" stock-per-capita="0.08"/>
+  <resource id="tanned" name="Tanned Hides" category="material" price="4.2" weight="2.5" stock-per-capita="0.08"/>
   <resource id="clay" name="Clay" category="material" price="1" weight="6" stock-per-capita="0.05514"/>
   <!-- for the glassmakers: dug out of the same pits as clay -->
   <resource id="sand" name="Sand" category="material" price="1" weight="6" stock-per-capita="0.003"/>
   <resource id="stone" name="Stone" category="material" price="2" weight="15" stock-per-capita="0.08131"/>
-  <resource id="lime" name="Lime" category="material" price="2" weight="6" stock-per-capita="0.09049"/>
-  <resource id="coal" name="Charcoal" category="material" price="1.5" weight="4" stock-per-capita="0.8" life-days="15" want="0.3" shared="true"/>
+  <resource id="lime" name="Lime" category="material" price="2.6" weight="3" stock-per-capita="0.09049"/>
+  <resource id="coal" name="Charcoal" category="material" price="1.85" weight="0.8" stock-per-capita="0.8" life-days="15" want="0.3" shared="true"/>
   <!-- what felling and charcoal burning leave: bark for the tanners and the nets, tar for boats, ash for soap (leaves="..." in assets/jobs) -->
   <resource id="bark" name="Oak Bark" category="material" price="0.5" weight="4" stock-per-capita="0.06"/>
   <resource id="tar" name="Wood Tar" category="material" price="2" weight="2" stock-per-capita="0.015"/>
@@ -68,11 +72,13 @@
   <!-- for ink: galls from the oaks that are felled, or soot out of the charcoal burners' smoke (leaves="..." as well) -->
   <resource id="oak_galls" name="Oak Galls" category="material" price="2" weight="0.2" stock-per-capita="0.002"/>
   <resource id="soot" name="Soot" category="material" price="1" weight="0.3" stock-per-capita="0.002"/>
-  <resource id="malt" name="Malt" category="material" price="3" weight="3" stock-per-capita="0.1993"/>
+  <resource id="malt" name="Malt" category="material" price="4.3" weight="1.5" stock-per-capita="0.1993"/>
   <resource id="flour" name="Flour" category="material" price="1.92" weight="1" stock-per-capita="2.2" keeps="10" assize="true"/>
   <!-- what threshing and milling leave (leaves="..." in assets/jobs): straw for the stables and for mattresses, bran for the hens -->
   <resource id="straw" name="Straw" category="material" price="0.25" weight="3" stock-per-capita="0.3"/>
   <resource id="bran" name="Bran" category="material" price="0.5" weight="0.5" stock-per-capita="0.3"/>
+  <!-- what is left of the malt in the brewhouse, wet, for the hens -->
+  <resource id="draff" name="Brewers' Grains" category="material" price="0.3" weight="1" stock-per-capita="0.03" keeps="4"/>
   <!-- for beer only: it grows up poles in the orchards -->
   <resource id="hops" name="Hops" category="material" price="2.5" weight="0.5" stock-per-capita="0.02"/>
   <!-- what is left of the milk when the cheese or the butter is made: for the hens -->
@@ -84,7 +90,7 @@
   <resource id="bones" name="Bones" category="material" price="0.5" weight="0.5" stock-per-capita="0.05"/>
   <resource id="feathers" name="Feathers" category="material" price="2" weight="0.3" stock-per-capita="0.03779"/>
   <resource id="tallow" name="Tallow" category="material" price="2" weight="1" stock-per-capita="0.2836"/>
-  <resource id="wax" name="Wax" category="material" price="5" weight="1" stock-per-capita="0.05555"/>
+  <resource id="wax" name="Wax" category="material" price="5" weight="2.5" stock-per-capita="0.05555"/>
   <resource id="salt" name="Salt" category="material" price="3" weight="1" stock-per-capita="0.2722" life-days="90" want="0.6" shared="true"/>
   <resource id="dyestuff" name="Dyestuffs" category="material" price="5" weight="0.5" stock-per-capita="0.02094" tool-days="20" import="true"/>
   <!-- grown here, for blue and red; it takes three times as much of them as of what the ship brings -->
@@ -100,8 +106,8 @@
   <resource id="parchment" name="Parchment" category="material" price="4" weight="0.1" stock-per-capita="0.08636"/>
   <resource id="vellum" name="Vellum" category="material" price="6" weight="0.1" stock-per-capita="0.004"/>
   <!-- rags on a resource: how many linen rags are left of one that is past mending -->
-  <resource id="cast_offs" name="Cast-off Clothes" category="material" price="2" weight="2" stock-per-capita="0.004" rags="0.4" scrap="wool_rags:0.5"/>
-  <resource id="rags" name="Linen Rags" category="material" price="1" weight="1" stock-per-capita="0.01"/>
+  <resource id="cast_offs" name="Cast-off Clothes" category="material" price="2" weight="0.95" stock-per-capita="0.004" rags="0.36" scrap="wool_rags:0.5"/>
+  <resource id="rags" name="Linen Rags" category="material" price="1" weight="0.9" stock-per-capita="0.01"/>
   <!-- scrap on a resource: what is left of one that is worn out (src/sim/clothes.h). Of iron, copper and brass, leather and wool the trades can use some again;
        wood goes on the fire at home. It is always less than what went into making the thing -->
   <resource id="wool_rags" name="Woollen Rags" category="material" price="0.6" weight="1" stock-per-capita="0.01"/>
@@ -121,28 +127,30 @@
   <resource id="tin_ore" name="Tin Ore" category="material" price="1.5" weight="6" stock-per-capita="0.037"/>
   <resource id="lead_ore" name="Lead Ore" category="material" price="1.5" weight="6" stock-per-capita="0.025"/>
   <resource id="silver_ore" name="Silver Ore" category="material" price="1.5" weight="6" stock-per-capita="0.074"/>
+  <!-- most of a load of ore. The paviours lay it on the roads -->
+  <resource id="slag" name="Slag" category="material" price="0.5" weight="6" stock-per-capita="0.02"/>
   <resource id="gems" name="Gemstones" category="material" price="30" weight="0.02" stock-per-capita="0.000686"/>
   <resource id="silk" name="Raw Silk" category="material" price="15" weight="0.5" stock-per-capita="0.00588" import="true"/>
-  <resource id="yarn" name="Yarn" category="material" price="4" weight="0.8" stock-per-capita="0.07792"/>
-  <resource id="linen_yarn" name="Linen Yarn" category="material" price="4" weight="0.8" stock-per-capita="0.09031"/>
+  <resource id="yarn" name="Yarn" category="material" price="4" weight="1" stock-per-capita="0.07792"/>
+  <resource id="linen_yarn" name="Linen Yarn" category="material" price="4" weight="1" stock-per-capita="0.09031"/>
   <resource id="silk_thread" name="Silk Thread" category="material" price="20" weight="0.2" stock-per-capita="0.00735"/>
-  <resource id="grey_cloth" name="Raw Cloth" category="material" price="8" weight="2.5" stock-per-capita="0.03539"/>
+  <resource id="grey_cloth" name="Raw Cloth" category="material" price="8" weight="1" stock-per-capita="0.03539"/>
   <!-- from the loom to the fuller, and from there to those who stretch and shear it (plain) or to the dyer: as much cloth comes out of each as went in -->
-  <resource id="fulled_cloth" name="Fulled Cloth" category="material" price="10" weight="2.5" stock-per-capita="0.02"/>
-  <resource id="cloth" name="Cloth" material="Plain" category="material" price="12" weight="2.5" stock-per-capita="0.042"/>
+  <resource id="fulled_cloth" name="Fulled Cloth" category="material" price="10" weight="1" stock-per-capita="0.02"/>
+  <resource id="cloth" name="Cloth" material="Plain" category="material" price="12" weight="1" stock-per-capita="0.042"/>
   <resource id="dyed_cloth" kind-of="cloth" material="Dyed" price="17" stock-per-capita="0.033"/>
-  <resource id="linen" washes="true" name="Linen" category="material" price="9" weight="1.5" stock-per-capita="0.08694" life-days="700" want="0.6" rags="1" shared="true"/>
+  <resource id="linen" washes="true" name="Linen" category="material" price="9" weight="0.95" stock-per-capita="0.08694" life-days="700" want="0.6" rags="1" shared="true"/>
   <resource id="leather" name="Leather" category="material" price="7" weight="2" stock-per-capita="0.12"/>
-  <resource id="white_leather" name="White Leather" category="material" price="7" weight="1.5" stock-per-capita="0.032"/>
+  <resource id="white_leather" name="White Leather" category="material" price="8" weight="0.5" stock-per-capita="0.032"/>
   <resource id="furs" name="Furs" category="material" price="12" weight="2" stock-per-capita="0.02932" life-days="1500" want="0.15"/>
   <resource id="felt" name="Felt" category="material" price="6" weight="1.2" stock-per-capita="0.00735"/>
-  <resource id="wire" name="Wire" category="material" price="6" weight="1.5" stock-per-capita="0.02619"/>
-  <resource id="brass" name="Brass" category="material" price="8" weight="2.5" stock-per-capita="0.01804"/>
+  <resource id="wire" name="Wire" category="material" price="6" weight="1.4" stock-per-capita="0.02619"/>
+  <resource id="brass" name="Brass" category="material" price="8" weight="1.9" stock-per-capita="0.01804"/>
   <resource id="glass" name="Glass" category="material" price="8" weight="2" stock-per-capita="0.00441"/>
-  <resource id="tiles" name="Roof Tiles" material="Clay" category="material" price="5" weight="12" stock-per-capita="0.00588"/>
+  <resource id="tiles" name="Roof Tiles" material="Clay" category="material" price="5" weight="5" stock-per-capita="0.00588"/>
   <resource id="hardware" name="Nails and Fittings" material="Iron" category="material" price="4" weight="1.5" stock-per-capita="0.04523" life-days="300" want="0.5" scrap="scrap_iron:0.3" shared="true"/>
   <resource id="buckles" name="Buckles" material="Brass" category="material" price="3" weight="0.1" stock-per-capita="0.02797" life-days="600" want="0.4" scrap="scrap_copper:0.1" shared="true"/>
-  <resource id="laces" name="Laces and Points" category="material" price="1" weight="0.05" stock-per-capita="0.1432" life-days="120" want="0.7" shared="true"/>
+  <resource id="laces" name="Laces and Points" category="material" price="1" weight="0.004" stock-per-capita="0.1432" life-days="120" want="0.7" shared="true"/>
   <!-- what goes into arrows, bows and saddles (assets/jobs/24_armourers.xml); archers use up strings at the butts as well -->
   <resource id="arrowheads" name="Arrowheads" material="Iron" category="material" price="0.35" weight="0.03" stock-per-capita="0.21"/>
   <resource id="bowstrings" name="Bowstrings" material="Hemp" category="material" price="3.8" weight="0.02" stock-per-capita="0.011"/>
@@ -167,50 +175,53 @@
   <resource id="poultry" name="Poultry" category="goods" price="4" weight="1.5" stock-per-capita="0.06" life-days="30" want="0.4" larder="1" keeps="8"/>
   <resource id="stockfish" name="Salt Fish" category="goods" price="5.2" weight="0.8" stock-per-capita="0.12" life-days="45" want="0.3" larder="1" cask="0.05"/>
   <!-- life-days of these is what people drink at home; the rest of it goes over the counters of the taverns -->
-  <resource id="ale" name="Ale" category="goods" price="1" weight="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14" cask="0.048" shared="true"/>
-  <resource id="beer" name="Beer" category="goods" price="1.25" weight="1.2" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17" cask="0.06" shared="true"/>
+  <resource id="ale" name="Ale" category="goods" price="1.1" weight="1.2" stock-per-capita="1.81" life-days="8" want="0.7" mug="0.08" strength="14" cask="0.048" shared="true"/>
+  <resource id="beer" name="Beer" category="goods" price="1.35" weight="1.2" stock-per-capita="0.5455" life-days="14" want="0.3" mug="0.07" strength="17" cask="0.06" shared="true"/>
   <resource id="wine" name="Wine" category="goods" price="6" weight="1.2" stock-per-capita="0.1364" life-days="55" want="0.2" mug="0.04" strength="20" shared="true"/>
-  <resource id="garments" washes="true" name="Clothes" material="Wool" category="goods" price="25" weight="2.5" stock-per-capita="0.035" life-days="180" want="1" rags="0.4" second="old_clothes" scrap="wool_rags:0.5"/>
-  <resource id="dyed_garments" kind-of="garments" material="Dyed Wool" price="29" weight="2.5" stock-per-capita="0.028" scrap="wool_rags:0.5"/>
-  <resource id="linen_garments" kind-of="garments" material="Linen" price="23" weight="1.8" stock-per-capita="0.025"/>
-  <resource id="fur_garments" kind-of="garments" material="Fur" price="28" weight="3.5" stock-per-capita="0.0213"/>
+  <resource id="garments" washes="true" name="Clothes" material="Wool" category="goods" price="25" weight="1" stock-per-capita="0.035" life-days="180" want="1" rags="0.36" second="old_clothes" scrap="wool_rags:0.5"/>
+  <resource id="dyed_garments" kind-of="garments" material="Dyed Wool" price="29" weight="1" stock-per-capita="0.028" scrap="wool_rags:0.5"/>
+  <resource id="linen_garments" kind-of="garments" material="Linen" price="23" weight="0.95" stock-per-capita="0.025"/>
+  <resource id="fur_garments" kind-of="garments" material="Fur" price="28" weight="1.8" stock-per-capita="0.0213"/>
   <!-- for those who cannot pay for new ones (second), mended from what others have worn: src/sim/clothes.h -->
-  <resource id="old_clothes" name="Second-hand Clothes" category="goods" price="6" weight="2.2" stock-per-capita="0.05" life-days="100" rags="0.4" scrap="wool_rags:0.5"/>
-  <resource id="hats" name="Hats and Hoods" material="Felt" category="goods" price="7" weight="0.2" stock-per-capita="0.022" life-days="400" want="1" scrap="wool_rags:0.2"/>
-  <resource id="wool_hats" kind-of="hats" material="Wool" price="6.5" weight="0.2" stock-per-capita="0.0276" scrap="wool_rags:0.2"/>
+  <resource id="old_clothes" name="Second-hand Clothes" category="goods" price="6" weight="0.95" stock-per-capita="0.05" life-days="100" rags="0.36" scrap="wool_rags:0.5"/>
+  <resource id="hats" name="Hats and Hoods" material="Felt" category="goods" price="7" weight="0.2" stock-per-capita="0.022" life-days="400" want="1" scrap="wool_rags:0.1"/>
+  <resource id="wool_hats" kind-of="hats" material="Wool" price="6.5" weight="0.2" stock-per-capita="0.0276" scrap="wool_rags:0.1"/>
+  <resource id="dyed_hats" kind-of="hats" material="Dyed Wool" price="7.5" weight="0.2" stock-per-capita="0.012" scrap="wool_rags:0.1"/>
   <resource id="veils" washes="true" name="Veils and Hairnets" material="Linen" category="goods" price="5" weight="0.1" stock-per-capita="0.0115" life-days="400" want="0.4" rags="0.3"/>
-  <resource id="silk_veils" kind-of="veils" material="Silk" price="7" weight="0.05" stock-per-capita="0.0083"/>
-  <resource id="hose" washes="true" name="Hose" material="Wool" category="goods" price="7" weight="0.4" stock-per-capita="0.09852" life-days="200" want="1" scrap="wool_rags:0.2"/>
-  <resource id="gloves" name="Gloves" material="Leather" category="goods" price="6" weight="0.15" stock-per-capita="0.02481" life-days="400" want="0.5" scrap="scrap_leather:0.1"/>
+  <resource id="silk_veils" kind-of="veils" material="Silk" price="7" weight="0.025" stock-per-capita="0.0083"/>
+  <resource id="hose" washes="true" name="Hose" material="Wool" category="goods" price="7" weight="0.24" stock-per-capita="0.09852" life-days="200" want="1" scrap="wool_rags:0.2"/>
+  <resource id="dyed_hose" kind-of="hose" material="Dyed Wool" price="8" stock-per-capita="0.04" scrap="wool_rags:0.2"/>
+  <resource id="gloves" name="Gloves" material="Leather" category="goods" price="6" weight="0.15" stock-per-capita="0.02481" life-days="400" want="0.5" scrap="scrap_leather:0.05"/>
   <resource id="shoes" name="Shoes" material="Leather" category="goods" price="12" weight="0.9" stock-per-capita="0.1093" life-days="180" want="1" scrap="scrap_leather:0.25"/>
   <resource id="pattens" name="Clogs and Pattens" material="Wood" category="goods" price="5" weight="1.1" stock-per-capita="0.01985" life-days="400" want="0.4"/>
   <resource id="belts" name="Belts" material="Leather" category="goods" price="6" weight="0.3" stock-per-capita="0.02653" life-days="600" want="0.8" scrap="scrap_leather:0.1"/>
-  <resource id="purses" name="Purses and Bags" material="Leather" category="goods" price="5" weight="0.2" stock-per-capita="0.0199" life-days="600" want="0.6" scrap="scrap_leather:0.1"/>
+  <resource id="purses" name="Purses and Bags" material="Leather" category="goods" price="5" weight="0.15" stock-per-capita="0.0199" life-days="600" want="0.6" scrap="scrap_leather:0.05"/>
   <resource id="embroidery" name="Embroidery" material="Silk" category="goods" price="30" weight="0.4" stock-per-capita="0.001995" life-days="1200" want="0.12"/>
-  <resource id="tapestry" name="Tapestries" material="Wool" category="goods" price="40" weight="6" stock-per-capita="0.00034" life-days="3000" want="0.1" scrap="wool_rags:1"/>
-  <resource id="linen_tapestry" kind-of="tapestry" material="Linen" price="40" weight="4" stock-per-capita="0.00033"/>
-  <resource id="bedding" name="Bedding" material="Wool" category="goods" price="18" weight="5" stock-per-capita="0.0105" life-days="1200" want="1" scrap="wool_rags:1" shared="true"/>
-  <resource id="feather_bedding" kind-of="bedding" material="Feather" price="20" weight="4" stock-per-capita="0.004"/>
+  <resource id="tapestry" name="Tapestries" material="Wool" category="goods" price="40" weight="3" stock-per-capita="0.00034" life-days="3000" want="0.1" scrap="wool_rags:1"/>
+  <resource id="linen_tapestry" kind-of="tapestry" material="Linen" price="40" weight="1.8" stock-per-capita="0.00033"/>
+  <resource id="bedding" name="Bedding" material="Wool" category="goods" price="18" weight="2.5" stock-per-capita="0.0105" life-days="1200" want="1" scrap="wool_rags:1" shared="true"/>
+  <resource id="dyed_bedding" kind-of="bedding" material="Dyed Wool" price="20" stock-per-capita="0.003" scrap="wool_rags:1"/>
+  <resource id="feather_bedding" kind-of="bedding" material="Feather" price="25" weight="2" stock-per-capita="0.004"/>
   <resource id="sheepskin_bedding" kind-of="bedding" material="Sheepskin" price="17" weight="5" stock-per-capita="0.0032"/>
   <resource id="straw_bedding" kind-of="bedding" material="Straw" price="7" weight="6" stock-per-capita="0.006"/>
-  <resource id="furniture" name="Furniture" material="Wood" category="goods" price="22" weight="25" stock-per-capita="0.01331" life-days="1500" want="1" scrap="wood:0.7" shared="true"/>
-  <resource id="chests" name="Chests" material="Wood" category="goods" price="15" weight="20" stock-per-capita="0.006355" life-days="2200" want="0.7" scrap="wood:0.5" shared="true"/>
+  <resource id="furniture" name="Furniture" material="Wood" category="goods" price="30" weight="18" stock-per-capita="0.01331" life-days="1500" want="1" scrap="wood:0.7" shared="true"/>
+  <resource id="chests" name="Chests" material="Wood" category="goods" price="22" weight="14" stock-per-capita="0.006355" life-days="2200" want="0.7" scrap="wood:0.5" shared="true"/>
   <resource id="baskets" name="Baskets" material="Osier" category="goods" price="3" weight="0.8" stock-per-capita="0.04889" life-days="300" want="0.7" tool-days="80" shared="true"/>
-  <resource id="barrels" name="Barrels" material="Wood" category="goods" price="5" weight="18" stock-per-capita="0.1368" life-days="900" want="0.3" tool-days="250" scrap="scrap_iron:0.2" shared="true"/>
+  <resource id="barrels" name="Barrels" material="Wood" category="goods" price="6.7" weight="7" stock-per-capita="0.1368" life-days="900" want="0.3" tool-days="250" scrap="scrap_iron:0.15" shared="true"/>
   <resource id="tableware" name="Tableware" material="Pewter" category="goods" price="8" weight="1" stock-per-capita="0.007" life-days="900" want="0.6" scrap="tin:0.12,lead:0.08" shared="true"/>
   <resource id="clay_tableware" kind-of="tableware" material="Clay" price="4" weight="1.2" stock-per-capita="0.003"/>
   <resource id="wood_tableware" kind-of="tableware" material="Wood" price="4" weight="0.6" stock-per-capita="0.0033"/>
   <resource id="cups" name="Bowl" material="Wood" category="goods" price="3" weight="0.3" stock-per-capita="0.022" life-days="400" want="0.9" shared="true"/>
   <resource id="clay_cups" kind-of="cups" material="Clay" price="2.2" weight="0.6" stock-per-capita="0.014"/>
   <resource id="horn_cups" kind-of="cups" material="Horn" price="3" weight="0.15" stock-per-capita="0.0078"/>
-  <resource id="iron_cups" kind-of="cups" material="Iron" price="4" weight="0.8" stock-per-capita="0.003" scrap="scrap_iron:0.15"/>
+  <resource id="iron_cups" kind-of="cups" material="Iron" price="4" weight="0.6" stock-per-capita="0.003" scrap="scrap_iron:0.1"/>
   <resource id="copper_cups" kind-of="cups" material="Copper" price="5" weight="0.6" stock-per-capita="0.002" scrap="scrap_copper:0.15"/>
   <resource id="silver_cups" kind-of="cups" material="Silver" price="17" weight="0.4" stock-per-capita="0.0008" scrap="silver:0.25"/>
   <resource id="bottles" name="Bottles" material="Leather" category="goods" price="4" weight="0.4" stock-per-capita="0.01988" life-days="500" want="0.5" scrap="scrap_leather:0.1"/>
   <!-- they burn down in their holders and are put in anew from the bundle (src/sim/candles.h). burn-hours: how long one lasts; bundle: how many
        are sold together, for the price. life-days: about how long a bundle lasts each of a household; only burning uses them up -->
-  <resource id="candles" name="Candles" category="goods" price="1" weight="0.4" stock-per-capita="1.212" life-days="20" want="1" burn-hours="8" bundle="7" shared="true"/>
-  <resource id="lanterns" name="Lanterns" material="Horn" category="goods" price="6" weight="1.2" stock-per-capita="0.01249" life-days="800" want="0.5" tool-days="300" trip-days="120" trip-finds="0.15" scrap="scrap_copper:0.1"/>
+  <resource id="candles" name="Candles" category="goods" price="1" weight="0.2" stock-per-capita="1.212" life-days="20" want="1" burn-hours="8" bundle="7" shared="true"/>
+  <resource id="lanterns" name="Lanterns" material="Horn" category="goods" price="6" weight="0.58" stock-per-capita="0.01249" life-days="800" want="0.5" tool-days="300" trip-days="120" trip-finds="0.15" scrap="scrap_copper:0.1"/>
   <resource id="soap" name="Soap" category="goods" price="1.5" weight="0.3" stock-per-capita="0.4528" life-days="50" want="0.6" shared="true"/>
   <resource id="jewellery" name="Jewellery" material="Silver" category="goods" price="60" weight="0.05" stock-per-capita="0.0008" life-days="3000" want="0.12" scrap="silver:0.15"/>
   <resource id="gold_jewellery" kind-of="jewellery" material="Gold" price="90" weight="0.06" stock-per-capita="0.0003" scrap="gold:0.1"/>
@@ -226,56 +237,56 @@
   <resource id="wood_beads" kind-of="beads" material="Wood" price="3" weight="0.04" stock-per-capita="0.0036"/>
   <resource id="pins" name="Pins" material="Copper" category="goods" price="1" weight="0.02" stock-per-capita="0.1209" life-days="150" want="0.7" shared="true"/>
   <resource id="locks" name="Locks" material="Iron" category="goods" price="7" weight="0.8" stock-per-capita="0.005593" life-days="2500" want="0.7" scrap="scrap_iron:0.25"/>
-  <resource id="paintings" name="Paintings" material="Linen" category="goods" price="40" weight="3" stock-per-capita="0.00012" life-days="3500" want="0.08"/>
+  <resource id="paintings" name="Paintings" material="Linen" category="goods" price="40" weight="2.2" stock-per-capita="0.00012" life-days="3500" want="0.08"/>
   <resource id="stone_carvings" kind-of="paintings" name="Carvings" material="Stone" price="40" weight="8" stock-per-capita="0.0002"/>
   <resource id="wood_carvings" kind-of="paintings" name="Carvings" material="Wood" price="36" weight="2" stock-per-capita="0.00013"/>
   <resource id="clocks" name="Clocks" material="Brass" category="goods" price="150" weight="9" stock-per-capita="7.995e-05" life-days="5000" want="0.02" scrap="scrap_copper:2"/>
   <resource id="armour" name="Armour" material="Iron" category="goods" price="50" weight="15" stock-per-capita="0.0045" life-days="1200" want="0.03" scrap="scrap_iron:2.5"/>
   <resource id="linen_armour" kind-of="armour" material="Linen" price="41" weight="6" stock-per-capita="0.0004"/>
   <resource id="bows" name="Bows" material="Wood" category="goods" price="14" weight="1" stock-per-capita="0.0021" life-days="700" want="0.05" tool-days="200"/>
-  <resource id="arrows" name="Arrows" category="goods" price="1" weight="0.6" stock-per-capita="0.22" life-days="40" want="0.08"/>
+  <resource id="arrows" name="Arrows" category="goods" price="1" weight="0.06" stock-per-capita="0.22" life-days="40" want="0.08"/>
   <resource id="sheaths" name="Sheaths and Handles" category="goods" price="3" weight="0.3" stock-per-capita="0.01506" life-days="600" want="0.3"/>
-  <resource id="saddlery" name="Saddles and Harness" category="goods" price="50" weight="9" stock-per-capita="0.0024" life-days="80"/>
-  <resource id="wheels" name="Wheels" category="material" price="9" weight="20" stock-per-capita="0.002287"/>
-  <resource id="carts" name="Carts" category="goods" price="40" weight="180" stock-per-capita="0.0003504" life-days="3000" want="0.03" tool-days="1200" scrap="wood:3,scrap_iron:0.3"/>
+  <resource id="saddlery" name="Saddles and Harness" category="goods" price="50" weight="7" stock-per-capita="0.0024" life-days="80"/>
+  <resource id="wheels" name="Wheels" category="material" price="12.5" weight="12" stock-per-capita="0.002287"/>
+  <resource id="carts" name="Carts" category="goods" price="63" weight="60" stock-per-capita="0.0003504" life-days="3000" want="0.03" tool-days="1200" scrap="wood:3,scrap_iron:0.3"/>
   <!-- of wood shod with iron. A farm has one for every ten hands or so, with two oxen before it (src/sim/teams.cpp); nobody else buys them.
        tool-days: days behind the oxen -->
-  <resource id="ploughs" name="Ploughs" category="goods" price="22" weight="40" stock-per-capita="0.0008" tool-days="90" scrap="wood:1,scrap_iron:0.7"/>
-  <resource id="boats" name="Boats" category="goods" price="100" weight="250" stock-per-capita="9.826e-05" life-days="6000" want="0.01" tool-days="2500" scrap="wood:2,scrap_iron:0.4" needed="true"/>
+  <resource id="ploughs" name="Ploughs" category="goods" price="27" weight="30" stock-per-capita="0.0008" tool-days="90" scrap="wood:1,scrap_iron:0.7"/>
+  <resource id="boats" name="Boats" category="goods" price="145" weight="150" stock-per-capita="9.826e-05" life-days="6000" want="0.01" tool-days="2500" scrap="wood:2,scrap_iron:0.4" needed="true"/>
   <!-- every horse is a real one, with a stable and an owner (src/sim/stables.h): bred on the farms, sold by dealers. Nobody buys
        them, their shoes, their harness or their keep but those who have one, so none of these has a want. life-days: of a
        harness, and of a set of shoes -->
   <resource id="horses" name="Horses" category="goods" price="100" weight="450" stock-per-capita="0" tool-days="1800"/>
-  <resource id="tents" name="Tents" material="Linen" category="goods" price="30" weight="14" stock-per-capita="0.0001998" life-days="3000" want="0.03" trip-days="150"/>
+  <resource id="tents" name="Tents" material="Linen" category="goods" price="38" weight="4" stock-per-capita="0.0001998" life-days="3000" want="0.03" trip-days="150"/>
   <resource id="sacks" name="Sacks" material="Hemp" category="goods" price="2" weight="0.6" stock-per-capita="0.02856" life-days="300" want="0.4" tool-days="120" scrap="rags:0.3" shared="true"/>
-  <resource id="books" name="Books" material="Parchment" category="goods" price="35" weight="2.5" stock-per-capita="0.0007" life-days="2000" want="0.1" tool-days="1500"/>
-  <resource id="paper_books" kind-of="books" material="Paper" price="31" weight="1.5" stock-per-capita="0.0003"/>
+  <resource id="books" name="Books" material="Parchment" category="goods" price="35" weight="0.3" stock-per-capita="0.0007" life-days="2000" want="0.1" tool-days="1500"/>
+  <resource id="paper_books" kind-of="books" material="Paper" price="31" weight="0.3" stock-per-capita="0.0003"/>
   <resource id="wood_tablets" kind-of="books" name="Writing Tablets" material="Wood" price="12.5" weight="0.8" stock-per-capita="0.0008"/>
   <resource id="spindle" name="Spindles" material="Wood" category="goods" price="1.5" weight="0.2" stock-per-capita="0.0004181" tool-days="120"/>
-  <resource id="cards" name="Wool Cards and Combs" category="goods" price="4" weight="0.5" stock-per-capita="0.0001075" tool-days="180"/>
-  <resource id="loom" name="Looms" material="Wood" category="goods" price="35" weight="70" stock-per-capita="7.708e-05" tool-days="1200" scrap="wood:1" needed="true"/>
-  <resource id="presses" name="Printing Presses" category="goods" price="45" weight="150" stock-per-capita="0.0003" tool-days="2000" scrap="wood:2.5,scrap_iron:0.8" needed="true"/>
-  <resource id="nets" name="Fishing Nets" material="Hemp" category="goods" price="8" weight="6" stock-per-capita="0.007717" tool-days="160" scrap="tow:0.6,rags:0.4"/>
+  <resource id="cards" name="Wool Cards and Combs" category="goods" price="4" weight="0.4" stock-per-capita="0.0001075" tool-days="180"/>
+  <resource id="loom" name="Looms" material="Wood" category="goods" price="42" weight="40" stock-per-capita="7.708e-05" tool-days="1200" scrap="wood:1" needed="true"/>
+  <resource id="presses" name="Printing Presses" category="goods" price="78" weight="120" stock-per-capita="0.0003" tool-days="2000" scrap="wood:2.5,scrap_iron:0.8" needed="true"/>
+  <resource id="nets" name="Fishing Nets" material="Hemp" category="goods" price="8" weight="3" stock-per-capita="0.007717" tool-days="160" scrap="tow:0.6,rags:0.4"/>
   <resource id="needles" name="Needles" material="Copper" category="goods" price="1" weight="0.01" stock-per-capita="0.03483" life-days="300" want="0.4" tool-days="60" shared="true"/>
   <!-- baited on the long lines of the fishers, and lost there: assets/jobs/15_fishmongers.xml -->
   <resource id="fish_hooks" name="Fish Hooks" category="goods" price="1" weight="0.01" stock-per-capita="0.02"/>
   <resource id="knives" name="Knives and Shears" material="Iron" category="goods" price="5" weight="0.3" stock-per-capita="0.03065" life-days="700" want="0.9" tool-days="220" scrap="scrap_iron:0.2"/>
-  <resource id="quills" name="Quills and Ink" category="goods" price="1" weight="0.1" stock-per-capita="0.002659" tool-days="30"/>
-  <resource id="cauldron" name="Pot" material="Copper" category="goods" price="14" weight="7" stock-per-capita="0.0065" life-days="1200" want="0.8" tool-days="900" trip-days="400" scrap="scrap_copper:0.35"/>
-  <resource id="iron_cauldron" kind-of="cauldron" material="Iron" price="13" weight="8" stock-per-capita="0.003" scrap="scrap_iron:0.7"/>
-  <resource id="brass_cauldron" kind-of="cauldron" material="Brass" price="15" weight="7" stock-per-capita="0.0008" scrap="scrap_copper:0.35"/>
+  <resource id="quills" name="Quills and Ink" category="goods" price="1" weight="0.05" stock-per-capita="0.002659" tool-days="30"/>
+  <resource id="cauldron" name="Pot" material="Copper" category="goods" price="16" weight="3" stock-per-capita="0.0065" life-days="1200" want="0.8" tool-days="900" trip-days="400" scrap="scrap_copper:0.35"/>
+  <resource id="iron_cauldron" kind-of="cauldron" material="Iron" price="13" weight="3.2" stock-per-capita="0.003" scrap="scrap_iron:0.7"/>
+  <resource id="brass_cauldron" kind-of="cauldron" material="Brass" price="18" weight="1.6" stock-per-capita="0.0008" scrap="scrap_copper:0.35"/>
   <resource id="clay_cauldron" kind-of="cauldron" material="Clay" price="6" weight="4" stock-per-capita="0.004"/>
   <resource id="instruments" name="Musical Instruments" material="Wood" category="goods" price="22" weight="2" stock-per-capita="0.000413" life-days="3000" want="0.05" tool-days="1000"/>
-  <resource id="rope" name="Rope" material="Hemp" category="goods" price="4" weight="3" stock-per-capita="0.03561" life-days="400" want="0.4" tool-days="150" trip-days="60" trip-finds="0.08" scrap="tow:0.3,rags:0.2"/>
+  <resource id="rope" name="Rope" material="Hemp" category="goods" price="4" weight="1.5" stock-per-capita="0.03561" life-days="400" want="0.4" tool-days="150" trip-days="60" trip-finds="0.08" scrap="tow:0.3,rags:0.2"/>
   <!-- gear for adventurers (sim/outfitters.h). trip-days: days out before it is worn; trip-finds: how much more is found with it.
        sold="shop": only the adventurers' shop has it, and has it made to order (makes in assets/jobs) -->
   <resource id="flint" name="Flint" category="material" price="0.5" weight="0.2" stock-per-capita="0.002"/>
-  <resource id="food_pack" name="Food Pack" category="goods" sold="shop" price="8" weight="3" life-days="40" want="0.005" larder="2.25" trip-days="5"/>
-  <resource id="waterskin" name="Waterskin" material="Leather" category="goods" sold="shop" price="5.5" weight="1.5" life-days="500" want="0.06" trip-days="100" trip-finds="0.08"/>
+  <resource id="food_pack" name="Food Pack" category="goods" sold="shop" price="8" weight="1.7" life-days="40" want="0.005" larder="2.25" trip-days="5"/>
+  <resource id="waterskin" name="Waterskin" material="Leather" category="goods" sold="shop" price="5.5" weight="0.7" life-days="500" want="0.06" trip-days="100" trip-finds="0.08"/>
   <resource id="backpack" name="Backpack" category="goods" sold="shop" price="13" weight="1.6" life-days="700" want="0.04" trip-days="120" trip-finds="0.3"/>
   <resource id="spade" name="Spade" material="Iron" category="goods" sold="shop" price="10" weight="2.2" life-days="900" want="0.04" trip-days="90" trip-finds="0.2"/>
   <resource id="climbing_hooks" name="Climbing Hooks" material="Iron" category="goods" sold="shop" price="10" weight="2" trip-days="90" trip-finds="0.12"/>
-  <resource id="camp_roll" name="Camp Roll" category="goods" sold="shop" price="16" weight="4" life-days="900" want="0.01" trip-days="120"/>
+  <resource id="camp_roll" name="Camp Roll" category="goods" sold="shop" price="16" weight="3.3" life-days="900" want="0.01" trip-days="120"/>
   <resource id="tinderbox" name="Flint and Tinder" category="goods" sold="shop" price="3.5" weight="0.3" life-days="500" want="0.1" trip-days="25"/>
   <resource id="haulage" name="Haulage" category="service" price="2" stock-per-capita="0.05"/>
   <resource id="water" name="Carried Water" category="service" price="0.4" stock-per-capita="0.05714" life-days="4" want="0.4"/>
@@ -296,7 +307,7 @@
   <resource id="farriery" name="Horse Shoeing" category="service" price="3" stock-per-capita="0.00127" life-days="14"/>
   <resource id="livery" name="Stabling" category="service" price="1.2" stock-per-capita="0.01"/>
   <resource id="building" name="Building Work" category="service" price="25" stock-per-capita="0.0003995" life-days="2500" want="1"/>
-  <resource id="coinage" name="New Coin" category="material" price="1" weight="0.5" stock-per-capita="0"/>
+  <resource id="coinage" name="New Coin" category="material" price="1" weight="0.008" stock-per-capita="0"/>
   <resource id="company" name="Brothel Visits" category="service" price="4" stock-per-capita="0.002791" life-days="40" want="0.12"/>
   <resource id="gambling" name="Games of Chance" category="service" price="1" stock-per-capita="0.006522" life-days="20" want="0.15"/>
   <!-- what the spice ship has aboard and does not tell the harbour master: smugglers fetch it at night, and nobody pays dues on it.

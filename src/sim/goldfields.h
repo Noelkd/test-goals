@@ -157,6 +157,7 @@ class Goldfields {
   };
   struct Tally {
     int picks = 0, tents = 0, carts = 0, ownCarts = 0, waited = 0;  // bought by the towns; carters who brought theirs; days on which something could not be had
+    int noCoal = 0;                    // mornings on which ore lay at a mint for want of charcoal
     double kit = 0;                    // coin for it
     int parties = 0, barren = 0, found = 0, recruits = 0, caravans = 0, people = 0, nights = 0, pickups = 0, raids = 0, beaten = 0, robbed = 0, killed = 0;
     double dug = 0, home = 0, stolen = 0, loot = 0, bars = 0, struck = 0, coin = 0, paid = 0, sold = 0, fenced = 0;  // loot: gold that came of stolen ore, fenced: coins that bandits got for it; struck: bars; coin: made of them; sold: bars, to the goldsmiths
@@ -173,6 +174,7 @@ class Goldfields {
   const Loot* lootOf(const Agent& a) const;  // stolen ore that they are out to sell
   void struckDown(Sim& sim, int agent);      // what they had of it goes back to the town
   static bool crooked(const Sim& sim, const Agent& smelter);
+  bool hasCoal(const Sim& sim, int town) const;
   bool out(const Agent& a) const { return of(a) || raidOf(a) || lootOf(a); }  // away from the town, so nobody may change their trade
   bool fighting(const Agent& a) const;
   bool inPlace(const Agent& a) const;  // does something in the camp, and looks that way (Agent::yaw)

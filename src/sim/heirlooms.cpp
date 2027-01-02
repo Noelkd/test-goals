@@ -41,13 +41,14 @@ void Heirlooms::found(Sim& sim) {
 std::vector<Heirlooms::Thing> Heirlooms::strip(Sim& sim, Agent& a) const {
   std::vector<Thing> all;
   auto add = [&](int res, float left, bool mended) { all.push_back({res, left, mended}); };
+  // the tool first, as take() does: a taverner has barrels for the trade and barrels at home
+  if (const int tool = toolOf(sim, a); tool >= 0 && a.toolWear < 1.f) add(tool, 1.f - a.toolWear, a.toolMended), a.toolWear = 1.f;
   const std::vector<int>& wants = sim.econ.wants();
   for (size_t k = 0; k < wants.size() && k < a.wear.size(); ++k) {
     if (!Sim::owns(a, (int)k) || !isThing(sim.econ.def(wants[k])) || Arms::duty(sim, a, (int)k)) continue;
     add(sim.ownKind(a, k), (float)a.wear[k] / kFull, (k < a.mended.size() && a.mended[k]) || (sim.econ.def(wants[k]).second >= 0 && a.secondHand));
     a.wear[k] = 0;
   }
-  if (const int tool = toolOf(sim, a); tool >= 0 && a.toolWear < 1.f) add(tool, 1.f - a.toolWear, a.toolMended), a.toolWear = 1.f;
   const std::vector<int>& gear = sim.econ.gear();
   for (size_t g = 0; g < gear.size() && g < a.kit.size(); ++g) {
     if (Outfitters::carries(a, (int)g) && isThing(sim.econ.def(gear[g]))) add(gear[g], (float)a.kit[g] / kFull, false);

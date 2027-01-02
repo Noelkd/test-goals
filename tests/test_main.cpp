@@ -5589,6 +5589,8 @@ TEST(towns_plan_and_build) {
   const double before = allCoin(sim);
   const size_t stood = sim.world.buildings.size();
   int wishes = 0, guildLoans = 0;
+  for (auto& t : sim.world.settlements)  // a tree on every empty lot
+    for (auto& p : t.plots) t.trees.push_back(p.pos);
   for (int n = 0; n < 12; ++n) {
     pl.night(sim);
     for (auto& k : pl.works) wishes += k.stage == Planning::Asked && k.client == Planning::Guild;
@@ -5605,6 +5607,7 @@ TEST(towns_plan_and_build) {
   }
   std::printf("    %d buildings finished, %d loans of %.0f coins, coin off by %.2f\n", pl.raised, pl.loansMade, pl.lentInAll, allCoin(sim) - before);
   CHECK(wishes > 0);
+  CHECK(pl.tally.timber > 0);  // and it went into the house that stands there now
   CHECK(pl.raised > 6);
   CHECK(pl.loansMade > 3 && guildLoans > 0);
   CHECK(std::fabs(allCoin(sim) - before) < 5.0);  // coin changes hands, none is made or lost
@@ -9247,6 +9250,69 @@ TEST(old_clothes_are_sold_and_mended) {
   CHECK(made > 1.0);
 }
 
+// Whatever anybody makes weighs no more than what goes into it. What burns under it does not count: charcoal, and wood where charcoal does as well.
+// Brews, potions and brine are mostly water, and beasts and game have grown elsewhere.
+TEST(nothing_is_made_of_nothing) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  const Economy& e = sim.econ;
+  const int coal = e.index("coal"), wood = e.index("wood");
+  std::set<int> wet;
+  for (const char* id : {"ale", "beer", "potions", "elixirs", "salt"}) wet.insert(e.index(id));
+  int recipes = 0;
+  auto kg = [&](const std::pair<int, float>& c) { return e.def(c.first).service ? 0.f : e.def(c.first).weight * c.second; };
+  auto check = [&](const Occupation& o, const std::vector<Recipe::Item>& in, const std::vector<Recipe::Item>& out) {
+    if (in.empty() || out.empty() || wet.count(out[0].res)) return;
+    for (int k = 0; k < o.choices; ++k) {
+      float goes = 0, comes = 0;
+      for (auto& i : in) {
+        if (i.side || i.res == coal) continue;
+        bool burns = false;
+        float least = kg(i.choice(i.picks ? k : 0));
+        for (int c = 1; !i.picks && c <= (int)i.instead.size(); ++c) least = std::min(least, kg(i.choice(c))), burns |= i.choice(c).first == coal;
+        if (!burns || i.res != wood) goes += least;
+      }
+      for (auto& i : out)
+        if (!i.side) comes += kg(i.choice(i.picks ? k : 0));
+      ++recipes;
+      if (comes > goes * 1.001f + 1e-4f) std::printf("    %s (%d): %.2f kg of %s out of %.2f kg\n", o.id.c_str(), k, comes, e.def(out[0].choice(out[0].picks ? k : 0).first).id.c_str(), goes);
+      CHECK(comes <= goes * 1.001f + 1e-4f);
+    }
+  };
+  for (auto& o : sim.jobs.occs) {
+    if (o.herd != SK_none || o.hunts) continue;
+    if (o.tasks.empty()) check(o, o.inputs, o.outputs);
+    check(o, o.sideIn, o.sideOut);
+    for (auto& t : o.tasks)
+      if (t.ownOutputs) check(o, t.ownInputs ? t.inputs : o.inputs, t.outputs);
+    for (auto& b : o.makes) check(o, b.inputs, {{b.res, 1.f, {}}});
+  }
+  CHECK(recipes > 150);
+}
+
+// Who works with dyed cloth makes something dyed of it, and not the same as of plain cloth.
+TEST(what_is_dyed_stays_dyed) {
+  Sim sim(4);
+  std::string err;
+  CHECK(sim.loadAssets(gAssets, err));
+  const Economy& e = sim.econ;
+  const int dyed = e.index("dyed_cloth");
+  std::set<std::string> made;
+  for (auto& o : sim.jobs.occs) {
+    if (!o.uses(dyed)) continue;
+    bool kept = false;
+    for (auto& i : o.inputs)
+      for (int k = 0; i.picks && k < o.choices; ++k)
+        if (i.choice(k).first == dyed)
+          for (auto& out : o.outputs)
+            if (out.picks && e.def(out.choice(k).first).material == "Dyed Wool") kept = true, made.insert(e.def(out.choice(k).first).id);
+    if (!kept) std::printf("    %s loses the colour\n", o.id.c_str());
+    CHECK(kept);
+  }
+  for (const char* id : {"dyed_garments", "dyed_hose", "dyed_hats", "dyed_bedding"}) CHECK(made.count(id) == 1);
+}
+
 // From the loom to the fuller, and then to the shearmen or the dyer. Nobody skips a step, and no cloth appears on the way.
 TEST(cloth_is_fulled_and_then_dyed) {
   Sim sim(4);
@@ -11808,6 +11874,22 @@ TEST(towns_strike_the_earth_for_gold) {
   for (auto& h : g.houses) waits += h.ore;
   CHECK(std::fabs(ground - left - t.dug) < 1.0);
   CHECK(std::fabs(t.dug - heaps - carts - waits - t.bars * g.rules.perBar) <= t.stolen + 1.0);
+  // no charcoal, no gold: the ore lies at the mint until there is some again
+  const int coal = sim.econ.index("coal");
+  auto day = [&](float stock) {
+    const double bars = t.bars;
+    for (int m = 0; m < 1440; ++m) {
+      for (auto& h : g.houses)
+        if (h.mint >= 0) h.ore = std::max(h.ore, 40.f);
+      for (auto& s : sim.world.settlements) s.marketStock[(size_t)coal] = stock, s.treasury = std::max(s.treasury, 500.0);
+      sim.tick();
+    }
+    return t.bars - bars;
+  };
+  const int mornings = t.noCoal;
+  const double cold = day(0.f), lit = day(200.f);
+  std::printf("    %.0f bars in a day without charcoal, %.0f with it\n", cold, lit);
+  CHECK(cold == 0 && t.noCoal > mornings && lit > 0);
 }
 
 // The coin of a caravan is the town's until it is paid out, and only the mint makes more of it.
@@ -12056,7 +12138,9 @@ TEST(things_come_in_kinds) {
     CHECK(names.insert(e.def(r).name).second);
     if (e.def(r).kinds.size() < 2) continue;
     for (int k : e.kindsOf(r)) {
-      CHECK(e.base(k) == r && e.def(k).name == e.def(k).material + " " + e.def(k).item);
+      // timber is a material itself, and is not named after another
+      const bool itself = k == r && e.def(k).material.empty() && e.def(k).category == "material";
+      CHECK(e.base(k) == r && e.def(k).name == (itself ? e.def(k).item : e.def(k).material + " " + e.def(k).item));
       if (!made.count(k)) std::printf("    nobody makes %s\n", e.def(k).name.c_str());
       CHECK(made.count(k));
     }

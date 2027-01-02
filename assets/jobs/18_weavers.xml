@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<job id="weavers" name="Weaver" colour="#6f8fc0" share="0.0118" wage="6" civic="false" agent="townsfolk"
+<job id="weavers" name="Weaver" colour="#6f8fc0" share="0.0123" wage="6" civic="false" agent="townsfolk"
      description="Home to spinsters, flax spinners and combers, and 20 more trades.">
   <guild id="weavers_guild" name="Weavers' Guild" join-fee="5" commission-item="yarn" commission-qty="2" commission-standing="7"
          hall-sprite="guild_hall_timber" hall-name="Weavers' Guild Hall">
@@ -19,14 +19,14 @@
     <structure id="tenter_ground" name="Tenter Ground" sprite="tenter_ground" width="16" depth="12" height="2" capacity="6" hands="1" ground="edge"/>
   </structures>
   <occupations>
-    <occupation id="spinster" name="Spinster" at="home" headcount="0.617" tool="spindle" inputs="wool:3" outputs="yarn:3.75"/>
+    <occupation id="spinster" name="Spinster" at="home" headcount="0.85" tool="spindle" inputs="wool:3" outputs="yarn:3.75"/>
     <occupation id="flax_spinner" name="Flax Spinner" at="home" headcount="1.430" tool="spindle" inputs="flax:3" outputs="linen_yarn:3.75"/>
-    <occupation id="comber" name="Comber" at="home" headcount="0.617" tool="cards" inputs="wool:3" outputs="yarn:3.75" aka="kembester"/>
-    <occupation id="wool_weaver" name="Wool Weaver" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:1.5" outputs="grey_cloth:1.88" aka="weaver (wool)"/>
-    <occupation id="linen_weaver" name="Linen Weaver" at="home" gear="loom" headcount="1.549" tool="loom" inputs="linen_yarn:1.5" outputs="linen:1.67" aka="weaver (linen),teler"/>
-    <occupation id="bureller" name="Bureller" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:1.5" outputs="grey_cloth:1.88"/>
-    <occupation id="chaloner" name="Chaloner" at="home" gear="loom" headcount="0.291" tool="loom" inputs="yarn:1.5" outputs="bedding:0.833"/>
-    <occupation id="tirteyn_maker" name="Tirteyn Maker" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:0.75,linen_yarn:0.75" outputs="grey_cloth:1.88"/>
+    <occupation id="comber" name="Comber" at="home" headcount="0.85" tool="cards" inputs="wool:3" outputs="yarn:3.75" aka="kembester"/>
+    <occupation id="wool_weaver" name="Wool Weaver" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:2.5" outputs="grey_cloth:2.4" aka="weaver (wool)"/>
+    <occupation id="linen_weaver" name="Linen Weaver" at="home" gear="loom" headcount="1.549" tool="loom" inputs="linen_yarn:1.6" outputs="linen:1.67" aka="weaver (linen),teler"/>
+    <occupation id="bureller" name="Bureller" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:2.5" outputs="grey_cloth:2.4"/>
+    <occupation id="chaloner" name="Chaloner" at="home" gear="loom" headcount="0.291" tool="loom" inputs="yarn:3" outputs="bedding:1.15"/>
+    <occupation id="tirteyn_maker" name="Tirteyn Maker" at="home" gear="loom" headcount="0.374" tool="loom" inputs="yarn:1.25,linen_yarn:1.25" outputs="grey_cloth:2.4"/>
     <occupation id="fuller" name="Fuller" at="water" site="fulling_mill" headcount="0.510" tool="tools" inputs="grey_cloth:3,clay:0.3" outputs="fulled_cloth:3"/>
     <occupation id="dyer" name="Dyer" at="home" gear="vat" site="dyehouse" headcount="0.510" tool="cauldron" inputs="fulled_cloth:1.8,dyestuff:0.72|dye_plants:2.16" outputs="dyed_cloth:1.8"/>
     <occupation id="shearman" name="Shearman" at="home" site="weavers_workshop" headcount="0.510" tool="knives" inputs="fulled_cloth:3" outputs="cloth:3"/>
@@ -36,7 +36,7 @@
     <occupation id="clothworker" name="Clothworker" at="home" site="weavers_workshop" headcount="0.510" tool="knives" inputs="fulled_cloth:3" outputs="cloth:3"/>
     <occupation id="tapicer" name="Tapicer" at="home" gear="loom" headcount="0.291" tool="loom" inputs="yarn:1.05,dyestuff:0.84|dye_plants:2.52" outputs="tapestry:0.435"/>
     <occupation id="stainer" name="Stainer" at="home" headcount="0.291" tool="dyestuff" inputs="linen:0.467,dyestuff:0.84|dye_plants:2.52" outputs="linen_tapestry:0.435"/>
-    <occupation id="corseweaver" name="Corseweaver" at="home" gear="loom" headcount="0.291" tool="loom" inputs="silk_thread:0.3" outputs="embroidery:0.5"/>
+    <occupation id="corseweaver" name="Corseweaver" at="home" gear="loom" headcount="0.291" tool="loom" inputs="silk_thread:0.25,linen:0.2" outputs="embroidery:0.5"/>
     <occupation id="settere" name="Settere" at="home" headcount="0.291" tool="loom" inputs="silk_thread:0.3" outputs="laces:15"/>
     <occupation id="silkwoman" name="Silkwoman" at="home" headcount="0.582" tool="spindle" inputs="silk:0.4" outputs="silk_thread:0.375,laces:7.5"/>
     <occupation id="throwster" name="Throwster" at="home" headcount="0.291" tool="spindle" inputs="silk:0.4" outputs="silk_thread:0.75"/>

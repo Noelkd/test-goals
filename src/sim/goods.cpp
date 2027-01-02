@@ -333,7 +333,7 @@ void Sim::stockWorkshops() {
       if (!econ.def(o.res).service && o.res != econ.livestock && o.res != econ.coinage && !o.resold && econ.def(o.res).inSeason(month())) {
         const auto [res, qty] = o.choice(o.picks ? choice : 0);
         stow(a, res, qty * 2.f * hashFloat((int)a.id, res, 8102));
-        for (int d = 1; d <= oc.soakDays; ++d) a.pits.push_back({o.res, o.qty * 0.8f, day() + d});
+        for (int d = 1; d <= oc.soakDays && !o.leaves; ++d) a.pits.push_back({o.res, o.qty * 0.8f, day() + d});
       }
   }
 }

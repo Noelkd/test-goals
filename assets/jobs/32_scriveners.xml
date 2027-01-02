@@ -25,7 +25,7 @@
     <occupation id="bookseller" name="Bookseller" at="market" headcount="1.239" outputs="retail:4.5" deals="books,paper,maps"/>
     <occupation id="printer" name="Printer" at="home" site="scriveners_workshop" gear="press" headcount="0.291" tool="presses" inputs="paper:1.5|parchment:1.5,quills:1" outputs="paper_books:0.48|books:0.429"/>
     <occupation id="stationer" name="Stationer" at="market" headcount="0.291" tool="knives" inputs="feathers:3,oak_galls:0.6|soot:0.6" outputs="quills:15"/>
-    <occupation id="tableter" name="Tableter" at="home" headcount="0.291" tool="knives" inputs="wax:0.6,wood:1" outputs="wood_tablets:1.2"/>
+    <occupation id="tableter" name="Tableter" at="home" headcount="0.291" tool="knives" inputs="wax:0.6,wood:1" outputs="wood_tablets:1.2" leaves="offcuts:0.7"/>
     <occupation id="papermaker" name="Papermaker" at="water" site="paper_mill" only-at-site="true" headcount="0" per-city="1" tool="tools" inputs="rags:4.5" outputs="paper:5.4"/>
   </occupations>
   <board>
